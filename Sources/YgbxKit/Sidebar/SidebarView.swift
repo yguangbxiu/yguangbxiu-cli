@@ -9,6 +9,7 @@ private enum SidebarSheet: Identifiable {
     case confirmRemoveWorktree(Workspace)
     case confirmCloseOthers(WorkspaceStore.BulkRemovalRequest)
     case confirmCloseSource(WorkspaceStore.CloseSourceRequest)
+    case confirmCloseFolderAfterTask(WorkspaceStore.LastTaskFolderCloseRequest)
 
     var id: String {
         switch self {
@@ -17,53 +18,21 @@ private enum SidebarSheet: Identifiable {
         case .confirmRemoveWorktree(let ws): return "remove-\(ws.id.uuidString)"
         case .confirmCloseOthers(let req): return "close-others-\(req.keeping.id.uuidString)"
         case .confirmCloseSource(let req): return "close-source-\(req.source.id.uuidString)"
+        case .confirmCloseFolderAfterTask(let req): return "after-task-\(req.id.uuidString)"
         }
     }
 }
 
-/// Places a full wordmark so the measured centre of its first glyph lands on
-/// a caller-provided horizontal axis. The second subview is an invisible copy
-/// of that glyph using the exact same SwiftUI font; keeping the visible word
-/// intact preserves its native kerning and accessibility value.
-private struct FirstGlyphCenteredLayout: Layout {
-    let axisX: CGFloat
-
-    func sizeThatFits(
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) -> CGSize {
-        guard subviews.count == 2 else { return .zero }
-        let word = subviews[0].sizeThatFits(.unspecified)
-        let glyph = subviews[1].sizeThatFits(.unspecified)
-        return CGSize(
-            width: axisX - glyph.width / 2 + word.width,
-            height: max(word.height, glyph.height)
-        )
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        guard subviews.count == 2 else { return }
-        let word = subviews[0].sizeThatFits(.unspecified)
-        let glyph = subviews[1].sizeThatFits(.unspecified)
-        let origin = CGPoint(
-            x: bounds.minX + axisX - glyph.width / 2,
-            y: bounds.midY - word.height / 2
-        )
-        subviews[0].place(at: origin, anchor: .topLeading, proposal: .unspecified)
-        subviews[1].place(at: origin, anchor: .topLeading, proposal: .unspecified)
-    }
-}
-
 struct SidebarView: View {
+    /// Floor for the user-draggable width.
     static let fullWidth: CGFloat = 220
-    static let compactWidth: CGFloat = 52
-    /// Ceiling for the user-draggable full-mode width (`fullWidth` is the
+    /// Width a fresh window opens at. Wider than the floor because every row
+    /// now carries a fixed 46pt time column: at 220 a Chinese title keeps
+    /// about four characters before the ellipsis, which reads as a bug rather
+    /// than as a list. 264 is the narrowest width where the column plus a
+    /// readable title still fit; drag it narrower and the title gives way.
+    static let defaultWidth: CGFloat = 264
+    /// Ceiling for the user-draggable width (`fullWidth` is the
     /// floor — the sidebar only grows from its design width).
     static let maxWidth: CGFloat = 480
 
@@ -76,20 +45,13 @@ struct SidebarView: View {
         min(max(width, fullWidth), maxWidth).rounded()
     }
 
-    // Trailing-edge resize drag (full mode only). Mirrors the split
-    // divider's suspend pattern: begin once per drag (gated), capture the
-    // engines so onEnded / the handle's onDisappear end the SAME set.
+    // Trailing-edge resize drag. Mirrors the split divider's suspend pattern:
+    // begin once per drag (gated), capture the engines so onEnded / the
+    // handle's onDisappear end the SAME set.
     @State private var resizeDragStartWidth: CGFloat?
     @State private var sidebarResizeSuspended = false
     @State private var sidebarSuspendedEngines: [any TerminalEngine] = []
     @Bindable var store: WorkspaceStore
-    /// Passed as a parameter (not read live off the store) so the exiting
-    /// view keeps its LAST VISIBLE mode during the hide transition: a
-    /// compact→hidden switch otherwise re-evaluates `isCompact` against the
-    /// already-`.hidden` store value → false → the sidebar snaps to full
-    /// width while fading out (the "flash of full mode"). Mirrors
-    /// `AgentOverviewSidebar(mode:)`, which never had this flash.
-    let mode: SidebarMode
     /// Id of the workspace currently being dragged. Set by `.onDrag`, cleared
     /// on drop. Lets each row compute whether the drag origin is above or
     /// below it so the drop indicator can flip edges.
@@ -100,14 +62,18 @@ struct SidebarView: View {
     /// land here. Ephemeral by design: a ygbx relaunch always shows every
     /// worktree on first paint so nothing is hidden by stale state.
     @State private var collapsedParents: Set<UUID> = []
+    /// Task row currently doing the prototype's `.task-flash` pulse — set by
+    /// 回到当前任务, cleared by its own timer.
+    @State private var flashTaskId: UUID?
+    @State private var flashResetTask: Task<Void, Never>?
     /// Set only by `presentParkedSheetRequest`; cleared by
     /// `dismissCurrentSheet` or by SwiftUI itself (Esc / ⌘.).
     @State private var sheet: SidebarSheet?
 
-    /// Invisible trailing-edge strip that widens the sidebar by drag —
-    /// full mode only (compact is fixed, hidden is hidden). A width drag
-    /// re-frames every libghostty NSView per frame → SIGWINCH storm (conda
-    /// scrollback-wipe, issue #29) without the divider-style suspension.
+    /// Invisible trailing-edge strip that widens the sidebar by drag. A width
+    /// drag re-frames every libghostty NSView per frame → SIGWINCH storm
+    /// (conda scrollback-wipe, issue #29) without the divider-style
+    /// suspension.
     private var resizeHandle: some View {
         DividerHandle(orientation: .horizontal)
             .frame(width: 7)
@@ -161,36 +127,42 @@ struct SidebarView: View {
             }
     }
 
-    /// Whether the file tree is the mounted middle surface (files mode, full
-    /// width — compact can't fit a tree and falls back to the icon list).
-    /// Single source for the body's content switch and the folder-drop
-    /// rejection below: the drop zone must reject exactly while the tree —
-    /// whose rows vend `public.file-url` drags — is what's on screen.
+    /// Whether the file tree is the mounted middle surface (files mode — the
+    /// workspace list shows otherwise). Single source for the body's content
+    /// switch and the folder-drop rejection below: the drop zone must reject
+    /// exactly while the tree — whose rows vend `public.file-url` drags — is
+    /// what's on screen.
     private var fileTreeIsMounted: Bool {
-        store.sidebarContent == .files && mode != .compact
+        store.sidebarContent == .files
     }
 
     var body: some View {
-        let isCompact = mode == .compact
         VStack(spacing: 0) {
-            brand(isCompact: isCompact)
-            // Compact can't fit a tree in 52pt, so it always shows the icon
-            // list; the file tree (and its footer toggle) are full-mode only.
+            // Header: 项目 / 会话, locate / sort / open folder, search, status
+            // chips. Files mode gives the tree the whole column — it can't
+            // host the strip.
+            if !fileTreeIsMounted {
+                SidebarHeader(
+                    store: store,
+                    onLocate: { store.requestLocateActiveTask() },
+                    onOpenFolder: chooseFolder
+                )
+            }
+            // The file tree and its footer toggle are only meaningful in
+            // workspaces mode; files mode gives the tree the whole column.
             if fileTreeIsMounted {
                 FileTreeView(store: store, model: store.fileTree)
             } else {
                 ScrollViewReader { proxy in
-                    list(isCompact: isCompact, proxy: proxy)
+                    list(proxy: proxy)
                 }
             }
             Spacer(minLength: 0)
-            if !isCompact { footer() }
+            footer()
         }
-        .frame(width: isCompact ? Self.compactWidth : store.sidebarWidth)
+        .frame(width: store.sidebarWidth)
         .glassChromeBackground()
-        .overlay(alignment: .trailing) {
-            if !isCompact { resizeHandle }
-        }
+        .overlay(alignment: .trailing) { resizeHandle }
         .overlay {
             // Inset from the sidebar edges so the splitter / titlebar don't
             // clip it.
@@ -290,6 +262,18 @@ struct SidebarView: View {
                     },
                     dismiss: dismissCurrentSheet
                 )
+            case .confirmCloseFolderAfterTask(let request):
+                ConfirmCloseFolderSheet(
+                    request: request,
+                    confirm: {
+                        store.confirmCloseAfterLastTask()
+                        dismissCurrentSheet()
+                    },
+                    dismiss: {
+                        store.keepFolderAfterLastTask()
+                        dismissCurrentSheet()
+                    }
+                )
             }
         }
         // onChange takes a request made while the sidebar is up; onAppear
@@ -299,6 +283,7 @@ struct SidebarView: View {
         .onChange(of: store.pendingCreateSSHWorkspaceRequest) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseOthersRequest?.keeping.id) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseSourceRequest?.source.id) { _, _ in presentParkedSheetRequest() }
+        .onChange(of: store.pendingLastTaskFolderClose?.id) { _, _ in presentParkedSheetRequest() }
         .onAppear { presentParkedSheetRequest() }
         // ⌘W while a sheet is key (AppDelegate can't reach the sheet's
         // `@State` directly) — cancel it exactly like its cancel button.
@@ -333,6 +318,10 @@ struct SidebarView: View {
             store.pendingCloseSourceRequest = nil
             sheet = .confirmCloseSource(request)
         }
+        if let request = store.pendingLastTaskFolderClose {
+            store.pendingLastTaskFolderClose = nil
+            sheet = .confirmCloseFolderAfterTask(request)
+        }
     }
 
     private func dismissCurrentSheet() {
@@ -363,58 +352,23 @@ struct SidebarView: View {
         return GitWatcher.findGitDir(near: workspace.workingDirectory) != nil
     }
 
-    @ViewBuilder
-    private func brand(isCompact: Bool) -> some View {
-        Group {
-            if isCompact {
-                HoverableIconButton(
-                    systemName: "plus",
-                    fontSize: 12,
-                    size: Theme.chromeToolbarButtonSize,
-                    help: "New workspace"
-                ) {
-                    store.addWorkspace()
-                }
-            } else {
-                HStack(spacing: 0) {
-                    FirstGlyphCenteredLayout(axisX: Theme.sidebarLeadingIconCenterX) {
-                        Text("Ygbx")
-                            .font(Theme.display(15.5, weight: .semibold))
-                            .foregroundStyle(Theme.chromeForeground)
-                        Text("K")
-                            .font(Theme.display(15.5, weight: .semibold))
-                            .hidden()
-                            .accessibilityHidden(true)
-                    }
-                    .fixedSize()
-                    Spacer()
-                    HoverableIconButton(
-                        systemName: "plus",
-                        fontSize: 12,
-                        size: Theme.chromeToolbarButtonSize,
-                        help: "New workspace"
-                    ) {
-                        store.addWorkspace()
-                    }
-                }
-                // The layout owns the leading space required to centre its
-                // measured first glyph; the trailing action keeps the regular
-                // 16pt content gutter.
-                .padding(.trailing, Theme.sidebarContentLeadingX)
-            }
+    /// The header's ＋ — "new project" is "pick a folder", because a project
+    /// IS a folder. Opening one that is already open focuses it instead of
+    /// adding a second identical row (`addWorkspace` dedupes per directory).
+    private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.title = String(localized: "Open Folder", bundle: .ygbxResources)
+        panel.message = String(localized: "Choose a folder to open as a workspace.", bundle: .ygbxResources)
+        for url in panel.runModal() == .OK ? panel.urls : [] {
+            store.addWorkspace(workingDirectory: url)
         }
-        // A source-list title sits on the lower side of its 40pt header: the
-        // first row's own vertical inset otherwise makes a geometrically
-        // centred title read too high. Keep the whole title/action group on
-        // the 4pt spacing grid instead of applying a text-only pixel offset.
-        .padding(.bottom, Theme.space1)
-        .frame(maxWidth: .infinity)
-        .frame(height: Theme.contentHeaderHeight, alignment: .bottom)
     }
 
-    /// Pinned bottom bar, full mode only — compact hides it since a 52pt
-    /// column can't host the tree the files segment switches to. Two segments
-    /// toggling between the workspace list and the active workspace's file tree.
+    /// Pinned bottom bar. Two segments toggling between the workspace list
+    /// and the active workspace's file tree.
     @ViewBuilder
     private func footer() -> some View {
         Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
@@ -452,8 +406,7 @@ struct SidebarView: View {
         // this very drop zone — reject drops while it's mounted so a
         // tree drag released over the sidebar bounces back instead of
         // minting a workspace. Everywhere the workspace LIST shows —
-        // workspaces mode, compact (the tree never mounts there), any
-        // window — Finder folders still land.
+        // workspaces mode, any window — Finder folders still land.
         guard !fileTreeIsMounted else { return false }
         if let tabId = urls.lazy.compactMap(TabDrag.tabId(from:)).first {
             defer { store.tabDragEnded() }
@@ -470,48 +423,26 @@ struct SidebarView: View {
         return true
     }
 
-    private func list(isCompact: Bool, proxy: ScrollViewProxy) -> some View {
+    /// True while the header is narrowing the list — search text or a status
+    /// chip. Projects force-expand and worktrees step aside, like the
+    /// prototype's `openByQuery`.
+    private var isNarrowing: Bool {
+        !store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || store.sidebarFilter != .all
+    }
+
+    private func list(proxy: ScrollViewProxy) -> some View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 3) {
-                if isCompact {
-                    // 52pt-wide sidebar can't fit a disclosure triangle next
-                    // to a 28pt icon — fall back to a flat list. The order
-                    // is stable: store.workspaces already places worktrees
-                    // after their source by virtue of being appended at
-                    // creation time.
-                    ForEach(Array(store.workspaces.enumerated()), id: \.element.id) { index, workspace in
-                        // canCreateWorktree walks the fs (`findGitDir`) —
-                        // hoist once per workspace so the two row callbacks
-                        // don't each stat the same ancestor chain.
-                        let canCreate = canCreateWorktree(from: workspace)
-                        let goToSource: (() -> Void)? = workspace.worktreeParentId
-                            .flatMap { id in store.workspaces.first { $0.id == id } }
-                            .map { parent in { store.activateWorkspace(parent) } }
-                        DraggableWorkspaceRow(
-                            workspace: workspace,
-                            store: store,
-                            myIndex: index,
-                            isCompact: isCompact,
-                            draggingId: $draggingWorkspaceId,
-                            onCreateWorktree: canCreate ? { store.requestCreateWorktree(workspace) } : nil,
-                            onGoToSource: goToSource
-                        )
-                    }
+                if store.sidebarViewDimension == .conversation {
+                    SidebarConversationList(store: store, flashingId: flashTaskId)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    // A workspace is "top-level" either because it has no
-                    // parent, or because its parent is gone — defensive
-                    // fallback so a bug that strands a worktree (parent
-                    // closed while child kept) still surfaces the row in
-                    // the sidebar instead of vanishing it entirely.
-                    let parentIds = Set(store.workspaces.map(\.id))
-                    let topLevel = store.workspaces.enumerated().filter { _, ws in
-                        guard let parentId = ws.worktreeParentId else { return true }
-                        return !parentIds.contains(parentId)
-                    }
-                    ForEach(Array(topLevel), id: \.element.id) { index, workspace in
-                        workspaceTree(parent: workspace, parentIndex: index)
-                    }
+                    projectRows
                 }
+                // One 已归档 fold for the whole window, below whichever list
+                // is showing — not one inside every project.
+                SidebarArchiveSection(store: store)
             }
             // Source-list rows use an 8pt hover-fill inset. Their own 8pt
             // content inset then places the 20pt mark at x = 16...36. The
@@ -532,7 +463,16 @@ struct SidebarView: View {
         .onChange(of: store.pendingRenameWorkspace?.id) { _, _ in
             revealWorkspaceForRename(using: proxy)
         }
-        .onAppear { revealWorkspaceForRename(using: proxy) }
+        // 回到当前任务 parks a token; scroll + flash happen here because the
+        // scroll view lives here. onChange for a visible sidebar, onAppear for
+        // one the request just revealed.
+        .onChange(of: store.pendingLocateRequest) { _, _ in
+            performLocate(using: proxy)
+        }
+        .onAppear {
+            revealWorkspaceForRename(using: proxy)
+            performLocate(using: proxy)
+        }
         // Keyboard / palette / inbox selection can land on a row that's
         // scrolled away or folded under a collapsed source — bring it on
         // screen, including when the list remounts (sidebar shown again,
@@ -542,50 +482,161 @@ struct SidebarView: View {
         }
     }
 
+    // MARK: - 项目 dimension
+
+    /// The project tree: pinned group, then 全部项目. Sorting happens inside
+    /// each group so pinning stays the one thing that crosses the boundary.
+    @ViewBuilder
+    private var projectRows: some View {
+        // A workspace is "top-level" either because it has no parent, or
+        // because its parent is gone — defensive fallback so a bug that
+        // strands a worktree (parent closed while child kept) still surfaces
+        // the row in the sidebar instead of vanishing it entirely.
+        let parentIds = Set(store.workspaces.map(\.id))
+        let topLevel = store.workspaces.enumerated().filter { _, ws in
+            guard let parentId = ws.worktreeParentId else { return true }
+            return !parentIds.contains(parentId)
+        }
+        let visible = topLevel.filter { _, workspace in
+            !isNarrowing || SidebarListRules.projectMatches(
+                workspace: workspace,
+                filter: store.sidebarFilter,
+                query: store.sidebarQuery
+            )
+        }
+        // `.group-label` — pinned projects (and their worktrees) in 已置顶,
+        // the rest in 全部项目. Manual order is preserved inside a group;
+        // 创建顺序 / 最近结束 re-sort it.
+        let pinned = sortedProjects(visible.filter { $0.element.isPinned })
+        let others = sortedProjects(visible.filter { !$0.element.isPinned })
+
+        if visible.isEmpty && (isNarrowing || topLevel.isEmpty) {
+            SidebarEmptyLabel(text: "没有匹配的任务")
+        } else {
+            if !pinned.isEmpty {
+                SidebarGroupLabel(title: "已置顶")
+                ForEach(pinned, id: \.workspace.id) { entry in
+                    workspaceTree(parent: entry.workspace, parentIndex: entry.index)
+                }
+            }
+            if !others.isEmpty {
+                SidebarGroupLabel(title: "全部项目")
+                ForEach(others, id: \.workspace.id) { entry in
+                    workspaceTree(parent: entry.workspace, parentIndex: entry.index)
+                }
+            }
+        }
+    }
+
+    /// Sort one group but keep each workspace's index in `store.workspaces`
+    /// so a drag still reorders the real array.
+    private func sortedProjects(
+        _ entries: [(offset: Int, element: Workspace)]
+    ) -> [(index: Int, workspace: Workspace)] {
+        let sorted = SidebarListRules.sortProjects(entries.map(\.element), sort: store.sidebarSort)
+        var indexById: [UUID: Int] = [:]
+        for entry in entries { indexById[entry.element.id] = entry.offset }
+        return sorted.map { (indexById[$0.id] ?? 0, $0) }
+    }
+
+    /// 回到当前任务: expand, scroll to the active task and flash its row.
+    private func performLocate(using proxy: ScrollViewProxy) {
+        guard store.pendingLocateRequest != nil else { return }
+        store.pendingLocateRequest = nil
+        guard let workspace = store.active, let session = workspace.activeSession else { return }
+
+        collapsedParents.remove(workspace.id)
+
+        flashResetTask?.cancel()
+        flashTaskId = session.id
+        flashResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.15))
+            guard !Task.isCancelled else { return }
+            flashTaskId = nil
+        }
+        // One runloop tick so the project (and a just-expanded side task) is
+        // laid out before scrolling to its row — the prototype's 30ms delay.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            proxy.scrollTo(session.id, anchor: .center)
+        }
+    }
+
     @ViewBuilder
     private func workspaceTree(parent: Workspace, parentIndex: Int) -> some View {
         let worktrees = store.workspaces.filter { $0.worktreeParentId == parent.id }
         let hasWorktrees = !worktrees.isEmpty
-        let isCollapsed = collapsedParents.contains(parent.id)
+        // Search / filter force the project open (`openByQuery`), and the
+        // worktree rows step aside: the prototype has no worktree rows, and a
+        // filtered tree must not show nested projects that matched nothing.
+        let isCollapsed = collapsedParents.contains(parent.id) && !isNarrowing
+        // Tasks are the project's primary children now, so the disclosure has
+        // to exist for them too — a project with one task and no worktree used
+        // to show no chevron at all, which made its task row look like part of
+        // the project row.
+        let hasTasks = !parent.taskRows.isEmpty
 
         // canCreateWorktree walks the fs (`findGitDir`) — hoist once so
         // the two callbacks don't each stat the same ancestor chain.
         let canCreate = canCreateWorktree(from: parent)
-        DraggableWorkspaceRow(
-            workspace: parent,
-            store: store,
-            myIndex: parentIndex,
-            isCompact: false,
-            draggingId: $draggingWorkspaceId,
-            disclosure: hasWorktrees
-                ? SidebarWorkspaceRow.WorktreeDisclosure(
-                    isCollapsed: isCollapsed,
-                    toggle: { toggleCollapsed(parent.id) }
-                )
-                : nil,
-            onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil
-        )
 
-        if hasWorktrees && !isCollapsed {
-            ForEach(worktrees) { worktree in
-                SidebarWorkspaceRow(
-                    workspace: worktree,
-                    isActive: worktree.id == store.activeWorkspaceId,
-                    isCompact: false,
-                    canCloseOthers: store.workspaces.count > 1,
-                    onActivate: { store.activateWorkspace(worktree) },
-                    onClose: { store.requestCloseWorkspace(worktree) },
-                    onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },
-                    onDuplicate: { store.duplicateWorkspace(worktree) },
-                    onRename: { store.renameWorkspace(worktree, to: $0) },
-                    onSetTag: { store.setTag($0, for: worktree) },
-                    onGoToSource: { store.activateWorkspace(parent) }
-                )
-                .modifier(TabDropTarget(workspace: worktree, store: store))
-                // Source-list hierarchy should be visible without decoding a
-                // badge: worktree children sit one rhythm step inside their
-                // source workspace while keeping the row itself lightweight.
-                .padding(.leading, Theme.space3)
+        // One container per folder so the unread veil can cover the folder as a
+        // whole — head, tasks, worktrees — instead of only its head. The 3pt
+        // spacing matches the list's own, so wrapping changes no rhythm.
+        VStack(alignment: .leading, spacing: 3) {
+            DraggableWorkspaceRow(
+                workspace: parent,
+                store: store,
+                myIndex: parentIndex,
+                draggingId: $draggingWorkspaceId,
+                disclosure: (hasWorktrees || hasTasks)
+                    ? SidebarWorkspaceRow.WorktreeDisclosure(
+                        isCollapsed: isCollapsed,
+                        toggle: { toggleCollapsed(parent.id) }
+                    )
+                    : nil,
+                onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
+                onTogglePin: { store.setPinned(!parent.isPinned, for: parent) }
+            )
+
+            if !isCollapsed {
+                // 项目 → 任务 → 侧边任务, then the archive fold: the middle area
+                // renders one block per row in this exact order.
+                TaskTreeView(workspace: parent, store: store, flashingId: flashTaskId)
+
+                if hasWorktrees && !isNarrowing {
+                    ForEach(worktrees) { worktree in
+                        SidebarWorkspaceRow(
+                            workspace: worktree,
+                            isActive: worktree.id == store.activeWorkspaceId,
+                            canCloseOthers: store.workspaces.count > 1,
+                            onActivate: { store.activateWorkspace(worktree) },
+                            onClose: { store.requestCloseWorkspace(worktree) },
+                            onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },
+                            onDuplicate: { store.duplicateWorkspace(worktree) },
+                            onRename: { store.renameWorkspace(worktree, to: $0) },
+                            onSetTag: { store.setTag($0, for: worktree) },
+                            onGoToSource: { store.activateWorkspace(parent) },
+                            onAddTask: { store.addMainTask(in: worktree) }
+                        )
+                        .modifier(TabDropTarget(workspace: worktree, store: store))
+                        // Source-list hierarchy should be visible without decoding a
+                        // badge: worktree children sit one rhythm step inside their
+                        // source workspace while keeping the row itself lightweight.
+                        .padding(.leading, Theme.space3)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // `.proj-scan` — the head's sweep carried down the folder at a fifth of
+        // the strength, so the light crosses one folder block instead of a strip
+        // of chrome on its head. Skipped entirely when nothing inside needs the
+        // user; tinted orange when the thing that needs them is a blocked task
+        // rather than an unread result.
+        .overlay {
+            let blocked = parent.attentionTaskCount
+            if parent.unseenResultCount > 0 || blocked > 0 {
+                ProjectUnreadVeil(tint: blocked > 0 ? Theme.activityAttention : Theme.taskUnread)
             }
         }
     }
@@ -628,6 +679,47 @@ struct SidebarView: View {
     }
 }
 
+/// `.group-label` — 已置顶 / 全部项目: a 9.5pt bold caps label with the
+/// prototype's .1em tracking, followed by a hairline that runs to the
+/// content edge. Lives in the list's own 8pt gutter, so the label's left
+/// edge lines up with the rows' fill.
+struct SidebarGroupLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(Theme.display(9.5, weight: .bold))
+                .tracking(0.95)
+                .foregroundStyle(Theme.chromeFaint)
+            Rectangle()
+                .fill(Theme.chromeForeground.opacity(0.07))
+                .frame(height: 1)
+        }
+        .padding(.top, 8)
+        .padding(.bottom, 5)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// `.empty` — one muted line where the tree would be, when search or a chip
+/// leaves nothing to show.
+struct SidebarEmptyLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(Theme.display(11))
+            .foregroundStyle(Theme.chromeFaint)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+            .padding(.horizontal, 10)
+    }
+}
+
 /// Drag source + drop target with a direction-aware edge indicator —
 /// `top` when origin is below (dragging up), `bottom` when origin is above
 /// (dragging down), so the line always shows where the dropped row will land.
@@ -635,7 +727,6 @@ private struct DraggableWorkspaceRow: View {
     @Bindable var workspace: Workspace
     @Bindable var store: WorkspaceStore
     let myIndex: Int
-    let isCompact: Bool
     @Binding var draggingId: UUID?
     /// Non-nil only for source workspaces that own at least one worktree.
     /// Worktree rows themselves render via `SidebarWorkspaceRow` directly,
@@ -643,6 +734,7 @@ private struct DraggableWorkspaceRow: View {
     /// through `TabDropTarget`.
     var disclosure: SidebarWorkspaceRow.WorktreeDisclosure? = nil
     var onCreateWorktree: (() -> Void)? = nil
+    var onTogglePin: (() -> Void)? = nil
     var onGoToSource: (() -> Void)? = nil
 
     @State private var isTargeted = false
@@ -662,7 +754,6 @@ private struct DraggableWorkspaceRow: View {
         SidebarWorkspaceRow(
             workspace: workspace,
             isActive: workspace.id == store.activeWorkspaceId,
-            isCompact: isCompact,
             canCloseOthers: store.workspaces.count > 1,
             onActivate: { store.activateWorkspace(workspace) },
             onClose: { store.requestCloseWorkspace(workspace) },
@@ -672,7 +763,9 @@ private struct DraggableWorkspaceRow: View {
             onSetTag: { store.setTag($0, for: workspace) },
             disclosure: disclosure,
             onCreateWorktree: onCreateWorktree,
-            onGoToSource: onGoToSource
+            onGoToSource: onGoToSource,
+            onTogglePin: onTogglePin,
+            onAddTask: { store.addMainTask(in: workspace) }
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }

@@ -8,6 +8,15 @@ final class Workspace: Identifiable {
     /// reports keep this in sync — `cd` in any visible terminal updates the
     /// workspace, the next new pane / tab inherits the latest path.
     var workingDirectory: URL
+    /// The folder this project was opened at, pinned at creation.
+    ///
+    /// Distinct from `workingDirectory`, which follows the active tab's `cd`:
+    /// after a shell wanders into `src/`, `workingDirectory` no longer answers
+    /// "is this folder already open?" — and that is exactly the question
+    /// `WorkspaceStore.addWorkspace` asks before minting a second row for the
+    /// same directory.
+    var rootDirectory: URL
+
     /// Single split tree per workspace. Always non-nil; a fresh workspace
     /// holds one Pane with one Session.
     var root: PaneNode
@@ -75,6 +84,25 @@ final class Workspace: Identifiable {
     /// rather than failing the restore.
     var tag: WorkspaceTag? = nil
 
+    /// User pinned this project into the sidebar's 已置顶 group. Pinning is
+    /// the only thing that lifts a row across the group boundary; the manual
+    /// order decided in `WorkspaceStore.moveWorkspace` still orders rows
+    /// *inside* each group, so unpinning drops the project back where it was.
+    /// Persisted as an optional flag (absent = not pinned).
+    var isPinned: Bool = false
+
+    /// When the project was opened. Persisted so 创建顺序 is stable; a
+    /// restored project keeps the day it was first opened, not the launch day.
+    var createdAt: Date
+
+    /// Tasks archived out of this project's pages, oldest first (the sidebar
+    /// sorts newest-first for display). A record outlives its session: the
+    /// block is collapsed and its PTY terminated, so this is the only place
+    /// the conversation id can wait for a `--resume`. Persisted on the
+    /// workspace rather than the pane tree because a collapsed pane has no
+    /// tab left to carry it.
+    var archivedTasks: [ArchivedTask] = []
+
     /// Single source of truth for "where the worktree actually lives on
     /// disk." For worktree workspaces `worktreePath` wins (pinned at
     /// create time); upgraded state.json files written before the field
@@ -100,22 +128,32 @@ final class Workspace: Identifiable {
 
     var title: String {
         if let custom = customTitle, !custom.isEmpty { return custom }
-        // Mirror the active tab's OSC title so an `ssh` session shows the
-        // remote host in the sidebar, not the stale local directory.
-        if let reported = activeSession?.terminalTitle, !reported.isEmpty { return reported }
         // SSH workspaces are "about" their remote, not the local cwd the
         // connection happened to spawn from. (`normalizedSSHHost` gates every
-        // write, so non-nil implies non-blank.)
-        if let host = sshRemoteHost { return host }
-        if workingDirectory.path == homeDirectoryPath { return "Home" }
-        let last = workingDirectory.lastPathComponent
-        return last.isEmpty ? workingDirectory.path : last
+        // write, so non-nil implies non-blank.) They mirror the active tab's
+        // OSC title so the row shows the host the remote shell reports.
+        if let host = sshRemoteHost {
+            if let reported = activeSession?.terminalTitle, !reported.isEmpty { return reported }
+            return host
+        }
+        // LOCAL workspaces do NOT mirror the tab title. An agent rewrites the
+        // OSC title to its own conversation name ("模型功能优化建议"), and a
+        // project row that follows it renames the folder out from under the
+        // user — the folder is the folder. The conversation name still reaches
+        // the user on the task row and the block header, which is where it
+        // belongs.
+        // Named after the folder the project was OPENED at, not after wherever
+        // its shell has `cd`-ed to since. The drifting path is still what the
+        // tab and the tooltip report; the project's own label is its root.
+        if rootDirectory.path == homeDirectoryPath { return "Home" }
+        let last = rootDirectory.lastPathComponent
+        return last.isEmpty ? rootDirectory.path : last
     }
 
     /// Sidebar row hover text (issue #43): what this workspace is, who is
-    /// running in it, and where it lives. The compact row is icon-only, so
-    /// without it a hover can name a location but never an identity — the
-    /// whole gap when several workspaces share one agent's icon.
+    /// running in it, and where it lives. The row is a single truncated line,
+    /// so without it a hover can name a project but never the tab inside it —
+    /// the whole gap when several workspaces share one agent's icon.
     ///
     /// Mirrors `SidebarWorkspaceRow.subtitleRow`'s branch → host → cwd
     /// precedence; keep the two in step. The branch and host lines carry a
@@ -127,8 +165,15 @@ final class Workspace: Identifiable {
     /// `agents` is the caller's `sidebarReadout` array — deliberately the same
     /// snapshot that drew the icons and the `+N` badge in this render pass, so
     /// the tooltip always explains the badge actually on screen.
-    func sidebarTooltip(agents: [AgentTemplate]) -> String {
-        var titleLine = singleLine(title)
+    ///
+    /// `unseen` is the caller's already-computed `unseenResultCount`: walking
+    /// the tree again here would be the fourth pass of one render.
+    func sidebarTooltip(agents: [AgentTemplate], unseen: Int = 0) -> String {
+        // The tooltip leads with the tab's reported title, not the project
+        // name: the row's own label is the folder name, so this is the only
+        // text that tells two projects running the same agent apart
+        // (issue #43).
+        var titleLine = singleLine(activeSession?.terminalTitle ?? title)
         var locationLines: [String] = []
         if let branch = worktreeBranch, !branch.isEmpty {
             locationLines = ["branch \(singleLine(branch))", diskPath.path]
@@ -147,7 +192,12 @@ final class Workspace: Identifiable {
             : []
         // The stripe shows a tag's colour but can't show its name.
         let tagLine = tag?.hashLabel.map { [$0] } ?? []
-        return ([titleLine] + tagLine + agentLine + locationLines).joined(separator: "\n")
+        // The badge says how many results are waiting but never which task; on
+        // a folded project no row can answer that, so the tooltip does.
+        let unreadLine = unseen > 0
+            ? [unseen == 1 ? "1 条结果待查看" : "\(unseen) 条结果待查看"]
+            : []
+        return ([titleLine] + tagLine + agentLine + unreadLine + locationLines).joined(separator: "\n")
     }
 
     var activePane: Pane? {
@@ -175,7 +225,9 @@ final class Workspace: Identifiable {
                     agents.append(agent)
                 }
                 if let exit = tab.lastCommandExit, exit != 0 { hasFailure = true }
-                switch tab.activityState {
+                // `displayActivityState`: a shell tab running an unintegrated
+                // CLI (dsh-tui) reports through the process probe, not hooks.
+                switch tab.displayActivityState {
                 case .attention: state = .attention
                 case .running where state != .attention: state = .running
                 default: break
@@ -192,6 +244,46 @@ final class Workspace: Identifiable {
     /// background-pane failure surfaces at the workspace level too.
     var hasCommandFailure: Bool { sidebarReadout.hasCommandFailure }
 
+    /// How many live tasks in this project are executing right now. The project
+    /// head draws it as a small blue live badge so a **collapsed** project still
+    /// tells the user work is happening inside — the rows that would say so are
+    /// folded away. Walks the whole tree, side tasks included.
+    var runningTaskCount: Int {
+        var count = 0
+        walk(root) { pane in
+            for tab in pane.tabs where tab.displayActivityState == .running { count += 1 }
+        } shouldStop: { false }
+        return count
+    }
+
+    /// How many results inside this folder the user has not looked at yet.
+    /// Walks the whole tree — side tasks included, folded or not — because the
+    /// project head is the one surface that survives a folded project: if the
+    /// count only read visible rows, collapsing a folder would hide the very
+    /// thing the badge exists to report.
+    var unseenResultCount: Int {
+        var count = 0
+        walk(root) { pane in
+            for tab in pane.tabs { count += tab.unseenResultCount }
+        } shouldStop: { false }
+        return count
+    }
+
+    /// How many tasks inside this folder are **blocked on the user**: waiting
+    /// for an answer, a choice, or an approval (`SessionActivityState.attention`).
+    ///
+    /// Separate from `unseenResultCount` because the two are different debts —
+    /// "a result is waiting to be read" vs "this task cannot move until you
+    /// answer" — but the folder head has to announce both: a collapsed folder
+    /// whose only signal is a blocked task must not look idle.
+    var attentionTaskCount: Int {
+        var count = 0
+        walk(root) { pane in
+            for tab in pane.tabs where tab.displayActivityState == .attention { count += 1 }
+        } shouldStop: { false }
+        return count
+    }
+
     private func walk(_ node: PaneNode, visit: (Pane) -> Void, shouldStop: () -> Bool) {
         switch node.content {
         case .pane(let p):
@@ -203,10 +295,18 @@ final class Workspace: Identifiable {
         }
     }
 
-    init(id: UUID = UUID(), workingDirectory: URL, root: PaneNode) {
+    init(
+        id: UUID = UUID(),
+        workingDirectory: URL,
+        root: PaneNode,
+        rootDirectory: URL? = nil,
+        createdAt: Date = Date()
+    ) {
         self.id = id
         self.workingDirectory = workingDirectory
+        self.rootDirectory = rootDirectory ?? workingDirectory
         self.root = root
+        self.createdAt = createdAt
         self.activePaneId = root.firstPane?.id
     }
 }

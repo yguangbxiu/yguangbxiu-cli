@@ -13,7 +13,17 @@ struct WorkspaceSplitRoot: View {
     let store: WorkspaceStore
 
     var body: some View {
-        PaneTreeView(node: workspace.root, workspace: workspace, store: store)
+        // One page at a time — the prototype's `.pane-grid` shows the selected
+        // task's page, not every task in the workspace. Pages stay MOUNTED and
+        // are hidden by opacity: ygbx's C2 contract is that surfaces are never
+        // torn down on a switch, and a page switch is a switch.
+        ZStack {
+            ForEach(workspace.pages, id: \.id) { page in
+                PaneTreeView(node: page.root, workspace: workspace, store: store)
+                    .opacity(page.id == workspace.activePageId ? 1 : 0)
+                    .allowsHitTesting(page.id == workspace.activePageId)
+            }
+        }
     }
 }
 
@@ -65,7 +75,11 @@ private struct PaneView: View {
         // Otherwise a tab click briefly focuses the old surface before the
         // selected tab's host update focuses the new one.
         if workspace.activePaneId == pane.id, window.firstResponder === view { return }
-        if window.firstResponder is NSTextView { return }
+        // Text controls deliberately keep the keyboard (the terminal's own
+        // find bar / composer). The SIDEBAR search field is different — a
+        // click on the pane must be able to leave it, or the terminal becomes
+        // unfocusable the moment the user tries the new search box.
+        if window.firstResponder is NSTextView, !store.sidebarSearchFocused { return }
         window.makeFirstResponder(view)
     }
 
@@ -75,7 +89,7 @@ private struct PaneView: View {
     var body: some View {
         let paneOpacity = isFocused ? 1.0 : Self.inactivePaneOpacity
         VStack(spacing: 0) {
-            TabBarView(pane: pane, workspace: workspace, store: store)
+            PaneTaskHeader(pane: pane, workspace: workspace, store: store, isFocused: isFocused)
             Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
             if let active = pane.activeTab {
                 TerminalTabHost(
@@ -333,11 +347,20 @@ func paneStatusBarHasData(session: Session) -> Bool {
 /// `hiddenToolCallAgents`, keyed by base id so a custom follows its base).
 /// `showToolCallActivityPill` is the call-site alias; `paneStatusBarHasData`
 /// calls this directly.
+///
+/// `hiddenAgents` defaults to the live Settings value, so UI call sites stay
+/// one-argument. It is a parameter rather than a read inside the function
+/// because the default would otherwise be the developer's own
+/// `~/.ygbx/settings.json`: anyone who hid the pill for Pi would fail the
+/// visibility unit tests through no fault of the code. Passing the set in
+/// makes the predicate a pure function of (session, hide-list).
 @MainActor
-func sessionWantsToolCallActivity(_ session: Session) -> Bool {
+func sessionWantsToolCallActivity(
+    _ session: Session,
+    hiddenAgents: Set<String> = YgbxSettingsModel.shared.hiddenToolCallAgents
+) -> Bool {
     guard session.agent.reportsToolCalls, session.activityState != .idle else { return false }
-    let agentKey = session.agent.rosterId
-    return !YgbxSettingsModel.shared.hiddenToolCallAgents.contains(agentKey)
+    return !hiddenAgents.contains(session.agent.rosterId)
 }
 
 /// Codex usage-gauge visibility predicate — `true` when the Codex usage

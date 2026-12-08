@@ -27,7 +27,31 @@ final class SessionAlertTests: XCTestCase {
         store.applyHookEvent(agent: .claudeCode, event: .attention, sessionId: session.id)
         XCTAssertEqual(alerts.count, 1)
         XCTAssertEqual(alerts.first?.0, session.id)
-        XCTAssertEqual(alerts.first?.1, .attention)
+        XCTAssertEqual(alerts.first?.1, .attention(detail: nil))
+    }
+
+    func test7501BlockedAttentionCarriesTheProgramMessage() {
+        // OSC 7501 `blocked` is the one attention path with a program-declared
+        // hint. It must ride the alert so the banner/inbox can say *what* the
+        // agent waits for — while every other attention path stays detail-free.
+        var alerts: [SessionAlertKind] = []
+        let store = makeStore { alerts.append($1) }
+        guard let session = store.active?.activeSession,
+              let engine = session.engine as? TestEngine
+        else { return XCTFail("no session/engine") }
+        engine.emitProgramStatus(.blocked(kind: .question), message: "等待回答：选哪种方案？")
+        XCTAssertEqual(alerts.count, 1)
+        XCTAssertEqual(alerts.first, .attention(detail: "等待回答：选哪种方案？"))
+    }
+
+    func testHookAttentionHasNoDetail() {
+        // The ordinary hook path must stay byte-for-byte identical: no hint,
+        // so the banner shows only the tab/workspace location as before.
+        var alerts: [SessionAlertKind] = []
+        let store = makeStore { alerts.append($1) }
+        guard let session = store.active?.activeSession else { return XCTFail("no session") }
+        store.applyHookEvent(agent: .claudeCode, event: .attention, sessionId: session.id)
+        XCTAssertEqual(alerts, [.attention(detail: nil)])
     }
 
     func testRepeatedAttentionDoesNotRefire() {

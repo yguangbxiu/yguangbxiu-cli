@@ -451,10 +451,13 @@ private struct ToolCallHistoryPopover: View {
 /// the user can hide the pill via the `toolCallActivity` kind even on a
 /// Claude tab.
 @MainActor
-func showToolCallActivityPill(for session: Session) -> Bool {
+func showToolCallActivityPill(
+    for session: Session,
+    hiddenAgents: Set<String> = YgbxSettingsModel.shared.hiddenToolCallAgents
+) -> Bool {
     // Visibility is fully governed by `sessionWantsToolCallActivity` now that
     // the pill has a per-agent Settings toggle (`hiddenToolCallAgents`) rather
     // than one master `.toolCallActivity` switch — the per-agent check lives
     // there because it keys off the session's agent.
-    return sessionWantsToolCallActivity(session)
+    sessionWantsToolCallActivity(session, hiddenAgents: hiddenAgents)
 }

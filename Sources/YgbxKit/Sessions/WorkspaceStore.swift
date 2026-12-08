@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 extension Array {
@@ -79,19 +80,27 @@ func singleLine(_ raw: String) -> String {
         .trimmingCharacters(in: .whitespaces)
 }
 
-/// Three-state sidebar visibility. `next` cycles full → compact → hidden →
-/// full so each toggle hides more and eventually wraps around.
+/// Two-state sidebar visibility: open or collapsed. `next` flips between them,
+/// so one click either shows the panel or takes it away — there is no
+/// intermediate width to land on.
+///
+/// An older build had a third `compact` state (a fixed-width, icon-only rail).
+/// It is gone on purpose; `init(from:)` folds that persisted value into
+/// `.full`, because a raw value the enum no longer knows would fail the whole
+/// `state.json` decode and take every workspace in the window with it.
 enum SidebarMode: String, Codable, Equatable, Sendable {
     case full
-    case compact
     case hidden
 
     var next: SidebarMode {
-        switch self {
-        case .full: return .compact
-        case .compact: return .hidden
-        case .hidden: return .full
-        }
+        self == .full ? .hidden : .full
+    }
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        // Unknown / retired values (only ever `compact`) restore as open:
+        // visible is the recoverable outcome, losing state is not.
+        self = SidebarMode(rawValue: raw) ?? .full
     }
 }
 
@@ -103,10 +112,8 @@ enum SidebarContent: String, Codable, Equatable, Sendable {
     case files
 }
 
-/// What the right sidebar shows in full mode — live agents, on-disk history,
-/// or details for the active tab. Mirrors `SidebarContent`'s footer-toggle
-/// model. Compact mode always renders agents: a 44pt icon rail can't express
-/// either of the detail pages usefully.
+/// What the right sidebar shows — live agents, on-disk history, or details
+/// for the active tab. Mirrors `SidebarContent`'s footer-toggle model.
 enum RightSidebarContent: String, Codable, Equatable, Sendable, CaseIterable {
     case agents
     case history
@@ -117,20 +124,59 @@ enum RightSidebarContent: String, Codable, Equatable, Sendable, CaseIterable {
 @Observable
 final class WorkspaceStore {
     private(set) var workspaces: [Workspace] = []
+    /// Archived tasks belonging to folders whose rows are gone. Survives
+    /// close/reopen and app relaunch; the global 已归档 fold lists these too.
+    private(set) var closedWorkspaceArchives: [ClosedWorkspaceArchive] = []
     private(set) var activeWorkspaceId: UUID?
+    /// Whether ygbx is frontmost, for the 待查看 rule "a result landing on the
+    /// row you are looking at has been read". Injectable because the honest
+    /// answer in a test process depends on whether some unrelated test happened
+    /// to launch `NSApplication` — a real app is always frontmost when the user
+    /// is reading it, a test bundle never is.
+    @ObservationIgnored
+    var isAppFrontmost: @MainActor () -> Bool = { NSApp?.isActive ?? true }
     /// Session id currently being dragged in any pane's tab bar. Shared across
     /// all `TabBarView` instances so target panes can show drop indicators
     /// even when the source lives in a different pane.
     private(set) var draggingTabId: UUID?
     var sidebarMode: SidebarMode = .full
     /// Right-side agent-overview sidebar — per-window collapse state, sharing
-    /// the left sidebar's three modes (full / compact / hidden). The content is
+    /// the left sidebar's two modes (full / hidden). The content is
     /// the global `AgentMonitor`; each window toggles its own panel. Defaults
     /// to hidden since it's opt-in.
     var rightSidebarMode: SidebarMode = .hidden
     /// Left sidebar's middle content — workspace list or file tree. Persisted
     /// like `sidebarMode`; the footer toggle in `SidebarView` flips it.
     var sidebarContent: SidebarContent = .workspaces
+    /// Sidebar dimension — the prototype's 项目 / 会话 segmented control.
+    /// Runtime-only like the prototype's own state: a relaunch returns to the
+    /// project tree with manual order.
+    var sidebarViewDimension: SidebarViewDimension = .project
+    /// Active status chip. Runtime-only.
+    var sidebarFilter: SidebarTaskFilter = .all
+    /// Search needle. Runtime-only, but owned by the store so hiding the
+    /// sidebar or switching to the file tree does not wipe what was typed.
+    var sidebarQuery = ""
+    /// True while the sidebar's search field owns the keyboard. `PaneView`
+    /// consults this so a click on the terminal can take focus OUT of the
+    /// sidebar, while the terminal's own find bar / composer keeps its
+    /// existing "don't steal my caret" behaviour.
+    var sidebarSearchFocused = false
+    /// Sort selection for the current dimension, plus one remembered pair per
+    /// dimension — the prototype's `sortMemory`. Both dimensions start on
+    /// 最近结束 ↓: an insertion order carries no meaning, and "which one ended
+    /// last" is exactly what the row tail is being read for. 手动排序 is still
+    /// one menu pick away, and dragging switches back to it automatically.
+    var sidebarSortKey: SidebarSortKey = .updated
+    var sidebarSortAscending = false
+    private var sidebarSortMemory: [SidebarViewDimension: SidebarSort] = [
+        .project: SidebarSort(key: .updated, ascending: false),
+        .conversation: SidebarSort(key: .updated, ascending: false),
+    ]
+
+    var sidebarSort: SidebarSort {
+        SidebarSort(key: sidebarSortKey, ascending: sidebarSortAscending)
+    }
     /// Right sidebar's full-mode content — live agents, history, or active
     /// session information.
     /// Persisted like `sidebarContent`; the panel's own footer toggle flips it.
@@ -220,15 +266,14 @@ final class WorkspaceStore {
 
     /// Full-mode sidebar width, user-draggable from the trailing edge.
     /// `SidebarView.fullWidth` is the floor (the design width — the sidebar
-    /// can only grow); compact stays fixed at `compactWidth` and hidden is
-    /// hidden, so this only applies while expanded. Persisted per window.
-    var sidebarWidth: CGFloat = SidebarView.fullWidth
+    /// can only grow); hidden is hidden, so this only applies while the
+    /// sidebar is open. Persisted per window.
+    var sidebarWidth: CGFloat = SidebarView.defaultWidth
 
     /// Full-mode right panel (Agent Panel) width, user-draggable from its
     /// leading edge. `AgentOverviewSidebar.fullWidth` is the floor (the
-    /// design width — the panel can only grow); compact stays fixed at
-    /// `compactWidth` and hidden is hidden, so this only applies while
-    /// expanded. Persisted per window.
+    /// design width — the panel can only grow); hidden is hidden, so this
+    /// only applies while the panel is open. Persisted per window.
     var rightSidebarWidth: CGFloat = AgentOverviewSidebar.fullWidth
 
     /// True while a sidebar resize drag is in flight (either side). The
@@ -327,6 +372,37 @@ final class WorkspaceStore {
         scheduleSave()
     }
 
+    /// Switch 项目 / 会话, remembering each dimension's sort pair — the
+    /// prototype's `setView` / `sortMemory`.
+    func setSidebarViewDimension(_ view: SidebarViewDimension) {
+        guard sidebarViewDimension != view else { return }
+        sidebarSortMemory[sidebarViewDimension] = sidebarSort
+        sidebarViewDimension = view
+        let remembered = sidebarSortMemory[view]
+            ?? SidebarSort(key: .manual, ascending: true)
+        sidebarSortKey = remembered.key
+        sidebarSortAscending = remembered.ascending
+    }
+
+    /// Pick a chip. `all` restores the full list; the other three filter it.
+    func setSidebarFilter(_ filter: SidebarTaskFilter) {
+        guard sidebarFilter != filter else { return }
+        sidebarFilter = filter
+    }
+
+    /// Sort menu click: clicking the current key again flips its direction;
+    /// clicking another key adopts that key's default direction. 手动排序 has
+    /// no direction to flip.
+    func setSidebarSort(_ key: SidebarSortKey) {
+        if key == sidebarSortKey, key != .manual {
+            sidebarSortAscending.toggle()
+        } else {
+            sidebarSortKey = key
+            sidebarSortAscending = key.defaultAscending
+        }
+        sidebarSortMemory[sidebarViewDimension] = sidebarSort
+    }
+
     /// Open the rename popover on the active tab (⌘R). Sets a runtime flag the
     /// active `TabBarItem` observes; the active tab is always present in its
     /// pane's tab bar, so the popover can anchor.
@@ -350,8 +426,8 @@ final class WorkspaceStore {
     }
 
     /// Diff pill popover's "Show in File Tree": switch the sidebar to files
-    /// mode, first promoting a hidden/compact sidebar to full — the tree
-    /// only mounts in the full sidebar (`SidebarView.fileTreeIsMounted`).
+    /// mode, first revealing a hidden sidebar — the tree only mounts while
+    /// the sidebar is open (`SidebarView.fileTreeIsMounted`).
     func revealFileTree(root: URL? = nil) {
         if let root, let workspace = active, let session = workspace.activeSession {
             fileTreeRootOverride = FileTreeRootOverride(
@@ -517,7 +593,10 @@ final class WorkspaceStore {
         self.moveToNewWindow = moveToNewWindow
         self.onSessionAlert = onSessionAlert
         self.noteRecentFolder = noteRecentFolder
-        if let saved = persistence.load(), !saved.workspaces.isEmpty {
+        // A window whose only content is archived tasks from closed folders
+        // still has state worth restoring — don't seed it with a fresh Home.
+        if let saved = persistence.load(),
+           !saved.workspaces.isEmpty || !(saved.closedArchives ?? []).isEmpty {
             restore(from: saved)
         } else {
             addWorkspace()
@@ -538,7 +617,8 @@ final class WorkspaceStore {
         rawLaunchCommand: String? = nil,
         customTitle: String? = nil,
         activate: Bool = true,
-        spawnInBackground: Bool = false
+        spawnInBackground: Bool = false,
+        reuseExistingDirectory: Bool = true
     ) -> Workspace {
         // NB: the home fallback (fresh window's seed workspace) reaching
         // `noteRecentFolder` below is caught by `RecentFolders.note()`'s own
@@ -550,6 +630,22 @@ final class WorkspaceStore {
         let dir = workingDirectory
             ?? inheritedFrom?.workingDirectory
             ?? URL(fileURLWithPath: NSHomeDirectory())
+
+        // A folder is one project. Reaching an already-open one brings that
+        // project forward instead of minting a twin row whose only difference
+        // is the path in its tooltip.
+        //
+        // Keyed on an EXPLICIT directory: `addWorkspace()` with none is the
+        // programmatic "give me another workspace here" (the store's own seed,
+        // tests, Duplicate), and silently returning an existing row would make
+        // it a no-op. The UI paths that used to do that — ⌘N and the sidebar's
+        // ＋ — now open the folder picker, so they can't duplicate either.
+        if reuseExistingDirectory,
+           let requested = workingDirectory,
+           let existing = workspace(openAt: requested) {
+            if activate { activateWorkspace(existing) }
+            return existing
+        }
         let pane = Pane()
         let root = PaneNode(pane: pane)
         let workspace = Workspace(workingDirectory: dir, root: root)
@@ -580,10 +676,14 @@ final class WorkspaceStore {
         )
         wireSessionCallbacks(engine: session.engine, session: session, workspace: workspace, codexRolloutId: session.resumedConversationId)
         pane.tabs.append(session)
+        session.assignedTitle = TaskTitles.nextTitle(for: session, in: workspace)
         pane.activeTabId = session.id
+        // A folder that was closed with archived tasks gets them back the
+        // moment it reopens — one archive, attached to the live row again.
+        adoptClosedArchives(into: workspace)
         // Worktrees insert right after their source (or after the source's
-        // existing worktrees) — compact-mode sidebar walks `workspaces`
-        // in array order, so this visual grouping is load-bearing there.
+        // existing worktrees) — the sidebar renders a source's worktrees in
+        // array order, so this visual grouping is load-bearing there.
         if let parent = worktreeParent,
            let parentIdx = workspaces.firstIndex(where: { $0 === parent }) {
             var insertAt = parentIdx + 1
@@ -688,6 +788,20 @@ final class WorkspaceStore {
         revealSidebarIfHidden()
     }
 
+    /// 回到当前任务 (⌘L / the sidebar's locate button). Parked for
+    /// `SidebarView`, which owns the scroll view and the row flash: the store
+    /// only says "this happened", the view decides where the row currently is.
+    /// Bumped even when the sidebar is already visible so repeat presses
+    /// re-scroll.
+    var pendingLocateRequest: UUID?
+
+    func requestLocateActiveTask() {
+        guard active?.activeSession != nil else { return }
+        if sidebarContent != .workspaces { setSidebarContent(.workspaces) }
+        revealSidebarIfHidden()
+        pendingLocateRequest = UUID()
+    }
+
     func requestCreateSSHWorkspace() {
         pendingCreateSSHWorkspaceRequest = true
         revealSidebarIfHidden()
@@ -732,6 +846,64 @@ final class WorkspaceStore {
     /// the sidebar should pop the bulk confirm sheet. Plain top-level
     /// workspaces (no worktrees) close inline and never park here.
     var pendingCloseSourceRequest: CloseSourceRequest?
+
+    /// After archiving/deleting the LAST live task of a folder, the folder
+    /// deliberately stays open (with its 已归档 record) and the user gets to
+    /// decide whether to close it. Parking this for `SidebarView` keeps the
+    /// decision in one place whatever the action's entry point was — a
+    /// sidebar row's trash/archive button or a block's × in the main area.
+    struct LastTaskFolderCloseRequest {
+        enum Action {
+            case archived
+            case deleted
+        }
+
+        /// Workspace id, used by the view's `onChange` so two consecutive
+        /// requests with the same payload still re-fire the sheet.
+        let id: UUID
+        let workspace: Workspace
+        let action: Action
+        let taskTitle: String
+        let folderTitle: String
+    }
+
+    var pendingLastTaskFolderClose: LastTaskFolderCloseRequest?
+
+    /// Only set for the duration of the archive/delete cascade. It stops
+    /// `closePane`/`closeTab` from tearing down the now-empty workspace
+    /// before the user has answered; clearing it right after means the
+    /// normal close rules apply again the moment the sheet goes up.
+    private var retainingEmptyWorkspaceId: UUID?
+
+    /// Keep the folder (now empty, possibly with a fresh archive record)
+    /// open. Called when the user dismisses the post-action sheet.
+    func keepFolderAfterLastTask() {
+        pendingLastTaskFolderClose = nil
+    }
+
+    /// Close the folder from the post-action sheet. Still routed through
+    /// `requestCloseWorkspace` so a worktree gets its own removal sheet and
+    /// a source with worktrees gets the bulk close sheet.
+    func confirmCloseAfterLastTask() {
+        guard let request = pendingLastTaskFolderClose else { return }
+        pendingLastTaskFolderClose = nil
+        requestCloseWorkspace(request.workspace)
+    }
+
+    private func parkFolderCloseAfterLastTask(
+        _ workspace: Workspace,
+        action: LastTaskFolderCloseRequest.Action,
+        taskTitle: String
+    ) {
+        pendingLastTaskFolderClose = LastTaskFolderCloseRequest(
+            id: workspace.id,
+            workspace: workspace,
+            action: action,
+            taskTitle: taskTitle,
+            folderTitle: workspace.title
+        )
+        revealSidebarIfHidden()
+    }
 
     /// UI-level close request. Callers from the sidebar (× button, right-
     /// click menu) and the ⌘⇧W menu item both funnel here so the
@@ -938,12 +1110,17 @@ final class WorkspaceStore {
     }
 
     func closeWorkspace(_ workspace: Workspace) {
+        guard let idx = workspaces.firstIndex(where: { $0.id == workspace.id }) else { return }
+        if pendingLastTaskFolderClose?.id == workspace.id { pendingLastTaskFolderClose = nil }
+        // 已归档 records outlive the folder row: move them to the window-level
+        // list before the workspace disappears, so closing a folder does not
+        // silently throw its archive away.
+        stashClosedArchives(for: workspace)
         for pane in workspace.root.allPanes {
             for tab in pane.tabs {
                 teardownSessionMonitors(tab)
             }
         }
-        guard let idx = workspaces.firstIndex(where: { $0.id == workspace.id }) else { return }
         workspaces.remove(at: idx)
         if workspaces.isEmpty {
             activeWorkspaceId = nil
@@ -956,15 +1133,126 @@ final class WorkspaceStore {
     }
 
     func activateWorkspace(_ workspace: Workspace) {
+        activate(workspace, markingActiveSeen: true)
+    }
+
+    /// The folder switch itself.
+    ///
+    /// `markingActiveSeen` is the one part a *task* gesture has to switch off.
+    /// `focusTask` activates the folder and then redirects the pane to the row
+    /// that was clicked, so the row the folder happened to leave active never
+    /// reaches the screen — it is replaced before the next render commit. Read
+    /// is "on screen", so marking that row here would settle a debt nobody
+    /// looked at: its badge, wash, chip and sweep all go out at once, and the
+    /// user sees the row they did *not* click stop flowing.
+    private func activate(_ workspace: Workspace, markingActiveSeen: Bool) {
         guard activeWorkspaceId != workspace.id else { return }
         fileTreeRootOverride = nil
         activeWorkspaceId = workspace.id
+        // A plain folder switch does put that folder's active task on screen,
+        // so whatever result was waiting on it has now been seen.
+        if markingActiveSeen, let session = workspace.activeSession {
+            markUnreadSeen(for: session)
+        }
         scheduleSave()
+    }
+
+    private func restoreClosedArchives(_ persisted: [ClosedWorkspaceArchive]?) {
+        guard let persisted, !persisted.isEmpty else { return }
+        var merged: [ClosedWorkspaceArchive] = []
+        for raw in persisted {
+            var archive = raw
+            archive.workingDirectoryPath = canonicalDiskPath(
+                URL(fileURLWithPath: archive.workingDirectoryPath)
+            ).path
+            archive.tasks = archive.tasks.filter {
+                $0.hasMeaningfulActivity != nil || $0.conversationId != nil
+            }
+            guard !archive.tasks.isEmpty else { continue }
+            if let index = merged.firstIndex(where: {
+                $0.workingDirectoryPath == archive.workingDirectoryPath
+                    && $0.sshRemoteHost == archive.sshRemoteHost
+            }) {
+                var existing = merged[index]
+                var ids = Set(existing.tasks.map(\.id))
+                existing.tasks.append(contentsOf: archive.tasks.filter { ids.insert($0.id).inserted })
+                existing.customTitle = existing.customTitle ?? archive.customTitle
+                existing.isPinned = existing.isPinned ?? archive.isPinned
+                merged[index] = existing
+            } else {
+                merged.append(archive)
+            }
+        }
+        closedWorkspaceArchives = merged
+    }
+
+    /// Move a closing folder's archive into the window-level list, merging
+    /// with an existing record for the same folder (close → reopen → close).
+    private func stashClosedArchives(for workspace: Workspace) {
+        guard !workspace.archivedTasks.isEmpty else { return }
+        let path = canonicalDiskPath(workspace.rootDirectory).path
+        let incoming = ClosedWorkspaceArchive(
+            id: workspace.id,
+            workingDirectoryPath: path,
+            rootPath: canonicalDiskPath(workspace.rootDirectory).path,
+            customTitle: workspace.customTitle,
+            sshRemoteHost: workspace.sshRemoteHost,
+            isPinned: workspace.isPinned ? true : nil,
+            tasks: workspace.archivedTasks
+        )
+        if let index = closedWorkspaceArchives.firstIndex(where: {
+            $0.workingDirectoryPath == path && $0.sshRemoteHost == incoming.sshRemoteHost
+        }) {
+            var existing = closedWorkspaceArchives[index]
+            var ids = Set(existing.tasks.map(\.id))
+            existing.tasks.append(contentsOf: incoming.tasks.filter { ids.insert($0.id).inserted })
+            existing.customTitle = existing.customTitle ?? incoming.customTitle
+            existing.isPinned = existing.isPinned ?? incoming.isPinned
+            closedWorkspaceArchives[index] = existing
+        } else {
+            closedWorkspaceArchives.append(incoming)
+        }
+    }
+
+    /// Pull a folder's stashed archive back into a live workspace — called
+    /// when the folder is reopened, so there is exactly one source for the
+    /// lists and no duplicate rows.
+    func adoptClosedArchives(into workspace: Workspace) {
+        let path = canonicalDiskPath(workspace.rootDirectory).path
+        guard let index = closedWorkspaceArchives.firstIndex(where: {
+            $0.workingDirectoryPath == path && $0.sshRemoteHost == workspace.sshRemoteHost
+        }) else { return }
+        let closed = closedWorkspaceArchives.remove(at: index)
+        var ids = Set(workspace.archivedTasks.map(\.id))
+        workspace.archivedTasks.append(contentsOf: closed.tasks.filter { ids.insert($0.id).inserted })
+        if workspace.customTitle == nil { workspace.customTitle = closed.customTitle }
+        if closed.isPinned == true { workspace.isPinned = true }
     }
 
     @discardableResult
     func duplicateWorkspace(_ workspace: Workspace) -> Workspace {
-        addWorkspace(workingDirectory: workspace.workingDirectory)
+        // A deliberate second row on the same folder: the dedupe that fronts
+        // "open folder" must not swallow it.
+        addWorkspace(workingDirectory: workspace.workingDirectory, reuseExistingDirectory: false)
+    }
+
+    /// The project already sitting on `url`, if any.
+    ///
+    /// Matched on `rootDirectory` — the folder the project was OPENED at — not
+    /// on `workingDirectory`, which follows the active tab's `cd`: a project
+    /// whose shell wandered into `src/` would otherwise stop matching its own
+    /// folder and a re-open would create the duplicate this exists to prevent.
+    ///
+    /// Canonical paths on both sides, so `/tmp/x`, `/private/tmp/x` and a
+    /// symlink to the same folder are one project. SSH workspaces are skipped:
+    /// their local spawn directory says nothing about where the project lives,
+    /// so a local folder of the same name is genuinely a different project.
+    func workspace(openAt url: URL) -> Workspace? {
+        let target = canonicalDiskPath(url).path
+        return workspaces.first { workspace in
+            guard workspace.sshRemoteHost == nil else { return false }
+            return canonicalDiskPath(workspace.rootDirectory).path == target
+        }
     }
 
     /// Set or clear a user-provided workspace title. Empty / whitespace input
@@ -983,6 +1271,87 @@ final class WorkspaceStore {
         guard workspace.tag != tag else { return }
         workspace.tag = tag
         scheduleSave()
+    }
+
+    /// Pin / unpin a project. A pinned project moves into the sidebar's
+    /// 已置顶 group; `moveWorkspace` still orders rows inside each group, so
+    /// unpinning returns the project to the position it had.
+    func setPinned(_ pinned: Bool, for workspace: Workspace) {
+        guard workspace.isPinned != pinned else { return }
+        workspace.isPinned = pinned
+        scheduleSave()
+    }
+
+    /// Pin / unpin a task. A pinned task sorts above its siblings (see
+    /// `Workspace.taskRows`); the order inside each bucket is unchanged.
+    func setPinned(_ pinned: Bool, for session: Session) {
+        guard session.isPinned != pinned else { return }
+        session.isPinned = pinned
+        session.lastActivityAt = Date()
+        scheduleSave()
+    }
+
+    /// A task has earned an 已归档 record only when it produced content:
+    /// an agent turn, a non-navigation command, a rename, or resuming a
+    /// conversation. Merely focusing a tab or typing `cd` does not. One-shot
+    /// so the save only runs the first time.
+    private func markMeaningfulActivity(_ session: Session) {
+        guard !session.hasMeaningfulActivity else { return }
+        session.hasMeaningfulActivity = true
+        scheduleSave()
+    }
+
+    // MARK: - 待查看 (unread results)
+
+    /// The one place a finished turn is booked as "unread". Every result path
+    /// funnels through here — the hook socket, the `ygbx-agent:*` title marker
+    /// and OSC 7501 — so the accounting can't drift between transports, and a
+    /// future agent needs only its event wired, not a fourth copy of these
+    /// rules.
+    ///
+    /// No-op while the user is actually looking at the task: a result landing
+    /// on the row you are staring at is read, and counting it would leave a
+    /// badge on a task nobody needs to be told about. Staying focused is
+    /// deliberately not re-evaluated later — the read is the bookkeeping, and
+    /// re-running it on every render would fight the increment.
+    func noteTurnResultReady(for session: Session) {
+        if isWatching(session) { return }
+        session.unseenResultCount += 1
+        scheduleSave()
+    }
+
+    /// "I have seen this task's results." Called from the two gestures that mean
+    /// it — focusing a task, and switching to its folder while it is the active
+    /// one — plus when the app comes back to the foreground on a task the user
+    /// left open. Cleared, not decremented: the badge counts *what is waiting*,
+    /// and reading the task answers all of it.
+    func markUnreadSeen(for session: Session) {
+        guard session.unseenResultCount > 0 else { return }
+        session.unseenResultCount = 0
+        scheduleSave()
+    }
+
+    /// Foreground return: if the window already had a task on screen when the
+    /// user stepped away, the results that piled up behind that task are now
+    /// read by definition. Called from `didBecomeActive`.
+    func markActiveTaskSeen() {
+        guard let active, let session = active.activeSession else { return }
+        markUnreadSeen(for: session)
+    }
+
+    /// True while this session's output is on screen: its folder is active, it
+    /// is that folder's active task, and the app is frontmost. All three are
+    /// required — a key-window check alone would call an off-screen tab "read"
+    /// in a second window, and dropping the folder check would do the same for
+    /// a task hidden behind another project.
+    private func isWatching(_ session: Session) -> Bool {
+        guard let workspace = workspaces.first(where: { ws in
+            ws.activeSession?.id == session.id || ws.taskRows.contains { $0.id == session.id }
+        }) else { return false }
+        guard activeWorkspaceId == workspace.id,
+              workspace.activeSession?.id == session.id
+        else { return false }
+        return isAppFrontmost()
     }
 
     /// Reorder workspaces in the sidebar — dragged workspace takes the
@@ -1115,6 +1484,9 @@ final class WorkspaceStore {
         let session = spawnSession(template: template, initialCwd: cwd, conversationId: conversationId, forceResume: forceResume, initialPrompt: initialPrompt, sshRemoteHost: workspace.sshRemoteHost, rawLaunchCommand: rawLaunchCommand, customTitle: customTitle, spawnInBackground: spawnInBackground)
         wireSessionCallbacks(engine: session.engine, session: session, workspace: workspace, codexRolloutId: session.resumedConversationId)
         target.tabs.append(session)
+        // Stable birth name, computed against the tasks already alive — the
+        // ordinal is max+1, so deleting Terminal 1 never renames Terminal 2.
+        session.assignedTitle = TaskTitles.nextTitle(for: session, in: workspace)
         // `activate: false` (CLI --no-focus) appends WITHOUT touching the
         // active-tab/pane identity — the browser's background-tab shape. The
         // file-tree override invalidation is identity-coupled, so it stays
@@ -1349,7 +1721,216 @@ final class WorkspaceStore {
         let next = normalizedTitle(newTitle)
         guard session.customTitle != next else { return }
         session.customTitle = next
+        session.lastActivityAt = Date()
+        session.hasMeaningfulActivity = true
         scheduleSave()
+    }
+
+    // MARK: - Tasks (项目 → 任务 → 侧边任务)
+
+    /// Focus a task from the sidebar: bring its project forward, place the
+    /// keyboard in the block that owns it, and make it that block's visible
+    /// tab. The sidebar's "当前" marker reads back off `activePaneId` +
+    /// `pane.activeTabId`, which is exactly what clicking the block itself
+    /// writes (through `activateTab`), so both directions agree by
+    /// construction.
+    func focusTask(_ session: Session, in workspace: Workspace) {
+        // The clicked row is the one going on screen, not the row this folder
+        // left active — see `activate(_:markingActiveSeen:)`.
+        activate(workspace, markingActiveSeen: false)
+        session.lastActivityAt = Date()
+        // Opening the task is the read: the row's 待查看 badge and the folder's
+        // guide go out together, whether the task was already visible or not.
+        markUnreadSeen(for: session)
+        guard let pane = pane(containing: session, in: workspace) else { return }
+        if pane.tabs.count > 1, pane.activeTabId != session.id {
+            activateTab(session, in: workspace)
+        }
+        focusPane(pane, in: workspace)
+        scheduleSave()
+    }
+
+    /// Row ＋ / ⌘D: split the block that owns `session` and land the new side
+    /// task there. Orientation matches the keyboard split (side by side), so
+    /// the button and the shortcut produce the same layout.
+    @discardableResult
+    func addSideTask(to session: Session, in workspace: Workspace) -> Pane? {
+        guard let pane = pane(containing: session, in: workspace) else { return nil }
+        activate(workspace, markingActiveSeen: false)
+        // Splitting a block whose tab isn't the visible one would carve up the
+        // wrong content: bring the row's task on screen first, through the
+        // normal activation path so notification state stays in step.
+        if pane.activeTabId != session.id {
+            activateTab(session, in: workspace)
+        }
+        return splitPane(pane, orientation: .horizontal, in: workspace)
+    }
+
+    /// ⌘T: a new MAIN task — one more block in this page that nobody owns, so
+    /// the sidebar draws it as a peer of the existing rows rather than
+    /// indented under one. The block stacks under the current one (⌘D's
+    /// horizontal split stays the "work side by side" gesture).
+    @discardableResult
+    func addMainTask(in workspace: Workspace, template: AgentTemplate = .terminal) -> Pane? {
+        guard let pane = workspace.activePane ?? workspace.root.firstPane else { return nil }
+        activateWorkspace(workspace)
+        return splitPane(
+            pane,
+            orientation: .vertical,
+            in: workspace,
+            template: template,
+            asSideTask: false
+        )
+    }
+
+    /// Whether a block can be put away. Every live task can be archived now,
+    /// including a folder's LAST one: the folder stays open (empty) and the
+    /// caller parks a "close this folder?" question once the archive is
+    /// done. Only a session that is no longer in this workspace's tree is
+    /// ineligible — there is nothing here to archive.
+    func canArchiveTask(_ session: Session, in workspace: Workspace) -> Bool {
+        pane(containing: session, in: workspace) != nil
+    }
+
+    /// Archive a task: keep the record (so `--resume` can bring the
+    /// conversation back) and close the block, which collapses the split and
+    /// lets the remaining blocks fill the page. A task with no real content
+    /// (nothing beyond keystrokes, `cd`/`ls`-style commands, or pinning) is
+    /// closed WITHOUT a record — the archive is for work worth resuming. The
+    /// reopen stack is skipped on purpose — an archived task has its own
+    /// 已归档 section, and a ⌘⇧T entry pointing at the same conversation would
+    /// restore it twice.
+    @discardableResult
+    func archiveTask(_ session: Session, in workspace: Workspace, now: Date = Date()) -> Bool {
+        guard canArchiveTask(session, in: workspace) else { return false }
+        let displayTitle = workspace.taskTitles[session.id] ?? session.customTitle ?? session.title
+        let lastTask = isLastLiveTask(session, in: workspace)
+        // Only tasks with real content get a record. A fresh shell, a few
+        // keystrokes, or `cd ~/code` is closed without minting one.
+        if session.hasMeaningfulActivity {
+            workspace.archivedTasks.append(
+                ArchivedTask(session, title: displayTitle, now: now)
+            )
+        }
+        session.archivedAt = now
+        // The prototype clears the pin on archive: a row that left the list
+        // must not come back pinned when the user restores it.
+        session.isPinned = false
+        if lastTask { retainingEmptyWorkspaceId = workspace.id }
+        discardTab(session, in: workspace)
+        retainingEmptyWorkspaceId = nil
+        if lastTask {
+            parkFolderCloseAfterLastTask(workspace, action: .archived, taskTitle: displayTitle)
+        }
+        scheduleSave()
+        return true
+    }
+
+    /// Bring an archived task back as a live block: same agent, same
+    /// conversation (`forceResume` — the user asked for it explicitly), same
+    /// cwd, and back under its original main task when that still exists.
+    @discardableResult
+    func restoreArchivedTask(_ task: ArchivedTask, in workspace: Workspace) -> Session? {
+        guard let index = workspace.archivedTasks.firstIndex(where: { $0.id == task.id }) else { return nil }
+        let template = AgentTemplate.all.first { $0.id == task.agentId } ?? .terminal
+        // Land in the parent's page when the parent survived, else wherever
+        // the project is pointed now.
+        let pane = task.parentId
+            .flatMap { workspace.root.pane(containingSessionId: $0) }
+            ?? workspace.activePane
+            ?? workspace.root.firstPane
+        let session = addTab(
+            in: workspace,
+            pane: pane,
+            template: template,
+            initialCwd: resolvedSpawnCwd(task.currentDirectoryPath),
+            conversationId: task.conversationId,
+            forceResume: true
+        )
+        session.customTitle = task.title
+        session.parentId = task.parentId
+        session.kind = task.kind
+        // Restored from a kept conversation: definitely a used task.
+        session.hasMeaningfulActivity = true
+        workspace.archivedTasks.remove(at: index)
+        // The restored task is the one going on screen, not the row this folder
+        // left active.
+        activate(workspace, markingActiveSeen: false)
+        scheduleSave()
+        return session
+    }
+
+    // MARK: - Deleting records
+
+    /// Delete a live task AND its record. Unlike `archiveTask` nothing is kept
+    /// for a later restore: the block closes without minting an 已归档 entry,
+    /// and `discardTab` (rather than `closeTab`) keeps it out of the ⌘⇧T
+    /// reopen stack, so nothing inside the app can bring the task back. Any
+    /// archive record sharing the id — a task restored and then deleted again
+    /// — is dropped too. The agent's own conversation file is deliberately
+    /// left alone; the History pane can still find and resume it.
+    ///
+    /// Callers are expected to confirm first: deleting is irreversible here.
+    /// On the last live task the folder is NOT closed immediately — it stays
+    /// open (empty) while the caller asks whether to close it; only a yes
+    /// routes through `requestCloseWorkspace` (worktrees keep their own
+    /// removal sheet).
+    @discardableResult
+    func deleteTaskRecord(_ session: Session, in workspace: Workspace) -> Bool {
+        guard pane(containing: session, in: workspace) != nil else { return false }
+        let displayTitle = workspace.taskTitles[session.id] ?? session.customTitle ?? session.title
+        let lastTask = isLastLiveTask(session, in: workspace)
+        purgeArchivedRecords(id: session.id, from: workspace)
+        if lastTask { retainingEmptyWorkspaceId = workspace.id }
+        discardTab(session, in: workspace)
+        retainingEmptyWorkspaceId = nil
+        if lastTask {
+            parkFolderCloseAfterLastTask(workspace, action: .deleted, taskTitle: displayTitle)
+        }
+        scheduleSave()
+        return true
+    }
+
+    /// Permanently drop one 已归档 record. Live folders lose the row from
+    /// their own archive list; a closed folder loses it from the stash, and
+    /// an emptied stash goes away — which is what lets a window whose only
+    /// content was archives close. The underlying agent conversation file is
+    /// untouched, exactly like `deleteTaskRecord`.
+    func deleteArchivedEntry(_ entry: ArchivedTaskEntry) {
+        switch entry.source {
+        case .live(let workspace):
+            purgeArchivedRecords(id: entry.task.id, from: workspace)
+        case .closed:
+            // Symmetric cleanup: an id can exist in both stores while a
+            // restore/merge is settling, and the row the user deleted must
+            // not survive through the other list.
+            for workspace in workspaces {
+                workspace.archivedTasks.removeAll { $0.id == entry.task.id }
+            }
+            purgeClosedArchivedRecords(id: entry.task.id)
+            // A window can outlive its workspaces solely to host the global
+            // 已归档 fold. Once the last stashed record is gone there is
+            // nothing left to show, so let the window retire.
+            if workspaces.isEmpty, closedWorkspaceArchives.isEmpty {
+                onBecameEmpty?()
+            }
+        }
+        scheduleSave()
+    }
+
+    /// Remove every archived record with `id` from this window: the live
+    /// workspace list plus any closed-folder stash (ids are unique, but a
+    /// stale stash could still hold a duplicate).
+    private func purgeArchivedRecords(id: UUID, from workspace: Workspace) {
+        workspace.archivedTasks.removeAll { $0.id == id }
+        purgeClosedArchivedRecords(id: id)
+    }
+
+    private func purgeClosedArchivedRecords(id: UUID) {
+        for index in closedWorkspaceArchives.indices {
+            closedWorkspaceArchives[index].tasks.removeAll { $0.id == id }
+        }
+        closedWorkspaceArchives.removeAll { $0.tasks.isEmpty }
     }
 
     func moveTab(from sourceIndex: Int, to destIndex: Int, in pane: Pane) {
@@ -1530,7 +2111,8 @@ final class WorkspaceStore {
     /// The window goes to a tab that just landed in `workspace`. On screen
     /// means seen, so whatever the inbox held for it counts as read.
     private func showDroppedTab(_ session: Session, in workspace: Workspace) {
-        activateWorkspace(workspace)
+        // The landed tab is the destination; the folder's previous row is not.
+        activate(workspace, markingActiveSeen: false)
         activateTab(session, in: workspace)
     }
 
@@ -1601,6 +2183,16 @@ final class WorkspaceStore {
         for tab in toClose { closeTab(tab, in: workspace) }
     }
 
+    /// True when `session` is the only live task left in `workspace` — closing
+    /// it would take the whole folder with it, which is what the close sheet
+    /// warns about before anything is torn down.
+    func isLastLiveTask(_ session: Session, in workspace: Workspace) -> Bool {
+        let live = workspace.root.allPanes
+            .flatMap(\.tabs)
+            .filter { $0.archivedAt == nil }
+        return live.count == 1 && live.first?.id == session.id
+    }
+
     func closeTab(_ session: Session, in workspace: Workspace) {
         closeTab(session, in: workspace, recordHistory: true)
     }
@@ -1643,7 +2235,11 @@ final class WorkspaceStore {
         // detachSession → closePane → closeWorkspace, which would bypass
         // the confirm sheet. Reroute here before any state mutates so
         // the sheet's cancel path can keep the tab open.
-        if workspace.closingLastTabCascadesIntoWorktreeRemoval {
+        if workspace.closingLastTabCascadesIntoWorktreeRemoval,
+           workspace.id != retainingEmptyWorkspaceId {
+            // The archive/delete of that last task is already asking the user
+            // whether to close the folder; don't stack a second sheet before
+            // the action has even finished.
             requestCloseWorkspace(workspace)
             return
         }
@@ -1696,7 +2292,7 @@ final class WorkspaceStore {
         if let custom = state.customTitle, !custom.isEmpty {
             session.customTitle = custom
         }
-        activateWorkspace(workspace)
+        activate(workspace, markingActiveSeen: false)
         activateTab(session, in: workspace)
         return session
     }
@@ -1725,6 +2321,13 @@ final class WorkspaceStore {
         // Switching to a tab counts as reading any notification that pointed at
         // it — clears the inbox entry + the bell dot without an explicit click.
         NotificationInbox.shared.markRead(forSession: session.id)
+        // The same gesture is what "I have seen this task's results" means, so
+        // it also retires the unread guide.
+        markUnreadSeen(for: session)
+        // 上次活动 follows the user's attention, so selecting a tab is one of
+        // the moments that counts. It is the row's fallback time for a task
+        // that never ended a turn — the sort itself reads the end stamp.
+        session.lastActivityAt = Date()
         // `spawnsInBackground` is deliberately NOT cleared here (or anywhere):
         // activation is a model write, the offscreen mount is a NEXT-FRAME
         // view effect — an activate-then-switch-away landing inside one
@@ -1807,13 +2410,32 @@ final class WorkspaceStore {
     /// new split; the second child is a fresh `Pane` with a single new tab
     /// inheriting the source pane's active-tab agent + cwd. Returns the new
     /// pane (now focused) or nil if `pane` isn't found.
+    ///
+    /// The new tab is a SIDE TASK: it points at the source block's main task
+    /// (or at the source block itself when that block is already a main task),
+    /// which is what makes the sidebar draw it indented under that row. One
+    /// level only — splitting a side task re-parents to that side task's own
+    /// main task instead of nesting deeper. `asSideTask: false` is ⌘T's shape:
+    /// the same extra block, but a peer row instead of a child.
     @discardableResult
-    func splitPane(_ pane: Pane, orientation: SplitOrientation, in workspace: Workspace) -> Pane? {
+    func splitPane(
+        _ pane: Pane,
+        orientation: SplitOrientation,
+        in workspace: Workspace,
+        template: AgentTemplate? = nil,
+        asSideTask: Bool = true
+    ) -> Pane? {
         guard let leafNode = workspace.root.paneNode(paneId: pane.id) else { return nil }
         guard case .pane(let existing) = leafNode.content else { return nil }
-        let template = existing.activeTab?.agent ?? .terminal
+        let template = template ?? existing.activeTab?.agent ?? .terminal
         let cwd = existing.activeTab?.currentDirectory ?? workspace.workingDirectory
         let newSession = spawnSession(template: template, initialCwd: cwd, sshRemoteHost: workspace.sshRemoteHost)
+        newSession.assignedTitle = TaskTitles.nextTitle(for: newSession, in: workspace)
+        let source = existing.activeTab
+        if asSideTask {
+            newSession.parentId = source.map { $0.parentId ?? $0.id }
+            newSession.kind = .side
+        }
         wireSessionCallbacks(engine: newSession.engine, session: newSession, workspace: workspace, codexRolloutId: newSession.resumedConversationId)
         let newPane = Pane(tabs: [newSession], activeTabId: newSession.id)
         let firstChild = PaneNode(pane: existing)
@@ -1840,6 +2462,10 @@ final class WorkspaceStore {
     /// take the parent split's place.
     func closePane(_ pane: Pane, in workspace: Workspace) {
         guard let leafNode = workspace.root.paneNode(paneId: pane.id) else { return }
+        // An archive/delete of the folder's last task deliberately leaves an
+        // empty root pane behind until the user answers the "close folder?"
+        // question. The flag is only set for that one synchronous cascade.
+        if leafNode === workspace.root, workspace.id == retainingEmptyWorkspaceId { return }
         // Worktree last-pane cascade — route through the confirm sheet
         // before any engines get terminated, so a sheet cancel leaves
         // the user's work intact.
@@ -1975,9 +2601,31 @@ final class WorkspaceStore {
         // SessionStart → UserPromptSubmit on Claude (and BeforeAgent on Gemini)
         // re-fires `.running` per turn; the @Observable setter notifies every
         // sidebar/tab observer even on same-value assignment, so guard.
+        // `done` is a report about the turn, not a liveness change: stamp it
+        // so the row can show 已完成, and clear it the moment a new turn runs.
+        if event == .done {
+            let ended = Date()
+            session.lastTurnCompletedAt = ended
+            // The same instant is the row's 结束时间. Stamped here as well as
+            // in `syncRunningStamp` because a `.done` can land on a tab that
+            // was already idle — that path never crosses the transition.
+            session.lastTurnEndedAt = ended
+            noteTurnResultReady(for: session)
+        } else if event.activityState == .running {
+            session.lastTurnCompletedAt = nil
+        }
         if session.activityState != event.activityState {
             session.activityState = event.activityState
-            if event.activityState == .attention { onSessionAlert(session.id, .attention) }
+            session.syncRunningStamp()
+            if event.activityState == .attention { onSessionAlert(session.id, .attention(detail: nil)) }
+        }
+        // 上次活动: an agent event is the task doing work, so it counts even
+        // when the state value itself did not change (a new turn re-fires
+        // `.running`). `.ended` is the agent leaving, not activity.
+        if event != .ended {
+            session.lastActivityAt = Date()
+            markMeaningfulActivity(session)
+            scheduleSave()
         }
         if session.agent.id != agentBefore { scheduleSave() }
         // A non-`ended` event means the agent just (re)started — for Codex,
@@ -2005,6 +2653,20 @@ final class WorkspaceStore {
         guard let session = hookSession(id: sessionId) else { return }
         guard session.conversationId != conversationId else { return }
         session.conversationId = conversationId
+        scheduleSave()
+    }
+
+    /// The first user prompt names the task. `customTitle` is deliberately
+    /// untouched: a user rename outranks this, and clearing the rename falls
+    /// back to the first line. Later prompts never overwrite it.
+    func applyUserPrompt(_ prompt: String, sessionId: UUID) {
+        guard let session = hookSession(id: sessionId) else { return }
+        session.hasMeaningfulActivity = true
+        session.lastActivityAt = Date()
+        if session.autoTitle == nil,
+           let title = TaskTitles.conversationTitle(from: prompt) {
+            session.autoTitle = title
+        }
         scheduleSave()
     }
 
@@ -2133,6 +2795,57 @@ final class WorkspaceStore {
         fileTree.cancel()
     }
 
+    // MARK: - Duplicate merge
+
+    /// Collapses workspaces that sit on the SAME folder into the first one,
+    /// returning a map from every dropped id to its surviving workspace.
+    ///
+    /// Only reachable for state written before `addWorkspace` learned to focus
+    /// an already-open folder; new duplicates can't be created. Sessions are
+    /// moved, not deleted: each one becomes a tab of the survivor's first pane,
+    /// so no terminal — and no task row — is lost in the cleanup.
+    @discardableResult
+    private func mergeDuplicateWorkspaces() -> [UUID: UUID] {
+        var kept: [Workspace] = []
+        var remap: [UUID: UUID] = [:]
+        for workspace in workspaces {
+            // SSH projects live on the remote: two of them sharing a local
+            // spawn directory are still two different projects.
+            guard workspace.sshRemoteHost == nil,
+                  let host = kept.first(where: {
+                      canonicalDiskPath($0.rootDirectory).path == canonicalDiskPath(workspace.rootDirectory).path
+                  })
+            else {
+                kept.append(workspace)
+                continue
+            }
+            merge(workspace, into: host)
+            remap[workspace.id] = host.id
+        }
+        workspaces = kept
+        // Rewrite state.json so the next launch doesn't have to merge again.
+        if !remap.isEmpty { scheduleSave() }
+        return remap
+    }
+
+    private func merge(_ duplicate: Workspace, into host: Workspace) {
+        guard let target = host.root.firstPane else { return }
+        for pane in duplicate.root.allPanes {
+            for session in pane.tabs {
+                target.tabs.append(session)
+                // The callbacks were wired against `duplicate`; they drive cwd
+                // sync and focus, so they have to follow the session.
+                wireSessionCallbacks(engine: session.engine, session: session, workspace: host, codexRolloutId: session.resumedConversationId)
+            }
+        }
+        host.archivedTasks.append(contentsOf: duplicate.archivedTasks)
+        // A pinned duplicate still means "the user pinned this folder", so the
+        // survivor keeps the pin even if it was the copy that carried it.
+        host.isPinned = host.isPinned || duplicate.isPinned
+        // The shell may have lived in a different directory than the project
+        // root (a `cd` before the save); the survivor keeps its own.
+    }
+
     // MARK: - Internals
 
     private func pane(containing session: Session, in workspace: Workspace) -> Pane? {
@@ -2141,19 +2854,32 @@ final class WorkspaceStore {
 
     private func restore(from state: PersistedState) {
         let fm = FileManager.default
+        restoreClosedArchives(state.closedArchives)
         for ws in state.workspaces {
             let sshHost = Self.normalizedSSHHost(ws.sshRemoteHost)
             guard let root = restorePane(ws.root, fm: fm, sshRemoteHost: sshHost) else { continue }
             let workspace = Workspace(
                 id: ws.id,
                 workingDirectory: URL(fileURLWithPath: ws.workingDirectoryPath),
-                root: root
+                root: root,
+                // Pre-dedupe files have no rootPath: the working directory is
+                // the only candidate, and it is what those builds meant.
+                rootDirectory: URL(fileURLWithPath: ws.rootPath ?? ws.workingDirectoryPath)
             )
             workspace.customTitle = ws.customTitle
             workspace.worktreeParentId = ws.worktreeParentId
             workspace.worktreeBranch = ws.worktreeBranch
             workspace.worktreePath = ws.worktreePath.map { URL(fileURLWithPath: $0) }
             workspace.sshRemoteHost = sshHost
+            // Legacy archive records predate the "meaningful activity" rule.
+            // Keep the ones that still point at a resumable agent
+            // conversation; drop the empty shells (`cd`-only, no name) that
+            // made the list meaningless.
+            workspace.archivedTasks = (ws.archivedTasks ?? []).filter {
+                $0.hasMeaningfulActivity != nil || $0.conversationId != nil
+            }
+            workspace.isPinned = ws.pinned ?? false
+            workspace.createdAt = ws.createdAt ?? workspace.createdAt
             // Exactly one of the two colour fields is ever written, so each
             // maps to its own case. An unknown preset (a colour a newer ygbx
             // added, seen by an older build) restores untagged rather than
@@ -2180,10 +2906,23 @@ final class WorkspaceStore {
             } else {
                 workspace.activePaneId = workspace.root.firstPane?.id
             }
+            // Legacy rows have no birth name: freeze the name they were
+            // already showing before anything can re-order them.
+            workspace.assignStableTitlesIfNeeded()
             workspaces.append(workspace)
         }
-        activeWorkspaceId = workspaces.contains(where: { $0.id == state.activeWorkspaceId })
-            ? state.activeWorkspaceId
+        // Fold duplicates that predate the open-time dedupe. A state.json from
+        // an older build can hold two or three workspaces on one folder (every
+        // "open folder" used to mint a fresh one), and the sidebar then shows
+        // one project row per copy with the same name.
+        let remap = mergeDuplicateWorkspaces()
+        // A folder can be open again while its stashed archive still lingers
+        // (close → reopen in the same state.json write window): fold it back
+        // into the live workspace so the global list has one source.
+        for workspace in workspaces { adoptClosedArchives(into: workspace) }
+        let restoredActiveId = state.activeWorkspaceId.flatMap { remap[$0] ?? $0 }
+        activeWorkspaceId = workspaces.contains(where: { $0.id == restoredActiveId })
+            ? restoredActiveId
             : workspaces.first?.id
         sidebarMode = state.sidebarMode ?? .full
         rightSidebarMode = state.rightSidebarMode ?? .hidden
@@ -2191,7 +2930,7 @@ final class WorkspaceStore {
         rightSidebarContent = state.rightSidebarContent ?? .agents
         sidebarWidth = state.sidebarWidth
             .map { SidebarView.clampWidth(CGFloat($0)) }
-            ?? SidebarView.fullWidth
+            ?? SidebarView.defaultWidth
         rightSidebarWidth = state.rightSidebarWidth
             .map { AgentOverviewSidebar.clampWidth(CGFloat($0)) }
             ?? AgentOverviewSidebar.fullWidth
@@ -2212,6 +2951,41 @@ final class WorkspaceStore {
                     sshRemoteHost: sshRemoteHost
                 )
                 session.customTitle = tab.customTitle
+                session.assignedTitle = tab.assignedTitle
+                session.autoTitle = tab.autoTitle
+                // Commands must never name a task. State files written by
+                // builds that did keep the first command in `autoTitle` get it
+                // dropped here: with no conversation on record that value can
+                // only have come from a command, so the row falls back to its
+                // stable birth name ("Terminal N") instead of relabelling
+                // itself `ls` forever. A real conversation title carries a
+                // `conversationId` and survives untouched.
+                if session.conversationId == nil {
+                    session.autoTitle = nil
+                }
+                session.parentId = tab.parentId
+                // Unknown kinds (a raw string this build doesn't know) decode
+                // to nil — the task keeps its place in the tree and simply
+                // loses the 侧/审 badge.
+                session.kind = tab.kind.flatMap(TaskKind.init(rawValue:))
+                session.archivedAt = tab.archivedAt
+                session.isPinned = tab.pinned ?? false
+                // Pre-sort state files have no timestamps: the task keeps the
+                // launch time, which is the only honest answer left.
+                session.createdAt = tab.createdAt ?? session.createdAt
+                session.lastActivityAt = tab.lastActivityAt ?? session.createdAt
+                // A state file from before the 结束时间 column has no stamp;
+                // the row then reads 最近活动 instead of inventing a time.
+                session.lastTurnEndedAt = tab.lastTurnEndedAt
+                // Pre-activity state files have no flag; a conversation id or
+                // a custom name is evidence the task was used.
+                // Old state has no flag: an agent conversation or a custom
+                // name is evidence of real content; a bare shell is not.
+                session.hasMeaningfulActivity = tab.hasMeaningfulActivity
+                    ?? (tab.conversationId != nil || tab.customTitle != nil)
+                // Unread results survive a relaunch — a result that landed just
+                // before quitting is still unread; only reading clears it.
+                session.unseenResultCount = tab.unseenResultCount ?? 0
                 pane.tabs.append(session)
             }
             pane.activeTabId = pane.tabs.contains(where: { $0.id == p.activeTabId })
@@ -2307,13 +3081,19 @@ final class WorkspaceStore {
         let promptSuppressesResume = !(initialPrompt?.isEmpty ?? true)
         session.resumedConversationId = (sshHost == nil && !promptSuppressesResume && template.supportsResume)
             ? resumeId : nil
+        // A resumed conversation or a launch with a prompt is already real
+        // content; a bare fresh tab is not (a meaningful command will flip it).
+        session.hasMeaningfulActivity = forceResume || !(initialPrompt?.isEmpty ?? true)
         session.spawnsInBackground = spawnInBackground
         if let sshHost {
             session.sshWorkspaceHost = sshHost
             // Optimistic: the remote shim's `running` marker confirms once
             // the connection + rc replay settle; until then the tab already
             // reads as "agent starting", matching the local launch feel.
-            if !template.isShell { session.activityState = .running }
+            if !template.isShell {
+                session.activityState = .running
+                session.syncRunningStamp()
+            }
         }
         return session
     }
@@ -2339,6 +3119,12 @@ final class WorkspaceStore {
     /// there: the monitor it had before the move backfilled it while the tab
     /// ran).
     private func wireSessionCallbacks(engine: any TerminalEngine, session: Session, workspace: Workspace, codexRolloutId: String?) {
+        // Started once per live session here rather than at spawn time: this is
+        // the single point every topology funnels through (fresh tab, restore,
+        // rewire between workspaces), and the probe is idempotent. It only
+        // matters for shell tabs whose program posts no hooks (dsh-tui) — see
+        // `Session.displayActivityState`.
+        session.startForegroundActivityProbe()
         // Initial refresh — without these, the status bar stays empty until
         // the user `cd`s or runs a command. Both fetchers silently hide
         // results for non-applicable cwds, so the calls are harmless.
@@ -2412,6 +3198,19 @@ final class WorkspaceStore {
             // labels — see `CommandMarker`.
             if let command = CommandMarker.parseTitle(title) {
                 session.lastCommandText = command
+                // The shell's preexec fired: a command just started. Light the
+                // row on this keystroke instead of waiting up to 1.5s for the
+                // CPU probe's next tick. The probe still owns the "working vs
+                // quiet" decision inside long-lived commands — a TUI at its
+                // input box goes quiet again on a later sample. Hook-backed
+                // agents don't read `foregroundBusy`, so a `claude` launch
+                // flashing it is harmless.
+                if session.displayAgent.isShell, session.effectiveRemoteHost == nil {
+                    if !session.foregroundBusy {
+                        session.foregroundBusy = true
+                        session.syncRunningStamp()
+                    }
+                }
                 return
             }
             // A `ygbx-remote-login:*` title is an ssh-destination marker, not
@@ -2460,6 +3259,18 @@ final class WorkspaceStore {
         }
         engine.onCommandFinished = { [weak self, weak session] exit, duration in
             guard let session else { return }
+            // OSC 133;D: the shell is back at its prompt, so the command is
+            // over regardless of what the last CPU sample said. Clear the
+            // activity flag immediately — without this, a short command
+            // lingers as 运行中 until the next probe tick notices the shell
+            // owns the foreground again. The probe will also converge here
+            // on its own (readWorking → .quiet), but one tick is a visible
+            // beat of stale state. Safe on remote tabs: they don't read this
+            // flag, and a remote shell's own D must not clear a local agent.
+            if session.foregroundBusy {
+                session.foregroundBusy = false
+                session.syncRunningStamp()
+            }
             // A remote agent surfaced via an OSC marker (transientAgent) emits
             // no `ended` marker when the ssh drops abnormally (network loss,
             // killed connection), so command-finished stays its safety net.
@@ -2472,6 +3283,7 @@ final class WorkspaceStore {
             if session.transientAgent != nil {
                 session.transientAgent = nil
                 session.activityState = .idle
+                session.syncRunningStamp()
             }
             // Codex blocks the shell while it runs, so this firing means Codex
             // exited (or any other command finished) — drop the usage gauge and
@@ -2507,6 +3319,98 @@ final class WorkspaceStore {
             // Refresh so the bar doesn't lie.
             self?.refreshGitStatus(for: session)
             self?.refreshEnvironment(for: session)
+            session.lastActivityAt = Date()
+            // A finished command never names the task — `pwd`, `ls` and even
+            // `npm test` are what the shell ran, not what the task is about.
+            // Names come from the agent conversation's first prompt (below,
+            // via `applyUserPrompt`); a shell-only task keeps its stable birth
+            // name ("Terminal N") until the user renames it by hand.
+            // Navigation / printing commands leave nothing to resume: only a
+            // command that did real work marks the task for the archive.
+            if CommandMeaningfulness.isMeaningful(session.lastCommandText) {
+                self?.markMeaningfulActivity(session)
+            }
+            self?.scheduleSave()
+        }
+        // OSC 7501 Program Status — a public protocol dsh-tui emits by default
+        // (no env var), also Gradle / Tuist / opentui. `blocked` is the "waiting
+        // on you" state (ABCD question / approval / auth) the byte stream can't
+        // infer. It outranks the private 21337 declaration but never a hook:
+        // only shell tabs with no remote host read declarations. The byte stream
+        // is untrusted, so ProgramStatusMarker yields only a bounded phase plus
+        // a sanitized one-line hint — never arbitrary text as a state.
+        engine.onProgramStatus = { [weak self, weak session] update in
+            guard let session,
+                  session.displayAgent.isShell,
+                  session.effectiveRemoteHost == nil
+            else { return }
+            let before = session.displayActivityState
+            session.programStatusPhase = update.phase
+            session.programStatusMessage = update.message
+            // A turn-end declaration stamps the same green ✓ / red mark a hook
+            // `.done` does; the next working/idle report clears it, matching
+            // the hook path's "report about the turn, not liveness" semantics.
+            switch update.phase {
+            case .some(.done), .some(.error):
+                let ended = Date()
+                session.lastTurnCompletedAt = ended
+                session.lastTurnEndedAt = ended
+                // A TUI that declares its own turn end is reporting a result
+                // exactly like a hook `done` is — same booking, same badge.
+                self?.noteTurnResultReady(for: session)
+            case .some(.working):
+                session.lastTurnCompletedAt = nil
+            default:
+                break
+            }
+            session.syncRunningStamp()
+            let after = session.displayActivityState
+            // A fresh "needs your input" state deserves the same nudge a hook's
+            // attention gets — on the transition only, not on every OSC repeat.
+            if case .attention = after,
+               before != .attention,
+               case .blocked = update.phase
+            {
+                // Carry the program's own hint ("等待回答：…") so the banner
+                // and inbox can say what's being waited on, not just that
+                // something is. Nil detail keeps every other attention path
+                // (hook/CPU) byte-for-byte identical.
+                self?.onSessionAlert(session.id, .attention(detail: session.programStatusMessage))
+            }
+            session.lastActivityAt = Date()
+        }
+        // OSC 21337 tab-status (dsh-tui with DSH_TUI_TAB_STATUS=1). A direct
+        // declaration from the program beats CPU observation but never beats a
+        // hook: only shell tabs with no remote host read this, so a hook-backed
+        // agent (Claude/Codex) and a remote session keep their own truth. The
+        // byte stream is untrusted, so TabStatusMarker only ever yields a
+        // bounded known value — never arbitrary text into the UI.
+        engine.onTabStatus = { [weak self, weak session] update in
+            guard let session,
+                  session.displayAgent.isShell,
+                  session.effectiveRemoteHost == nil
+            else { return }
+            let before = session.displayActivityState
+            session.tabStatusPhase = update.phase
+            session.syncRunningStamp()
+            let after = session.displayActivityState
+            // A new "waiting on you" phase is worth the same nudge a hook's
+            // attention gets — but only on the transition, not on every OSC
+            // repeat (dsh-tui re-emits on each phase change, still guard).
+            if case .attention = after,
+               before != .attention,
+               update.phase == .waiting
+            {
+                self?.onSessionAlert(session.id, .attention(detail: nil))
+            }
+            session.lastActivityAt = Date()
+        }
+        // Observation layer: PTY output is a direct, CLI-agnostic "it's working"
+        // signal — no hook, no agent update. Lights the row on the output edge
+        // so streaming text reads 运行中 immediately; the CPU probe still owns
+        // quiet fall-back. `notePTYOutput` guards out hooks / remote / 21337.
+        engine.onPTYOutput = { [weak session] in
+            session?.notePTYOutput()
         }
         engine.onUserInput = { [weak session] in
             // libghostty exposes no command-START, so a keystroke (the first
@@ -2571,9 +3475,31 @@ final class WorkspaceStore {
             session.transientAgent = agent
         }
 
+        // `done` is a report about the turn, not a liveness change: stamp it
+        // so the row can show 已完成, and clear it the moment a new turn runs.
+        if event == .done {
+            let ended = Date()
+            session.lastTurnCompletedAt = ended
+            // The same instant is the row's 结束时间. Stamped here as well as
+            // in `syncRunningStamp` because a `.done` can land on a tab that
+            // was already idle — that path never crosses the transition.
+            session.lastTurnEndedAt = ended
+            noteTurnResultReady(for: session)
+        } else if event.activityState == .running {
+            session.lastTurnCompletedAt = nil
+        }
         if session.activityState != event.activityState {
             session.activityState = event.activityState
-            if event.activityState == .attention { onSessionAlert(session.id, .attention) }
+            session.syncRunningStamp()
+            if event.activityState == .attention { onSessionAlert(session.id, .attention(detail: nil)) }
+        }
+        // 上次活动: an agent event is the task doing work, so it counts even
+        // when the state value itself did not change (a new turn re-fires
+        // `.running`). `.ended` is the agent leaving, not activity.
+        if event != .ended {
+            session.lastActivityAt = Date()
+            markMeaningfulActivity(session)
+            scheduleSave()
         }
         if session.agent.id != agentBefore { scheduleSave() }
     }
@@ -2618,7 +3544,7 @@ final class WorkspaceStore {
     /// pushes them into the model. Also called by `FileTreeView` on mount
     /// and root change (the chokepoint above can't see those). Gated on the
     /// model's own mounted predicate — zero git cost while the tree isn't
-    /// on screen (workspaces mode, compact, hidden sidebar).
+    /// on screen (workspaces mode, hidden sidebar).
     func refreshFileTreeGitDiff() {
         guard fileTree.isShowing, let root = fileTree.rootURL else { return }
         gitStatusFetcher.fetchFileDiffs(id: fileTreeDiffFetchKey, cwd: root) { [weak self] diffs in
@@ -2901,7 +3827,10 @@ final class WorkspaceStore {
             rightSidebarWidth: Double(rightSidebarWidth),
             collapsedInfoSections: collapsedInfoSections.isEmpty
                 ? nil
-                : collapsedInfoSections.sorted()
+                : collapsedInfoSections.sorted(),
+            closedArchives: closedWorkspaceArchives.isEmpty
+                ? nil
+                : closedWorkspaceArchives
         )
     }
 

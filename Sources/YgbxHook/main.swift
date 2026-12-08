@@ -141,4 +141,13 @@ if YgbxHookKit.shouldMirrorConversationId(
     _ = YgbxHookKit.sendPayload(payload, to: socketPath)
 }
 
+// The opening user prompt becomes the task's title. Only UserPromptSubmit
+// carries a top-level `prompt`; other hook events parse to nil, so this is
+// one extra fire-and-forget line on the turn that already runs a hook.
+if readsHookStdin,
+   let prompt = YgbxHookKit.parseUserPrompt(from: stdinData, agent: agentArg) {
+    let payload = YgbxHookKit.buildUserPromptPayload(surface: surface, prompt: prompt)
+    _ = YgbxHookKit.sendPayload(payload, to: socketPath)
+}
+
 exit(eventSent ? 0 : 1)

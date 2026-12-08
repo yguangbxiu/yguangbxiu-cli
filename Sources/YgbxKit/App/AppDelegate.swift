@@ -20,6 +20,9 @@ private enum MenuTag {
     static func workspaceIndex(from tag: Int) -> Int { tag - 101 }
     static func direction(_ direction: PaneDirection) -> Int { 201 + direction.rawValue }
     static func direction(from tag: Int) -> PaneDirection? { PaneDirection(rawValue: tag - 201) }
+    /// ⌘N — the one File row whose meaning depends on whether a project is
+    /// open, so `menuNeedsUpdate` retitles it.
+    static let newInContext = 301
 }
 
 /// Menu presentation for the ⌥⌘ / ⌃⌘ + arrow rows — exhaustive, so a new
@@ -81,9 +84,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var terminationReplyPending = false
     private var terminationFallback: Task<Void, Never>?
     private var terminatingApplication: NSApplication?
-    /// Walks the macOS window cascade so a `⌘⇧N` window doesn't land
-    /// exactly on top of the previous one.
-    private var cascadePoint = NSPoint.zero
     /// The ygbx window that was key most recently. `activeStore` routes
     /// here (not an arbitrary array slot) when a Settings / Update panel is
     /// the key window. Weak so a closed window doesn't pin its store.
@@ -114,6 +114,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 store.applyShellEnvironment(env, sessionId: sessionId)
             case .conversationId(let conversationId, let sessionId):
                 store.applyConversationId(conversationId: conversationId, sessionId: sessionId)
+            case .userPrompt(let prompt, let sessionId):
+                store.applyUserPrompt(prompt, sessionId: sessionId)
             case .toolCall(let agent, let toolName, let identifier, let event, let success, let toolUseId, let sessionId):
                 store.applyToolCallEvent(
                     agent: agent,
@@ -317,40 +319,38 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         controller.onShouldClose = { [weak self] in self?.shouldCloseWindow($0) ?? true }
         controller.onWillClose = { [weak self] in self?.handleWindowWillClose($0) }
         controller.onDidBecomeKey = { [weak self] in self?.lastKeyController = $0 }
-        // The window a frame-less newcomer copies its size from: the key
-        // window for ⌘⇧N / "Move to New Window", the previous one at launch.
-        let reference = activeController?.persistableFrame
         windowControllers.append(controller)
         if let window = controller.window {
-            place(window, restoring: appPersistence.frame(for: windowId), inheritingSizeFrom: reference)
+            place(window, restoring: appPersistence.frame(for: windowId))
             window.makeKeyAndOrderFront(nil)
         }
         return controller
     }
 
-    /// A window with a saved frame goes back where it was (see
-    /// `WindowPlacement` for the screen-layout clamping). Without one — fresh
-    /// install, a pre-v0.51.9 state.json, ⌘⇧N — it takes the reference
-    /// window's size and is centered / cascaded as before; the cascade
-    /// continues from wherever the last window landed either way.
-    private func place(_ window: NSWindow, restoring saved: PersistedFrame?, inheritingSizeFrom reference: PersistedFrame?) {
-        if let saved,
-           let frame = WindowPlacement.restoredFrame(
-               saved.rect, minSize: window.minSize, screens: NSScreen.screens.map(\.visibleFrame)
-           ) {
-            window.setFrame(frame, display: false)
-            cascadePoint = NSPoint(x: frame.minX, y: frame.maxY)
+    /// Opening placement for every ygbx window.
+    ///
+    /// A window with a saved frame comes back exactly where and at the size
+    /// the user left it — `WindowPlacement.launchFrame` only clamps it to the
+    /// current screen layout (display gone / shrank, layout minimum grew).
+    /// ygbx remembers its size across launches; the launch is not the place
+    /// to override the user's own resize.
+    ///
+    /// A window WITHOUT a saved frame — fresh install, pre-frame state.json,
+    /// `⌘⇧N` — fills the usable screen area instead of appearing as a
+    /// 1100×720 panel in the middle, stepped in 24pt when other windows are
+    /// already open so it can't hide exactly behind them.
+    private func place(_ window: NSWindow, restoring saved: PersistedFrame?) {
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        let step = CGFloat(min(max(windowControllers.count - 1, 0), 6)) * 24
+        guard let frame = WindowPlacement.launchFrame(
+            saved: saved?.rect, minSize: window.minSize, screens: screens, inset: step
+        ) else {
+            // No screen at all (only during a session handover): there is
+            // nothing sensible to place against, let AppKit find a spot.
+            window.center()
             return
         }
-        if let reference {
-            window.setFrame(NSRect(origin: window.frame.origin, size: reference.rect.size), display: false)
-        }
-        if windowControllers.count == 1 {
-            window.center()
-            cascadePoint = NSPoint(x: window.frame.minX, y: window.frame.maxY)
-        } else {
-            cascadePoint = window.cascadeTopLeft(from: cascadePoint)
-        }
+        window.setFrame(frame, display: false)
     }
 
     /// Right-click → "Move to New Window": creates a fresh window and pulls
@@ -908,12 +908,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 body: body,
                 sessionId: sessionId
             )
-        case .attention:
+        case .attention(let detail):
             guard settings.notificationsEnabled, settings.notifyOnAttention,
                   !visible else { return }
+            // A program-declared hint (OSC 7501 `blocked` message) says *what*
+            // the agent waits for — show it above the tab/workspace location.
+            // Ordinary attention carries no detail and keeps the old body.
+            let where_ = tab == workspace ? tab : "\(tab) · \(workspace)"
             notificationManager.post(
                 title: "\(location.session.displayAgent.title) needs you",
-                body: tab == workspace ? tab : "\(tab) · \(workspace)",
+                body: detail.map { "\($0)\n\(where_)" } ?? where_,
                 sessionId: sessionId
             )
         case .failure:
@@ -954,6 +958,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
               let session = workspace.activeSession
         else { return }
         NotificationInbox.shared.markRead(forSession: session.id)
+        // Same moment, same meaning for the sidebar's unread guide: the window
+        // was left on this task, so the results that piled up behind it are now
+        // on screen.
+        controller.store.markActiveTaskSeen()
     }
 
     /// Notification click → bring ygbx forward and jump to the tab.
@@ -1177,9 +1185,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         openRecentMenu.title = String(localized: "Open Recent", bundle: .ygbxResources)
         openRecentMenuDelegate.rebuild = { [weak self] menu in self?.rebuildOpenRecentMenu(menu) }
         openRecentMenu.delegate = openRecentMenuDelegate
-        mainMenu.addItem(submenu(buildMenu(title: "File", entries: [
-            selfRow("New Tab", #selector(handleNewTab), "t"),
-            selfRow("New Workspace", #selector(handleNewWorkspace), "n"),
+        let fileMenu = buildMenu(title: "File", entries: [
+            // One row per command: ⌘N is the advertised "new" gesture and its
+            // title tracks what it will do (`menuNeedsUpdate`); ⌘T stays a
+            // working alias for the same gesture, hidden because a second
+            // identically-titled row would only raise questions.
+            selfRow("New Task", #selector(handleNewInContext), "n", tag: MenuTag.newInContext),
+            selfRow("New Task", #selector(handleNewTask), "t"),
             selfRow("New SSH Workspace…", #selector(handleNewSSHWorkspace)),
             selfRow("New Window", #selector(handleNewWindow), "n", modifiers: [.command, .shift]),
             .separator,
@@ -1194,7 +1206,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             .separator,
             selfRow("Rename Tab…", #selector(handleRenameTab), "r"),
             selfRow("Rename Workspace…", #selector(handleRenameWorkspace), "r", modifiers: [.command, .shift]),
-        ])))
+        ])
+        fileMenu.delegate = self
+        // ⌘T predates the ⌘N remap and muscle memory is real: keep it firing
+        // from the hidden row. Hidden items normally forfeit their key
+        // equivalents (see `menuNeedsUpdate`), which is exactly the default
+        // we want everywhere else — opted back in for this one row.
+        if let alias = fileMenu.items.first(where: {
+            $0.keyEquivalent == "t" && $0.keyEquivalentModifierMask == .command
+        }) {
+            alias.isHidden = true
+            alias.allowsKeyEquivalentWhenHidden = true
+        }
+        mainMenu.addItem(submenu(fileMenu))
 
         // Edit menu — first-responder selectors so libghostty's NSResponder
         // implementation handles copy/paste inside the surface.
@@ -1208,7 +1232,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Find Next", #selector(handleFindNext), "g"),
             selfRow("Find Previous", #selector(handleFindPrevious), "g", modifiers: [.command, .shift]),
             .separator,
-            selfRow("Compose Prompt…", #selector(handleComposePrompt), "l"),
+            selfRow("Compose Prompt…", #selector(handleComposePrompt), "l", modifiers: [.command, .shift]),
         ])))
 
         let tabSwitchRows: [MenuEntry] = MenuTag.tabRange.map { n in
@@ -1246,6 +1270,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         })
         let viewEntries: [MenuEntry] = [
             selfRow("Toggle Sidebar", #selector(handleToggleSidebar), "s", modifiers: [.command, .control]),
+            // Prototype's 回到当前任务（⌘L）. Compose Prompt moved to ⌘⇧L so
+            // the two do not fight over the same key.
+            selfRow("Locate Current Task", #selector(handleLocateCurrentTask), "l"),
             .separator,
             selfRow("Increase Font Size", #selector(handleIncreaseFontSize), "="),
             selfRow("Decrease Font Size", #selector(handleDecreaseFontSize), "-"),
@@ -1413,19 +1440,37 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         addWindow()
     }
 
-    @objc private func handleNewTab() {
+    @objc private func handleNewTask() {
         revealHiddenWindow()
         guard let store = activeStore, let workspace = store.active else { return }
-        // Keyboard convention: ⌘T is deterministic — open the user's default
-        // agent if set, otherwise Terminal. The visual `+` button keeps the
-        // "Ask each time" popover for mouse interaction.
+        // ⌘T is deterministic — open the user's default agent if set,
+        // otherwise Terminal. The new task is a PEER block (no parent), so
+        // the sidebar adds a row at project level rather than indenting it
+        // under whatever was focused; ⌘D is the "split a side task" gesture.
         let template = AgentTemplate.defaultLaunchTemplate(model: YgbxSettingsModel.shared) ?? .terminal
-        store.addTab(in: workspace, template: template)
+        store.addMainTask(in: workspace, template: template)
     }
 
-    @objc private func handleNewWorkspace() {
-        revealHiddenWindow()
-        activeStore?.addWorkspace()
+    /// ⌘N — "new", resolved against what is actually on screen.
+    ///
+    /// With a project open, ⌘N is the same gesture ⌘T already is: a new task
+    /// in the current project. That is what the key means to anyone coming
+    /// from a terminal (⌘N = create something here), and it is the reason
+    /// the old mapping — ⌘N = "another workspace inheriting this directory"
+    /// — read as a bug: it asked for a folder while the user had already
+    /// picked one, and `addWorkspace`'s per-directory dedupe then turned the
+    /// answer into a no-op.
+    ///
+    /// With no project open there is nothing to add a task to, so ⌘N falls
+    /// back to the folder picker — which is how a project comes into
+    /// existence in the first place (a project IS a folder). `menuNeedsUpdate`
+    /// retitles the row to match, so the menu never promises the wrong thing.
+    @objc private func handleNewInContext() {
+        guard activeStore?.active != nil else {
+            handleOpenFolder()
+            return
+        }
+        handleNewTask()
     }
 
     /// File menu / command palette: the store parks the request and reveals
@@ -1695,7 +1740,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         let tabCount = store?.active?.activePane?.tabs.count ?? 0
         let workspaceCount = store?.workspaces.count ?? 0
         for item in menu.items {
-            if item.tag == MenuTag.lastTab {
+            if item.tag == MenuTag.newInContext {
+                // ⌘N means two different things depending on whether a
+                // project is open; the row says which one it will do.
+                item.title = store?.active == nil
+                    ? String(localized: "New Project…", bundle: .ygbxResources)
+                    : String(localized: "New Task", bundle: .ygbxResources)
+            } else if item.tag == MenuTag.lastTab {
                 // Redundant with Tab 1 until there's a second tab.
                 item.isHidden = tabCount < 2
             } else if MenuTag.tabRange.contains(item.tag) {
@@ -1857,6 +1908,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
+    /// 回到当前任务 (⌘L): the sidebar expands, scrolls and flashes the active
+    /// task. The store parks the request because the scroll view belongs to
+    /// `SidebarView`; a hidden sidebar is revealed before it can consume it.
+    @objc private func handleLocateCurrentTask() {
+        guard let store = activeStore else { return }
+        withAnimation(Theme.chromeTransition) {
+            store.requestLocateActiveTask()
+        }
+    }
+
     @objc private func handleFind() {
         guard let session = activeStore?.active?.activeSession else { return }
         // ⌘F is a toggle on the active tab. Search state is per-session, so
@@ -1909,7 +1970,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         sender.isEnabled = false
         // YGBX_FAKE_VERSION lets us preview the "newer release" prompt without
         // mutating YgbxApp.displayVersion. Launch via:
-        //   open --env YGBX_FAKE_VERSION=0.11.0 /Applications/Ygbx.app
+        //   open --env YGBX_FAKE_VERSION=0.11.0 /Applications/yguangbxiu-cli.app
         let currentVersion = ProcessInfo.processInfo.environment["YGBX_FAKE_VERSION"]
             ?? YgbxApp.displayVersion
         Task { @MainActor in

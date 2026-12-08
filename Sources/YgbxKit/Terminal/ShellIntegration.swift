@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import YgbxHookKit
 
 /// We don't bundle ghostty's shell-integration assets, so we ship a small zsh
 /// wrapper that:
@@ -505,15 +506,16 @@ enum YgbxShellIntegration {
     static let fishPath = "/opt/homebrew/bin/fish"
     static let zdotdirKey = "ZDOTDIR"
 
-    /// `~/Library/Application Support/ygbx/<subpath>` — single source for the
+    /// `~/Library/Application Support/<app>/<subpath>` — single source for the
     /// app's private support locations. Path-only; callers create the directory
     /// when they need it (some of these are roots, not leaf dirs).
-    /// Single source for paths under `~/Library/Application Support/ygbx/`
-    /// — internal (not private) so other subsystems (e.g. `RecentFolders`)
-    /// don't grow their own spelling of the root.
+    /// Single source for paths under the support root — internal (not private)
+    /// so other subsystems (e.g. `RecentFolders`) don't grow their own spelling
+    /// of the root. The root's NAME comes from `YgbxHookKit` because the hook
+    /// binary and the CLI have to resolve the same directory.
     static func ygbxAppSupport(_ subpath: String, isDirectory: Bool) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            .appendingPathComponent("ygbx/\(subpath)", isDirectory: isDirectory)
+            .appendingPathComponent("\(YgbxHookKit.supportDirectoryName)/\(subpath)", isDirectory: isDirectory)
     }
 
     /// Directory we prepend to spawned-shell `PATH` so wrapper scripts (e.g.
@@ -871,7 +873,7 @@ enum YgbxShellIntegration {
         let events: [(String, HookEvent)] = [
             ("sessionStart", .running),
             ("beforeSubmitPrompt", .running),
-            ("stop", .attention),
+            ("stop", .done),
             ("sessionEnd", .ended),
         ]
         for (event, state) in events {
@@ -889,8 +891,8 @@ enum YgbxShellIntegration {
     /// unrelated key and user hook is preserved and only ygbx's own marked
     /// entries are replaced.
     ///
-    /// `Notification` covers "waiting for tool approval" natively, which is
-    /// why this maps it to `.attention` alongside `Stop`.
+    /// `Notification` covers "waiting for tool approval" natively, so that one
+    /// stays `.attention`; `Stop` is just the turn ending, which is quiet.
     ///
     /// `PreToolUse` and `UserPromptSubmit` are BLOCKING events: a hook that
     /// times out, or exits with status 2, stops the agent's own work. The
@@ -914,10 +916,11 @@ enum YgbxShellIntegration {
         let events: [(name: String, state: HookEvent?)] = [
             ("SessionStart", .running),
             ("UserPromptSubmit", .running),
-            ("Stop", .attention),
+            ("Stop", .done),
             // Stop's failure twin — a turn that ended badly still hands
-            // control back to the user, so it reads the same on the dot.
-            ("StopFailure", .attention),
+            // control back, so it reads the same (✓) on the dot. A tool that
+            // actually failed still lands on the red path.
+            ("StopFailure", .done),
             ("Notification", .attention),
             ("SessionEnd", .ended),
             ("PreToolUse", nil),
@@ -959,7 +962,7 @@ enum YgbxShellIntegration {
         let events: [(String, HookEvent)] = [
             ("SessionStart", .running),
             ("UserPromptSubmit", .running),
-            ("Stop", .attention),
+            ("Stop", .done),
             ("Notification", .attention),
             ("SessionEnd", .ended),
         ]
@@ -994,8 +997,8 @@ enum YgbxShellIntegration {
         }
         object["ygbx-managed-do-not-edit"] = [
             "PreInvocation": [handler(.running)],
-            "PostInvocation": [handler(.attention)],
-            "Stop": [handler(.attention)],
+            "PostInvocation": [handler(.done)],
+            "Stop": [handler(.done)],
         ]
         return object
     }
@@ -1091,7 +1094,7 @@ enum YgbxShellIntegration {
         let events: [(String, HookEvent)] = [
             ("SessionStart", .running),
             ("UserPromptSubmit", .running),
-            ("Stop", .attention),
+            ("Stop", .done),
             ("SessionEnd", .ended),
         ]
         let rules = events.map { event, state in
@@ -1235,7 +1238,7 @@ enum YgbxShellIntegration {
       // same id.
       pi.on("session_start", async (event, ctx) => { await reportSession(ctx); await ping("running") })
       pi.on("turn_start", async () => { await ping("running") })
-      pi.on("turn_end", async () => { await ping("attention") })
+      pi.on("turn_end", async () => { await ping("done") })
       pi.on("session_shutdown", async () => { await ping("ended") })
 
       // A pending approval blocks MID-turn, so turn_end never fires and the
@@ -1281,7 +1284,12 @@ enum YgbxShellIntegration {
             events: [
                 "SessionStart":      .running,
                 "UserPromptSubmit":  .running,
-                "Stop":              .attention,
+                // Stop = the turn ended and the transcript is yours to read.
+                // That is 已完成 (green ✓), not 等你处理: an amber `!` after
+                // every reply is exactly the noise the status mark exists to
+                // avoid. Notification keeps .attention — that is the agent
+                // actually blocked on a permission prompt.
+                "Stop":              .done,
                 "Notification":      .attention,
                 "SessionEnd":        .ended,
             ],
@@ -1345,7 +1353,7 @@ enum YgbxShellIntegration {
         hooksObject(slug: "gemini", hookCmd: hookCmd, events: [
             "SessionStart": .running,
             "BeforeAgent":  .running,
-            "AfterAgent":   .attention,
+            "AfterAgent":   .done,
             "Notification": .attention,
             "SessionEnd":   .ended,
         ])
@@ -1363,7 +1371,7 @@ enum YgbxShellIntegration {
         let events: [(String, HookEvent)] = [
             ("sessionStart",        .running),
             ("userPromptSubmitted", .running),
-            ("agentStop",           .attention),
+            ("agentStop",           .done),
             ("notification",        .attention),
             ("sessionEnd",          .ended),
         ]
@@ -2105,7 +2113,7 @@ enum YgbxShellIntegration {
           }
           if (event?.type === "session.idle") {
             await reportRootSession(event?.properties?.sessionID)
-            await ping("attention")
+            await ping("done")
           }
         },
       }

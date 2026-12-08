@@ -1,0 +1,826 @@
+import SwiftUI
+
+/// The sidebar's 项目 → 任务 → 侧边任务 rows. The 已归档 fold is global now —
+/// it lives at the bottom of `SidebarView`, not inside each project.
+///
+/// Metrics come straight from `prototype-gui-v3.html`:
+///  • the list hangs off a 1px rail (`.project-tasks`: margin-left 17,
+///    padding-left 9), and side tasks hang off a second rail inside it
+///    (`.task-children`: margin-left 8, padding-left 7);
+///  • a task row is a 27pt strip: 7pt status dot, 11.5pt title, a green
+///    当前 pill, then badges — with the action cluster overlaid on the
+///    trailing edge, so revealing it never re-truncates the title.
+///
+/// Rows come from `Workspace.taskRows` — a walk of the split tree — not from
+/// a list kept alongside it. That is what makes "中间区 N 块 = 左侧 N 行" a
+/// property of the code rather than a promise.
+struct TaskTreeView: View {
+    @Bindable var workspace: Workspace
+    let store: WorkspaceStore
+    /// Task row the sidebar's 回到当前任务 is pulsing; nil the rest of the time.
+    var flashingId: UUID? = nil
+
+    /// Which main tasks have their side tasks folded away. Ephemeral by
+    /// design (like `SidebarView.collapsedParents`).
+    @State private var collapsedKids: Set<UUID> = []
+    /// Projects with more than `taskLimit` main tasks start folded to the
+    /// first five; 更多 N opens the rest, 收起 puts them away again.
+    @State private var showsAllTasks = false
+
+    /// How many main task rows a folded project keeps on screen.
+    private static let taskLimit = 5
+
+    /// Frames of the unread rows currently laid out, reported by the rows
+    /// themselves in `SidebarUnreadWire.rowSpaceName`. See `unreadWire`.
+    @State private var unreadRowFrames: [UUID: CGRect] = [:]
+
+    /// Where the trunk starts, in this view's space: the top edge. The folder
+    /// head sits one `VStack(spacing: 3)` above it, and a `Canvas` clips at its
+    /// own bounds, so starting the geometry at the head's exact bottom would
+    /// lose that 3pt rather than draw it. Starting at the block's top edge is
+    /// the same picture — the trunk emerges from under the head card.
+    private static let headBottomOffset: CGFloat = 0
+
+    var body: some View {
+        let families = taskFamilies
+        let rowCounts = families.map { 1 + $0.kids.count }
+        let totalRows = rowCounts.reduce(0, +)
+        let fold = SidebarListRules.foldedFamilies(
+            rowCounts: rowCounts,
+            limit: Self.taskLimit,
+            isNarrowing: isNarrowing,
+            showsAll: showsAllTasks
+        )
+        let visibleFamilies = Array(families.prefix(fold.familyCount))
+
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(visibleFamilies, id: \.row.id) { family in
+                mainTask(family.row, kids: family.kids)
+            }
+            if fold.hiddenTasks > 0 {
+                SidebarShowMoreRow(
+                    systemName: "chevron.down",
+                    title: "更多 \(fold.hiddenTasks) 个任务"
+                ) {
+                    withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = true }
+                }
+            }
+            if showsAllTasks, !isNarrowing, totalRows > Self.taskLimit {
+                SidebarShowMoreRow(systemName: "chevron.up", title: "收起") {
+                    withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = false }
+                }
+            }
+            addTaskRow
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 9)
+        // `.project-tasks`' 1pt border-left. Drawn as an overlay, not a
+        // sibling: a flexible-height Rectangle beside a VStack inside a
+        // LazyVStack has no height to divide, and stretches the row instead.
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Theme.chromeForeground.opacity(0.07))
+                .frame(width: 1)
+        }
+        .padding(.leading, 17)
+        .padding(.vertical, 3)
+        // Rows report their frames here so the wire is drawn against real
+        // laid-out positions. Declared on each project's tree, so a `.named`
+        // lookup resolves to the nearest one — every folder gets its own space.
+        .coordinateSpace(.named(SidebarUnreadWire.rowSpaceName))
+        .onPreferenceChange(UnreadRowFramePreference.self) { frames in
+            // Only unread rows report, and a row that just became read stops
+            // reporting, so the dictionary is already the wire's target list.
+            if frames != unreadRowFrames { unreadRowFrames = frames }
+        }
+        // `.flow-wire` — trunk down the rail, a rounded branch into each unread
+        // row. Drawn last so it sits above the rows and the scan veil, and it
+        // never intercepts a click. Rows that are folded or not realized have no
+        // frame, so their branch simply is not drawn — the prototype's "folded
+        // folders get no wires" rule, obtained from the measurements themselves.
+        .overlay(alignment: .topLeading) {
+            ProjectUnreadWire(geometry: unreadWire, tint: guideTint, beam: guideBeam, sparkColor: guideSpark)
+        }
+        // Locate may land on a side task whose parent is folded; opening that
+        // fold here is what gives the scroll target a row to land on.
+        .onChange(of: flashingId) { _, id in
+            revealFlashRow(id)
+        }
+        // Selecting a task that is currently behind 更多 (会话 view, ⌘L, a
+        // deep link) opens the fold so the current row is visible. A plain
+        // launch does not: the project stays at five until asked.
+        .onChange(of: workspace.activeSession?.id) { _, id in
+            revealHiddenActiveTask(id)
+        }
+        .onAppear { revealFlashRow(flashingId) }
+    }
+
+    /// The wire's colour. One tint for the whole wire, chosen by the folder's
+    /// most urgent signal — the head uses the same rule, so the light leaving
+    /// the head matches the light arriving at the rows. Gold means "results are
+    /// waiting"; orange means "something in here is blocked on you".
+    private var guideTint: Color {
+        workspace.attentionTaskCount > 0 ? Theme.activityAttention : Theme.taskUnread
+    }
+
+    private var guideBeam: Color {
+        workspace.attentionTaskCount > 0 ? Theme.activityAttentionBeam : Theme.taskUnreadBeam
+    }
+
+    private var guideSpark: Color {
+        workspace.attentionTaskCount > 0
+            ? Theme.activityAttentionBeam
+            : Theme.unreadWireSpark
+    }
+
+    /// The wire's geometry for the rows currently on screen. Sorted by y inside
+    /// the geometry, so dictionary order never leaks into the path.
+    private var unreadWire: UnreadWireGeometry {
+        UnreadWireGeometry(
+            rowFrames: unreadRowFrames.map { (id: $0.key, frame: $0.value) },
+            headBottom: Self.headBottomOffset
+        )
+    }
+
+    // MARK: - Rows
+
+    private var isNarrowing: Bool {
+        !store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || store.sidebarFilter != .all
+    }
+
+    private var mainRows: [TaskRow] {
+        let all = workspace.taskRows
+        // A row is top-level when it has no parent OR its parent is gone.
+        // `TaskRow.isSide` only knows the former, so a side task whose main
+        // was just archived would otherwise disappear from the tree even
+        // though its block is still on screen.
+        let liveMainIds = Set(all.compactMap { $0.session.parentId == nil ? $0.id : nil })
+        let topLevel = all.filter { row in
+            guard let parentId = row.session.parentId else { return true }
+            return !liveMainIds.contains(parentId)
+        }
+        let visible = isNarrowing
+            ? topLevel.filter { row in
+                matches(row) || allSideRows(of: row).contains(where: matches)
+            }
+            : topLevel
+        return SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
+    }
+
+    /// Side tasks belonging to `row`, in display order (filtered + sorted when
+    /// the header is narrowing).
+    private func sideRows(of row: TaskRow) -> [TaskRow] {
+        let kids = allSideRows(of: row)
+        let visible = isNarrowing ? kids.filter(matches) : kids
+        return SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
+    }
+
+    private func allSideRows(of row: TaskRow) -> [TaskRow] {
+        workspace.taskRows.filter { $0.session.parentId == row.id }
+    }
+
+    private func matches(_ row: TaskRow) -> Bool {
+        SidebarListRules.matchesRow(
+            filter: store.sidebarFilter,
+            query: store.sidebarQuery,
+            title: title(for: row),
+            session: row.session
+        )
+    }
+
+    /// A parent shown only because a child matched gets the prototype's
+    /// `.ctx` treatment (opacity .62) — without it the extra row would look
+    /// like it matched the query itself.
+    private func isContextRow(_ row: TaskRow) -> Bool {
+        isNarrowing && !matches(row)
+    }
+
+    private func revealFlashRow(_ id: UUID?) {
+        guard let id,
+              let row = workspace.taskRows.first(where: { $0.id == id })
+        else { return }
+        if let parentId = row.session.parentId {
+            collapsedKids.remove(parentId)
+        }
+        expandFoldIfHidden(sessionId: id)
+    }
+
+    /// Open 更多 when `sessionId` (or its main task) sits past the first five.
+    private func expandFoldIfHidden(sessionId: UUID) {
+        guard !showsAllTasks, !isNarrowing else { return }
+        let all = mainRows
+        guard all.count > Self.taskLimit else { return }
+        let mainId = workspace.taskRows.first { $0.id == sessionId }?.session.parentId ?? sessionId
+        guard let index = all.firstIndex(where: { $0.id == mainId }),
+              index >= Self.taskLimit
+        else { return }
+        showsAllTasks = true
+    }
+
+    private func revealHiddenActiveTask(_ id: UUID?) {
+        guard let id else { return }
+        expandFoldIfHidden(sessionId: id)
+    }
+
+    /// A main task and the side rows that would be drawn under it — the unit
+    /// 更多-count works with, so a parent is never separated from its
+    /// children by the fold.
+    private struct TaskFamily {
+        let row: TaskRow
+        let kids: [TaskRow]
+    }
+
+    private var taskFamilies: [TaskFamily] {
+        mainRows.map { row in
+            let collapsed = collapsedKids.contains(row.id) && !isNarrowing
+            return TaskFamily(row: row, kids: collapsed ? [] : sideRows(of: row))
+        }
+    }
+
+    @ViewBuilder
+    private func mainTask(_ row: TaskRow, kids: [TaskRow]) -> some View {
+        let collapsed = collapsedKids.contains(row.id) && !isNarrowing
+        TaskRowView(
+            row: row,
+            title: title(for: row),
+            depth: 0,
+            hasChildren: !allSideRows(of: row).isEmpty,
+            isKidsCollapsed: collapsed,
+            onToggleKids: { toggleKids(row.id) },
+            workspace: workspace,
+            store: store,
+            isFlashing: flashingId == row.id,
+            isContext: isContextRow(row)
+        )
+        .id(row.id)
+        if !kids.isEmpty && !collapsed {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(kids, id: \.id) { kid in
+                    TaskRowView(
+                        row: kid,
+                        title: title(for: kid),
+                        depth: 1,
+                        hasChildren: false,
+                        isKidsCollapsed: false,
+                        onToggleKids: {},
+                        workspace: workspace,
+                        store: store,
+                        isFlashing: flashingId == kid.id,
+                        isContext: false
+                    )
+                    .id(kid.id)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 7)
+            // `.task-children`' rail — a touch stronger than the project's.
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(Theme.chromeForeground.opacity(0.12))
+                    .frame(width: 1)
+            }
+            .padding(.leading, 8)
+        }
+    }
+
+    private func toggleKids(_ id: UUID) {
+        withAnimation(.easeOut(duration: 0.16)) {
+            if collapsedKids.contains(id) {
+                collapsedKids.remove(id)
+            } else {
+                collapsedKids.insert(id)
+            }
+        }
+    }
+
+    /// 「＋ 新建任务」— `.add-task-row` / `.add-task-btn`.
+    private var addTaskRow: some View {
+        Button {
+            store.addMainTask(in: workspace)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .medium))
+                    .frame(width: 11, height: 11)
+                Text("新建任务")
+                    .font(Theme.display(10.5))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Theme.chromeMuted)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .help("新建任务（⌘T）")
+        .padding(.top, 4)
+        .padding(.trailing, 5)
+        .padding(.leading, 1)
+    }
+
+    // MARK: - Row titles
+
+    /// Forwarder kept for the tests: the rules live in `TaskTitles`, beside
+    /// the tree, so the pane header can use them too.
+    static func displayTitles(for rows: [TaskRow], in workspace: Workspace) -> [UUID: String] {
+        TaskTitles.titles(for: rows, in: workspace)
+    }
+
+    private func title(for row: TaskRow) -> String {
+        workspace.taskTitles[row.id] ?? row.session.title
+    }
+}
+
+/// One task row — `.task-row` from the prototype.
+/// `.add-task-btn`-style quiet row used by 更多 N / 收起. Kept inside the
+/// task column so it lines up with the titles above it.
+private struct SidebarShowMoreRow: View {
+    let systemName: String
+    let title: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: systemName)
+                    .font(.system(size: 8, weight: .semibold))
+                    .frame(width: 9)
+                Text(title)
+                    .font(Theme.display(10.5))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isHovered ? Theme.taskSelection : Theme.chromeFaint)
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+            .background(isHovered ? Theme.chromeForeground.opacity(0.04) : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .hoverCursor(.pointingHand)
+    }
+}
+
+private struct TaskRowView: View {
+    let row: TaskRow
+    let title: String
+    /// 0 = main task, 1 = side task. Drives `.task-row`'s inline
+    /// `padding-left: 4 + depth * 10`.
+    let depth: Int
+    let hasChildren: Bool
+    let isKidsCollapsed: Bool
+    let onToggleKids: () -> Void
+    @Bindable var workspace: Workspace
+    let store: WorkspaceStore
+    /// `.task-flash` — the green pulse 回到当前任务 leaves on the row.
+    var isFlashing = false
+    /// `.task-row.ctx` — shown only because a side task matched the search,
+    /// so the parent reads as context rather than as a hit.
+    var isContext = false
+
+    @State private var isHovered = false
+    /// A click on a trailing action must not also select + fold the row.
+    @State private var rowTapSuppressedUntil: Date = .distantPast
+
+    private func suppressRowTap() {
+        rowTapSuppressedUntil = Date().addingTimeInterval(0.25)
+    }
+    @State private var isContextMenuOpen = false
+    @State private var isRenameOpen = false
+    @State private var pendingRename = ""
+
+    /// Search / filter force children open; the row click leaves the fold
+    /// state alone so clearing the query restores what the user had.
+    private var isNarrowing: Bool {
+        !store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || store.sidebarFilter != .all
+    }
+
+    private var isSelected: Bool {
+        guard store.activeWorkspaceId == workspace.id else { return false }
+        guard workspace.activePaneId == row.paneId else { return false }
+        return workspace.root.pane(id: row.paneId)?.activeTabId == row.id
+    }
+
+    private var activity: SessionActivityReadout { SessionActivityReadout(session: session) }
+
+    /// "Running" in the sense the row paints, which is the mark's precedence:
+    /// attention and failure outrank running, so the row tint must agree with
+    /// the glyph — otherwise one row would claim two states at once.
+    private var isRunningRow: Bool { activity.isRunning }
+
+    private var session: Session { row.session }
+
+    /// 待查看 — a finished turn this row still owes you. Deliberately *not*
+    /// derived from `activity.isDone`: done is a status, unread is a debt, and
+    /// only the debt survives the read.
+    private var hasUnread: Bool { session.unseenResultCount > 0 }
+
+    /// The row's rect in the tree's space, handed to the folder's wire.
+    /// Pulled out of `body` as its own view: inlined, the `GeometryReader` plus
+    /// `preference(key:value:)` inside a body that already carries twenty
+    /// modifiers tips the type checker over its time budget.
+    private var wireFrameReport: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: UnreadRowFramePreference.self,
+                value: [row.id: proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName))]
+            )
+        }
+    }
+
+    /// The prototype hands `commitWires` only the rows that are unread *and*
+    /// not selected, and `unreadPip` returns nothing for the selected row: the
+    /// row you are sitting on is where the wire started, not a destination, and
+    /// a branch into it would cross the violet selection bar. One rule for the
+    /// wash, the chip, the bar and the wire — otherwise the row would claim to
+    /// be both "current" and "waiting for you".
+    private var showsUnreadMarks: Bool { hasUnread && !isSelected }
+
+    /// Blocked on the user: the row is asking a question (a choice prompt), or
+    /// a tool is waiting for approval. Outranks running in the mark, so the
+    /// sweep has to follow the mark or the row would flow in one state's colour
+    /// while showing another state's glyph.
+    private var isAttentionRow: Bool { activity.state == .attention }
+
+    /// Which rows the folder's wire points at: anything that needs the user —
+    /// an unread result *or* a task blocked on an answer — except the row they
+    /// are sitting on. Selection is where the wire started, not a destination,
+    /// and a branch into the selected row would cross the violet selection bar.
+    private var reportsWireFrame: Bool { (hasUnread || isAttentionRow) && !isSelected }
+
+    /// The row's fill — also the colour the hover controls fade in over.
+    private var fill: Color {
+        if isRunningRow { return Theme.activityRunning.opacity(0.14) }
+        if isSelected { return Theme.chromeForeground.opacity(0.065) }
+        if isHovered { return Theme.chromeForeground.opacity(0.045) }
+        return .clear
+    }
+
+    /// Background precedence: running (live) → selected (you are here) →
+    /// unread (owes you) → hover. Unread's wash is a gradient anchored on the
+    /// leading edge so it reads as the same light as the folder's, only dimmer.
+    @ViewBuilder
+    private var rowBackground: some View {
+        ZStack {
+            if isRunningRow {
+                runningTint
+            } else if isAttentionRow {
+                AttentionRowWash()
+            } else if showsUnreadMarks {
+                UnreadRowWash()
+            } else {
+                fill
+            }
+        }
+    }
+
+    /// `.flow-sweep is-loop` — the passing band. Drawn as an *overlay*, above
+    /// the title, because that is what the prototype does (`.flow-sweep` is
+    /// appended last with `z-index: 3`): light travelling across the words is
+    /// unmistakable, while the same alpha under the words only brightens the
+    /// background and is easy to miss at 27pt. It is inert (no hit testing) and
+    /// clipped by the row's own rounded shape.
+    @ViewBuilder
+    private var rowSweep: some View {
+        if isAttentionRow {
+            AttentionRowSweep()
+        } else if showsUnreadMarks {
+            UnreadRowSweep()
+        }
+    }
+
+    /// `.task-row.run` — a cool wash anchored on the leading edge, so a running
+    /// row is separable from a merely selected one at a glance.
+    private var runningTint: LinearGradient {
+        LinearGradient(
+            colors: [
+                Theme.activityRunning.opacity(isHovered ? 0.20 : 0.14),
+                Theme.activityRunning.opacity(isHovered ? 0.06 : 0.03),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            // `.task-tw` — 12pt disclosure, kept in the layout (invisible) when
+            // there are no children so titles stay on one axis. Visual only:
+            // the row itself is the hit target, so a Button here would toggle
+            // twice per click.
+            Image(systemName: "chevron.right")
+                .font(.system(size: 8, weight: .semibold))
+                .rotationEffect(.degrees(isKidsCollapsed ? 0 : 90))
+                .frame(width: 12, height: 12)
+                .opacity(hasChildren ? 1 : 0)
+                .allowsHitTesting(false)
+            .foregroundStyle(Theme.chromeMuted)
+            .opacity(hasChildren ? 1 : 0)
+            .disabled(!hasChildren)
+
+            statusMark
+
+            // `.task-pin-mark` — 9pt violet pin, drawn only while pinned, so
+            // the mark (not a background tint) is what tells a pinned row
+            // apart. It sits before the title exactly as in the prototype.
+            if row.session.isPinned {
+                Image(systemName: "pin")
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(Theme.taskSelection)
+                    .frame(width: 9, height: 9)
+                    .accessibilityHidden(true)
+            }
+
+            // `.task-title { flex: 1 }` — the title takes the slack so the
+            // time column rides the trailing edge instead of hugging the text.
+            // A running row lifts its title to the foreground tier so "this
+            // one is alive" survives even before the clock is read.
+            Text(title)
+                .font(Theme.display(11.5, weight: isRunningRow || hasUnread ? .medium : .regular))
+                .foregroundStyle(
+                    isSelected || isRunningRow || hasUnread
+                        ? Theme.chromeForeground
+                        : Theme.chromeForeground.opacity(0.74)
+                )
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            // `.unread-pip` — this task finished a turn you have not looked at.
+            // A solid numeral in the head badge's own language, so the folder's
+            // "1" can be traced to the row it belongs to. It sits *inside* the
+            // time column: the debt appears and clears, the clock must not
+            // slide sideways when it does.
+            if showsUnreadMarks {
+                UnreadCountChip(count: session.unseenResultCount)
+                    .opacity(isHovered ? 0 : 1)
+                    .animation(.easeOut(duration: 0.12), value: isHovered)
+            }
+
+            // `.task-time` — the row's one time, in a fixed 46pt column at the
+            // trailing edge: 结束多久 for a quiet row, the 已运行 stopwatch for
+            // a live one. Selection no longer replaces it with a 当前 pill —
+            // the leading 2pt bar and the fill already say "you are here", and
+            // the row you are sitting on is exactly the one you want a time for.
+            timeSlot
+                .opacity(isHovered ? 0 : 1)
+                .animation(.easeOut(duration: 0.12), value: isHovered)
+        }
+        .padding(.leading, 4 + CGFloat(depth) * 10)
+        .padding(.trailing, 5)
+        .padding(.vertical, 2)
+        .frame(minHeight: 27)
+        .background { rowBackground }
+        // The band, above the content and clipped to the row's rounded shape.
+        // Selection does not silence it: unlike a debt, being blocked on an
+        // answer is not settled by clicking the row.
+        .overlay { rowSweep }
+        // Report this row's rect while it needs the user, so the folder's wire
+        // has a real landing point. A background GeometryReader, not an
+        // `anchorPreference`: it reports the row's own box in the tree's space,
+        // which is what the prototype reads off `getBoundingClientRect`.
+        .background {
+            if reportsWireFrame { wireFrameReport }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        // `.task-row.selected`'s inset 2pt bar, and — same geometry — the
+        // unread bar. One slot, one meaning: selection is where you are, unread
+        // is where you are owed, and selecting a row settles the debt anyway.
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Rectangle()
+                    .fill(Theme.taskSelection.opacity(0.85))
+                    .frame(width: 2)
+                    .clipShape(RoundedRectangle(cornerRadius: 1))
+            } else if showsUnreadMarks {
+                UnreadRowBar()
+            }
+        }
+        .overlay(alignment: .trailing) {
+            hoverActions.revealed(isHovered)
+        }
+        // `.task-row.flash` — a green inset ring that fades out after the
+        // locate jump. Kept as an overlay so it never nudges the layout.
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
+                .allowsHitTesting(false)
+                // Appear at full strength, then fade — the prototype's
+                // 0% → 70% → 100% ring, not a slow fade-in.
+                .animation(isFlashing ? nil : .easeOut(duration: 1.05), value: isFlashing)
+        }
+        // `.st-flash` — status transitions get their own one-second ring in
+        // the colour of the state the row just became, so the change is
+        // findable even when the user is looking at another pane.
+        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 6)
+        .opacity(isContext ? 0.62 : 1)
+        .contentShape(Rectangle())
+        // The whole row is the disclosure target: clicking anywhere except the
+        // trailing action buttons selects the task AND folds/unfolds its side
+        // tasks. Filtering forces children open, so leave the fold alone then.
+        .onTapGesture {
+            guard Date() >= rowTapSuppressedUntil else { return }
+            store.focusTask(row.session, in: workspace)
+            if hasChildren, !isNarrowing {
+                onToggleKids()
+            }
+        }
+        .onHover { isHovered = $0 }
+        .hoverCursor(.pointingHand)
+        .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
+        .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) { contextMenu }
+        .popover(isPresented: $isRenameOpen, arrowEdge: .trailing) {
+            YgbxRenameField(placeholder: "任务名称", text: $pendingRename) {
+                store.renameTab(row.session, to: pendingRename)
+                isRenameOpen = false
+            }
+        }
+        .help(tooltip)
+    }
+
+    /// `.status-dot` — now a 13pt slot carrying the shape-coded mark:
+    /// spinning arc (running), `!` ring (attention), `✕` disc (failure),
+    /// hollow ring (idle). Reads `displayActivityState`, so an unintegrated
+    /// CLI (dsh-tui) running in a shell tab lights up too.
+    private var statusMark: some View {
+        ActivityMark(state: activity.state, hasFailure: activity.hasFailure, isDone: activity.isDone, size: 13)
+    }
+
+    /// The live cluster's tooltip — the clock is the only thing here that
+    /// needs wording; the bar has none by design.
+    private var runningHelp: String { activity.label }
+
+    /// `.task-time` — one column, two states. Both are 9pt mono digits with a
+    /// fixed 46pt frame so the right edge lines up down the whole list; a live
+    /// run and a finished turn never change the column's geometry.
+    private var timeSlot: some View {
+        Group {
+            if isRunningRow {
+                RunningClock(since: session.runningSince)
+                    .frame(width: 46, alignment: .trailing)
+                    .help(runningHelp)
+            } else {
+                RelativeTimeLabel(date: SidebarListRules.endTime(of: session))
+                    .help(timeHelp)
+            }
+        }
+    }
+
+    /// The tooltip behind the column. A task that never ended a turn (a shell
+    /// tab that only sat at its prompt) falls back to 最近活动 — saying
+    /// "结束于" there would be a time for a turn that never ran.
+    private var timeHelp: String {
+        if let ended = session.lastTurnEndedAt {
+            return "结束于 " + SidebarListRules.fullTime(ended)
+        }
+        return "最近活动 " + SidebarListRules.fullTime(session.lastActivityAt)
+    }
+
+    /// `.task-acts` — overlaid, not inline: revealing them must not re-truncate
+    /// the title. The gradient leading edge is the prototype's shadow mask,
+    /// expressed in the row's own fill so it works on every theme.
+    private var hoverActions: some View {
+        HStack(spacing: 1) {
+            // `.task-act[data-pin-task]` leads the cluster; `.on` keeps the
+            // pin violet while the row is already pinned.
+            HoverableIconButton(
+                systemName: "pin",
+                fontSize: 9,
+                size: 18,
+                help: row.session.isPinned ? "取消置顶任务" : "置顶任务",
+                action: { suppressRowTap(); store.setPinned(!row.session.isPinned, for: row.session) },
+                activeTint: row.session.isPinned ? Theme.taskSelection : nil
+            )
+            if store.canArchiveTask(row.session, in: workspace) {
+                HoverableIconButton(
+                    systemName: "archivebox",
+                    fontSize: 9,
+                    size: 18,
+                    help: "归档任务",
+                    action: { suppressRowTap(); store.archiveTask(row.session, in: workspace) }
+                )
+            }
+            // Deleting the record is the one action here that cannot be undone
+            // (⌘⇧T only reopens closed tabs), so it asks first in
+            // `requestDeleteRecord`. The glyph stays in the same muted tier as
+            // pin/archive/＋: the confirmation sheet is where the destructive
+            // red belongs, not in a row of otherwise identical icon buttons.
+            // It sits before ＋ so the outermost target is never the risky one.
+            HoverableIconButton(
+                systemName: "trash",
+                fontSize: 9,
+                size: 18,
+                help: "删除记录（不可恢复）",
+                action: { suppressRowTap(); requestDeleteRecord() }
+            )
+            HoverableIconButton(
+                systemName: "plus",
+                fontSize: 9,
+                size: 18,
+                help: "分屏新建子任务（⌘D）",
+                action: { suppressRowTap(); store.addSideTask(to: row.session, in: workspace) }
+            )
+        }
+        .padding(.horizontal, 1)
+        .padding(.vertical, 1)
+        // `.task-acts`' opaque plate + big left shadow: the cluster sits on
+        // its own copy of the sidebar surface so no title, 当前 pill or agent
+        // badge shows through behind the buttons.
+        .background(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(Theme.chromeBackground)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 5).fill(fill)
+                }
+        )
+        .shadow(color: Theme.chromeBackground.opacity(0.85), radius: 6, x: -10, y: 0)
+    }
+
+    private var contextMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            YgbxMenuRow(title: row.session.isPinned ? "取消置顶任务" : "置顶任务") {
+                isContextMenuOpen = false
+                store.setPinned(!row.session.isPinned, for: row.session)
+            }
+            YgbxMenuRow(title: "重命名任务…") {
+                isContextMenuOpen = false
+                beginRename()
+            }
+            YgbxMenuRow(title: "分屏新建子任务", shortcut: "⌘D") {
+                isContextMenuOpen = false
+                store.addSideTask(to: row.session, in: workspace)
+            }
+            if store.canArchiveTask(row.session, in: workspace) {
+                YgbxMenuRow(title: "归档任务") {
+                    isContextMenuOpen = false
+                    store.archiveTask(row.session, in: workspace)
+                }
+            }
+            YgbxMenuRow(title: "删除记录", titleColor: Theme.activityFailure) {
+                isContextMenuOpen = false
+                requestDeleteRecord()
+            }
+        }
+        .padding(Theme.space1)
+        .frame(minWidth: 200)
+        .background(Theme.chromeBackground)
+    }
+
+    /// `deleteTaskRecord` closes the block for good — no 已归档 entry and no
+    /// ⌘⇧T entry — so spell out what that costs before the sheet's button
+    /// does it. The last-task / running-process notes come from the same
+    /// state `ConfirmCloseTab` reads, so the two dialogs can't disagree.
+    private func requestDeleteRecord() {
+        var reasons = ["任务会立即关闭，且不进入「已归档」，无法恢复。"]
+        if session.engine.needsConfirmQuit {
+            reasons.append("正在运行的进程会被一并终止。")
+        }
+        if store.isLastLiveTask(session, in: workspace) {
+            reasons.append(workspace.worktreeParentId != nil
+                ? "这是工作树的最后一个任务，删除后会询问是否移除整个工作树。"
+                : "这是「\(workspace.title)」的最后一个任务，删除后会询问是否关闭整个文件夹。")
+        }
+        ConfirmDeleteRecord.request(title: title, reasons: reasons) { [weak store, weak workspace, weak session] in
+            guard let store, let workspace, let session else { return }
+            store.deleteTaskRecord(session, in: workspace)
+        }
+    }
+
+    private func beginRename() {
+        guard !isRenameOpen else { return }
+        pendingRename = row.session.customTitle ?? title
+        isRenameOpen = true
+    }
+
+    private var tooltip: String {
+        var lines = [singleLine(title)]
+        lines.append(activity.label)
+        // The agent badge lost its slot to the time column, so the tooltip is
+        // now the only place a row names its agent without leaving the list.
+        if isRunningRow {
+            lines.append("已运行 " + (SidebarListRules.elapsedClock(since: session.runningSince) ?? "—"))
+        } else {
+            lines.append(timeHelp)
+        }
+        // The pip says "something is waiting", never how much — the tooltip is
+        // the only place the count can be read without opening the task.
+        if session.unseenResultCount > 0 {
+            lines.append(
+                session.unseenResultCount == 1
+                    ? "1 条结果待查看"
+                    : "\(session.unseenResultCount) 条结果待查看"
+            )
+        }
+        if session.isPinned { lines.append("已置顶") }
+        if let kind = session.kind { lines.append(kind == .review ? "审查任务" : "侧边任务") }
+        lines.append(session.displayAgent.title)
+        lines.append(session.currentDirectory.path)
+        return lines.joined(separator: "\n")
+    }
+}

@@ -78,9 +78,270 @@ final class Session: Identifiable {
     var currentDirectory: URL
     /// Runtime state; not persisted. Resets to `.idle` after relaunch.
     var activityState: SessionActivityState = .idle
+
+    /// Runtime-only: when the run the UI is currently showing began. Drives the
+    /// per-second 已运行 clock beside a running row / pane header; nil whenever
+    /// the tab is not running, so a stopped task never shows a stale clock.
+    /// Kept in step by `syncRunningStamp()` — never written directly.
+    var runningSince: Date?
+
+    /// Runtime-only: when the last turn reported *done* (the agent's own Stop /
+    /// turn-end hook). A quiet tab with this stamp reads 已完成 (green ✓) rather
+    /// than the same grey "nothing ever happened" ring; the next turn clears it.
+    /// Not persisted — a relaunch starts every tab at "no turn yet".
+    var lastTurnCompletedAt: Date?
+
+    /// When the last turn actually *ended* — the agent reported done, stopped to
+    /// ask for input, or the run simply went quiet. This is the one honest
+    /// answer to "when did this conversation last finish", and unlike
+    /// `lastTurnCompletedAt` a new turn does NOT clear it: while a run is live
+    /// the row shows its stopwatch, and this stamp is only replaced when that
+    /// run ends in turn.
+    ///
+    /// Every path that can stop a run funnels through `syncRunningStamp()`, so
+    /// that transition is where the stamp is taken (plus the `.done` sites
+    /// where the state was already idle). Persisted: after a relaunch the list
+    /// must still sort by "what ended last", not collapse to launch order.
+    var lastTurnEndedAt: Date?
+
+    /// How many agent turns finished while this task was NOT on screen. Drives
+    /// the sidebar's unread guide — the warm folder fill, the left→right sweep
+    /// and the amber count badge — so "which folder has a result I haven't
+    /// read" is answerable at a glance instead of by opening every task.
+    ///
+    /// A COUNT rather than a flag: two turns landing while you are away are two
+    /// things to read, and the badge should say two.
+    ///
+    /// Deliberately separate from `lastTurnCompletedAt`: that stamp survives a
+    /// read (it is what keeps the green ✓ up), so it can never answer "unread".
+    /// This one is cleared by the single action that means "I have seen it" —
+    /// focusing the task, or activating its folder while it is the active one.
+    /// Persisted so a result that landed just before a relaunch is still
+    /// findable; a relaunch is not a read.
+    var unseenResultCount = 0
+
+    /// Runtime-only: this shell tab currently has activity worth showing as
+    /// 运行中. Two writers, deliberately sharing one flag:
+    ///
+    ///  * the OSC 133 command boundary (shell `preexec` → `OSC 133;D`) sets it
+    ///    immediately on start and clears it immediately on finish. That is what
+    ///    makes a command light up on the keystroke instead of waiting for the
+    ///    next 1.5s probe tick, and go dark the moment the prompt returns.
+    ///  * `ForegroundActivityProbe.readWorking` keeps deciding working/quiet
+    ///    *inside* a long-lived command. Ownership alone is not enough: a
+    ///    full-screen TUI (dsh-tui) holds the PTY forever while sitting in its
+    ///    own input box, so a command-boundary-only reading would pin it at
+    ///    运行中 for the lifetime of the session. CPU movement is what lets
+    ///    the probe take it back to idle mid-command, and light it again when
+    ///    the TUI streams a reply.
+    ///
+    /// Hook-backed agents never read this: `displayActivityState` consults the
+    /// probe path only for shell tabs with no remote host.
+    var foregroundBusy = false
+
+    /// Runtime-only: the latest OSC 21337 declaration from the program in the
+    /// PTY (dsh-tui). A declaration outranks CPU observation — the CLI knows its
+    /// own phase — but never outranks a hook event (`activityState`). nil when
+    /// no declaration is live (never emitted, or cleared on exit), in which
+    /// case `displayActivityState` falls back to `foregroundBusy`.
+    /// `waiting` maps to `.attention` so the "awaiting your input" state the
+    /// byte stream can't infer becomes visible without any agent hook.
+    var tabStatusPhase: TabStatusMarker.Phase?
+
+    /// Runtime-only: the latest OSC 7501 Program Status declaration from the
+    /// program in the PTY (dsh-tui emits it by default; no opt-in env var).
+    /// This outranks the private 21337 declaration — it is a public protocol
+    /// with a richer state machine and `blocked` is exactly the "waiting on
+    /// the user" state the byte stream can't infer (ABCD question, approval,
+    /// auth). Still never outranks a hook event (`activityState`).
+    /// nil (`state=clear`) means no declaration is live.
+    var programStatusPhase: ProgramStatusMarker.Phase?
+    /// The one-line prompt that accompanied a `blocked` declaration, safely
+    /// sanitized by `ProgramStatusMarker`. Display-only hint; never a state
+    /// input. nil when the program didn't send `msg` or it was empty.
+    var programStatusMessage: String?
+
+    /// Observation layer: the PTY just produced output. Lights `foregroundBusy`
+    /// on the output edge so a streaming CLI reads 运行中 immediately, without
+    /// waiting for the 1.5s CPU tick. Quiet fall-back stays with the probe.
+    /// No-op for hook-backed agents, remote tabs and tabs with a live OSC 21337
+    /// declaration — none of them read `foregroundBusy` anyway, so lighting it
+    /// would only desync the probe.
+    func notePTYOutput() {
+        guard displayAgent.isShell,
+              effectiveRemoteHost == nil,
+              programStatusPhase == nil,
+              tabStatusPhase == nil
+        else { return }
+        if !foregroundBusy {
+            foregroundBusy = true
+            syncRunningStamp()
+        }
+    }
+
+    /// What every display surface (sidebar dot, pane header, filter chips)
+    /// reads instead of `activityState`.
+    ///
+    /// Hook events win outright: an agent that reports `running` / `attention`
+    /// / `idle` owns its own truth, and the process probe must never overrule
+    /// it — a hook-backed agent idling at its prompt still holds the
+    /// foreground, and trusting the probe there would read as "running"
+    /// forever. The probe only fills in for the tabs nobody reports on: a
+    /// plain shell running an unintegrated CLI (dsh-tui).
+    ///
+    /// That probe is CPU-gated (`readWorking`), not just "who owns the PTY":
+    /// a TUI holds the foreground for its whole life, so ownership alone read
+    /// as 运行中 even while it sat at its own input box.
+    ///
+    /// Remote tabs are excluded too: the foreground process there is the `ssh`
+    /// itself, which would hold the tab at "running" for the whole connection.
+    /// A remote agent still reports through its OSC marker.
+    var displayActivityState: SessionActivityState {
+        if activityState != .idle { return activityState }
+        guard displayAgent.isShell, effectiveRemoteHost == nil else { return .idle }
+        // A live OSC 7501 declaration outranks the private 21337 one and CPU
+        // observation: it is a public, richer protocol that dsh-tui emits by
+        // default. `blocked` carries the "needs your input" state (question /
+        // permission / auth) the byte stream fundamentally cannot infer.
+        // `.done` / `.error` fall back to idle here; the turn-end stamp in
+        // `lastTurnCompletedAt` renders the green ✓ / red mark separately.
+        if let phase = programStatusPhase {
+            switch phase {
+            case .working:               return .running
+            case .blocked:               return .attention
+            case .idle, .done, .error:   return .idle
+            }
+        }
+        // A live OSC 21337 declaration outranks CPU observation: the program
+        // told us its phase directly. `idle` is an explicit "I'm done" and must
+        // suppress a stale foregroundBusy; `nil` means no declaration is live
+        // and observation takes back over.
+        if let phase = tabStatusPhase {
+            switch phase {
+            case .working: return .running
+            case .waiting: return .attention
+            case .idle: return .idle
+            }
+        }
+        return foregroundBusy ? .running : .idle
+    }
+
+    /// Re-align the 已运行 clock with what the UI actually reads. Idempotent:
+    /// a second `.running` (hooks re-fire it every turn) keeps the original
+    /// start, so the clock measures the run, not the last event.
+    ///
+    /// Every path that can move activity calls this — hook events, the
+    /// process probe, the optimistic ssh launch, command-finished.
+    func syncRunningStamp() {
+        if displayActivityState == .running {
+            if runningSince == nil { runningSince = Date() }
+        } else {
+            // running → stopped is exactly "the turn ended", whatever ended it
+            // (hook done, an OSC phase going quiet, or the 1.5s probe). One
+            // chokepoint means the sidebar's 结束时间 column cannot drift from
+            // the dot it sits next to.
+            if runningSince != nil { lastTurnEndedAt = Date() }
+            runningSince = nil
+        }
+    }
+
+    /// 1.5s: the sidebar dot and pane header read this state, so it has to feel
+    /// live; one `sysctl` per tick per tab is cheap enough at that rate even
+    /// with a dozen tabs open.
+    static let foregroundProbeInterval: Duration = .milliseconds(1500)
+
+    /// Background poll started once per live session (`WorkspaceStore`'s
+    /// `wireSessionCallbacks`). `[weak self]` means the task ends with the
+    /// session — no teardown call to forget.
+    private var foregroundProbeTask: Task<Void, Never>?
+
+    func startForegroundActivityProbe() {
+        guard foregroundProbeTask == nil else { return }
+        foregroundProbeTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.foregroundProbeInterval)
+                if Task.isCancelled { break }
+                guard let self else { break }
+                // Re-read the agent each tick: a hook can promote a Terminal
+                // tab mid-flight (user typed `claude`), and from that moment
+                // the probe must hand the state back to the hooks.
+                //
+                // `readWorking` (not `read`): a TUI like dsh-tui keeps the
+                // foreground for its whole life and goes quiet between
+                // replies — CPU movement is what separates "streaming an
+                // answer" from "waiting for the next prompt".
+                let reading = self.displayAgent.isShell
+                    ? ForegroundActivityProbe.readWorking(foregroundPid: self.engine.foregroundPid)
+                    : .quiet
+                switch reading {
+                case .working where !self.foregroundBusy:
+                    self.foregroundBusy = true
+                    self.syncRunningStamp()
+                case .quiet where self.foregroundBusy:
+                    self.foregroundBusy = false
+                    self.syncRunningStamp()
+                default:
+                    break
+                }
+            }
+        }
+    }
     /// Empty / whitespace input via `renameTab` clears this back to `nil` so
-    /// the tab title resumes tracking the cwd.
+    /// the tab title resumes showing its stable birth name.
     var customTitle: String?
+    /// The stable name this task was BORN with ("Terminal 3", "Claude Code").
+    /// Assigned once at creation and never re-numbered: deleting Terminal 1
+    /// must not turn Terminal 2 into Terminal 1. Overridden by a user rename
+    /// or a title an agent reports for its conversation; persisted so a
+    /// relaunch keeps the same name.
+    var assignedTitle: String?
+    /// The first user prompt, captured from the agent's `UserPromptSubmit`
+    /// hook. It names the task without touching `customTitle`, so a user
+    /// rename wins and clearing that rename falls back here. Set once — later
+    /// prompts in the same conversation must not keep renaming the row.
+    /// Commands never write this: a shell-only task keeps its `assignedTitle`.
+    var autoTitle: String?
+    /// When the task was created. Persisted: 创建顺序 must survive a relaunch
+    /// instead of collapsing to the restore order.
+    var createdAt: Date
+    /// Last time the task was touched — focused, renamed, pinned, or an agent
+    /// event landed on it. It is the *fallback* for a row's time: a task that
+    /// never ended a turn (a shell tab that only ever sat at its prompt) has no
+    /// 结束时间, and this is the honest answer left. Persisted so a week-old
+    /// list does not read as "today" after every launch.
+    var lastActivityAt: Date
+
+    /// The main task this session was split out of. `nil` = the session owns
+    /// its page (a main task); non-nil = a side task, drawn indented under
+    /// its parent in the sidebar. One level only — `splitPane` re-parents a
+    /// split of a side task to that side task's own parent, so the tree never
+    /// grows a third level. Persisted through `PersistedTab.parentId`.
+    var parentId: UUID?
+    /// What a side task is for. `nil` on main tasks. Persisted as a raw
+    /// string, so an older build reading a newer state.json keeps the task
+    /// and just loses the badge.
+    var kind: TaskKind?
+    /// Set the moment the task is archived: the session is on its way out of
+    /// the pane tree and its record now lives in `Workspace.archivedTasks`.
+    /// Runtime-only guard against a second archive pass — the durable record
+    /// carries its own timestamp.
+    var archivedAt: Date?
+
+    /// User pinned this task to the top of its sibling list — the prototype's
+    /// `.task-row.pinned`. A pinned row draws the violet pin mark and sorts
+    /// above its unpinned siblings; the order inside each bucket stays the
+    /// manual one. Cleared on archive. Persisted as an optional flag.
+    var isPinned: Bool = false
+
+    /// Has this task ever produced content worth resuming? Not "any
+    /// interaction": merely opening a tab, typing a few characters, or running
+    /// `cd`/`ls` does NOT set it. Agent events, a non-navigation command, a
+    /// rename, or resuming a conversation do. Only meaningful tasks get an
+    /// 已归档 record, so the archive never fills with empty shells.
+    var hasMeaningfulActivity = false
+
+    /// `true` for a task split out of another one.
+    var isSideTask: Bool { parentId != nil }
     /// Title the running program set via `OSC 0` / `OSC 2` (libghostty's
     /// `GHOSTTY_ACTION_SET_TITLE`) — e.g. the `user@host:dir` an `ssh` remote
     /// shell emits. Runtime-only, never persisted. The shell wrapper re-emits
@@ -459,7 +720,9 @@ final class Session: Identifiable {
         currentDirectory: URL,
         agent: AgentTemplate,
         customTitle: String? = nil,
-        conversationId: String? = nil
+        conversationId: String? = nil,
+        createdAt: Date = Date(),
+        lastActivityAt: Date? = nil
     ) {
         self.id = id
         self.engine = engine
@@ -467,5 +730,7 @@ final class Session: Identifiable {
         self.agent = agent
         self.customTitle = customTitle
         self.conversationId = conversationId
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt ?? createdAt
     }
 }

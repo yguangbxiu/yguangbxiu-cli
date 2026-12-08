@@ -199,7 +199,6 @@ struct SidebarWorkspaceRow: View {
 
     let workspace: Workspace
     let isActive: Bool
-    let isCompact: Bool
     let canCloseOthers: Bool
     let onActivate: () -> Void
     let onClose: () -> Void
@@ -218,31 +217,69 @@ struct SidebarWorkspaceRow: View {
     /// shortcut when the user is deep in a worktree and wants the main
     /// repo's tab back.
     var onGoToSource: (() -> Void)? = nil
+    /// Non-nil on top-level project rows: the head's pin toggles the 已置顶
+    /// grouping (`.project-head .act[data-pin-project]` in the prototype).
+    /// Worktree rows leave it nil — a worktree is nested under its source, so
+    /// there is no group for it to move to.
+    var onTogglePin: (() -> Void)? = nil
+    /// Non-nil on project rows: the row's `+` opens a new task in this project
+    /// (`.project-head .act-add` in the prototype). Kept as a callback so the
+    /// row stays store-free like the rest of its actions.
+    var onAddTask: (() -> Void)? = nil
 
     @State private var isHovered = false
+    /// A click that lands on a row action is not a request to fold the row.
+    /// SwiftUI can deliver the ancestor's tap after the button's; this short
+    /// gate keeps the two from firing together.
+    @State private var rowTapSuppressedUntil: Date = .distantPast
+
+    private func suppressRowTap() {
+        rowTapSuppressedUntil = Date().addingTimeInterval(0.25)
+    }
     @State private var isContextMenuOpen = false
     @State private var isRenameOpen = false
     @State private var pendingRename = ""
     @State private var tagEditorSeed: PopoverPresentation<WorkspaceTag?>?
 
     var body: some View {
+        // Snapshot for the row tooltip: the same agent list this render shows
+        // on the head badge, so the tooltip always explains the badge on screen.
         let readout = workspace.sidebarReadout
-        let dotColor = Self.activityDotColor(state: readout.state, hasFailure: readout.hasCommandFailure)
-        Group {
-            if isCompact {
-                compactBody(agents: readout.agents, dotColor: dotColor)
-            } else {
-                fullBody(agents: readout.agents, dotColor: dotColor)
-            }
-        }
+        // Counted once per render: the head badge, the guide layers and the
+        // tooltip all read this answer, and each one walking the tree again
+        // would make one redraw cost four.
+        let unread = workspace.unseenResultCount
+        // "Cannot move until you answer" is the more perishable debt of the two,
+        // and the one a folded folder must not hide. Counted here as well so the
+        // head can speak for it.
+        let blocked = workspace.attentionTaskCount
+        fullBody(runningCount: workspace.runningTaskCount, unread: unread, blocked: blocked)
         .background(rowBackground)
         .clipShape(Theme.chromeSelectionShape)
         .contentShape(Rectangle())
-        .onTapGesture(perform: onActivate)
+        // `.project-head` toggles from anywhere on the row — the 17pt chevron
+        // was the only hit target and was too easy to miss. Action buttons
+        // (pin / branch / ＋) keep their own hit areas. A worktree row has no
+        // disclosure, so it still activates on click.
+        .onTapGesture {
+            guard Date() >= rowTapSuppressedUntil else { return }
+            if let disclosure {
+                disclosure.toggle()
+            } else {
+                onActivate()
+            }
+        }
         .onHover { isHovered = $0 }
         .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 0) {
+                if let onTogglePin {
+                    YgbxMenuRow(title: workspace.isPinned ? "取消置顶项目" : "置顶项目") {
+                        isContextMenuOpen = false
+                        onTogglePin()
+                    }
+                    YgbxMenuDivider()
+                }
                 YgbxMenuRow(
                     title: workspace.worktreeParentId == nil ? "Close Workspace" : "Close Worktree…",
                     shortcut: workspace.worktreeParentId == nil ? "⌘⇧W" : nil
@@ -311,7 +348,7 @@ struct SidebarWorkspaceRow: View {
                 isRenameOpen = false
             }
         }
-        .help(workspace.sidebarTooltip(agents: readout.agents))
+        .help(workspace.sidebarTooltip(agents: readout.agents, unseen: unread))
         .onChange(of: workspace.renameRequested) { _, requested in
             if requested { consumeRenameRequest() }
         }
@@ -346,86 +383,223 @@ struct SidebarWorkspaceRow: View {
         }
     }
 
-    private func fullBody(agents: [AgentTemplate], dotColor: Color?) -> some View {
+    /// `.project-head` from the prototype: a 33pt card of
+    /// [chevron · name · count · actions] over a faint top-lit fill.
+    ///
+    /// The avatar, the path subtitle and the activity dot are gone on purpose
+    /// — the prototype puts all three on the TASK rows, where they distinguish
+    /// something. On a project row an agent glyph and a folder looked the same,
+    /// which is exactly what made "which of these is a project?" unanswerable.
+    /// The path still reaches the user through the row tooltip.
+    private func fullBody(runningCount: Int, unread: Int, blocked: Int) -> some View {
         HStack(spacing: Theme.space2) {
-            agentIcons(agents: agents)
-                .padding(.trailing, 3)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(workspace.title)
-                    .font(Theme.display(13, weight: isActive ? .medium : .regular))
-                    .foregroundStyle(isActive ? Theme.chromeForeground : Theme.chromeForeground.opacity(0.78))
-                    .lineLimit(1)
-                subtitleRow
-            }
-            Spacer(minLength: 0)
-            // Activity dot lives at the trailing edge — visible at all times
-            // when not idle, eats the close-button slot only on hover.
-            HStack(spacing: Theme.chromeControlSpacing) {
+            // `.chev-btn` — visual only now: the whole row is the hit target,
+            // so wrapping this in a Button would toggle twice per click.
+            Group {
                 if let disclosure {
-                    HoverableIconButton(
-                        systemName: "chevron.right",
-                        fontSize: 10,
-                        size: Theme.chromeContextButtonSize,
-                        help: disclosure.isCollapsed ? "Show worktrees" : "Hide worktrees",
-                        action: disclosure.toggle,
-                        rotation: disclosure.isCollapsed ? 0 : 90
-                    )
-                    // Hierarchy is a primary interaction, so keep the
-                    // disclosure affordance discoverable even off-hover.
-                    .opacity(isHovered ? 1 : 0.48)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(disclosure.isCollapsed ? 0 : 90))
+                        .frame(width: 17, height: 17)
+                        .foregroundStyle(Theme.chromeMuted)
+                        .allowsHitTesting(false)
+                } else {
+                    Color.clear.frame(width: 17, height: 17)
                 }
-                if let onCreateWorktree {
+            }
+
+            Text(workspace.title)
+                .font(Theme.display(12.5, weight: .semibold))
+                .foregroundStyle(Theme.chromeForeground)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 0)
+
+            // `.proj-live` — "N tasks executing inside". The only signal that
+            // survives a folded project: the rows that would say so are the
+            // ones hidden behind this head.
+            if runningCount > 0 {
+                liveBadge(runningCount)
+            }
+
+            // `.proj-unread` — how many finished results are waiting inside.
+            // Solid fill rather than an outline: it is the one element in the
+            // unread guide that changes *shape*, which peripheral vision picks
+            // up long before any brightness difference. Sits before the task
+            // tally so "2 waiting" reads ahead of "9 tasks".
+            if unread > 0 {
+                UnreadBadge(count: unread)
+            }
+
+            // A task that is blocked on an answer is not a "finished result",
+            // so it gets its own capsule in the attention orange rather than
+            // being folded into the amber count — and it is the only signal a
+            // folded folder has for "you have to answer something in here".
+            if blocked > 0 {
+                AttentionBadge(count: blocked)
+            }
+
+            // `.project-count` — the task tally, mono 9.5 in a capsule. A
+            // pinned project's capsule picks up the violet so the head reads
+            // as one state instead of a violet card with a neutral badge.
+            Text(verbatim: "\(workspace.taskRows.count)")
+                .font(Theme.mono(9.5))
+                .foregroundStyle(workspace.isPinned ? Theme.taskSelection : Theme.chromeMuted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(
+                    Capsule().fill(
+                        workspace.isPinned
+                            ? Theme.taskSelection.opacity(0.16)
+                            : Theme.chromeForeground.opacity(0.06)
+                    )
+                )
+
+            // `.project-acts` — the prototype's cluster is [pin][＋] at
+            // 20pt with 11pt glyphs and a 1pt gap; ours keeps the worktree
+            // action between them (a feature the prototype has no row for).
+            // The pin shows while hovered OR while pinned — `.act` is hidden
+            // off-hover but `.project.pinned .act` stays visible, which is
+            // what tells the user a pin is what put the row up here.
+            // `＋` stays visible at 0.7 like `.act-add`. No close button:
+            // `.project-head` has none, and closing lives in the context menu
+            // + ⌘⇧W.
+            HStack(spacing: 1) {
+                if let onTogglePin {
+                    HoverableIconButton(
+                        systemName: "pin",
+                        fontSize: 11,
+                        size: 20,
+                        help: workspace.isPinned ? "取消置顶项目" : "置顶项目",
+                        action: { suppressRowTap(); onTogglePin() },
+                        activeTint: workspace.isPinned ? Theme.taskSelection : nil
+                    )
+                    .revealed(isHovered || workspace.isPinned)
+                }
+                if onCreateWorktree != nil {
                     HoverableIconButton(
                         systemName: "arrow.triangle.branch",
-                        fontSize: 10,
-                        size: Theme.chromeContextButtonSize,
+                        fontSize: 11,
+                        size: 20,
                         help: "Create worktree",
-                        action: onCreateWorktree
+                        action: { suppressRowTap(); onCreateWorktree?() }
                     )
                     .revealed(isHovered)
                 }
-                ZStack {
-                    if let dotColor {
-                        Circle().fill(dotColor).frame(width: 6, height: 6)
-                            .opacity(isHovered ? 0 : 1)
-                    }
+                if onAddTask != nil {
                     HoverableIconButton(
-                        systemName: "xmark",
-                        fontSize: 10,
-                        size: Theme.chromeContextButtonSize,
-                        help: workspace.worktreeParentId == nil ? "Close workspace" : "Close worktree",
-                        action: onClose
+                        systemName: "plus",
+                        fontSize: 11,
+                        size: 20,
+                        help: "在\u{300C}\(workspace.title)\u{300D}新建任务",
+                        action: { suppressRowTap(); onAddTask?() }
                     )
-                    .revealed(isHovered)
+                    .opacity(isHovered ? 1 : 0.7)
                 }
-                .frame(width: 20, alignment: .trailing)
             }
-            .frame(minWidth: trailingHoverMinWidth, alignment: .trailing)
         }
-        // The list's 8pt row inset plus this 8pt content inset creates the
-        // shared 16pt sidebar gutter without letting the hover fill touch the
-        // window edge.
-        .padding(.leading, Theme.sidebarContentLeadingX - Theme.space2)
-        .padding(.trailing, Theme.space3)
-        .padding(.vertical, Theme.sidebarRowVerticalPadding)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .frame(minHeight: 33)
+        .background {
+            // `.project-head`'s own top-lit card first, then the guide on top of
+            // it. Both live in the background so the name and the counts are
+            // never written over — the sweep passes *behind* the text.
+            //
+            // The head speaks in one colour: orange if anything inside is
+            // blocked on the user (the more urgent fact), gold if the only debt
+            // is an unread result. Two washes at once would mix into mud.
+            ZStack {
+                headFill
+                if unread > 0 || blocked > 0 {
+                    UnreadHeadWash(
+                        showsWash: !workspace.isPinned,
+                        tint: headSignalTint(blocked: blocked),
+                        beam: headSignalBeam(blocked: blocked)
+                    )
+                    UnreadScanLayer(gradient: SidebarUnreadGuide.headBandGradient(
+                        tint: headSignalTint(blocked: blocked)
+                    ))
+                }
+            }
+        }
+        // `.project-head`'s `inset 0 1px 0 rgba(255,255,255,.05)` — the
+        // hairline that makes the card read as lit from above rather than as
+        // a flat fill.
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Theme.chromeForeground.opacity(0.05))
+                .frame(height: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        // `.project.pinned > .project-head` / `.project.is-active >
+        // .project-head` — the 2pt violet edge down the leading side. Pinned
+        // (.7) wins over active (.6): a pinned row is not "where you are", it
+        // is "kept here on purpose".
+        .overlay(alignment: .leading) {
+            if isActive || workspace.isPinned {
+                Rectangle()
+                    .fill(Theme.taskSelection.opacity(workspace.isPinned ? 0.7 : 0.6))
+                    .frame(width: 2)
+                    .clipShape(RoundedRectangle(cornerRadius: 1))
+            }
+        }
     }
 
-    private func compactBody(agents: [AgentTemplate], dotColor: Color?) -> some View {
-        // Icon-only row — activity dot floats over the icon as a small badge
-        // since there's no trailing slot in the narrowed column.
-        ZStack(alignment: .topTrailing) {
-            agentIcons(agents: agents)
-            if let dotColor {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 6, height: 6)
-                    .offset(x: 3, y: -3)
-            }
+    /// The head's guide colour: orange when a task inside is blocked on the
+    /// user, gold when the only thing waiting is an unread result.
+    private func headSignalTint(blocked: Int) -> Color {
+        blocked > 0 ? Theme.activityAttention : Theme.taskUnread
+    }
+
+    private func headSignalBeam(blocked: Int) -> Color {
+        blocked > 0 ? Theme.activityAttentionBeam : Theme.taskUnreadBeam
+    }
+
+    /// `.project-head`'s fill: a neutral top-lit card at rest, the prototype's
+    /// violet gradient (`.project.pinned .project-head`) while pinned.
+    private var headFill: LinearGradient {
+        if workspace.isPinned {
+            return LinearGradient(
+                colors: [
+                    Theme.taskSelection.opacity(isHovered ? 0.21 : 0.16),
+                    Theme.taskSelection.opacity(isHovered ? 0.07 : 0.05),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
         }
-        // A 52pt compact rail centres this 20pt mark on the same x = 26pt
-        // axis without a special offset.
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
+        return LinearGradient(
+            // `.project-head`'s top-lit gradient, in theme ink so it survives
+            // light and dark chrome alike.
+            colors: [
+                Theme.chromeForeground.opacity(isHovered ? 0.085 : 0.06),
+                Theme.chromeForeground.opacity(isHovered ? 0.04 : 0.022),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+    }
+
+    /// `.proj-live` — blue capsule with a live spinner and the count. Same
+    /// glyph language as a running row, one size down, so "in progress" is
+    /// one visual idea across the whole sidebar.
+    private func liveBadge(_ count: Int) -> some View {
+        let label = "\(count) 个任务正在运行"
+        return HStack(spacing: 4) {
+            ActivitySpinner(side: 7)
+            Text(verbatim: "\(count)")
+                .font(Theme.mono(9, weight: .bold))
+                .monospacedDigit()
+        }
+        .foregroundStyle(Theme.activityRunningInk)
+        .padding(.horizontal, 5)
+        .frame(height: 15)
+        .background(Capsule().fill(Theme.activityRunningInk.opacity(0.12)))
+        .overlay(Capsule().strokeBorder(Theme.activityRunningInk.opacity(0.32), lineWidth: 1))
+        .help(label)
+        .accessibilityLabel(label)
     }
 
     /// Subtitle below the workspace title. Source workspaces show their
@@ -489,53 +663,14 @@ struct SidebarWorkspaceRow: View {
         return width
     }
 
-    @ViewBuilder
-    private func agentIcons(agents: [AgentTemplate]) -> some View {
-        // Single leading mark: first non-terminal agent's brand icon, or the
-        // Terminal SF Symbol when the workspace only runs plain shells.
-        // Multi-agent workspaces get a `+N` badge showing the additional
-        // distinct agents — first agent stays the dominant mark.
-        if let agent = agents.first {
-            ZStack(alignment: .bottomTrailing) {
-                AgentIconView(asset: agent.iconAsset, fallbackSymbol: agent.symbol, size: 20)
-                if agents.count > 1 {
-                    Text("+\(agents.count - 1)")
-                        .font(Theme.mono(9))
-                        .foregroundStyle(Theme.chromeBackground)
-                        .padding(.horizontal, 3)
-                        .padding(.vertical, 0.5)
-                        .background(Capsule().fill(Theme.chromeForeground.opacity(0.92)))
-                        .offset(x: 6, y: 4)
-                }
-            }
-            .opacity(isActive ? 1 : 0.85)
-        } else {
-            Image(systemName: AgentTemplate.terminal.symbol)
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.chromeMuted)
-                .frame(width: 20, height: 20)
-        }
-    }
-
-    /// Precedence: attention (agent literally waits on you) > failure
-    /// (last shell command non-zero, look when free) > running (agent in
-    /// flight, FYI) > idle (quiet).
-    private static func activityDotColor(state: SessionActivityState, hasFailure: Bool) -> Color? {
-        if state == .attention { return Theme.activityAttention }
-        if hasFailure { return Theme.activityFailure }
-        if state == .running { return Theme.activityRunning }
-        return nil
-    }
-
-    /// Row fill plus the user's colour tag, drawn in both sidebar modes so
-    /// collapsing the sidebar never drops a marker the user placed.
+    /// Row fill plus the user's colour tag — the tag stripe is drawn behind
+    /// the head card so collapsing/re-expanding the sidebar never drops a
+    /// marker the user placed.
     private var rowBackground: some View {
-        rowFill.workspaceTagStripe(workspace.tag)
-    }
-
-    private var rowFill: Color {
-        if isActive { return Theme.chromeSelection }
-        if isHovered { return Theme.chromeHover }
-        return .clear
+        // `fullBody` paints its own `.project-head` gradient; adding a row
+        // fill behind it would double the tint (and turn the active project
+        // into a filled block, while the prototype marks it with a 2pt edge
+        // only).
+        Color.clear.workspaceTagStripe(workspace.tag)
     }
 }

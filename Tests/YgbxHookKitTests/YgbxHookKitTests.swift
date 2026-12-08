@@ -685,4 +685,28 @@ final class YgbxHookKitTests: XCTestCase {
         XCTAssertNil(YgbxHookKit.ToolPayloadKeys.forAgent("reasonix").callId,
                      "Reasonix exposes no per-call id — the empty slot is the point")
     }
+
+    func testUserPromptParsesOnlyFromPromptSubmit() {
+        let submit = #"{"hook_event_name":"UserPromptSubmit","prompt":"  修复登录跳转失败  "}"#
+        XCTAssertEqual(
+            YgbxHookKit.parseUserPrompt(from: Data(submit.utf8), agent: "claude"),
+            "修复登录跳转失败"
+        )
+
+        let tool = #"{"hook_event_name":"PreToolUse","tool_name":"Task","prompt":"subagent task"}"#
+        XCTAssertNil(
+            YgbxHookKit.parseUserPrompt(from: Data(tool.utf8), agent: "claude"),
+            "tool events keep prompt under tool_input; a top-level one is not the opening line"
+        )
+
+        let blank = #"{"hook_event_name":"UserPromptSubmit","prompt":"   \n "}"#
+        XCTAssertNil(YgbxHookKit.parseUserPrompt(from: Data(blank.utf8), agent: "claude"))
+    }
+
+    func testUserPromptIsCappedAtTheSource() {
+        let long = String(repeating: "x", count: 400)
+        let json = #"{"hook_event_name":"UserPromptSubmit","prompt":"\#(long)"}"#
+        let parsed = YgbxHookKit.parseUserPrompt(from: Data(json.utf8), agent: "claude")
+        XCTAssertEqual(parsed?.count, YgbxHookKit.promptMaxLength)
+    }
 }

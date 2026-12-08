@@ -14,6 +14,15 @@ struct HoverableIconButton<Label: View>: View {
     /// a smooth state transition; default 0 leaves static buttons (× / +)
     /// untouched.
     var rotation: Double = 0
+    /// Accent for a button that is currently ON — the prototype's `.act.on` /
+    /// `.task-act.on`: violet glyph over a violet-tinted plate at rest, with
+    /// the normal hover treatment taking over while the pointer is on it.
+    /// Nil (the default) keeps the usual muted-at-rest look.
+    var activeTint: Color? = nil
+    /// Whether an active tint also paints the 10% plate under the glyph. The
+    /// pin's `.act.on` has a plate; the sort button's `.icon-btn.has-sort`
+    /// only recolours the glyph, so it passes false.
+    var activePlate: Bool = true
     @ViewBuilder let label: () -> Label
 
     @State private var isHovered = false
@@ -23,12 +32,16 @@ struct HoverableIconButton<Label: View>: View {
         help: String,
         action: @escaping () -> Void,
         rotation: Double = 0,
+        activeTint: Color? = nil,
+        activePlate: Bool = true,
         @ViewBuilder label: @escaping () -> Label
     ) {
         self.size = size
         self.help = help
         self.action = action
         self.rotation = rotation
+        self.activeTint = activeTint
+        self.activePlate = activePlate
         self.label = label
     }
 
@@ -37,9 +50,13 @@ struct HoverableIconButton<Label: View>: View {
             label()
                 .rotationEffect(.degrees(rotation))
                 .animation(.easeOut(duration: 0.15), value: rotation)
-                .foregroundStyle(isHovered ? Theme.chromeForeground : Theme.chromeMuted)
+                .foregroundStyle(isHovered ? Theme.chromeForeground : (activeTint ?? Theme.chromeMuted))
                 .frame(width: size, height: size)
-                .background(isHovered ? Theme.chromeHover : .clear)
+                .background(
+                    isHovered
+                        ? Theme.chromeHover
+                        : (activeTint != nil && activePlate ? activeTint?.opacity(0.1) ?? .clear : .clear)
+                )
                 .clipShape(RoundedRectangle(cornerRadius: Theme.chromeButtonCornerRadius))
                 .contentShape(Rectangle())
         }
@@ -68,9 +85,18 @@ extension HoverableIconButton where Label == AnyView {
         size: CGFloat,
         help: String,
         action: @escaping () -> Void,
-        rotation: Double = 0
+        rotation: Double = 0,
+        activeTint: Color? = nil,
+        activePlate: Bool = true
     ) {
-        self.init(size: size, help: help, action: action, rotation: rotation) {
+        self.init(
+            size: size,
+            help: help,
+            action: action,
+            rotation: rotation,
+            activeTint: activeTint,
+            activePlate: activePlate
+        ) {
             AnyView(
                 Image(systemName: systemName)
                     .font(.system(size: fontSize, weight: .medium))

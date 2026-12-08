@@ -89,9 +89,9 @@ final class AgentMonitor {
         /// for a list whose order is purely by state.
         let tag: WorkspaceTag?
 
-        /// Stable location text used when a compact surface needs the actual
-        /// project path. Remote sessions name the host because their local
-        /// workspace path would be misleading.
+        /// Short, stable location text for surfaces that need the actual
+        /// project path (the row's tooltip). Remote sessions name the host
+        /// because their local workspace path would be misleading.
         var locationPathLabel: String {
             if let remoteHost { return "ssh \(remoteHost)" }
             return (directory.path as NSString).abbreviatingWithTildeInPath
@@ -108,11 +108,10 @@ final class AgentMonitor {
             return label == tabTitle ? agent.title : label
         }
 
-        /// Hover text, shared by both row shapes. The compact rail is
-        /// icon-only, so there it *is* the row's content; the full row's 230pt
-        /// column is fixed and can't be dragged wider, so a truncated title or
-        /// location has nowhere else to be read, and the agent's name is on
-        /// the row only as an icon.
+        /// Hover text for the row. The panel's 230pt column is fixed and can't
+        /// be dragged arbitrarily wide, so a truncated title or location has
+        /// nowhere else to be read, and the agent's name is on the row only as
+        /// an icon.
         /// Takes the tag the row is actually showing rather than reading
         /// `self.tag`, so the setting that hides the stripe hides the `#name`
         /// with it — the caller resolves that once and both follow.
@@ -201,13 +200,15 @@ final class AgentMonitor {
 }
 
 /// `Theme.activity*` is @MainActor; resolve the per-state accent here so the
-/// full row, the compact rail, and the Session Info inspector share one mapping.
+/// agents row and the Session Info inspector share one mapping.
 @MainActor
 func agentAccent(_ state: AgentMonitor.State) -> Color {
     switch state {
-    case .attention: return Theme.activityAttention
-    case .failed: return Theme.activityFailure
-    case .running: return Theme.activityRunning
+    // Ink variants: the same hues, deepened on light chrome where the
+    // luminous fills wash out as 6pt dots and small text.
+    case .attention: return Theme.activityAttentionInk
+    case .failed: return Theme.activityFailureInk
+    case .running: return Theme.activityRunningInk
     case .idle: return Theme.chromeMuted.opacity(0.6)
     }
 }
@@ -215,7 +216,7 @@ func agentAccent(_ state: AgentMonitor.State) -> Color {
 /// The state WORD's color — `agentAccent` with idle lifted to the slightly
 /// brighter muted that text needs. The agents row and the Session Info
 /// identity row both render this word; the exception lives here so it can't
-/// fork between them (the compact rail's dot keeps raw `agentAccent`).
+/// fork between them.
 @MainActor
 func agentStateWordColor(_ state: AgentMonitor.State) -> Color {
     state == .idle ? Theme.chromeMuted.opacity(0.7) : agentAccent(state)
@@ -282,9 +283,8 @@ struct PanelEmptyState: View {
 
 struct AgentOverviewSidebar: View {
     static let fullWidth: CGFloat = 230
-    static let compactWidth: CGFloat = 44
 
-    /// Ceiling for the user-draggable full-mode width (`fullWidth` is the
+    /// Ceiling for the user-draggable width (`fullWidth` is the
     /// floor — the panel only grows from its design width). Mirrors
     /// `SidebarView.maxWidth`.
     static let maxWidth: CGFloat = 480
@@ -295,11 +295,11 @@ struct AgentOverviewSidebar: View {
         min(max(width, fullWidth), maxWidth).rounded()
     }
 
-    // Leading-edge resize drag (full mode only). Mirrors SidebarView's
-    // trailing-edge gesture, mirrored horizontally: the handle sits on the
-    // panel's LEFT edge, so dragging left (negative translation) widens it.
-    // Same suspend pattern — a width drag re-frames every libghostty NSView
-    // per frame → SIGWINCH storm without divider-style suspension.
+    // Leading-edge resize drag. Mirrors SidebarView's trailing-edge gesture,
+    // mirrored horizontally: the handle sits on the panel's LEFT edge, so
+    // dragging left (negative translation) widens it. Same suspend pattern —
+    // a width drag re-frames every libghostty NSView per frame → SIGWINCH
+    // storm without divider-style suspension.
     @State private var resizeDragStartWidth: CGFloat?
     @State private var sidebarResizeSuspended = false
     @State private var sidebarSuspendedEngines: [any TerminalEngine] = []
@@ -309,18 +309,11 @@ struct AgentOverviewSidebar: View {
     /// Reading the model here registers the observation, so flipping the
     /// setting re-renders the panel live.
     private var showTags: Bool { YgbxSettingsModel.shared.showAgentPanelTag }
-    /// `.full` or `.compact` — `.hidden` never renders (`ContentView` gates it),
-    /// mirroring the left sidebar's three collapse modes.
-    let mode: SidebarMode
 
     var body: some View {
-        Group {
-            if mode == .compact { compactBody } else { fullBody }
-        }
-        .glassChromeBackground()
-        .overlay(alignment: .leading) {
-            if mode != .compact { resizeHandle }
-        }
+        fullBody
+            .glassChromeBackground()
+            .overlay(alignment: .leading) { resizeHandle }
     }
 
     private var resizeHandle: some View {
@@ -376,10 +369,7 @@ struct AgentOverviewSidebar: View {
             }
     }
 
-    // Full: selected page + the footer toggle.
-    // Compact never shows the footer — a 44pt rail can't host the history
-    // list, so it pins to the agents rail (mirrors the left sidebar's
-    // full-mode-only files toggle).
+    // Selected page + the footer toggle.
     private var fullBody: some View {
         VStack(spacing: 0) {
             switch store.rightSidebarContent {
@@ -440,20 +430,6 @@ struct AgentOverviewSidebar: View {
             }
         }
     }
-
-    // Compact: a narrow rail of status-tinted agent icons; hover for detail.
-    private var compactBody: some View {
-        ScrollView {
-            VStack(spacing: 4) {
-                ForEach(monitor.entries) { entry in
-                    AgentOverviewCompactRow(entry: entry, showTags: showTags)
-                        .onTapGesture { monitor.onActivate(entry.id) }
-                }
-            }
-            .padding(.vertical, 8)
-        }
-        .frame(width: Self.compactWidth)
-    }
 }
 
 private struct AgentOverviewRow: View {
@@ -497,29 +473,5 @@ private struct AgentOverviewRow: View {
 
     /// The tag this row actually displays — nil once the panel's tag display is
     /// switched off, so the stripe and the tooltip can't disagree about it.
-    private var shownTag: WorkspaceTag? { showTags ? entry.tag : nil }
-}
-
-private struct AgentOverviewCompactRow: View {
-    let entry: AgentMonitor.Entry
-    let showTags: Bool
-    @State private var isHovered = false
-
-    var body: some View {
-        AgentIconView(asset: entry.agent.iconAsset, fallbackSymbol: entry.agent.symbol, size: 17)
-            .frame(width: 32, height: 32)
-            .overlay(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(agentAccent(entry.state))
-                    .frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(Theme.chromeBackground, lineWidth: 1.5))
-            }
-            .background((isHovered ? Theme.chromeHover : Color.clear).workspaceTagStripe(shownTag))
-            .clipShape(Theme.chromeSelectionShape)
-            .contentShape(Rectangle())
-            .onHover { isHovered = $0 }
-            .help(entry.hoverText(tag: shownTag))
-    }
-
     private var shownTag: WorkspaceTag? { showTags ? entry.tag : nil }
 }

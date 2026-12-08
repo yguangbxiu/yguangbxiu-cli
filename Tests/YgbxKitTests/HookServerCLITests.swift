@@ -135,13 +135,13 @@ final class HookServerCLITests: XCTestCase {
 
     func testFutureProtocolVersionGetsVersionErrorNotMalformed() throws {
         // A breaking v2 is exactly what fails the typed decode — the
-        // version peek must answer "update ygbx" before decode gets a
-        // chance to call it malformed.
+        // version peek must answer "update yguangbxiu-cli" before decode gets
+        // a chance to call it malformed.
         startServer(onCLIRequest: { _, _, completion in completion(YgbxCLIResponse(ok: true)) })
         let line = Data("{\"kind\":\"cli\",\"protocolVersion\":99,\"verb\":42}\n".utf8)
         let response = try decodeReply(roundTrip(line))
         XCTAssertFalse(response.ok)
-        XCTAssertTrue(response.error?.contains("update ygbx") == true)
+        XCTAssertTrue(response.error?.contains("update yguangbxiu-cli") == true)
         XCTAssertTrue(response.error?.contains("99") == true)
     }
 

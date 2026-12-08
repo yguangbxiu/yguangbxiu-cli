@@ -43,7 +43,7 @@ final class SidebarSheetRequestTests: XCTestCase {
             defer: false
         )
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SidebarView(store: store, mode: .full))
+        window.contentView = NSHostingView(rootView: SidebarView(store: store))
         window.orderFrontRegardless()
         self.window = window
         window.contentView?.layoutSubtreeIfNeeded()
@@ -110,6 +110,23 @@ final class SidebarSheetRequestTests: XCTestCase {
         store.requestDismissActiveSheet()
         XCTAssertTrue(waitUntil { window.attachedSheet == nil }, "⌘W cancels the confirm sheet")
         XCTAssertTrue(store.workspaces.contains { $0.id == worktree.id }, "nothing closes until the sheet confirms")
+    }
+
+    func testArchivingTheLastTaskPresentsTheCloseFolderSheet() throws {
+        let store = makeTestStore()
+        let ws = store.addWorkspace(workingDirectory: URL(fileURLWithPath: "/tmp/ygbx-sheet-last-task"))
+        let task = try XCTUnwrap(ws.root.firstPane?.activeTab)
+        let window = mountSidebar(store)
+
+        store.archiveTask(task, in: ws)
+
+        XCTAssertTrue(waitUntil { window.attachedSheet != nil }, "the post-archive question is presented")
+        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "the folder stays until the user answers")
+
+        try pressEscape(in: XCTUnwrap(window.attachedSheet))
+        XCTAssertTrue(waitUntil { window.attachedSheet == nil }, "Esc dismisses the question")
+        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "dismissing keeps the empty folder")
+        XCTAssertNil(store.pendingLastTaskFolderClose)
     }
 
     func testCloseConfirmationRequestedBehindAHiddenSidebarPresents() throws {

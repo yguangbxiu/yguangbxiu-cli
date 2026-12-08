@@ -71,6 +71,21 @@ protocol TerminalEngine: AnyObject {
     /// most-recent command's exit code and run duration. `exitCode` is `nil`
     /// when the shell omitted it from the OSC sequence.
     var onCommandFinished: ((Int?, TimeInterval) -> Void)? { get set }
+    /// OSC 21337 tab-status declaration from the program in the PTY. dsh-tui
+    /// emits idle / working / waiting when `DSH_TUI_TAB_STATUS=1`. Harmless on
+    /// every other CLI (they never emit the sequence). `phase == nil` means the
+    /// agent cleared its declaration — observation should take back over.
+    var onTabStatus: ((TabStatusMarker.Update) -> Void)? { get set }
+    /// OSC 7501 Program Status declaration — a public protocol dsh-tui emits
+    /// by default (no opt-in env var), with state=idle/working/blocked/done/
+    /// error. `blocked` is the "waiting on the user" state (ABCD question,
+    /// approval, auth). Outands 21337 in the merge; `phase == nil` (state=clear)
+    /// means no declaration is live and observation takes back over.
+    var onProgramStatus: ((ProgramStatusMarker.Update) -> Void)? { get set }
+    /// Observation layer: the PTY produced an output burst (edge-throttled in
+    /// the engine). Lets a session light its row immediately on streaming
+    /// output, without waiting for the 1.5s CPU tick.
+    var onPTYOutput: (() -> Void)? { get set }
     /// Fires when the user begins the next command — any keystroke (typing,
     /// Return, arrows, Ctrl / edit shortcuts), paste, or programmatic injection.
     /// libghostty exposes command *finish* (OSC 133;D) but not command *start*,

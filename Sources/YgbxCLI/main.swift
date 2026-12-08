@@ -23,13 +23,22 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
+/// The app's LaunchServices id. Deliberately duplicated from
+/// scripts/build-app.sh: this target does NOT link YgbxKit (the binary must
+/// stay small and AppKit-free), so there's no shared constant to import. It
+/// only has to be right for the `open -b` fallback below.
+let ygbxBundleIdentifier = "com.yguangbxiu.cli"
+
 func warn(_ message: String) {
     FileHandle.standardError.write(Data("ygbx-cli: warning: \(YgbxHookKit.plain(message))\n".utf8))
 }
 
 /// Launch the app this CLI shipped with. Walking up from the (symlink-
 /// resolved) executable finds the .app for in-bundle installs; the
-/// Application Support mirror copy falls back to LaunchServices by name.
+/// Application Support mirror copy has no bundle to walk up to, so it asks
+/// LaunchServices for the app by BUNDLE ID rather than by name — a display
+/// name is a moving target (this fork renamed it once already) while the id
+/// is fixed by scripts/build-app.sh.
 ///
 /// `background` (open --no-focus on a cold start) adds `-g` so Launch
 /// Services doesn't activate ygbx. Necessary but possibly not sufficient:
@@ -41,10 +50,10 @@ func launchYgbx(background: Bool) -> Bool {
     let bundle = URL(fileURLWithPath: exePath).resolvingSymlinksInPath()
         .deletingLastPathComponent()  // MacOS
         .deletingLastPathComponent()  // Contents
-        .deletingLastPathComponent()  // Ygbx.app
+        .deletingLastPathComponent()  // <app>.app
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    var arguments = bundle.pathExtension == "app" ? [bundle.path] : ["-a", "Ygbx"]
+    var arguments = bundle.pathExtension == "app" ? [bundle.path] : ["-b", ygbxBundleIdentifier]
     if background { arguments.insert("-g", at: 0) }
     process.arguments = arguments
     // `open` writes its own diagnostics (app missing, LaunchServices errors)
@@ -77,7 +86,7 @@ func printSuccess(_ response: YgbxCLIResponse, for command: YgbxCLICommand) {
         } else {
             let version = response.appVersion ?? "unknown version"
             let proto = response.protocolVersion.map(String.init) ?? "?"
-            print("ygbx \(YgbxHookKit.plain(version)) is running (protocol \(proto))")
+            print("yguangbxiu-cli \(YgbxHookKit.plain(version)) is running (protocol \(proto))")
         }
     case .open:
         // One line either way; the id stays the third word for scripts.
@@ -157,7 +166,7 @@ if case .failure(.connectFailed) = result {
         if json {
             print(YgbxHookKit.renderCLIStatusJSON(running: false, appVersion: nil, serverProtocol: nil))
         } else {
-            print("ygbx is not running")
+            print("yguangbxiu-cli is not running")
         }
         exit(1)
     }
@@ -166,7 +175,7 @@ if case .failure(.connectFailed) = result {
         return false
     }()
     guard launchYgbx(background: backgroundLaunch) else {
-        fail("ygbx is not running and couldn't be launched")
+        fail("yguangbxiu-cli is not running and couldn't be launched")
     }
     let deadline = DispatchTime.now() + launchTimeout
     while true {
@@ -181,16 +190,16 @@ if case .failure(.connectFailed) = result {
 
 switch result {
 case .failure(.connectFailed):
-    fail("ygbx did not start listening within \(Int(launchTimeout))s")
+    fail("yguangbxiu-cli did not start listening within \(Int(launchTimeout))s")
 case .failure(.timedOut), .failure(.closedWithoutReply):
-    fail("ygbx is running but didn't answer — it may be older than this ygbx-cli (no CLI support). Update ygbx, or use the ygbx-cli bundled with the running version.")
+    fail("yguangbxiu-cli is running but didn't answer — it may be older than this ygbx-cli (no CLI support). Update yguangbxiu-cli, or use the ygbx-cli bundled with the running version.")
 case .failure(.writeFailed):
-    fail("couldn't send the request to ygbx")
+    fail("couldn't send the request to yguangbxiu-cli")
 case .failure(.replyTooLarge):
-    fail("ygbx sent an oversized reply")
+    fail("yguangbxiu-cli sent an oversized reply")
 case .success(let data):
     guard let response = YgbxCLIResponse.decode(from: data) else {
-        fail("couldn't decode ygbx's reply")
+        fail("couldn't decode yguangbxiu-cli's reply")
     }
     // Failures print exactly ONE line (the CLI's stated contract), so the
     // mismatch note waits until we know this is a success. A refusal caused

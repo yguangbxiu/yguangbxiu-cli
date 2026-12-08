@@ -19,13 +19,18 @@ import YgbxHookKit
 /// Lifecycle signal an agent's hook fired. Wire format is the raw String
 /// case names; the enum lets `WorkspaceStore` switch exhaustively.
 enum HookEvent: String {
-    case running, attention, idle, ended
+    case running, attention, idle, done, ended
 
     var activityState: SessionActivityState {
         switch self {
         case .running: return .running
         case .attention: return .attention
-        case .idle, .ended: return .idle
+        // `done` is a *report*, not a liveness change: the turn finished and
+        // the agent is quiet. The row turns it into the green ✓ (see
+        // `SessionActivityReadout`), while the three-valued state machine
+        // stays three-valued — filters, the probe and the workspace
+        // aggregation keep their existing meaning.
+        case .idle, .done, .ended: return .idle
         }
     }
 }
@@ -48,6 +53,10 @@ enum HookMessage {
     /// pipes session_id today) and the consumer doesn't dispatch per-agent
     /// — so the payload only carries surface + id.
     case conversationId(conversationId: String, sessionId: UUID)
+    /// The opening user prompt from `UserPromptSubmit` — YgbxHook forwards
+    /// the first line so the task row can be named after the conversation
+    /// instead of staying "Terminal 6".
+    case userPrompt(prompt: String, sessionId: UUID)
     /// PreToolUse / PostToolUse event for the activity strip. `agent` is
     /// the base AgentTemplate the slug resolves to (Claude builtin today —
     /// custom Claude-based agents share its slug since `from(hookSlug:)`
@@ -412,6 +421,12 @@ final class HookServer {
            let conversationId = dict["conversationId"] as? String,
            !conversationId.isEmpty {
             return .conversationId(conversationId: conversationId, sessionId: id)
+        }
+
+        if dict["kind"] as? String == "userPrompt",
+           let prompt = dict["prompt"] as? String,
+           !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .userPrompt(prompt: prompt, sessionId: id)
         }
 
         if dict["kind"] as? String == "tool" {

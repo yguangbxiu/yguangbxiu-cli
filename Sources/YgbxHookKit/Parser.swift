@@ -8,9 +8,19 @@ import Foundation
 /// PostToolUse payloads) without spawning a subprocess. Stays off
 /// `YgbxKit` on purpose — the CLI binary must remain dependency-free.
 public enum YgbxHookKit {
+    /// Private data directory under Application Support. The app, the hook
+    /// binary and the control CLI all find each other through it, and they
+    /// are three separate targets — so the name lives here, in the one module
+    /// all three link, instead of being spelled out three times.
+    ///
+    /// Fork-specific on purpose: upstream kooky writes to its own directory
+    /// under this same root, so sharing one name would put two different
+    /// state.json schemas and two hook sockets in one place.
+    public static let supportDirectoryName = "yguangbxiu-cli"
+
     public static var socketPath: String {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return support.appendingPathComponent("ygbx/socket").path
+        return support.appendingPathComponent("\(supportDirectoryName)/socket").path
     }
 
     /// One-shot socket write. Returns true on success. `HookServer` accepts
@@ -121,6 +131,46 @@ public enum YgbxHookKit {
             if !id.isEmpty { return id }
         }
         return nil
+    }
+
+    /// Pulls the first user prompt out of a `UserPromptSubmit` hook's stdin
+    /// JSON. Only prompt-submit events carry a top-level `prompt`; tool
+    /// events keep theirs under `tool_input`, so this never mistakes a
+    /// subagent's task description for the conversation's opening line.
+    ///
+    /// The text is capped at the source (like `identifierMaxLength`) so a
+    /// pasted document never reaches the 4 KiB HookServer line buffer.
+    public static let promptMaxLength = 240
+
+    public static func parseUserPrompt(from data: Data, agent: String) -> String? {
+        guard !data.isEmpty,
+              let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return nil }
+        if let event = parsed["hook_event_name"] as? String,
+           event != "UserPromptSubmit" {
+            return nil
+        }
+        let keys = ["prompt", "user_prompt", "userPrompt"]
+        for key in keys {
+            guard let raw = parsed[key] as? String else { continue }
+            let cleaned = raw
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\r", with: "\n")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { continue }
+            return String(cleaned.prefix(promptMaxLength))
+        }
+        return nil
+    }
+
+    /// Wire message for the first prompt. `kind` is distinct from lifecycle
+    /// events so old servers can ignore it without breaking the running dot.
+    public static func buildUserPromptPayload(surface: String, prompt: String) -> [String: String] {
+        [
+            "kind": "userPrompt",
+            "surface": surface,
+            "prompt": prompt,
+        ]
     }
 
     /// Backward-compatible spelling kept for focused Claude parser tests and

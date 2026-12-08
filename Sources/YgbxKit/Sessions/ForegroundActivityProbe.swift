@@ -1,0 +1,153 @@
+import Darwin
+import Foundation
+
+/// Kernel names of the interactive shells ygbx can spawn or a user can
+/// `exec` into. `p_comm` is the accounting name — bare, already lowercased,
+/// capped at `MAXCOMLEN` — so these must stay short spellings. A login shell
+/// can still carry the argv[0] dash (`-zsh`), which `isShell` strips.
+enum ForegroundShellNames {
+    static let all: Set<String> = [
+        "sh", "bash", "zsh", "fish", "nu", "ksh", "ksh93", "tcsh", "csh",
+        "dash", "ash", "pwsh", "powershell", "elvish", "xonsh", "login",
+    ]
+
+    static func isShell(_ raw: String) -> Bool {
+        var name = raw.lowercased()
+        while name.hasPrefix("-") { name.removeFirst() }
+        guard !name.isEmpty else { return false }
+        return all.contains(name)
+    }
+}
+
+/// CLI-agnostic liveness probe for the tabs no agent hook reports on — a
+/// third-party TUI (dsh-tui), a nested shell, anything a user just types into
+/// a Terminal tab.
+///
+/// Two questions, deliberately separate:
+///  * `read` — does a program other than the shell own the PTY foreground?
+///  * `readWorking` — is that program actually *doing* anything?
+///
+/// The second one exists because "foreground" is not "working": a full-screen
+/// TUI keeps the PTY for its whole life, sitting in its own input box between
+/// replies. Taking the foreground as "running" pinned every unintegrated CLI
+/// at 运行中 forever, spinner and all. CPU time is the cheap, agent-agnostic
+/// tell — a streaming reply burns CPU, an idle prompt does not.
+///
+/// Hook-backed agents are never consulted here: `Session.displayActivityState`
+/// only reads this for shell tabs, so an agent that reports its own state can
+/// never be overruled by a heuristic.
+@MainActor
+enum ForegroundActivityProbe {
+    enum Reading: Equatable {
+        /// A non-shell program holds the foreground.
+        case busy
+        /// The shell is back at its prompt.
+        case shell
+        /// No pid yet, or the pid is gone / unreadable. Leave the state alone.
+        case unknown
+    }
+
+    enum Work: Equatable {
+        /// The foreground program moved CPU since the previous sample.
+        case working
+        /// A foreground program is there but idle (a TUI in its input box).
+        case quiet
+        /// No opinion (no pid, unreadable, or the pid changed mid-sample).
+        case unknown
+    }
+
+    static func read(foregroundPid: pid_t?) -> Reading {
+        guard let pid = foregroundPid, pid > 0,
+              let name = SessionProcessScanner.name(of: pid)
+        else { return .unknown }
+        return ForegroundShellNames.isShell(name) ? .shell : .busy
+    }
+
+    // MARK: - Working
+
+    /// Share of one core needed to *enter* the working state. Measured on this
+    /// machine: dsh-tui parked in its input box sits at **0.0%** (its helper
+    /// child keeps 0.8%), while rendering a streamed reply spikes the TUI
+    /// process. 5% leaves a wide margin over a static idle screen without
+    /// needing a burst big enough to miss real work.
+    static let startShare = 0.05
+    /// Share that *keeps* it working. Lower than `startShare` so the pause
+    /// between two token batches — where the TUI renders nothing — cannot
+    /// flicker the row back to idle mid-reply.
+    static let holdShare = 0.02
+
+    private struct Sample {
+        let cpuNanos: UInt64
+        let at: Date
+        let working: Bool
+    }
+
+    private static var samples: [pid_t: Sample] = [:]
+
+    /// Pure decision, so the heuristic is testable without sleeping.
+    static func isWorking(cpuDeltaNanos: UInt64, wall: TimeInterval, wasWorking: Bool) -> Bool {
+        guard wall > 0.1 else { return wasWorking }
+        let share = (Double(cpuDeltaNanos) / 1_000_000_000) / wall
+        return share >= (wasWorking ? holdShare : startShare)
+    }
+
+    static func readWorking(foregroundPid: pid_t?, now: Date = Date()) -> Work {
+        // No foreground pid means no program is holding the PTY — the tab is
+        // back to "nothing is working", exactly as before the CPU gate.
+        guard let pid = foregroundPid, pid > 0 else {
+            prune(now)
+            return .quiet
+        }
+        switch read(foregroundPid: pid) {
+        case .shell:
+            samples[pid] = nil
+            prune(now)
+            return .quiet
+        case .unknown:
+            // The pid is gone: the program exited, so nothing is working. (An
+            // unreadable *CPU* count below is different — that leaves the
+            // previous answer alone.)
+            samples[pid] = nil
+            prune(now)
+            return .quiet
+        case .busy:
+            break
+        }
+        guard let cpu = cpuNanos(of: pid) else {
+            // Cannot measure (pid raced away, or the caller lacks the right):
+            // keep the previous answer rather than inventing "idle".
+            return .unknown
+        }
+        // First sample for this pid: the program just took the foreground, so
+        // the launch itself is activity.
+        guard let previous = samples[pid], cpu >= previous.cpuNanos else {
+            samples[pid] = Sample(cpuNanos: cpu, at: now, working: true)
+            prune(now)
+            return .working
+        }
+        let working = isWorking(
+            cpuDeltaNanos: cpu - previous.cpuNanos,
+            wall: now.timeIntervalSince(previous.at),
+            wasWorking: previous.working
+        )
+        samples[pid] = Sample(cpuNanos: cpu, at: now, working: working)
+        prune(now)
+        return working ? .working : .quiet
+    }
+
+    /// Cumulative CPU time of the process, user + system, in nanoseconds.
+    private static func cpuNanos(of pid: pid_t) -> UInt64? {
+        var info = proc_taskinfo()
+        let expected = MemoryLayout<proc_taskinfo>.stride
+        let read = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, Int32(expected))
+        guard read == Int32(expected) else { return nil }
+        return info.pti_total_user &+ info.pti_total_system
+    }
+
+    /// Samples are per foreground pid and only interesting while that pid is
+    /// in front; drop stale ones so a long session can't grow the table.
+    private static func prune(_ now: Date) {
+        guard samples.count > 8 else { return }
+        samples = samples.filter { now.timeIntervalSince($0.value.at) < 60 }
+    }
+}

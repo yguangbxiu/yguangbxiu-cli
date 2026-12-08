@@ -34,11 +34,15 @@ final class NotificationInbox {
         @MainActor
         var headline: String {
             switch kind {
-            case .attention:
-                return String.localizedStringWithFormat(
+            case .attention(let detail):
+                let base = String.localizedStringWithFormat(
                     String(localized: "%@ is waiting on you", bundle: .ygbxResources),
                     agentTitle
                 )
+                // A program-declared hint (OSC 7501 `blocked` message) names
+                // what's being waited on; keep the localized base as prefix.
+                if let detail, !detail.isEmpty { return "\(base) · \(detail)" }
+                return base
             case .failure: return String(localized: "Command failed", bundle: .ygbxResources)
             case .completed:
                 return String.localizedStringWithFormat(
@@ -289,7 +293,7 @@ private struct InboxRow: View {
     // row dims the whole line instead of showing a separate unread dot.
     private var accent: Color {
         switch event.kind {
-        case .attention: return Theme.activityAttention
+        case .attention: return Theme.activityAttention  // detail ignored for tint
         case .failure: return Theme.activityFailure
         case .completed: return Theme.activityRunning
         case .programNotification: return Theme.chromeMuted

@@ -1,6 +1,23 @@
 import Foundation
 @testable import YgbxKit
 
+/// UI copy in YgbxKit is localised through `.ygbxResources`; the test
+/// process inherits the developer's system language (zh-Hans on this
+/// machine). Expectations must resolve through the same bundle, otherwise
+/// correct Chinese copy is reported as a failure against hardcoded English.
+@MainActor
+enum YgbxTestCopy {
+    static func localized(_ key: String) -> String {
+        NSLocalizedString(key, bundle: .ygbxResources, comment: "")
+    }
+
+    /// For keys with `%@` / `%d` placeholders. Formatting only — the format
+    /// string itself comes from the same bundle as production.
+    static func localized(_ key: String, _ arguments: CVarArg...) -> String {
+        String(format: localized(key), arguments: arguments)
+    }
+}
+
 /// The canonical zero-config test store: TestEngine (no libghostty/PTY),
 /// in-memory persistence, no real settings reads. Third verbatim copy
 /// (DeepLink / PaneTreeHost / CLIController) earned it the shared home —

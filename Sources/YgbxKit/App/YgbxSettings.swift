@@ -383,7 +383,7 @@ enum YgbxOnboarding {
 
     private static func promptGhosttyImport(from path: URL) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "Welcome to ygbx", bundle: .ygbxResources)
+        alert.messageText = String(localized: "Welcome to yguangbxiu-cli", bundle: .ygbxResources)
         alert.informativeText = String(localized: "We found your existing ghostty configuration. Would you like to import it into ygbx?\n\nYou can change settings any time via Help → Open Settings.", bundle: .ygbxResources)
         alert.addButton(withTitle: String(localized: "Use ghostty settings", bundle: .ygbxResources))
         alert.addButton(withTitle: String(localized: "Start fresh", bundle: .ygbxResources))

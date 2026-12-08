@@ -248,7 +248,7 @@ extension YgbxHookKit {
 
     public static func renderCLIHelp() -> String {
         """
-        ygbx-cli — control a running ygbx from scripts and other apps
+        ygbx-cli — control a running yguangbxiu-cli from scripts and other apps
 
         usage: ygbx-cli <command> [options]
 
@@ -274,11 +274,11 @@ extension YgbxHookKit {
           rename --tab <uuid> --title <title>
                                   set a tab's title (clear it in-app)
           status [--json]         app version + protocol; exits 1 when
-                                  ygbx isn't running
+                                  yguangbxiu-cli isn't running
 
         Exit code 0 means the request was accepted; anything else prints one
-        reason line on stderr. Every command except `status` launches ygbx
-        first if it isn't running.
+        reason line on stderr. Every command except `status` launches
+        yguangbxiu-cli first if it isn't running.
         """
     }
 

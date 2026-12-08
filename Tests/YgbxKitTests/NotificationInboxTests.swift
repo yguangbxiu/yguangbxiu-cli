@@ -9,7 +9,7 @@ final class NotificationInboxTests: XCTestCase {
 
     func testAddInsertsNewestFirst() {
         let inbox = NotificationInbox()
-        add(inbox, .attention, tab: "first")
+        add(inbox, .attention(detail: nil), tab: "first")
         add(inbox, .failure, tab: "second")
         XCTAssertEqual(inbox.events.count, 2)
         XCTAssertEqual(inbox.events.first?.tabTitle, "second", "newest event is at index 0")
@@ -25,7 +25,7 @@ final class NotificationInboxTests: XCTestCase {
 
     func testUnreadFlag() {
         let inbox = NotificationInbox()
-        add(inbox, .attention)
+        add(inbox, .attention(detail: nil))
         add(inbox, .completed)
         XCTAssertTrue(inbox.hasUnread)
         XCTAssertEqual(inbox.events.filter { !$0.isRead }.count, 2)
@@ -33,7 +33,7 @@ final class NotificationInboxTests: XCTestCase {
 
     func testMarkReadClearsOne() {
         let inbox = NotificationInbox()
-        add(inbox, .attention)
+        add(inbox, .attention(detail: nil))
         add(inbox, .failure)
         let id = inbox.events.first!.id
         inbox.markRead(id)
@@ -43,7 +43,7 @@ final class NotificationInboxTests: XCTestCase {
 
     func testMarkAllReadClearsFlag() {
         let inbox = NotificationInbox()
-        for _ in 0..<3 { add(inbox, .attention) }
+        for _ in 0..<3 { add(inbox, .attention(detail: nil)) }
         inbox.markAllRead()
         XCTAssertFalse(inbox.hasUnread)
         XCTAssertTrue(inbox.events.allSatisfy { $0.isRead })
@@ -52,7 +52,7 @@ final class NotificationInboxTests: XCTestCase {
     func testMarkReadForSessionClearsOnlyThatSession() {
         let inbox = NotificationInbox()
         let a = UUID(), b = UUID()
-        inbox.add(kind: .attention, sessionId: a, agent: .claudeCode, tab: "a", workspace: "w")
+        inbox.add(kind: .attention(detail: nil), sessionId: a, agent: .claudeCode, tab: "a", workspace: "w")
         inbox.add(kind: .failure, sessionId: b, agent: .claudeCode, tab: "b", workspace: "w")
         inbox.add(kind: .completed, sessionId: a, agent: .claudeCode, tab: "a", workspace: "w")
         inbox.markRead(forSession: a)
@@ -63,7 +63,7 @@ final class NotificationInboxTests: XCTestCase {
 
     func testAddReadDoesNotLightUnread() {
         let inbox = NotificationInbox()
-        inbox.add(kind: .attention, sessionId: UUID(), agent: .claudeCode, tab: "a", workspace: "w", isRead: true)
+        inbox.add(kind: .attention(detail: nil), sessionId: UUID(), agent: .claudeCode, tab: "a", workspace: "w", isRead: true)
         XCTAssertFalse(inbox.hasUnread, "an event added as read must not flag unread")
     }
 
@@ -80,9 +80,26 @@ final class NotificationInboxTests: XCTestCase {
         )
     }
 
+    func testAttentionHeadlineIncludesProgramDetail() {
+        let inbox = NotificationInbox()
+        add(inbox, .attention(detail: "等待回答：选哪种方案？"))
+        let headline = inbox.events.first!.headline
+        XCTAssertTrue(headline.hasSuffix("等待回答：选哪种方案？"),
+                      "inbox must show what the agent is waiting for")
+        XCTAssertTrue(headline.count > "等待回答：选哪种方案？".count,
+                      "keep the localized base prefix so the row still reads as attention")
+    }
+
+    func testAttentionHeadlineWithoutDetailIsUnchanged() {
+        let inbox = NotificationInbox()
+        add(inbox, .attention(detail: nil))
+        XCTAssertFalse(inbox.events.first!.headline.contains("·"),
+                       "no hint → no trailing separator")
+    }
+
     func testClearAllEmptiesInbox() {
         let inbox = NotificationInbox()
-        add(inbox, .attention)
+        add(inbox, .attention(detail: nil))
         add(inbox, .failure)
         inbox.clearAll()
         XCTAssertTrue(inbox.events.isEmpty)

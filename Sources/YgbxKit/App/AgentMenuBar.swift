@@ -136,7 +136,10 @@ final class AgentMenuBarController: NSObject, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(actionItem(
-            title: String(localized: "Open Ygbx", bundle: .ygbxResources),
+            title: String.localizedStringWithFormat(
+                String(localized: "Open %@", bundle: .ygbxResources),
+                YgbxApp.name
+            ),
             action: #selector(openYgbx)
         ))
         menu.addItem(actionItem(
@@ -154,7 +157,10 @@ final class AgentMenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(keepAwake)
 
         menu.addItem(actionItem(
-            title: String(localized: "Quit Ygbx", bundle: .ygbxResources),
+            title: String.localizedStringWithFormat(
+                String(localized: "Quit %@", bundle: .ygbxResources),
+                YgbxApp.name
+            ),
             action: #selector(quitYgbx)
         ))
 

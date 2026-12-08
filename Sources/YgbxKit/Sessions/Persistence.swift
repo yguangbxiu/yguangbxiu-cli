@@ -1,4 +1,5 @@
 import Foundation
+import YgbxHookKit
 
 /// On-disk shape of `WorkspaceStore`. Just the metadata — engine state
 /// (scrollback, in-flight processes) can't survive PTY exit, so a restored
@@ -25,6 +26,31 @@ struct PersistedState: Codable, Equatable {
     /// written before the inspector existed decode (nil → nothing collapsed);
     /// stored sorted so the saved file is byte-stable across saves.
     var collapsedInfoSections: [String]?
+    /// Archived tasks whose folder was closed. They stay in the window's
+    /// global 已归档 fold and can reopen the folder on restore; without this
+    /// the archive vanished with the workspace. Optional so pre-fold state
+    /// files decode.
+    var closedArchives: [ClosedWorkspaceArchive]? = nil
+}
+
+/// One closed folder's archived tasks, kept after the workspace row is gone.
+/// `workingDirectoryPath` is canonical, so reopening the same folder adopts
+/// these records back into the new workspace.
+struct ClosedWorkspaceArchive: Codable, Equatable, Identifiable {
+    var id: UUID
+    var workingDirectoryPath: String
+    var rootPath: String?
+    var customTitle: String?
+    var sshRemoteHost: String?
+    var isPinned: Bool?
+    var tasks: [ArchivedTask]
+
+    /// What the 已归档 row shows as the folder name.
+    var displayTitle: String {
+        if let customTitle, !customTitle.isEmpty { return customTitle }
+        let last = (workingDirectoryPath as NSString).lastPathComponent
+        return last.isEmpty ? workingDirectoryPath : last
+    }
 }
 
 /// Root of the multi-window `state.json`. Each `PersistedWindow` is one
@@ -76,6 +102,24 @@ struct PersistedWorkspace: Codable, Equatable {
     var tagPreset: String?
     var tagCustomHex: String?
     var tagName: String?
+    /// Sidebar 置顶 marker. Written only while true, so a project that was
+    /// never pinned keeps writing the same bytes it did before the field
+    /// existed, and a pre-pin state.json decodes as unpinned.
+    var pinned: Bool?
+    /// When the project was opened. Optional so state files written before
+    /// the sort menu existed still decode (nil → restore falls back to now).
+    var createdAt: Date?
+    /// Tasks archived out of this workspace's pages: PTY gone, conversation
+    /// kept. Optional so state.json files written before the task tree
+    /// existed still decode (nil → nothing archived), and omitted from the
+    /// file while empty so an untouched workspace writes the same bytes as
+    /// before.
+    var archivedTasks: [ArchivedTask]?
+    /// The folder the project was opened at. Absent whenever it equals
+    /// `workingDirectoryPath` (the common case) and absent in every file a
+    /// pre-dedupe build wrote, in which case the restore falls back to the
+    /// working directory.
+    var rootPath: String?
 
     @MainActor
     init(_ ws: Workspace) {
@@ -91,9 +135,18 @@ struct PersistedWorkspace: Codable, Equatable {
         self.tagPreset = ws.tag?.color.preset?.rawValue
         self.tagCustomHex = ws.tag?.color.customHex
         self.tagName = ws.tag?.name
+        self.pinned = ws.isPinned ? true : nil
+        self.createdAt = ws.createdAt
+        self.archivedTasks = ws.archivedTasks.isEmpty ? nil : ws.archivedTasks
+        // Omitted while it matches the working directory: that is the shape
+        // every pre-dedupe state.json has, and writing a second identical path
+        // would be noise in a file users occasionally read by hand.
+        self.rootPath = ws.rootDirectory.standardizedFileURL.path == ws.workingDirectory.standardizedFileURL.path
+            ? nil
+            : ws.rootDirectory.path
     }
 
-    init(id: UUID, workingDirectoryPath: String, root: PersistedPaneNode, activePaneId: UUID? = nil, customTitle: String? = nil, worktreeParentId: UUID? = nil, worktreeBranch: String? = nil, worktreePath: String? = nil, sshRemoteHost: String? = nil, tagPreset: String? = nil, tagCustomHex: String? = nil, tagName: String? = nil) {
+    init(id: UUID, workingDirectoryPath: String, root: PersistedPaneNode, activePaneId: UUID? = nil, customTitle: String? = nil, worktreeParentId: UUID? = nil, worktreeBranch: String? = nil, worktreePath: String? = nil, sshRemoteHost: String? = nil, tagPreset: String? = nil, tagCustomHex: String? = nil, tagName: String? = nil, pinned: Bool? = nil, createdAt: Date? = nil, archivedTasks: [ArchivedTask]? = nil, rootPath: String? = nil) {
         self.id = id
         self.workingDirectoryPath = workingDirectoryPath
         self.root = root
@@ -106,11 +159,16 @@ struct PersistedWorkspace: Codable, Equatable {
         self.tagPreset = tagPreset
         self.tagCustomHex = tagCustomHex
         self.tagName = tagName
+        self.pinned = pinned
+        self.createdAt = createdAt
+        self.archivedTasks = archivedTasks
+        self.rootPath = rootPath
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, workingDirectoryPath, root, activePaneId, customTitle
         case worktreeParentId, worktreeBranch, worktreePath, sshRemoteHost, tagPreset, tagCustomHex, tagName
+        case archivedTasks, rootPath, pinned, createdAt
         // Legacy keys
         case tabs, activeTabId
     }
@@ -129,6 +187,10 @@ struct PersistedWorkspace: Codable, Equatable {
         try c.encodeIfPresent(tagPreset, forKey: .tagPreset)
         try c.encodeIfPresent(tagCustomHex, forKey: .tagCustomHex)
         try c.encodeIfPresent(tagName, forKey: .tagName)
+        try c.encodeIfPresent(pinned, forKey: .pinned)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(archivedTasks, forKey: .archivedTasks)
+        try c.encodeIfPresent(rootPath, forKey: .rootPath)
     }
 
     init(from decoder: Decoder) throws {
@@ -143,6 +205,10 @@ struct PersistedWorkspace: Codable, Equatable {
         tagPreset = try c.decodeIfPresent(String.self, forKey: .tagPreset)
         tagCustomHex = try c.decodeIfPresent(String.self, forKey: .tagCustomHex)
         tagName = try c.decodeIfPresent(String.self, forKey: .tagName)
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
+        archivedTasks = try c.decodeIfPresent([ArchivedTask].self, forKey: .archivedTasks)
+        rootPath = try c.decodeIfPresent(String.self, forKey: .rootPath)
         if let root = try c.decodeIfPresent(PersistedPaneNode.self, forKey: .root) {
             self.root = root
             self.activePaneId = try c.decodeIfPresent(UUID.self, forKey: .activePaneId)
@@ -256,10 +322,50 @@ struct PersistedTab: Codable, Equatable {
     var agentId: String
     var currentDirectoryPath: String
     var customTitle: String?
+    /// Stable birth name ("Terminal 3"). Optional so older state files decode;
+    /// restore mints one from the names they were already showing.
+    var assignedTitle: String?
+    /// First-prompt title; optional so older state files decode. A user rename
+    /// still lives in `customTitle` and outranks it.
+    var autoTitle: String?
     /// Optional — only Claude reports it today. Decoded with
     /// `decodeIfPresent` so state.json files written by pre-resume ygbx
     /// versions still load.
     var conversationId: String?
+    /// The main task this tab was split out of. Absent on every tab a
+    /// pre-task-tree build wrote, and absent on main tasks, so it stays a
+    /// plain optional (no migration, no default).
+    var parentId: UUID?
+    /// `TaskKind` raw value ("side" / "review"). A string rather than the
+    /// enum so an unknown kind written by a newer build degrades to "no
+    /// badge" instead of failing the decode and dropping the workspace.
+    var kind: String?
+    /// Archive timestamp. A tab restored with this set was archived but never
+    /// pruned from disk — it restores into `Workspace.archivedTasks`, not
+    /// into a pane.
+    var archivedAt: Date?
+    /// 置顶 marker for the task row. Optional, written only while true, so a
+    /// state.json from before pinning decodes as unpinned.
+    var pinned: Bool?
+    /// Task timestamps for 创建顺序 / 最近结束. Optional so pre-sort state
+    /// files decode; restore falls back to the launch time.
+    var createdAt: Date?
+    var lastActivityAt: Date?
+    /// When the last turn ended — what the row's tail column shows and what
+    /// 最近结束 sorts by. Optional so a state.json written before this column
+    /// existed decodes (the row falls back to 最近活动); persisted because a
+    /// relaunch must not reset every row to "no end yet".
+    var lastTurnEndedAt: Date?
+    /// True once the task produced meaningful content (non-navigation
+    /// command / agent turn / rename / resumed conversation). Absent = empty;
+    /// the archive skips those tasks.
+    var hasMeaningfulActivity: Bool?
+    /// Turns that finished while the task was off screen, i.e. results the user
+    /// has not looked at yet. Optional and written only while non-zero, so a
+    /// state.json from before the unread guide decodes as "nothing unread".
+    /// Restoring it is intentional: a result that landed just before a relaunch
+    /// is still unread — a relaunch is not a read.
+    var unseenResultCount: Int?
 
     @MainActor
     init(_ session: Session) {
@@ -267,15 +373,54 @@ struct PersistedTab: Codable, Equatable {
         self.agentId = session.agent.id
         self.currentDirectoryPath = session.currentDirectory.path
         self.customTitle = session.customTitle
+        self.assignedTitle = session.assignedTitle
+        self.autoTitle = session.autoTitle
         self.conversationId = session.conversationId
+        self.parentId = session.parentId
+        self.kind = session.kind?.rawValue
+        self.archivedAt = session.archivedAt
+        self.pinned = session.isPinned ? true : nil
+        self.createdAt = session.createdAt
+        self.lastActivityAt = session.lastActivityAt
+        self.lastTurnEndedAt = session.lastTurnEndedAt
+        self.hasMeaningfulActivity = session.hasMeaningfulActivity ? true : nil
+        self.unseenResultCount = session.unseenResultCount > 0 ? session.unseenResultCount : nil
     }
 
-    init(id: UUID, agentId: String, currentDirectoryPath: String, customTitle: String? = nil, conversationId: String? = nil) {
+    init(
+        id: UUID,
+        agentId: String,
+        currentDirectoryPath: String,
+        customTitle: String? = nil,
+        assignedTitle: String? = nil,
+        autoTitle: String? = nil,
+        conversationId: String? = nil,
+        parentId: UUID? = nil,
+        kind: String? = nil,
+        archivedAt: Date? = nil,
+        pinned: Bool? = nil,
+        createdAt: Date? = nil,
+        lastActivityAt: Date? = nil,
+        lastTurnEndedAt: Date? = nil,
+        hasMeaningfulActivity: Bool? = nil,
+        unseenResultCount: Int? = nil
+    ) {
         self.id = id
         self.agentId = agentId
         self.currentDirectoryPath = currentDirectoryPath
         self.customTitle = customTitle
+        self.assignedTitle = assignedTitle
+        self.autoTitle = autoTitle
         self.conversationId = conversationId
+        self.parentId = parentId
+        self.kind = kind
+        self.archivedAt = archivedAt
+        self.pinned = pinned
+        self.createdAt = createdAt
+        self.lastActivityAt = lastActivityAt
+        self.lastTurnEndedAt = lastTurnEndedAt
+        self.hasMeaningfulActivity = hasMeaningfulActivity
+        self.unseenResultCount = unseenResultCount
     }
 }
 
@@ -294,7 +439,7 @@ final class AppPersistence {
     /// The real `state.json`. Tests inject a temp path via `init(fileURL:)`.
     static var defaultFileURL: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = support.appendingPathComponent("ygbx", isDirectory: true)
+        let dir = support.appendingPathComponent(YgbxHookKit.supportDirectoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("state.json")
     }

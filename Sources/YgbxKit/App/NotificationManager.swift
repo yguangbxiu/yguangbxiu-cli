@@ -4,8 +4,11 @@ import UserNotifications
 /// What kind of agent event warrants a notification. Drives the notification
 /// copy; both kinds only fire when the originating tab isn't currently visible.
 enum SessionAlertKind: Equatable {
-    /// The agent entered an attention (waiting-on-you) state.
-    case attention
+    /// The agent entered an attention (waiting-on-you) state. `detail` carries
+    /// a program-declared hint (OSC 7501 `blocked` message, e.g. "等待回答：…")
+    /// so the banner and inbox can say *what* it is waiting for. Nil for the
+    /// ordinary hook/CPU-driven attention — keeps those call sites unchanged.
+    case attention(detail: String? = nil)
     /// The most recent command in the tab exited non-zero.
     case failure
     /// The agent finished / exited. Inbox-only — never posts a banner.

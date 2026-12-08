@@ -1,14 +1,17 @@
 import AppKit
 import SwiftUI
 
-/// `confirm-close-surface`: closing a tab whose process is still working
-/// (vim, a build, an agent) asks first. Only USER-initiated single-tab
-/// closes route here (⌘W, the tab's ✕, right-click Close) — workspace/window
-/// cascades and process-exit auto-close call `closeTab` directly, so closing
-/// a window can't stack N confirmations. The judgment is the core's own
-/// (`needsConfirmQuit` = config × live child process; a dead child never
-/// confirms), and ygbx's baseline pins the config to false — this whole
-/// path is opt-in via `terminal.confirm-close-surface`.
+/// `confirm-close-surface`: closing a tab asks first when a process is still
+/// working (vim, a build, an agent) OR when it is the last live task in a
+/// plain folder — that close takes the whole folder with it, so the user must
+/// choose it explicitly instead of losing the row silently. Only
+/// USER-initiated single-tab closes route here (⌘W, the tab's ✕, right-click
+/// Close) — workspace/window cascades and process-exit auto-close call
+/// `closeTab` directly, so closing a window can't stack N confirmations. The
+/// process judgment is the core's own (`needsConfirmQuit` = config × live
+/// child process; a dead child never confirms), and ygbx's baseline pins
+/// the config to false — that half is opt-in via
+/// `terminal.confirm-close-surface`. The folder half is always on.
 @MainActor
 enum ConfirmCloseTab {
     /// What `request` actually did — the CLI answers its caller from this,
@@ -56,7 +59,10 @@ enum ConfirmCloseTab {
     ) -> Outcome {
         // The tab bar's ✕ can target a background tab whose engine view is
         // detached (window nil) — anchor on the key window then.
-        guard session.engine.needsConfirmQuit,
+        let closesFolder = workspace.worktreeParentId == nil
+            && store.isLastLiveTask(session, in: workspace)
+        let processRunning = session.engine.needsConfirmQuit
+        guard processRunning || closesFolder,
               let window = session.engine.view.window ?? anchorWindow ?? NSApp.keyWindow
         else {
             store.closeTab(session, in: workspace)
@@ -89,7 +95,14 @@ enum ConfirmCloseTab {
                 store.closeTab(session, in: workspace)
             }
         ) { decide in
-            ConfirmCloseSheet(tabTitle: session.title, decide: decide)
+            ConfirmCloseSheet(
+                tabTitle: session.title,
+                folderTitle: workspace.title,
+                closesFolder: closesFolder,
+                isPinned: workspace.isPinned,
+                processRunning: processRunning,
+                decide: decide
+            )
         }
         controller.ownerKey = AnyHashable(session.id)
         pendingByWindow.setObject(controller, forKey: window)
@@ -99,11 +112,49 @@ enum ConfirmCloseTab {
 
 private struct ConfirmCloseSheet: View {
     let tabTitle: String
+    let folderTitle: String
+    let closesFolder: Bool
+    let isPinned: Bool
+    let processRunning: Bool
     let decide: (Bool) -> Void
+
+    /// Two reasons can stack (a running process AND the folder's last task):
+    /// say both, in one sentence each, instead of hiding one behind the other.
+    private var message: String {
+        var pieces: [String] = []
+        if processRunning {
+            pieces.append(String(
+                localized: "A process is still running in this tab; closing will terminate it.",
+                bundle: .ygbxResources
+            ))
+        }
+        if closesFolder {
+            let folderMessage: String
+            if isPinned {
+                folderMessage = String.localizedStringWithFormat(
+                    String(
+                        localized: "This is the last task in the pinned folder “%@”; closing it will close the whole folder and remove it from the sidebar.",
+                        bundle: .ygbxResources
+                    ),
+                    folderTitle
+                )
+            } else {
+                folderMessage = String.localizedStringWithFormat(
+                    String(
+                        localized: "This is the last task in “%@”; closing it will close the whole folder and remove it from the sidebar.",
+                        bundle: .ygbxResources
+                    ),
+                    folderTitle
+                )
+            }
+            pieces.append(folderMessage)
+        }
+        return pieces.joined(separator: " ")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "CLOSE-TAB", bundle: .ygbxResources))
+            Text(LocalizedStringKey(closesFolder ? "CLOSE-FOLDER" : "CLOSE-TAB"), bundle: .ygbxResources)
                 .font(Theme.mono(10, weight: .medium))
                 .tracking(1.6)
                 .foregroundStyle(Theme.chromeMuted.opacity(0.85))
@@ -117,7 +168,7 @@ private struct ConfirmCloseSheet: View {
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(2)
 
-            Text(String(localized: "A process is still running in this tab; closing will terminate it.", bundle: .ygbxResources))
+            Text(message)
                 .font(Theme.mono(11.5))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -127,7 +178,7 @@ private struct ConfirmCloseSheet: View {
                 Spacer()
                 BracketButton("cancel") { decide(false) }
                     .keyboardShortcut(.cancelAction)
-                BracketButton("close tab") { decide(true) }
+                BracketButton(closesFolder ? "close folder" : "close tab") { decide(true) }
             }
             .padding(.top, 22)
         }

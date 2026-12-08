@@ -213,36 +213,43 @@ final class ToolCallActivityPillTests: XCTestCase {
     }
 
     // MARK: Visibility predicate
+    //
+    // Every case below passes the hide-list explicitly instead of relying on
+    // the default (which reads the developer's real ~/.ygbx/settings.json):
+    // a local "hide the Pi pill" toggle in Settings would otherwise decide
+    // whether these assertions pass.
+
+    private let noHiddenAgents: Set<String> = []
 
     func testShowStripForClaudeAgentWithActivity() {
         let session = makeSession(agent: .claudeCode, activity: .running)
-        XCTAssertTrue(showToolCallActivityPill(for: session))
+        XCTAssertTrue(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testShowStripForClaudeWithAttentionState() {
         let session = makeSession(agent: .claudeCode, activity: .attention)
-        XCTAssertTrue(showToolCallActivityPill(for: session))
+        XCTAssertTrue(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testHideStripForClaudeIdle() {
         let session = makeSession(agent: .claudeCode, activity: .idle)
-        XCTAssertFalse(showToolCallActivityPill(for: session))
+        XCTAssertFalse(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testHideStripForNonClaudeAgent() {
         let session = makeSession(agent: .codex, activity: .running)
-        XCTAssertFalse(showToolCallActivityPill(for: session))
+        XCTAssertFalse(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testHideStripForTerminal() {
         let session = makeSession(agent: .terminal, activity: .running)
-        XCTAssertFalse(showToolCallActivityPill(for: session))
+        XCTAssertFalse(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testShowStripForPiAgent() {
         // Pi feeds tool calls via its extension, so it gets the pill too.
         let session = makeSession(agent: .pi, activity: .running)
-        XCTAssertTrue(showToolCallActivityPill(for: session))
+        XCTAssertTrue(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testShowStripForClaudeBaseCustomAgent() {
@@ -251,43 +258,59 @@ final class ToolCallActivityPillTests: XCTestCase {
         // even though its `id` differs from "claude-code".
         let custom = AgentTemplate.fromCustom(CustomAgentData(id: "claude-opus-custom", baseAgentId: "claude-code"))
         let session = makeSession(agent: custom, activity: .running)
-        XCTAssertTrue(showToolCallActivityPill(for: session))
+        XCTAssertTrue(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     func testHideStripForNonReportingCustomAgent() {
         // A custom built on a non-reporting base (Codex) does NOT get the pill.
         let custom = AgentTemplate.fromCustom(CustomAgentData(id: "codex-fork", baseAgentId: "codex"))
         let session = makeSession(agent: custom, activity: .running)
-        XCTAssertFalse(showToolCallActivityPill(for: session))
+        XCTAssertFalse(showToolCallActivityPill(for: session, hiddenAgents: noHiddenAgents))
     }
 
     // MARK: Per-agent visibility toggle (Settings → Status Bar → Tool Calls)
 
     func testPerAgentToggleHidesOnlyThatAgent() {
-        let model = YgbxSettingsModel.shared
-        let saved = model.hiddenToolCallAgents
-        defer { model.hiddenToolCallAgents = saved }
-
         // Hiding Pi suppresses only Pi's pill; Claude still shows.
-        model.hiddenToolCallAgents = ["pi"]
-        XCTAssertFalse(showToolCallActivityPill(for: makeSession(agent: .pi, activity: .running)))
-        XCTAssertTrue(showToolCallActivityPill(for: makeSession(agent: .claudeCode, activity: .running)))
+        let hidePi: Set<String> = ["pi"]
+        XCTAssertFalse(
+            showToolCallActivityPill(for: makeSession(agent: .pi, activity: .running), hiddenAgents: hidePi)
+        )
+        XCTAssertTrue(
+            showToolCallActivityPill(for: makeSession(agent: .claudeCode, activity: .running), hiddenAgents: hidePi)
+        )
 
         // Hiding Claude instead flips it — Pi shows, Claude hidden.
-        model.hiddenToolCallAgents = ["claude-code"]
-        XCTAssertFalse(showToolCallActivityPill(for: makeSession(agent: .claudeCode, activity: .running)))
-        XCTAssertTrue(showToolCallActivityPill(for: makeSession(agent: .pi, activity: .running)))
+        let hideClaude: Set<String> = ["claude-code"]
+        XCTAssertFalse(
+            showToolCallActivityPill(
+                for: makeSession(agent: .claudeCode, activity: .running), hiddenAgents: hideClaude
+            )
+        )
+        XCTAssertTrue(
+            showToolCallActivityPill(for: makeSession(agent: .pi, activity: .running), hiddenAgents: hideClaude)
+        )
     }
 
     func testPerAgentToggleFollowsBaseForCustom() {
         // A Claude-based custom is governed by the "claude-code" toggle, since
         // the gate keys on the base id.
+        let custom = AgentTemplate.fromCustom(CustomAgentData(id: "claude-opus", baseAgentId: "claude-code"))
+        XCTAssertFalse(
+            showToolCallActivityPill(
+                for: makeSession(agent: custom, activity: .running), hiddenAgents: ["claude-code"]
+            )
+        )
+    }
+
+    /// The `hiddenAgents` default must still be the live Settings value — the
+    /// UI passes no hide-list, so a Settings toggle has to reach the pill.
+    func testDefaultHideListFollowsTheLiveSetting() {
         let model = YgbxSettingsModel.shared
         let saved = model.hiddenToolCallAgents
         defer { model.hiddenToolCallAgents = saved }
 
-        model.hiddenToolCallAgents = ["claude-code"]
-        let custom = AgentTemplate.fromCustom(CustomAgentData(id: "claude-opus", baseAgentId: "claude-code"))
-        XCTAssertFalse(showToolCallActivityPill(for: makeSession(agent: custom, activity: .running)))
+        model.hiddenToolCallAgents = ["pi"]
+        XCTAssertFalse(showToolCallActivityPill(for: makeSession(agent: .pi, activity: .running)))
     }
 }

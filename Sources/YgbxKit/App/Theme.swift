@@ -43,6 +43,11 @@ enum Theme {
     static var chromeBackground: Color { Color(nsColor: resolved.chromeBackgroundColor) }
     static var chromeForeground: Color { Color(nsColor: resolved.foregroundColor) }
     static var chromeMuted: Color { resolved.chromeMuted }
+    /// One step below `chromeMuted`, one above `chromeFaint`. The sidebar's
+    /// time column needs to be *read* at 9pt but must not compete with a
+    /// title, and the two existing tiers are each one notch off: muted reads
+    /// as a subtitle, faint drops under the 4.5:1 floor on a dark row.
+    static var chromeQuiet: Color { resolved.chromeQuiet }
     static var chromeFaint: Color { resolved.chromeFaint }
     static var chromeHairline: Color { resolved.chromeHairline }
     /// Softer structural divider used by the main window chrome. Hairlines
@@ -249,6 +254,7 @@ enum Theme {
         let chromeBackgroundColor: NSColor
         let isLight: Bool
         let chromeMuted: Color
+        let chromeQuiet: Color
         let chromeFaint: Color
         let chromeHairline: Color
         let chromeSeparator: Color
@@ -275,9 +281,11 @@ enum Theme {
                 ? mix(backgroundColor, foregroundColor, 0.035)
                 : mix(backgroundColor, sRGBBlack, 0.16)
             let mutedNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.42 : 0.52)
+            let quietNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.56 : 0.62)
             let faintNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.68 : 0.72)
             let fgColor = Color(nsColor: foregroundColor)
             self.chromeMuted = Color(nsColor: mutedNS)
+            self.chromeQuiet = Color(nsColor: quietNS)
             self.chromeFaint = Color(nsColor: faintNS)
             self.chromeHairline = fgColor.opacity(isLight ? 0.16 : 0.07)
             self.chromeSeparator = fgColor.opacity(isLight ? 0.10 : 0.045)
@@ -307,6 +315,129 @@ enum Theme {
     /// of the git-diff palette if the two ever diverge.
     static let activitySuccess = Color(.sRGB, red: 0.45, green: 0.78, blue: 0.50, opacity: 1)
 
+    /// Ring / glyph / numeral variants of the activity palette.
+    ///
+    /// The colours above are tuned to glow as *filled* dots on dark chrome.
+    /// The status mark draws them as a 1.4pt ring, a 7pt glyph and a 9pt
+    /// numeral with a sliding bar — thin shapes that wash out on light chrome,
+    /// so the same hue is deepened there. Identity is preserved (blue still
+    /// means running, amber still means waiting on you); only the contrast is
+    /// restored. Same reasoning as `gitInsertion` / `gitDeletion` below.
+    static var activityRunningInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.13, green: 0.40, blue: 0.70, opacity: 1)
+            : activityRunning
+    }
+    static var activityAttentionInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.64, green: 0.39, blue: 0.05, opacity: 1)
+            : activityAttention
+    }
+    static var activityFailureInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.70, green: 0.15, blue: 0.19, opacity: 1)
+            : activityFailure
+    }
+    /// The 已完成 check — same reasoning: a 10pt mint glyph on near-white
+    /// needs the deeper green to stay a signal instead of a smudge.
+    static var activitySuccessInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.10, green: 0.45, blue: 0.24, opacity: 1)
+            : activitySuccess
+    }
+
+    /// Task-tree accents, straight from `prototype-gui-v3.html`. Fixed values
+    /// rather than theme-derived, for the same reason the activity dots are:
+    /// they are signals (this row is selected), and a signal that changes hue
+    /// with the theme stops being one. `taskSelection` is the 2pt bar down a
+    /// selected row — the row no longer wears a 当前 pill, so the bar plus the
+    /// fill are the whole "you are here" statement.
+    static let taskSelection = Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
+
+    /// 待查看 — the unread guide's amber, from the prototype's `#ffcc7a` family.
+    ///
+    /// Deliberately a separate token from `activityAttention`, even though both
+    /// are warm: attention is an orange that says "I am blocked on you right
+    /// now", unread is a gold that says "something finished while you were
+    /// away". They can be true of the same row at the same time, so one hue
+    /// doing both jobs would make either one unreadable. Gold sits far enough
+    /// from the attention orange to survive being adjacent.
+    static let taskUnread = Color(.sRGB, red: 1.0, green: 0.80, blue: 0.478, opacity: 1)
+
+    /// Text / hairline variant. The luminous gold above is tuned to glow as a
+    /// fill on dark chrome; as a glyph or a 1pt border on near-white it goes to
+    /// a deep amber so it still reads as a signal rather than a smudge.
+    static var taskUnreadInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.60, green: 0.38, blue: 0.02, opacity: 1)
+            : taskUnread
+    }
+
+    /// The dark ink a filled unread badge writes its numeral in. Fixed rather
+    /// than theme-derived: the badge's fill is `taskUnread` in both themes, so
+    /// the numeral must stay dark in both.
+    static let taskUnreadBadgeInk = Color(.sRGB, red: 0.165, green: 0.110, blue: 0.024, opacity: 1)
+
+    /// The hot core of a row's sweep band — the prototype's
+    /// `rgba(255,224,168,.66)`. A step lighter *and* a step more opaque than
+    /// `taskUnread`: the band is only 46% of a 27pt row and has to be caught by
+    /// peripheral vision, while the head's wash can afford to stay subtle
+    /// across its whole width. On light chrome a near-white core disappears, so
+    /// it drops to the deep amber ink, same rule as the wire.
+    static var taskUnreadBeam: Color {
+        resolved.isLight
+            ? taskUnreadInk
+            : Color(.sRGB, red: 1.0, green: 0.878, blue: 0.659, opacity: 1)
+    }
+
+    /// Same core for an attention row's sweep: the orange's own highlight, so
+    /// "blocked on you" and "owes you a look" stay two colours even mid-sweep.
+    static var activityAttentionBeam: Color {
+        resolved.isLight
+            ? activityAttentionInk
+            : Color(.sRGB, red: 1.0, green: 0.855, blue: 0.667, opacity: 1)
+    }
+
+    /// The wire's moving light (`#ffe6b8`) and its spark (`#fff4dc`). Both are
+    /// deliberately a step *lighter* than `taskUnread`: the track already sits
+    /// at that hue, and a dash the same colour would smear into it. On a light
+    /// theme a near-white dash is invisible, so both drop to the deep amber ink.
+    static var unreadWire: Color {
+        resolved.isLight
+            ? taskUnreadInk
+            : Color(.sRGB, red: 1.0, green: 0.902, blue: 0.722, opacity: 1)
+    }
+
+    static var unreadWireSpark: Color {
+        resolved.isLight
+            ? taskUnreadInk
+            : Color(.sRGB, red: 1.0, green: 0.957, blue: 0.863, opacity: 1)
+    }
+
+    /// The prototype's idle dot: a neutral chip that reads as "not doing
+    /// anything", distinct from the lit states above.
+    static let taskIdleDot = Color(.sRGB, red: 0.36, green: 0.38, blue: 0.45, opacity: 1)
+
+    /// Sidebar header signals from the same prototype. The segment's active
+    /// label is the prototype's light violet; on light chrome that label drops
+    /// to a deeper violet so it stays readable on the tint. The chip accent is
+    /// the prototype's blue (`--blue` family), deepened for light chrome.
+    static var sidebarAccentText: Color {
+        chromeColorScheme == .dark
+            ? Color(.sRGB, red: 0.847, green: 0.800, blue: 1.0, opacity: 1)
+            : Color(.sRGB, red: 0.36, green: 0.27, blue: 0.70, opacity: 1)
+    }
+    static var sidebarChipAccent: Color {
+        chromeColorScheme == .dark
+            ? Color(.sRGB, red: 0.431, green: 0.659, blue: 0.996, opacity: 1)
+            : Color(.sRGB, red: 0.16, green: 0.40, blue: 0.78, opacity: 1)
+    }
+    static var sidebarChipText: Color {
+        chromeColorScheme == .dark
+            ? Color(.sRGB, red: 0.718, green: 0.827, blue: 1.0, opacity: 1)
+            : Color(.sRGB, red: 0.12, green: 0.30, blue: 0.65, opacity: 1)
+    }
+
     /// Git diff colors for the pane's bottom-right status — green for
     /// insertions, red for deletions. Dark chrome reuses the activity hues;
     /// light chrome needs deeper variants because those luminous colors fall
@@ -330,10 +461,10 @@ enum Theme {
     static let keepAwakeGreen = Color(.sRGB, red: 0.30, green: 0.91, blue: 0.45, opacity: 1)
 
     /// Width of a workspace row's colour-tag stripe. Wider than the 1.5pt
-    /// compact worktree marker that used to own this slot — that one was
-    /// ambient, this one is the only thing on the row the user chose. Note it
-    /// does not *replace* that marker: tags are opt-in and nil by default, so
-    /// an untagged compact row now carries no stripe at all.
+    /// worktree marker that used to own this slot — that one was ambient,
+    /// this one is the only thing on the row the user chose. Note it does not
+    /// *replace* that marker: tags are opt-in and nil by default, so an
+    /// untagged row carries no stripe at all.
     static let colorTagStripeWidth: CGFloat = 3
 
     // MARK: Fonts
@@ -377,10 +508,10 @@ enum Theme {
     static let chromeBottomBarVerticalPadding: CGFloat = 5
 
     /// Left-sidebar content grid. A 16pt gutter plus a 20pt primary mark is a
-    /// conventional desktop source-list rhythm; its 26pt centre also matches
-    /// the middle of Ygbx's 52pt compact rail. The native traffic-light group
-    /// is aligned to this axis by `YgbxWindowController` rather than pulling
-    /// sidebar content into the window's cramped default 16pt button centre.
+    /// conventional desktop source-list rhythm; its 26pt centre is what the
+    /// native traffic-light group aligns to. `YgbxWindowController` does that
+    /// alignment rather than pulling sidebar content into the window's cramped
+    /// default 16pt button centre.
     static let sidebarContentLeadingX: CGFloat = 16
     static let sidebarPrimaryIconSize: CGFloat = 20
     static let sidebarLeadingIconCenterX = sidebarContentLeadingX + sidebarPrimaryIconSize / 2

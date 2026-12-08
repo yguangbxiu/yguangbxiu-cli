@@ -664,7 +664,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(session.lastCommandExit, 0)
     }
 
-    func testTerminalTitleReportUpdatesTabAndWorkspaceName() {
+    func testTerminalTitleReportRenamesTheTabButNotTheProject() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: projectA)
         let session = firstPane(ws).tabs[0]
@@ -673,7 +673,11 @@ final class WorkspaceStoreTests: XCTestCase {
         engine(session).emitTitle("corey@web-prod: ~/srv")
 
         XCTAssertEqual(session.title, "corey@web-prod: ~/srv")
-        XCTAssertEqual(ws.title, "corey@web-prod: ~/srv")
+        // The project row stays the folder. A running agent rewrites the OSC
+        // title to its conversation name; a project that followed it renamed
+        // the folder out from under the user. SSH workspaces are the one
+        // exception (their local directory says nothing about the remote).
+        XCTAssertEqual(ws.title, "projectA")
     }
 
     func testAgentStatusTitleMarkerSurfacesRemoteAgentWithoutChangingLaunchTemplate() {
@@ -1393,10 +1397,12 @@ final class WorkspaceStoreTests: XCTestCase {
         narrow.sidebarWidth = 80
         XCTAssertEqual(makeStore(initial: narrow).sidebarWidth, SidebarView.fullWidth)
 
-        // Pre-resizable-sidebar state files (no key) restore the default.
+        // Pre-resizable-sidebar state files (no key) restore the design width,
+        // which is wider than the floor because every row now carries a fixed
+        // time column.
         var legacy = persistence.saved!
         legacy.sidebarWidth = nil
-        XCTAssertEqual(makeStore(initial: legacy).sidebarWidth, SidebarView.fullWidth)
+        XCTAssertEqual(makeStore(initial: legacy).sidebarWidth, SidebarView.defaultWidth)
     }
 
     func testRightSidebarWidthPersistsAndRestoresClamped() throws {
@@ -1446,17 +1452,38 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(store.sidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
 
-        store.setSidebarMode(.compact)
-        store.setSidebarContent(.workspaces)
-        store.revealFileTree()
-        XCTAssertEqual(store.sidebarMode, .full)
-        XCTAssertEqual(store.sidebarContent, .files)
-
         // Already full + files: a no-op, not a mode bounce.
         store.revealFileTree()
         XCTAssertEqual(store.sidebarMode, .full)
         XCTAssertEqual(store.sidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, store.active?.diskPath.path)
+    }
+
+    /// The sidebar toggle has exactly two states: one click opens, the next
+    /// collapses. The retired icon-rail middle state must never come back.
+    func testSidebarToggleCyclesOnlyOpenAndCollapsed() {
+        let store = makeStore()
+        XCTAssertEqual(store.sidebarMode, .full)
+        store.setSidebarMode(store.sidebarMode.next)
+        XCTAssertEqual(store.sidebarMode, .hidden)
+        store.setSidebarMode(store.sidebarMode.next)
+        XCTAssertEqual(store.sidebarMode, .full)
+
+        XCTAssertEqual(store.rightSidebarMode, .hidden)
+        store.setRightSidebarMode(store.rightSidebarMode.next)
+        XCTAssertEqual(store.rightSidebarMode, .full)
+        store.setRightSidebarMode(store.rightSidebarMode.next)
+        XCTAssertEqual(store.rightSidebarMode, .hidden)
+    }
+
+    /// A `state.json` written by a build that still had `compact` must decode
+    /// as open — an unknown raw value would fail the whole multi-window file,
+    /// dropping every workspace on the next launch.
+    func testRetiredCompactSidebarModeDecodesAsOpen() throws {
+        let json = #"{"workspaces":[],"sidebarMode":"compact","rightSidebarMode":"compact"}"#
+        let state = try JSONDecoder().decode(PersistedState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.sidebarMode, .full)
+        XCTAssertEqual(state.rightSidebarMode, .full)
     }
 
     func testFileTreeRepoRootOverrideClearsWhenAnotherTabActivates() throws {
@@ -1590,6 +1617,114 @@ final class WorkspaceStoreTests: XCTestCase {
             "a command marker is consumed, never shown as the tab title"
         )
         XCTAssertNil(tabB.lastCommandText, "the marker rides one session's own stream")
+    }
+
+    /// `pwd`, `ls`, `npm test` — none of them name a task. A shell-only task
+    /// keeps the stable name it was born with until the user renames it.
+    func testShellCommandsDoNotNameTheTask() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "  pwd  ")
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.2)
+        XCTAssertNil(tab.autoTitle, "a basic command never becomes a task name")
+        XCTAssertEqual(ws.taskTitles[tab.id], tab.assignedTitle)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "npm test")
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.1)
+        XCTAssertNil(tab.autoTitle, "a substantive command does not name the task either")
+        XCTAssertEqual(ws.taskTitles[tab.id], tab.assignedTitle)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "git status")
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.1)
+        XCTAssertEqual(ws.taskTitles[tab.id], tab.assignedTitle)
+    }
+
+    func testAgentTabsAreNamedByPromptNotByTheLaunchCommand() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .claudeCode)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "claude")
+        engine(tab).emitCommandFinished(exit: 0, duration: 12)
+
+        XCTAssertNil(tab.autoTitle, "the CLI launch command is not the conversation's first line")
+    }
+
+    /// A terminal tab that ran `pwd` and then started Claude is named by the
+    /// conversation, not by the command: the first prompt takes the row's
+    /// name, and commands run after the agent exits don't take it back.
+    func testAgentPromptNamesTheTaskAfterShellCommands() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "pwd")
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.1)
+        XCTAssertEqual(
+            ws.taskTitles[tab.id],
+            tab.assignedTitle,
+            "precondition: the command left the birth name alone"
+        )
+
+        store.applyUserPrompt("修复登录跳转失败。顺便补一下回归测试", sessionId: tab.id)
+        XCTAssertEqual(
+            ws.taskTitles[tab.id],
+            "修复登录跳转失败",
+            "an agent conversation started in the same tab names the task"
+        )
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "npm test")
+        engine(tab).emitCommandFinished(exit: 0, duration: 2)
+        XCTAssertEqual(
+            ws.taskTitles[tab.id],
+            "修复登录跳转失败",
+            "later shell commands do not steal the name back from the conversation"
+        )
+    }
+
+    /// State files from builds that named tasks by their first command parked
+    /// it in `autoTitle`. Restore drops it — a command must not name a task —
+    /// and the row falls back to its stable birth name, ready for a real
+    /// conversation to name it later.
+    func testLegacyCommandDerivedTitleIsDroppedOnRestore() throws {
+        let wsId = UUID()
+        let paneId = UUID()
+        let tabId = UUID()
+        let initial = PersistedState(
+            workspaces: [
+                PersistedWorkspace(
+                    id: wsId,
+                    workingDirectoryPath: "/tmp/projectA",
+                    root: PersistedPaneNode(
+                        id: paneId,
+                        kind: .pane(PersistedPane(
+                            id: paneId,
+                            tabs: [PersistedTab(
+                                id: tabId,
+                                agentId: "terminal",
+                                currentDirectoryPath: "/tmp/projectA",
+                                autoTitle: "ls"
+                            )],
+                            activeTabId: tabId
+                        ))
+                    ),
+                    activePaneId: paneId
+                )
+            ],
+            activeWorkspaceId: wsId
+        )
+        let store = makeStore(initial: initial)
+        let ws = try XCTUnwrap(store.workspaces.first)
+        let tab = try XCTUnwrap(firstPane(ws).tabs.first)
+
+        XCTAssertNil(tab.autoTitle, "a legacy command title is not kept")
+        XCTAssertNotEqual(ws.taskTitles[tabId], "ls", "the row is not called `ls` any more")
+        XCTAssertEqual(ws.taskTitles[tabId], tab.assignedTitle)
+
+        store.applyUserPrompt("把构建脚本改成 release", sessionId: tabId)
+        XCTAssertEqual(ws.taskTitles[tabId], "把构建脚本改成 release")
     }
 
     /// The pairing of text with exit code depends on this: the keystroke that
@@ -1948,7 +2083,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let dest = store.addWorkspace(workingDirectory: projectA, activate: false)
         let inbox = NotificationInbox.shared
         for tab in [onRow, onBlank] {
-            inbox.add(kind: .attention, sessionId: tab.id, agent: .claudeCode, tab: "t", workspace: "w")
+            inbox.add(kind: .attention(detail: nil), sessionId: tab.id, agent: .claudeCode, tab: "t", workspace: "w")
         }
         func isUnread(_ tab: Session) -> Bool {
             inbox.events.contains { $0.sessionId == tab.id && !$0.isRead }
@@ -2682,6 +2817,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
         firstPane(ws).activeTab?.terminalTitle = "System Testing"
 
         XCTAssertEqual(ws.sidebarTooltip(agents: []), "System Testing\n/tmp/projectA")
@@ -2695,6 +2831,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
 
         XCTAssertEqual(ws.sidebarTooltip(agents: [.claudeCode]), "projectA\n/tmp/projectA",
                        "one agent is what the icon already shows")
@@ -2708,6 +2845,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
         ws.customTitle = "Scroll fix"
 
         XCTAssertEqual(ws.sidebarTooltip(agents: []), "Scroll fix\n/tmp/projectA")
@@ -2722,6 +2860,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
 
         ws.worktreeBranch = "fix-scroll"
         XCTAssertEqual(ws.sidebarTooltip(agents: []), "projectA\nbranch fix-scroll\n/tmp/projectA")
@@ -2747,6 +2886,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
         ws.sshRemoteHost = "corey@prod"
 
         XCTAssertEqual(ws.sidebarTooltip(agents: [.claudeCode, .codex]),
@@ -2765,6 +2905,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
         ws.customTitle = "Scroll\nfix"
         ws.worktreeBranch = "topic\nbranch"
 
@@ -2845,6 +2986,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let store = makeStore()
         guard let ws = store.active else { return XCTFail("expected a seed workspace") }
         ws.workingDirectory = projectA
+        ws.rootDirectory = projectA
         store.setTag(WorkspaceTag(color: .custom(hex: "FF8800"), name: "urgent"), for: ws)
 
         XCTAssertEqual(ws.sidebarTooltip(agents: []), "projectA\n#urgent\n/tmp/projectA")
@@ -2985,10 +3127,11 @@ final class WorkspaceStoreTests: XCTestCase {
         let entry = agentEntry(tabTitle: "Fixing scroll", directory: projectA,
                                tag: WorkspaceTag(color: .custom(hex: "123456"), name: "urgent"))
 
+        let state = YgbxTestCopy.localized("running")
         XCTAssertEqual(entry.hoverText(tag: entry.tag),
-                       "Claude Code · Fixing scroll · running\n#urgent\n/tmp/projectA")
+                       "Claude Code · Fixing scroll · \(state)\n#urgent\n/tmp/projectA")
         XCTAssertEqual(entry.hoverText(tag: nil),
-                       "Claude Code · Fixing scroll · running\n/tmp/projectA")
+                       "Claude Code · Fixing scroll · \(state)\n/tmp/projectA")
     }
 
     /// Every agent in one workspace inherits that workspace's tag — the stripe
@@ -3043,7 +3186,10 @@ final class WorkspaceStoreTests: XCTestCase {
     func testAgentEntryHoverTextCarriesEveryFieldTheRowCannot() {
         let entry = agentEntry(tabTitle: "Fixing scroll", directory: projectA)
 
-        XCTAssertEqual(entry.hoverText(tag: entry.tag), "Claude Code · Fixing scroll · running\n/tmp/projectA")
+        XCTAssertEqual(
+            entry.hoverText(tag: entry.tag),
+            "Claude Code · Fixing scroll · \(YgbxTestCopy.localized("running"))\n/tmp/projectA"
+        )
     }
 
 }

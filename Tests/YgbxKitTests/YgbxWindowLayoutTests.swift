@@ -4,13 +4,6 @@ import XCTest
 
 @MainActor
 final class YgbxWindowLayoutTests: XCTestCase {
-    func testSidebarLeadingAxisCentersCompactRail() {
-        XCTAssertEqual(
-            Theme.sidebarLeadingIconCenterX,
-            SidebarView.compactWidth / 2
-        )
-    }
-
     func testWindowCloseButtonAlignsWithSidebarLeadingAxis() throws {
         let store = WorkspaceStore(
             persistence: InMemoryPersistence(),
@@ -109,24 +102,6 @@ final class YgbxWindowLayoutTests: XCTestCase {
                 + YgbxWindowLayout.minimumTerminalWidth
                 + AgentOverviewSidebar.maxWidth
                 + 2 * YgbxWindowLayout.separatorWidth
-        )
-    }
-
-    func testCompactSidebarsUseTheirRenderedWidths() {
-        XCTAssertEqual(
-            YgbxWindowLayout.minimumWindowWidth(
-                leftMode: .compact,
-                expandedLeftWidth: SidebarView.maxWidth,
-                rightMode: .compact,
-                expandedRightWidth: AgentOverviewSidebar.maxWidth
-            ),
-            max(
-                YgbxWindowLayout.minimumChromeWidth,
-                SidebarView.compactWidth
-                    + YgbxWindowLayout.minimumTerminalWidth
-                    + AgentOverviewSidebar.compactWidth
-                    + 2 * YgbxWindowLayout.separatorWidth
-            )
         )
     }
 

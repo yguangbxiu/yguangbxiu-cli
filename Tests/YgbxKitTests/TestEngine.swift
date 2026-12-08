@@ -18,6 +18,9 @@ final class TestEngine: TerminalEngine {
     var onTitleChange: ((String) -> Void)?
     var onFocus: (() -> Void)?
     var onCommandFinished: ((Int?, TimeInterval) -> Void)?
+    var onTabStatus: ((TabStatusMarker.Update) -> Void)?
+    var onProgramStatus: ((ProgramStatusMarker.Update) -> Void)?
+    var onPTYOutput: (() -> Void)?
     var onUserInput: (() -> Void)?
     var onProcessExitedCleanly: (() -> Void)?
     var onDesktopNotification: ((String, String) -> Void)?
@@ -85,6 +88,18 @@ final class TestEngine: TerminalEngine {
 
     func emitCommandFinished(exit: Int?, duration: TimeInterval) {
         onCommandFinished?(exit, duration)
+    }
+
+    func emitTabStatus(_ phase: TabStatusMarker.Phase?) {
+        onTabStatus?(TabStatusMarker.Update(phase: phase))
+    }
+
+    func emitProgramStatus(_ phase: ProgramStatusMarker.Phase?, message: String? = nil) {
+        onProgramStatus?(ProgramStatusMarker.Update(phase: phase, message: message))
+    }
+
+    func emitPTYOutput() {
+        onPTYOutput?()
     }
 
     func emitUserInput() {

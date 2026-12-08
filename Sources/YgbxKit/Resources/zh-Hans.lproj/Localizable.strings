@@ -1,6 +1,10 @@
 /* Language */
-"Changes take effect after restarting Ygbx." = "更改将在重启 Ygbx 后生效。";
-"Restart Ygbx" = "重启 Ygbx";
+"Changes take effect after restarting yguangbxiu-cli." = "更改将在重启 yguangbxiu-cli 后生效。";
+"Restart yguangbxiu-cli" = "重启 yguangbxiu-cli";
+"Changes take effect after restarting %@." = "更改将在重启 %@ 后生效。";
+"Restart %@" = "重启 %@";
+"Open %@" = "打开 %@";
+"Quit %@" = "退出 %@";
 
 /* Settings navigation */
 "SETTINGS" = "设置";
@@ -69,7 +73,7 @@
 "Window translucency — takes effect with liquid-glass or a numeric background-blur; opaque otherwise." = "窗口透明度仅在启用液态玻璃或设置数值型背景模糊时生效；否则保持不透明。";
 "Auto: stay awake while agents or SSH work even lid closed.\nAlways: always stay awake." = "自动：智能体或 SSH 工作时保持唤醒，合盖也不休眠。\n始终：始终保持唤醒。";
 "Theme reloads existing panes. Font and cursor changes may need restart." = "主题会在现有窗格中立即更新；字体和光标变更可能需要重启。";
-"restart ygbx" = "重启 ygbx";
+"restart yguangbxiu-cli" = "重启 yguangbxiu-cli";
 "open in new tab" = "在新标签页中打开";
 "Edit the raw JSON for any key not exposed above. Comments (`//`, `/* */`) are accepted." = "可直接编辑原始 JSON 来配置上方未提供的选项；支持注释（`//`、`/* */`）。";
 "+ add custom agent" = "+ 添加自定义智能体";
@@ -94,20 +98,27 @@
 "Unavailable (%@)" = "不可用（%@）";
 
 /* Native application menus */
-"About Ygbx" = "关于 Ygbx";
-"About ygbx" = "关于 ygbx";
+"About yguangbxiu-cli" = "关于 yguangbxiu-cli";
+"About yguangbxiu-cli" = "关于 yguangbxiu-cli";
 "Check for Updates…" = "检查更新…";
 "Settings…" = "设置…";
 "Settings" = "设置";
-"Hide Ygbx" = "隐藏 Ygbx";
-"Hide ygbx" = "隐藏 ygbx";
+"Hide yguangbxiu-cli" = "隐藏 yguangbxiu-cli";
+"Hide yguangbxiu-cli" = "隐藏 yguangbxiu-cli";
 "Hide Others" = "隐藏其他应用";
 "Show All" = "全部显示";
-"Quit Ygbx" = "退出 Ygbx";
-"Quit ygbx" = "退出 ygbx";
+"Quit yguangbxiu-cli" = "退出 yguangbxiu-cli";
+"Quit yguangbxiu-cli" = "退出 yguangbxiu-cli";
+"Quit yguangbxiu-cli" = "退出 yguangbxiu-cli";
+"Hide yguangbxiu-cli" = "隐藏 yguangbxiu-cli";
+"About yguangbxiu-cli" = "关于 yguangbxiu-cli";
 "File" = "文件";
 "New Tab" = "新建标签页";
+"New Task" = "新建任务";
+"Show nested rows" = "展开项目下的任务";
+"Hide nested rows" = "收起项目下的任务";
 "New Workspace" = "新建工作区";
+"New Project…" = "新建项目…";
 "New SSH Workspace…" = "新建 SSH 工作区…";
 "New Window" = "新建窗口";
 "Quick Open…" = "快速打开…";
@@ -127,6 +138,7 @@
 "Find Next" = "查找下一个";
 "Find Previous" = "查找上一个";
 "Compose Prompt…" = "编写提示词…";
+"Locate Current Task" = "回到当前任务";
 "View" = "显示";
 "Toggle Sidebar" = "切换侧边栏";
 "Increase Font Size" = "增大字号";
@@ -168,15 +180,15 @@
 "Checking for Updates…" = "正在检查更新…";
 "Open Folder" = "打开文件夹";
 "Choose a folder to open as a workspace." = "选择要作为工作区打开的文件夹。";
-"Welcome to ygbx" = "欢迎使用 ygbx";
-"We found your existing ghostty configuration. Would you like to import it into ygbx?\n\nYou can change settings any time via Help → Open Settings." = "检测到现有的 ghostty 配置。要将它导入 ygbx 吗？\n\n之后可随时通过“帮助”→“打开设置”修改。";
+"Welcome to yguangbxiu-cli" = "欢迎使用 yguangbxiu-cli";
+"We found your existing ghostty configuration. Would you like to import it into yguangbxiu-cli?\n\nYou can change settings any time via Help → Open Settings." = "检测到现有的 ghostty 配置。要将它导入 yguangbxiu-cli 吗？\n\n之后可随时通过“帮助”→“打开设置”修改。";
 "Use ghostty settings" = "使用 ghostty 设置";
 "Start fresh" = "全新开始";
 
 /* Menu bar agent overview */
 "No agents running" = "没有正在运行的智能体";
 "Recent Agents" = "最近的智能体";
-"Open Ygbx" = "打开 Ygbx";
+"Open yguangbxiu-cli" = "打开 yguangbxiu-cli";
 "Keep Awake" = "保持唤醒";
 "%d agent active" = "%d 个智能体正在运行";
 "%d agents active" = "%d 个智能体正在运行";
@@ -372,7 +384,6 @@
 "Keeping Mac awake — agent or SSH session active (click for always)" = "正在保持 Mac 唤醒 — 智能体或 SSH 会话活动中（点击设为始终）";
 "Keep awake: auto — holds while agents or SSH work (click for always)" = "保持唤醒：自动 — 智能体或 SSH 工作时启用（点击设为始终）";
 "Keep awake: off (click for auto)" = "保持唤醒：关闭（点击设为自动）";
-"Compact sidebar" = "收窄侧边栏";
 "Hide sidebar" = "隐藏侧边栏";
 "Show sidebar" = "显示侧边栏";
 "idle" = "空闲";
@@ -432,3 +443,7 @@
 "DEEP-LINK" = "深层链接";
 "Can't open this link" = "无法打开这个链接";
 "ok" = "好";
+"CLOSE-FOLDER" = "关闭文件夹";
+"close folder" = "关闭文件夹";
+"This is the last task in “%@”; closing it will close the whole folder and remove it from the sidebar." = "这是“%@”的最后一个任务；关闭后整个文件夹也会被关闭，并从侧栏移除。";
+"This is the last task in the pinned folder “%@”; closing it will close the whole folder and remove it from the sidebar." = "这是已置顶文件夹“%@”的最后一个任务；关闭后整个文件夹也会被关闭，并从侧栏移除。";

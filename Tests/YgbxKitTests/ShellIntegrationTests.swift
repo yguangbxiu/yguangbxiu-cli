@@ -18,7 +18,7 @@ final class ShellIntegrationTests: XCTestCase {
 
         let expected: [String: String] = [
             "BeforeAgent": "running",
-            "AfterAgent": "attention",
+            "AfterAgent": "done",
             "Notification": "attention",
             "SessionEnd": "ended",
         ]
@@ -39,7 +39,7 @@ final class ShellIntegrationTests: XCTestCase {
 
         for (event, state) in [
             "UserPromptSubmit": "running",
-            "Stop": "attention",
+            "Stop": "done",
             "Notification": "attention",
             "SessionEnd": "ended",
         ] {
@@ -369,7 +369,7 @@ final class ShellIntegrationTests: XCTestCase {
         let stop = try XCTUnwrap(hooks["stop"] as? [[String: Any]])
         XCTAssertTrue(stop.contains { ($0["command"] as? String) == "user-stop-hook" })
         XCTAssertTrue(stop.contains {
-            ($0["command"] as? String)?.contains("cursor-agent attention --hook-stdin") == true
+            ($0["command"] as? String)?.contains("cursor-agent done --hook-stdin") == true
         })
         let start = try XCTUnwrap((hooks["sessionStart"] as? [[String: Any]])?.last)
         XCTAssertTrue((start["command"] as? String)?.contains("YGBX_MANAGED_HOOK=1") == true)
@@ -421,7 +421,7 @@ final class ShellIntegrationTests: XCTestCase {
         let stop = try XCTUnwrap(hooks["Stop"] as? [[String: Any]])
         XCTAssertEqual(stop.count, 2, "ygbx's entry must be added alongside the user's, not replace it")
         XCTAssertTrue(String(describing: stop).contains("user-hook"))
-        XCTAssertTrue(String(describing: stop).contains("reasonix attention"))
+        XCTAssertTrue(String(describing: stop).contains("reasonix done"))
     }
 
     func testReasonixHooksMapEveryLifecycleAndToolEvent() throws {
@@ -435,8 +435,8 @@ final class ShellIntegrationTests: XCTestCase {
         let expected: [String: String] = [
             "SessionStart":     "reasonix running",
             "UserPromptSubmit": "reasonix running",
-            "Stop":             "reasonix attention",
-            "StopFailure":      "reasonix attention",
+            "Stop":             "reasonix done",
+            "StopFailure":      "reasonix done",
             "Notification":     "reasonix attention",
             "SessionEnd":       "reasonix ended",
         ]
@@ -481,7 +481,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertNotNil(object["user-hook"])
         let managed = try XCTUnwrap(object["ygbx-managed-do-not-edit"] as? [String: Any])
         XCTAssertTrue(String(describing: managed["PreInvocation"]).contains("agy running --hook-stdin"))
-        XCTAssertTrue(String(describing: managed["Stop"]).contains("agy attention --hook-stdin"))
+        XCTAssertTrue(String(describing: managed["Stop"]).contains("agy done --hook-stdin"))
     }
 
     func testKimiManagedTomlBlockIsIdempotentAndPreservesUserConfig() throws {
@@ -503,7 +503,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(twice.contains("user-notify"))
         XCTAssertEqual(twice.components(separatedBy: "hooks begin").count - 1, 1)
         XCTAssertTrue(twice.contains("kimi running --hook-stdin"))
-        XCTAssertTrue(twice.contains("kimi attention --hook-stdin"))
+        XCTAssertTrue(twice.contains("kimi done --hook-stdin"))
     }
 
     func testKimiManagedTomlRejectsHalfMarker() {
@@ -530,7 +530,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(body.contains("chat.message"), "plugin must subscribe to per-prompt event")
         XCTAssertTrue(body.contains("session.idle"), "plugin must subscribe to turn-end event")
         XCTAssertTrue(body.contains(#"ping("running")"#))
-        XCTAssertTrue(body.contains(#"ping("attention")"#))
+        XCTAssertTrue(body.contains(#"ping("done")"#), "the end of a turn is 已完成, not 等你处理")
         XCTAssertTrue(body.contains("opencode"), "plugin must pass agent slug to YgbxHook")
         XCTAssertTrue(body.contains("conversation"), "plugin must report the exact session id")
         XCTAssertTrue(body.contains("sessionID"))
@@ -565,13 +565,15 @@ final class ShellIntegrationTests: XCTestCase {
         let body = YgbxShellIntegration.piStyleExtensionScript(slug: "pi")
 
         // Subscribes to pi's session / turn lifecycle and maps each to a
-        // YgbxHook state — running while a turn runs, attention when it ends.
+        // YgbxHook state — running while a turn runs, done when it ends
+        // (a finished turn is 已完成, not "waiting on you"; approvals still
+        // report attention).
         XCTAssertTrue(body.contains("session_start"))
         XCTAssertTrue(body.contains("turn_start"))
         XCTAssertTrue(body.contains("turn_end"))
         XCTAssertTrue(body.contains("session_shutdown"))
         XCTAssertTrue(body.contains(#"ping("running")"#))
-        XCTAssertTrue(body.contains(#"ping("attention")"#))
+        XCTAssertTrue(body.contains(#"ping("done")"#))
         XCTAssertTrue(body.contains(#"ping("ended")"#))
         XCTAssertTrue(body.contains(#"pi.exec(hookBin, ["pi""#), "must ping YgbxHook with the pi slug")
         // Reports the session id so ygbx can resume (`pi --session <id>`).

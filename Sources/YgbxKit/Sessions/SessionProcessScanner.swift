@@ -211,6 +211,21 @@ enum SessionProcessScanner {
         return startUs(proc)
     }
 
+    /// Kernel accounting name of `pid` (`zsh`, `node`, …), or nil when the pid
+    /// is gone or unreadable. One `sysctl` per call — the cheap read the
+    /// foreground-activity probe needs, without the full tty walk.
+    static func name(of pid: pid_t) -> String? {
+        guard pid > 0 else { return nil }
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        var proc = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &proc, &size, nil, 0) == 0, size > 0,
+              proc.kp_proc.p_pid == pid
+        else { return nil }
+        let name = processName(proc)
+        return name.isEmpty ? nil : name
+    }
+
     /// True when `pid` still names the process captured at scan time. The
     /// verify-then-signal pair still has a microsecond TOCTOU window, but it
     /// replaces the minutes-long one a parked context menu had.

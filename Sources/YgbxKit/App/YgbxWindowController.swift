@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// Width contract shared by SwiftUI content and the AppKit window boundary.
-/// Sidebar views own their concrete full/compact widths; this policy adds the
-/// visible pieces and reserves a genuinely usable terminal column between them.
+/// Sidebar views own their concrete widths; this policy adds the visible
+/// pieces and reserves a genuinely usable terminal column between them.
 @MainActor
 enum YgbxWindowLayout {
     /// Smallest width that keeps the fixed top-chrome controls plus the 28pt
@@ -75,19 +75,13 @@ enum YgbxWindowLayout {
         expandedRightWidth: CGFloat,
         terminalWidth: CGFloat = minimumTerminalWidth
     ) -> CGFloat {
-        let leftWidth: CGFloat
-        switch leftMode {
-        case .full: leftWidth = SidebarView.clampWidth(expandedLeftWidth)
-        case .compact: leftWidth = SidebarView.compactWidth
-        case .hidden: leftWidth = 0
-        }
+        let leftWidth: CGFloat = leftMode == .hidden
+            ? 0
+            : SidebarView.clampWidth(expandedLeftWidth)
 
-        let rightWidth: CGFloat
-        switch rightMode {
-        case .full: rightWidth = AgentOverviewSidebar.clampWidth(expandedRightWidth)
-        case .compact: rightWidth = AgentOverviewSidebar.compactWidth
-        case .hidden: rightWidth = 0
-        }
+        let rightWidth: CGFloat = rightMode == .hidden
+            ? 0
+            : AgentOverviewSidebar.clampWidth(expandedRightWidth)
 
         let separators = (leftMode == .hidden ? 0 : separatorWidth)
             + (rightMode == .hidden ? 0 : separatorWidth)
@@ -194,8 +188,14 @@ final class YgbxWindowController: NSWindowController, NSWindowDelegate {
         // is absolute and idempotent, so this can never accumulate an offset.
         DispatchQueue.main.async { [weak self] in self?.alignTrafficLights() }
         updateMinimumWindowSize(expandIfNeeded: true, animate: false)
-        // The last workspace closing leaves an empty window — close it.
-        store.onBecameEmpty = { [weak self] in self?.close() }
+        // The last workspace closing normally leaves an empty window, which we
+        // close. Keep it when closed-folder archives remain: the global 已归档
+        // fold is the only place those can be found again, so the window has
+        // to stay until the user restores or dismisses them.
+        store.onBecameEmpty = { [weak self] in
+            guard let self, self.store.closedWorkspaceArchives.isEmpty else { return }
+            self.close()
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not a storyboard window") }
@@ -379,39 +379,60 @@ extension PersistedFrame {
     var rect: NSRect { NSRect(x: x, y: y, width: width, height: height) }
 }
 
-/// Where a window with a saved frame goes on the CURRENT screen layout.
-/// Pure so the display-gone / half-offscreen / oversize cases are unit-tested.
+/// Where a ygbx window opens on the CURRENT screen layout.
+/// Pure so the display-gone / oversize / multi-window cases are unit-tested.
 enum WindowPlacement {
-    /// `screens` are visible frames (menu bar and Dock excluded), main screen
-    /// first. The saved frame is kept where it overlaps a screen the most,
-    /// pulled fully inside it and clamped to its size (a monitor that shrank)
-    /// and to `minSize` (the window's layout minimum grew since). A frame
-    /// that overlaps no screen — the display it lived on is gone — keeps its
-    /// size and lands centered on the main screen. nil only for garbage
-    /// (non-finite / non-positive) or no screens at all.
-    static func restoredFrame(_ saved: NSRect, minSize: NSSize, screens: [NSRect]) -> NSRect? {
-        guard saved.origin.x.isFinite, saved.origin.y.isFinite,
-              saved.width.isFinite, saved.height.isFinite,
-              saved.width > 0, saved.height > 0,
-              let main = screens.first
-        else { return nil }
-        let overlap = { (screen: NSRect) -> CGFloat in
-            let i = screen.intersection(saved)
-            return i.isNull ? 0 : i.width * i.height
+    /// Where a window opens when the app launches or a window is (re)built.
+    ///
+    /// ygbx REMEMBERS the size (and position) the user left the window in:
+    /// a saved rect is reproduced, clamped to the current screen layout by
+    /// `fit` — a display that shrank, or a layout minimum that grew since,
+    /// pulls it back inside instead of cropping it. That is the whole point of
+    /// persisting the frame; opening is not the place to override it.
+    ///
+    /// Only a window with NO usable saved rect — fresh install, a pre-frame
+    /// state.json, `⌘⇧N` — falls back to filling the usable screen area, so a
+    /// brand-new window never appears as a 1100×720 panel floating in the
+    /// middle. Never native fullscreen either way.
+    ///
+    /// `screens` are visible frames, main screen first. nil only when there is
+    /// no screen at all, which the caller treats as "nothing to place".
+    ///
+    /// `inset` applies to the fill fallback only: a second, third… new window
+    /// steps in from the edges so it cannot hide exactly behind the first.
+    /// A restored window keeps its own saved rect, step-free.
+    static func launchFrame(saved: NSRect?, minSize: NSSize, screens: [NSRect], inset: CGFloat = 0) -> NSRect? {
+        guard let main = screens.first else { return nil }
+        guard let saved, isUsable(saved) else {
+            return fill(main, minSize: minSize, inset: inset)
         }
-        if let screen = screens.max(by: { overlap($0) < overlap($1) }), overlap(screen) > 0 {
+        if let screen = screenOverlapping(saved, among: screens) {
             return fit(saved, in: screen, minSize: minSize)
         }
-        // Display gone: settle the size first (same clamps as above), then
-        // center THAT — centering the saved size and growing afterwards
+        // No overlap: the display it lived on is gone. Settle the size first,
+        // then center THAT — centering the saved size and growing afterwards
         // would push the window off-center by half the growth.
-        let sized = fit(saved, in: main, minSize: minSize).size
+        let screen = nearestScreen(to: saved, among: screens) ?? main
+        let size = fit(saved, in: screen, minSize: minSize).size
         return NSRect(
-            x: main.midX - sized.width / 2, y: main.midY - sized.height / 2,
-            width: sized.width, height: sized.height
+            x: screen.midX - size.width / 2,
+            y: screen.midY - size.height / 2,
+            width: size.width,
+            height: size.height
         )
     }
 
+    /// Non-finite or non-positive rects are garbage from a corrupt / partial
+    /// state.json; treating them as "no frame" is what makes the caller fall
+    /// back to a fill instead of a `NaN` window.
+    private static func isUsable(_ rect: NSRect) -> Bool {
+        rect.origin.x.isFinite && rect.origin.y.isFinite
+            && rect.width.isFinite && rect.height.isFinite
+            && rect.width > 0 && rect.height > 0
+    }
+
+    /// The saved rect, grown to the layout minimum, capped at the screen size
+    /// and pulled fully inside it.
     private static func fit(_ frame: NSRect, in screen: NSRect, minSize: NSSize) -> NSRect {
         var f = frame
         f.size.width = min(max(f.width, minSize.width), screen.width)
@@ -419,5 +440,44 @@ enum WindowPlacement {
         f.origin.x = min(max(f.minX, screen.minX), screen.maxX - f.width)
         f.origin.y = min(max(f.minY, screen.minY), screen.maxY - f.height)
         return f
+    }
+
+    /// The usable screen area, minus `inset`, never off the screen and never
+    /// under the window's layout minimum.
+    private static func fill(_ screen: NSRect, minSize: NSSize, inset: CGFloat) -> NSRect {
+        var frame = screen.insetBy(dx: max(0, inset), dy: max(0, inset))
+        // A minimum size can outgrow a small display after a layout change
+        // (wider sidebars, a split tree). Fill the screen and let the panes
+        // share the shortfall — the compromise `clampedSplitFraction` makes.
+        frame.size.width = min(max(frame.width, minSize.width), screen.width)
+        frame.size.height = min(max(frame.height, minSize.height), screen.height)
+        frame.origin = NSPoint(
+            x: screen.midX - frame.width / 2,
+            y: screen.midY - frame.height / 2
+        )
+        return frame
+    }
+
+    /// The screen a saved frame belongs to: the one it overlaps most, nil when
+    /// it overlaps none (the display it lived on is gone).
+    private static func screenOverlapping(_ saved: NSRect, among screens: [NSRect]) -> NSRect? {
+        let overlap = { (screen: NSRect) -> CGFloat in
+            let i = screen.intersection(saved)
+            return i.isNull ? 0 : i.width * i.height
+        }
+        guard let best = screens.max(by: { overlap($0) < overlap($1) }), overlap(best) > 0 else {
+            return nil
+        }
+        return best
+    }
+
+    /// The screen nearest a saved frame's centre, so a window whose display
+    /// went away still comes back on the display the user was working on.
+    private static func nearestScreen(to saved: NSRect, among screens: [NSRect]) -> NSRect? {
+        let centre = NSPoint(x: saved.midX, y: saved.midY)
+        func distance(_ rect: NSRect) -> CGFloat {
+            hypot(rect.midX - centre.x, rect.midY - centre.y)
+        }
+        return screens.min { distance($0) < distance($1) }
     }
 }

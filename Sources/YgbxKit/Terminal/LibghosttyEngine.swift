@@ -541,6 +541,17 @@ private let ygbxWriteClipboardCb: ghostty_runtime_write_clipboard_cb = { userdat
 }
 private let ygbxCloseSurfaceCb: ghostty_runtime_close_surface_cb = { _, _ in }
 
+/// PTY tee: libghostty calls this on its IO read thread for every byte slice
+/// BEFORE the VT parser sees it. That is the only place raw OSC 21337 survives
+/// — libghostty has no action for it and would otherwise discard it. The
+/// `userdata` is a `PTYTabStatusTee` owned by the surface view; decoding happens
+/// on the IO thread and the result hops to main via the tee's `deliver`.
+private let ygbxPtyTeeCb: ghostty_pty_tee_cb = { userdata, bytes, len in
+    guard let userdata, let bytes, len > 0 else { return }
+    let tee = Unmanaged<PTYTabStatusTee>.fromOpaque(userdata).takeUnretainedValue()
+    tee.ingest(UnsafeRawBufferPointer(start: bytes, count: Int(len)))
+}
+
 // MARK: - LibghosttyEngine
 
 @MainActor
@@ -571,6 +582,18 @@ final class LibghosttyEngine: TerminalEngine {
     var onCommandFinished: ((Int?, TimeInterval) -> Void)? {
         get { surfaceView.onCommandFinished }
         set { surfaceView.onCommandFinished = newValue }
+    }
+    var onTabStatus: ((TabStatusMarker.Update) -> Void)? {
+        get { surfaceView.onTabStatus }
+        set { surfaceView.onTabStatus = newValue }
+    }
+    var onProgramStatus: ((ProgramStatusMarker.Update) -> Void)? {
+        get { surfaceView.onProgramStatus }
+        set { surfaceView.onProgramStatus = newValue }
+    }
+    var onPTYOutput: (() -> Void)? {
+        get { surfaceView.onPTYOutput }
+        set { surfaceView.onPTYOutput = newValue }
     }
     var onUserInput: (() -> Void)? {
         get { surfaceView.onUserInput }
@@ -732,6 +755,15 @@ final class GhosttySurfaceView: NSView {
     var onFocus: (() -> Void)?
     var onCommandFinished: ((Int?, TimeInterval) -> Void)?
     var onUserInput: (() -> Void)?
+    /// OSC 21337 tab-status declaration from the program in the PTY (dsh-tui).
+    /// Delivered on main via `PTYTabStatusTee`; nil phase = the agent cleared
+    /// its declaration (exit / opt-out) and observation should take over.
+    var onTabStatus: ((TabStatusMarker.Update) -> Void)?
+    var onProgramStatus: ((ProgramStatusMarker.Update) -> Void)?
+    var onPTYOutput: (() -> Void)?
+    /// Owned by the view for the surface's lifetime. Retained here so the C
+    /// callback's `takeUnretainedValue` stays valid; released with the surface.
+    private var tabStatusTee: PTYTabStatusTee?
     var onProcessExitedCleanly: (() -> Void)?
     var onDesktopNotification: ((String, String) -> Void)?
     var onLinkHover: ((String?) -> Void)?
@@ -1120,6 +1152,25 @@ final class GhosttySurfaceView: NSView {
             ghostty_env_var_s(key: envCStrings[i], value: envCStrings[i + 1])
         }
 
+        // OSC 21337 tab-status: install the PTY tee BEFORE surface_new so no
+        // startup bytes are missed. The tee decodes on libghostty's IO thread
+        // and hops results to main via a weak capture of this view. The view
+        // strongly holds the tee, and SurfaceTeardownCoordinator retains the
+        // view until ghostty_surface_free has joined the IO thread — so the
+        // passUnretained pointer stays valid for every callback.
+        let tee = PTYTabStatusTee()
+        tee.deliver = { [weak self] update in
+            DispatchQueue.main.async { self?.onTabStatus?(update) }
+        }
+        tee.deliverProgramStatus = { [weak self] update in
+            DispatchQueue.main.async { self?.onProgramStatus?(update) }
+        }
+        tee.onOutputEdge = { [weak self] in
+            DispatchQueue.main.async { self?.onPTYOutput?() }
+        }
+        self.tabStatusTee = tee
+        let teePtr = Unmanaged.passUnretained(tee).toOpaque()
+
         let new: ghostty_surface_t? = workingDir.withCString { wdPtr in
             // command is populated by TerminalSessionConfig.defaultShell() — bypass
             // /usr/bin/login so we don't get a "Last login:…" line each session.
@@ -1133,12 +1184,19 @@ final class GhosttySurfaceView: NSView {
                 surfaceConfig.scale_factor = scale
                 surfaceConfig.working_directory = wdPtr
                 surfaceConfig.command = cmdPtr
+                surfaceConfig.pty_tee_cb = ygbxPtyTeeCb
+                surfaceConfig.pty_tee_userdata = teePtr
                 return envVars.withUnsafeMutableBufferPointer { buf in
                     surfaceConfig.env_vars = buf.baseAddress
                     surfaceConfig.env_var_count = buf.count
                     return ghostty_surface_new(app, &surfaceConfig)
                 }
             }
+        }
+        if new == nil {
+            // surface creation failed — the IO thread never started; drop the
+            // tee so it isn't kept alive by a view that has no surface.
+            self.tabStatusTee = nil
         }
 
         guard let new else {

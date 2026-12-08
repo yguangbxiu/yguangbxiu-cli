@@ -131,7 +131,10 @@ final class PaletteIndexRecentFolderTests: XCTestCase {
         XCTAssertEqual(recent.count, 1)
         XCTAssertEqual(recent.first?.title, "proj-x")
         XCTAssertEqual(recent.first?.kind, .openRecentFolder(path: "/tmp/proj-x"))
-        XCTAssertTrue(recent.first?.subtitle.hasPrefix("recent · ") == true)
+        XCTAssertTrue(
+            recent.first?.subtitle.hasPrefix(YgbxTestCopy.localized("recent") + " · ") == true,
+            "the subtitle is localised, not hardcoded English"
+        )
     }
 
     func testNoRecentFoldersMeansNoEntries() {

@@ -25,7 +25,7 @@ struct ContentView: View {
             GeometryReader { geo in
                 ZStack(alignment: .topLeading) {
                     if store.sidebarMode != .hidden {
-                        SidebarView(store: store, mode: store.sidebarMode)
+                        SidebarView(store: store)
                             .frame(width: sidebarWidth)
                         Rectangle().fill(Theme.chromeSeparator)
                             .frame(width: 1)
@@ -38,7 +38,7 @@ struct ContentView: View {
                         Rectangle().fill(Theme.chromeSeparator)
                             .frame(width: 1)
                             .offset(x: geo.size.width - rightSidebarWidth - 1)
-                        AgentOverviewSidebar(store: store, mode: store.rightSidebarMode)
+                        AgentOverviewSidebar(store: store)
                             .frame(width: rightSidebarWidth)
                             .offset(x: geo.size.width - rightSidebarWidth)
                     }
@@ -96,6 +96,24 @@ struct ContentView: View {
                 }
             }
             WindowDragHandle()
+                // `.title` — the prototype puts the `>_` wordmark on the
+                // titlebar line, right after the sidebar toggle, not inside
+                // the sidebar below it. Overlaid rather than laid out so the
+                // whole strip stays draggable behind the (non-interactive)
+                // text.
+                .overlay(alignment: .leading) {
+                    HStack(spacing: 7) {
+                        Text(verbatim: ">_")
+                            .font(Theme.mono(11.5, weight: .semibold))
+                            .foregroundStyle(Theme.taskSelection)
+                        Text(verbatim: YgbxApp.name)
+                            .font(Theme.mono(11.5, weight: .semibold))
+                            .foregroundStyle(Theme.chromeForeground)
+                    }
+                    .padding(.leading, 8)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 .overlay {
                     GeometryReader { proxy in
                         if YgbxSettingsModel.shared.showSearchPill,
@@ -147,24 +165,16 @@ struct ContentView: View {
         YgbxWindowLayout.minimumTerminalTreeWidth(for: store.active?.root)
     }
 
-    /// Rendered width of the left sidebar under the current mode — compact
-    /// and hidden are fixed, full follows the store's draggable width.
-    /// Mirrors `SidebarView`'s own `frame(width:)` so the terminal's leading
-    /// offset can never disagree with the sidebar's rendered edge.
+    /// Rendered width of the left sidebar — the store's draggable width while
+    /// open, zero while collapsed. Mirrors `SidebarView`'s own `frame(width:)`
+    /// so the terminal's leading offset can never disagree with the sidebar's
+    /// rendered edge.
     private var sidebarWidth: CGFloat {
-        switch store.sidebarMode {
-        case .full: return store.sidebarWidth
-        case .compact: return SidebarView.compactWidth
-        case .hidden: return 0
-        }
+        store.sidebarMode == .hidden ? 0 : store.sidebarWidth
     }
 
     private var rightSidebarWidth: CGFloat {
-        switch store.rightSidebarMode {
-        case .full: return store.rightSidebarWidth
-        case .compact: return AgentOverviewSidebar.compactWidth
-        case .hidden: return 0
-        }
+        store.rightSidebarMode == .hidden ? 0 : store.rightSidebarWidth
     }
 
     private var terminalLeadingOffset: CGFloat {
@@ -182,11 +192,9 @@ struct ContentView: View {
     }
 
     private var sidebarTooltip: String {
-        switch store.sidebarMode {
-        case .full: return String(localized: "Compact sidebar", bundle: .ygbxResources)
-        case .compact: return String(localized: "Hide sidebar", bundle: .ygbxResources)
-        case .hidden: return String(localized: "Show sidebar", bundle: .ygbxResources)
-        }
+        store.sidebarMode == .full
+            ? String(localized: "Hide sidebar", bundle: .ygbxResources)
+            : String(localized: "Show sidebar", bundle: .ygbxResources)
     }
 
 }

@@ -1341,13 +1341,16 @@ struct YgbxSettingsView: View {
 
     private var generalDetail: some View {
         let previewBundle = model.appLanguage.previewBundle
-        let restartCaption = String(
-            localized: "Changes take effect after restarting Ygbx.",
-            bundle: previewBundle
+        // Brand name rides a format argument rather than sitting inside the
+        // key: the translation then only owns the sentence, and a renamed
+        // build doesn't need a new .strings entry.
+        let restartCaption = String.localizedStringWithFormat(
+            String(localized: "Changes take effect after restarting %@.", bundle: previewBundle),
+            YgbxApp.name
         )
-        let restartTitle = String(
-            localized: "Restart Ygbx",
-            bundle: previewBundle
+        let restartTitle = String.localizedStringWithFormat(
+            String(localized: "Restart %@", bundle: previewBundle),
+            YgbxApp.name
         )
         let systemDefaultTitle = String(
             localized: "System Default",
@@ -1526,7 +1529,7 @@ struct YgbxSettingsView: View {
                 .font(Theme.mono(11.5))
                 .foregroundStyle(Theme.chromeMuted)
             Spacer()
-            BracketButton("restart ygbx", action: restartApp)
+            BracketButton("restart yguangbxiu-cli", action: restartApp)
         }
         .padding(.horizontal, 28)
         .padding(.top, 22)

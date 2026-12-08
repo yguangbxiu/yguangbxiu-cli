@@ -70,27 +70,27 @@ final class YgbxSettingsModelTests: XCTestCase {
         let chineseBundle = YgbxAppLanguage.simplifiedChinese.previewBundle
         XCTAssertEqual(
             String(
-                localized: "Changes take effect after restarting Ygbx.",
+                localized: "Changes take effect after restarting yguangbxiu-cli.",
                 bundle: chineseBundle
             ),
-            "更改将在重启 Ygbx 后生效。"
+            "更改将在重启 yguangbxiu-cli 后生效。"
         )
         XCTAssertEqual(
-            String(localized: "Restart Ygbx", bundle: chineseBundle),
-            "重启 Ygbx"
+            String(localized: "Restart yguangbxiu-cli", bundle: chineseBundle),
+            "重启 yguangbxiu-cli"
         )
 
         let englishBundle = YgbxAppLanguage.english.previewBundle
         XCTAssertEqual(
             String(
-                localized: "Changes take effect after restarting Ygbx.",
+                localized: "Changes take effect after restarting yguangbxiu-cli.",
                 bundle: englishBundle
             ),
-            "Changes take effect after restarting Ygbx."
+            "Changes take effect after restarting yguangbxiu-cli."
         )
         XCTAssertEqual(
-            String(localized: "Restart Ygbx", bundle: englishBundle),
-            "Restart Ygbx"
+            String(localized: "Restart yguangbxiu-cli", bundle: englishBundle),
+            "Restart yguangbxiu-cli"
         )
     }
 
@@ -271,27 +271,33 @@ final class YgbxSettingsModelTests: XCTestCase {
 
         XCTAssertEqual(menu.items.count, 6)
         XCTAssertFalse(menu.items.contains(where: \.isSectionHeader))
-        XCTAssertEqual(menu.items[0].title, "No agents running")
+        XCTAssertEqual(menu.items[0].title, YgbxTestCopy.localized("No agents running"))
         XCTAssertTrue(menu.items[1].isSeparatorItem)
-        XCTAssertEqual(menu.items[2].title, "Open Ygbx")
-        XCTAssertEqual(menu.items[3].title, "Settings…")
-        XCTAssertEqual(menu.items[4].title, "Keep Awake")
-        XCTAssertEqual(menu.items[5].title, "Quit Ygbx")
+        XCTAssertEqual(menu.items[2].title, YgbxTestCopy.localized("Open %@", YgbxApp.name))
+        XCTAssertEqual(menu.items[3].title, YgbxTestCopy.localized("Settings…"))
+        XCTAssertEqual(menu.items[4].title, YgbxTestCopy.localized("Keep Awake"))
+        XCTAssertEqual(menu.items[5].title, YgbxTestCopy.localized("Quit %@", YgbxApp.name))
         for item in menu.items where !item.isSeparatorItem {
             XCTAssertNil(item.image, "\(item.title) must remain text-only")
         }
 
         let awakeItems = try XCTUnwrap(menu.items[4].submenu).items
-        XCTAssertEqual(awakeItems.map(\.title), ["Off", "Auto", "Always"])
+        XCTAssertEqual(awakeItems.map(\.title), ["Off", "Auto", "Always"].map(YgbxTestCopy.localized))
         XCTAssertEqual(awakeItems.map(\.state), [.off, .on, .off])
         XCTAssertTrue(awakeItems.allSatisfy { $0.image == nil })
     }
 
-    func testYgbxMenuBarIconIsAnEighteenPointColourImage() {
+    func testYgbxMenuBarIconIsATemplateWithNativeOneXAndTwoXReps() {
         let image = YgbxMenuBarIcon.make()
         XCTAssertEqual(image.size, NSSize(width: 18, height: 18))
-        XCTAssertFalse(image.isTemplate)
+        // Menu-bar extras must be template images: macOS tints them for the
+        // bar's appearance, and a baked colour would only work in one theme.
+        XCTAssertTrue(image.isTemplate)
         XCTAssertNotNil(image.tiffRepresentation)
+        // Both scales ship their own rasterisation; anything else would let
+        // the system resample an 18px bitmap up to 36 and grey out the prompt.
+        let pixelWidths = Set(image.representations.map(\.pixelsWide))
+        XCTAssertEqual(pixelWidths, [18, 36])
     }
 
     // MARK: - Custom agent persistence
