@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Kooky",
+    name: "Ygbx",
     defaultLocalization: "en",
     platforms: [
         // .v14 floor — `@Observable` macro requires Sonoma+. Dropping further
@@ -11,54 +11,54 @@ let package = Package(
     ],
     dependencies: [],
     targets: [
-        // Thin executable: main.swift only. Everything else lives in KookyKit so
+        // Thin executable: main.swift only. Everything else lives in YgbxKit so
         // tests can `@testable import` it (SPM doesn't allow importing executables).
         .executableTarget(
-            name: "Kooky",
-            dependencies: ["KookyKit"],
-            path: "Sources/Kooky"
+            name: "Ygbx",
+            dependencies: ["YgbxKit"],
+            path: "Sources/Ygbx"
         ),
         // Tiny stand-alone CLI invoked from Claude Code / Codex hooks. Reads
-        // $KOOKY_SURFACE_ID from env, opens the unix socket the running app
-        // owns, writes one JSON line, exits. Doesn't link KookyKit on purpose
+        // $YGBX_SURFACE_ID from env, opens the unix socket the running app
+        // owns, writes one JSON line, exits. Doesn't link YgbxKit on purpose
         // — keeps the binary fast and dependency-free.
         .executableTarget(
-            name: "KookyHook",
-            dependencies: ["KookyHookKit"],
-            path: "Sources/KookyHook"
+            name: "YgbxHook",
+            dependencies: ["YgbxHookKit"],
+            path: "Sources/YgbxHook"
         ),
-        // User-facing control CLI (`kooky-cli`): open tabs / run commands /
+        // User-facing control CLI (`ygbx-cli`): open tabs / run commands /
         // resume conversations / list / focus / close / status over the same
         // unix socket, but request-response instead of fire-and-forget.
-        // Separate from KookyHook on purpose — hook argv is positional
-        // (`kooky-hook <agent> <event>`) and a custom agent id could collide
-        // with a verb. Doesn't link KookyKit for the same reason KookyHook
+        // Separate from YgbxHook on purpose — hook argv is positional
+        // (`ygbx-hook <agent> <event>`) and a custom agent id could collide
+        // with a verb. Doesn't link YgbxKit for the same reason YgbxHook
         // doesn't: the binary must stay small and AppKit-free. The target
         // IS the shipped binary name so one name holds across dev builds,
         // the bundle, and the Application Support mirror (nobody imports an
         // executable, so the mangled module name never surfaces).
         .executableTarget(
-            name: "kooky-cli",
-            dependencies: ["KookyHookKit"],
-            path: "Sources/KookyCLI"
+            name: "ygbx-cli",
+            dependencies: ["YgbxHookKit"],
+            path: "Sources/YgbxCLI"
         ),
         // Payload builders + stdin parsing extracted out of `main.swift` so
         // they're unit-testable without spawning a subprocess. Foundation /
-        // Darwin only — must not depend on KookyKit (would bloat the CLI).
+        // Darwin only — must not depend on YgbxKit (would bloat the CLI).
         .target(
-            name: "KookyHookKit",
-            path: "Sources/KookyHookKit"
+            name: "YgbxHookKit",
+            path: "Sources/YgbxHookKit"
         ),
         .target(
-            name: "KookyKit",
+            name: "YgbxKit",
             dependencies: [
                 "GhosttyKit",
-                // CLI wire types (KookyCLIRequest/Response) — compiled into
+                // CLI wire types (YgbxCLIRequest/Response) — compiled into
                 // both ends so the protocol can't drift. One-way dependency;
-                // KookyHookKit stays Foundation/Darwin-only.
-                "KookyHookKit",
+                // YgbxHookKit stays Foundation/Darwin-only.
+                "YgbxHookKit",
             ],
-            path: "Sources/KookyKit",
+            path: "Sources/YgbxKit",
             resources: [
                 .process("Resources"),
             ],
@@ -85,16 +85,16 @@ let package = Package(
             path: "Vendor/GhosttyKit.xcframework"
         ),
         .testTarget(
-            name: "KookyKitTests",
-            // KookyHookKit is listed so socket integration tests can drive
+            name: "YgbxKitTests",
+            // YgbxHookKit is listed so socket integration tests can drive
             // HookServer with the real CLI transport client.
-            dependencies: ["KookyKit", "KookyHookKit"],
-            path: "Tests/KookyKitTests"
+            dependencies: ["YgbxKit", "YgbxHookKit"],
+            path: "Tests/YgbxKitTests"
         ),
         .testTarget(
-            name: "KookyHookKitTests",
-            dependencies: ["KookyHookKit"],
-            path: "Tests/KookyHookKitTests"
+            name: "YgbxHookKitTests",
+            dependencies: ["YgbxHookKit"],
+            path: "Tests/YgbxHookKitTests"
         ),
     ]
 )

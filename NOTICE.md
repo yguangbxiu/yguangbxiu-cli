@@ -1,7 +1,17 @@
 # Third-party notices
 
-kooky bundles or links the following third-party projects. Each retains its
-upstream license; nothing here is dual-licensed under kooky's MIT.
+## Upstream
+
+yguangbxiu-cli is a downstream fork of **kooky**
+(<https://github.com/iAmCorey/kooky>), released under the MIT license. The
+original notice — `Copyright (c) 2026 kooky contributors` — is retained
+verbatim in [LICENSE](LICENSE), because the MIT terms require it in every copy
+and substantial portion of the software, modified or not. Changes made since
+the fork are Copyright (c) 2026 yguangbxiu.
+
+yguangbxiu-cli bundles or links the following third-party projects. Each
+retains its upstream license; nothing here is dual-licensed under
+yguangbxiu-cli's MIT.
 
 ## Bundled in the source tree
 
@@ -9,19 +19,21 @@ upstream license; nothing here is dual-licensed under kooky's MIT.
 - Source: <https://github.com/google/fonts/tree/main/ofl/onest>
 - Designer: Martín Sznaider, Indian Type Foundry
 - License: SIL Open Font License 1.1
-- File: `Sources/KookyKit/Resources/Fonts/Onest.ttf`
+- File: `Sources/YgbxKit/Resources/Fonts/Onest.ttf`
+- License text: `Sources/YgbxKit/Resources/Fonts/OFL-Onest.txt`
 
 ### JetBrains Mono (font)
 - Source: <https://github.com/JetBrains/JetBrainsMono>
 - License: SIL Open Font License 1.1
-- File: `Sources/KookyKit/Resources/Fonts/JetBrainsMono-Regular.ttf`
+- File: `Sources/YgbxKit/Resources/Fonts/JetBrainsMono-Regular.ttf`
+- License text: `Sources/YgbxKit/Resources/Fonts/OFL-JetBrainsMono.txt`
 
 ### Shiki terminal theme palettes
 - Source: <https://github.com/shikijs/shiki/tree/main/packages/themes>
 - Package: `@shikijs/themes` 3.23.0
 - License: MIT
 - Use: background, foreground, cursor, selection, and 16-color ANSI tables in
-  `Sources/KookyKit/Resources/themes/` Ghostty theme files
+  `Sources/YgbxKit/Resources/themes/` Ghostty theme files
 
 Copyright (c) 2021 Pine Wu
 Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
@@ -47,28 +59,28 @@ SOFTWARE.
 ### lobe-icons (brand PNGs)
 - Source: <https://github.com/lobehub/lobe-icons>
 - License: MIT
-- Files: `Sources/KookyKit/Resources/Icons/{claudecode,codex,gemini,opencode,amp,cursor,githubcopilot,grok,antigravity,kimi,kiro}.png`
+- Files: `Sources/YgbxKit/Resources/Icons/{claudecode,codex,gemini,opencode,amp,cursor,githubcopilot,grok,antigravity,kimi,kiro}.png`
 
 ### Pi logo (brand PNG)
 - Source: <https://pi.dev> (press kit)
 - Owner: Earendil Inc.
 - License: MIT
-- File: `Sources/KookyKit/Resources/Icons/pi.png`
+- File: `Sources/YgbxKit/Resources/Icons/pi.png`
 
 ### Droid logo (brand PNG)
 - Source: <https://factory.ai> (site favicon)
 - Owner: Factory AI, Inc.
-- File: `Sources/KookyKit/Resources/Icons/droid.png`
+- File: `Sources/YgbxKit/Resources/Icons/droid.png`
 
 ### Oh My Pi logo (brand PNG)
 - Source: <https://omp.sh> (site favicon)
 - Owner: <https://github.com/can1357/oh-my-pi> — MIT
-- File: `Sources/KookyKit/Resources/Icons/omp.png`
+- File: `Sources/YgbxKit/Resources/Icons/omp.png`
 
 ### Reasonix logo (brand PNG)
 - Source: <https://reasonix.io> (site favicon)
 - Owner: <https://github.com/esengine/DeepSeek-Reasonix> — MIT
-- File: `Sources/KookyKit/Resources/Icons/reasonix.png`
+- File: `Sources/YgbxKit/Resources/Icons/reasonix.png`
 
 ## Pulled at build time
 

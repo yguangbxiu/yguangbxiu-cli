@@ -11,6 +11,12 @@ set -euo pipefail
 
 # Engine identity: <ghostty base SHA>-<kooky patch rev>. Bump the patch
 # rev whenever the patched engine is rebuilt and republished.
+#
+# Fork note: GHOSTTY_SHA and ARCHIVE_URL below are the *coordinates of an
+# artifact upstream published* — the filename and patch series inside that
+# tarball are named after kooky, not after us. Renaming the string here would
+# not rename the asset; it would only desynchronise the stamp from the thing
+# it describes. Left verbatim on purpose.
 GHOSTTY_SHA="88c3325dc9698d887da7e07ee0f9b79c53020be2-kooky53r1-links2"
 EXPECTED_SHA256="fba19a549811a85323677660b35afa2e72cc81c58053669db94081e194c1e27e"
 LIBRARY_SHA256="9d087ec23e1171a61075656229059b0808c3cffa3b560367ccf4c94a59be6330"
@@ -27,7 +33,7 @@ if [[ -d "$FRAMEWORK_PATH" && -f "$STAMP_FILE" && "$(cat "$STAMP_FILE")" == "$GH
 fi
 
 mkdir -p "$VENDOR_DIR"
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kooky-ghosttykit.XXXXXX")"
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ygbx-ghosttykit.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_PATH="$TMP_DIR/GhosttyKit.xcframework.tar.gz"
 
@@ -61,7 +67,7 @@ fi
 
 LIBRARY="$EXTRACT_DIR/GhosttyKit.xcframework/macos-arm64/libghostty-internal.a"
 FIXED_LIBRARY="$TMP_DIR/libghostty-internal.a"
-/usr/bin/bspatch "$LIBRARY" "$FIXED_LIBRARY" "$REPO_ROOT/scripts/kooky-libghostty-url-continuation.bsdiff"
+/usr/bin/bspatch "$LIBRARY" "$FIXED_LIBRARY" "$REPO_ROOT/scripts/ygbx-libghostty-url-continuation.bsdiff"
 printf '%s  %s\n' "$LIBRARY_SHA256" "$FIXED_LIBRARY" | shasum -a 256 -c -
 mv "$FIXED_LIBRARY" "$LIBRARY"
 

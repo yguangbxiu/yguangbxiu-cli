@@ -2,6 +2,13 @@
 
 Notable changes per release. Tagged commits use `vX.Y.Z` shortform.
 
+> **Fork note.** yguangbxiu-cli starts from kooky v0.52.1. Every entry up to
+> and including that release is inherited from the upstream
+> [kooky](https://github.com/iAmCorey/kooky) project (MIT) and keeps its
+> original wording — rewriting it to the fork's name would misattribute work
+> that upstream did. Entries from the first fork release onward describe this
+> repository.
+
 ## v0.52.1 — 2026-11-28
 
 - Fixed: closing a sheet with Esc no longer stops it from opening again. After pressing Esc on New SSH Workspace, File › New SSH Workspace stopped opening it, and the sheet could pop back up on its own when the sidebar was shown again. New Worktree and the close confirmations had the same problem, so a worktree whose confirmation you closed with Esc couldn't be closed again. Thanks @kaijianding for the report, the diagnosis and a draft fix. (#88)
