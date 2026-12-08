@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# Build kooky as a real macOS .app bundle (no Xcode project required).
+# Build ygbx as a real macOS .app bundle (no Xcode project required).
 #
 # What this does:
 #   1. swift build -c release
-#   2. Assemble dist/Kooky.app/Contents/{MacOS,Resources,Info.plist,PkgInfo}
-#   3. Copy Kooky + KookyHook binaries + the SPM resource bundle into MacOS/
+#   2. Assemble dist/Ygbx.app/Contents/{MacOS,Resources,Info.plist,PkgInfo}
+#   3. Copy Ygbx + YgbxHook binaries + the SPM resource bundle into MacOS/
 #      (Bundle.module looks next to the executable, which is why fonts +
 #      icons live alongside the binary, not under Resources/)
 #   4. Generate Info.plist with CFBundleShortVersionString sourced from
-#      Sources/KookyKit/App/AppInfo.swift's displayVersion — single source
+#      Sources/YgbxKit/App/AppInfo.swift's displayVersion — single source
 #      of truth, no manual sync
 #   5. Adhoc codesign so Gatekeeper doesn't kill it on first launch
+#   6. Install the bundle into /Applications so the system treats it as a
+#      real app: Spotlight, Launchpad, Dock, `open -b`, and third-party
+#      launchers all resolve apps by application directory, not by "some
+#      folder someone remembers". A bundle left in dist/ is a build
+#      artifact — nothing outside this repo knows how to find it.
 #
-# Output: dist/Kooky.app — open it directly or drop into /Applications.
+# Output: dist/yguangbxiu-cli.app (build) + /Applications/yguangbxiu-cli.app
+# (install). `--no-install` keeps it build-only (CI, DMG packaging);
+# `--install-only` re-installs the existing dist bundle without rebuilding;
+# INSTALL_DIR=~/Applications overrides the destination.
 # This is local-distribution-only. Codesigning + notarization for public
 # release is a separate step (requires Apple Developer ID).
 
@@ -21,28 +29,114 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+INSTALL=1
+INSTALL_ONLY=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --no-install) INSTALL=0; shift ;;
+        --install-only) INSTALL_ONLY=1; shift ;;
+        -h|--help)
+            sed -n '3,22p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0 ;;
+        *) echo "build-app.sh: unknown argument '$1' (try --help)" >&2; exit 2 ;;
+    esac
+done
+
 # Pull displayVersion from AppInfo.swift so About + Info.plist stay in sync.
-VERSION="$(grep -E 'static let displayVersion' Sources/KookyKit/App/AppInfo.swift \
+VERSION="$(grep -E 'static let displayVersion' Sources/YgbxKit/App/AppInfo.swift \
     | sed -E 's/.*= "([^"]+)".*/\1/')"
 if [ -z "$VERSION" ]; then
     echo "build-app.sh: failed to extract displayVersion from AppInfo.swift" >&2
     exit 1
 fi
 
-BUNDLE_ID="com.iamcorey.kooky"
-APP_NAME="Kooky"
+# Fork identity: the bundle id is what LaunchServices, the saved Application
+# Support state and the deep-link handler key off, so the fork must not reuse
+# upstream's or it would be treated as the same app. The product name is the
+# fork's own (yguangbxiu-cli); the MIT attribution in LICENSE / NOTICE stays
+# untouched inside the bundle either way.
+BUNDLE_ID="com.yguangbxiu.cli"
+APP_NAME="yguangbxiu-cli"
 APP="dist/${APP_NAME}.app"
+
+# ── Install ──────────────────────────────────────────────────────────────────
+# Why this exists at all: a .app sitting in dist/ is invisible to every system
+# surface that matters. Spotlight indexes ~/IdeaProjects but does not offer the
+# bundle as an application; Launchpad, Dock pins, `open -b` and third-party
+# launchers (Raycast/HapiGo/…) resolve apps from the application directories.
+# The old script printed `cp -R … /Applications` as advice and left the product
+# uninstalled, so "build succeeded" still meant "I cannot find my own app".
+# Installing is therefore part of packaging, the same way a real product ships
+# into /Applications rather than into its source tree.
+INSTALL_DIR="${INSTALL_DIR:-/Applications}"
+INSTALLED_APP="${INSTALL_DIR}/${APP_NAME}.app"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+install_bundle() {
+    [ -d "$APP" ] || { echo "install: 缺少 ${APP}，先完整构建一次" >&2; exit 1; }
+    [ -d "$INSTALL_DIR" ] || { echo "install: 目标目录不存在：${INSTALL_DIR}" >&2; exit 1; }
+    [ -w "$INSTALL_DIR" ] || { echo "install: 没有写权限：${INSTALL_DIR}（或用 INSTALL_DIR=~/Applications）" >&2; exit 1; }
+
+    if pgrep -f "${INSTALLED_APP}/Contents/MacOS/${APP_NAME}" >/dev/null 2>&1; then
+        # 不主动退出正在用的实例：终止它会连带结束里面的终端 / agent 会话。
+        # 新包替换后旧进程继续跑已删除的旧代码，下次启动才是新版本。
+        echo "==> 注意：${INSTALLED_APP} 正在运行，本次替换不会退出它（重启应用后生效）"
+    fi
+
+    echo "==> 安装到 ${INSTALLED_APP}"
+    # 先 ditto 到同目录的临时路径再整体换入：中途失败不会留下半个 .app
+    # （ditto 保留签名、资源分叉、权限，cp -R 不保证）。
+    STAGING="${INSTALL_DIR}/.${APP_NAME}.app.staging.$$"
+    rm -rf "$STAGING"
+    ditto "$APP" "$STAGING"
+    rm -rf "$INSTALLED_APP"
+    mv "$STAGING" "$INSTALLED_APP"
+
+    # 签名是安装后的最后一次自检：搬运用了 ditto，签名理应完好；坏了就在这里
+    # 失败，而不是等用户双击时才被 Gatekeeper 拦下。
+    codesign --verify --strict "$INSTALLED_APP" 2>/dev/null || {
+        echo "install: 安装后的签名校验失败" >&2
+        exit 1
+    }
+
+    # 立刻登记，不依赖后台扫描：否则 Spotlight / 启动台 / `open -b` 要看运气，
+    # 刚装完就去搜是搜不到的。
+    "$LSREGISTER" -f "$INSTALLED_APP" 2>/dev/null || true
+
+    echo "✓ 已安装 ${INSTALLED_APP} (v$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${INSTALLED_APP}/Contents/Info.plist" 2>/dev/null || echo "$VERSION"))"
+}
+
+if [ "$INSTALL_ONLY" = "1" ]; then
+    install_bundle
+    exit 0
+fi
 
 echo "==> Building release config"
 "$ROOT/scripts/setup-libghostty.sh"
-swift build -c release
+
+# SwiftPM sandboxes its own manifest compilation with sandbox-exec. Containers
+# and some CI runners forbid sandbox_apply outright, where the build dies with
+# "sandbox-exec: sandbox_apply: Operation not permitted" before compiling a
+# single file. Opt out explicitly there: SWIFTPM_DISABLE_SANDBOX=1 build-app.sh
+SWIFT_BUILD_FLAGS=()
+if [ "${SWIFTPM_DISABLE_SANDBOX:-0}" = "1" ]; then
+    SWIFT_BUILD_FLAGS+=(--disable-sandbox)
+fi
+# Empty arrays must not be expanded directly: /bin/bash here is 3.2 and the
+# `set -u` above turns `"${arr[@]}"` into "unbound variable" and kills the
+# build before it starts. That is exactly what a plain double-click hit.
+if [ ${#SWIFT_BUILD_FLAGS[@]} -gt 0 ]; then
+    swift build -c release "${SWIFT_BUILD_FLAGS[@]}"
+else
+    swift build -c release
+fi
 
 echo "==> Verifying build artifacts"
-for f in .build/release/Kooky .build/release/KookyHook .build/release/kooky-cli; do
+for f in .build/release/Ygbx .build/release/YgbxHook .build/release/ygbx-cli; do
     [ -f "$f" ] || { echo "missing: $f" >&2; exit 1; }
 done
-[ -d ".build/release/Kooky_KookyKit.bundle" ] || {
-    echo "missing SPM resource bundle: .build/release/Kooky_KookyKit.bundle" >&2
+[ -d ".build/release/Ygbx_YgbxKit.bundle" ] || {
+    echo "missing SPM resource bundle: .build/release/Ygbx_YgbxKit.bundle" >&2
     exit 1
 }
 
@@ -51,17 +145,26 @@ rm -rf "$APP"
 mkdir -p "${APP}/Contents/MacOS"
 mkdir -p "${APP}/Contents/Resources"
 
-cp .build/release/Kooky "${APP}/Contents/MacOS/${APP_NAME}"
-cp .build/release/KookyHook "${APP}/Contents/MacOS/KookyHook"
-# Control CLI: the SPM target is already named kooky-cli, so one name holds
+cp .build/release/Ygbx "${APP}/Contents/MacOS/${APP_NAME}"
+cp .build/release/YgbxHook "${APP}/Contents/MacOS/YgbxHook"
+# Control CLI: the SPM target is already named ygbx-cli, so one name holds
 # across dev builds, the bundle, and the Application Support mirror the app
 # refreshes at launch (Gatekeeper story in
 # ShellIntegration.mirroredHelperBinaryPath).
-cp .build/release/kooky-cli "${APP}/Contents/MacOS/kooky-cli"
+cp .build/release/ygbx-cli "${APP}/Contents/MacOS/ygbx-cli"
 # Bundle.module's first lookup candidate is `Bundle.main.resourceURL`
 # (= Contents/Resources/), so the resource bundle has to live there or
 # the running .app will silently fall back to .build/release/ on disk.
-cp -R .build/release/Kooky_KookyKit.bundle "${APP}/Contents/Resources/"
+cp -R .build/release/Ygbx_YgbxKit.bundle "${APP}/Contents/Resources/"
+
+# License text, inside the bundle. MIT requires the copyright notice AND the
+# permission text to travel with every copy of the software; shipping a .app
+# or a .dmg without them is a license violation, not an oversight. The fork
+# keeps LICENSE byte-identical to upstream — the copyright line in it belongs
+# to the kooky contributors, and NOTICE.md carries both that attribution and
+# the third-party notices (OFL fonts, lobe-icons, libghostty).
+cp LICENSE "${APP}/Contents/Resources/LICENSE"
+cp NOTICE.md "${APP}/Contents/Resources/NOTICE.md"
 
 # App icon — generated from branding/AppIcon.png if present. macOS reads
 # .icns from CFBundleIconFile in Info.plist; we synthesize the multi-size
@@ -81,16 +184,24 @@ if [ -f "$ICON_SOURCE" ]; then
     ICONSET="$(mktemp -d)/AppIcon.iconset"
     mkdir -p "$ICONSET"
     # Apple's required sizes for an .icns: 16/32/128/256/512 in @1x and @2x.
-    # sips resamples cleanly enough for a flat brand mark; for fine detail
-    # design, hand-export from Figma/Sketch is preferred.
-    for spec in "16:icon_16x16.png" "32:icon_16x16@2x.png" \
-                "32:icon_32x32.png" "64:icon_32x32@2x.png" \
-                "128:icon_128x128.png" "256:icon_128x128@2x.png" \
-                "256:icon_256x256.png" "512:icon_256x256@2x.png" \
-                "512:icon_512x512.png" "1024:icon_512x512@2x.png"; do
+    # Each slot prefers the matching pre-rendered asset from branding/icons/
+    # (scripts/render-app-icon.swift draws every size from the vector, so the
+    # 16px slot keeps its hairline instead of inheriting a resample kernel);
+    # only a missing slot falls back to sips from the 1024 master.
+    for spec in "16:icon_16x16.png:icon-16.png" "32:icon_16x16@2x.png:icon-16@2x.png" \
+                "32:icon_32x32.png:icon-32.png" "64:icon_32x32@2x.png:icon-32@2x.png" \
+                "128:icon_128x128.png:icon-128.png" "256:icon_128x128@2x.png:icon-128@2x.png" \
+                "256:icon_256x256.png:icon-256.png" "512:icon_256x256@2x.png:icon-256@2x.png" \
+                "512:icon_512x512.png:icon-512.png" "1024:icon_512x512@2x.png:icon-512@2x.png"; do
         size="${spec%%:*}"
-        name="${spec##*:}"
-        sips -z "$size" "$size" "$ICON_SOURCE" --out "${ICONSET}/${name}" >/dev/null
+        rest="${spec#*:}"
+        name="${rest%%:*}"
+        asset="branding/icons/${rest##*:}"
+        if [ -f "$asset" ]; then
+            cp "$asset" "${ICONSET}/${name}"
+        else
+            sips -z "$size" "$size" "$ICON_SOURCE" --out "${ICONSET}/${name}" >/dev/null
+        fi
     done
     iconutil -c icns -o "${APP}/Contents/Resources/AppIcon.icns" "$ICONSET"
     rm -rf "$(dirname "$ICONSET")"
@@ -110,7 +221,7 @@ fi
 # to the canonical macOS bundle layout (Contents/Info.plist +
 # Contents/Resources/*) so codesign accepts it. Move every processed resource,
 # including localization `.lproj` directories, rather than only fonts/icons.
-RES_BUNDLE="${APP}/Contents/Resources/Kooky_KookyKit.bundle"
+RES_BUNDLE="${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
 mkdir -p "${RES_BUNDLE}/Contents/Resources"
 find "${RES_BUNDLE}" -mindepth 1 -maxdepth 1 ! -name Contents \
     -exec mv {} "${RES_BUNDLE}/Contents/Resources/" \;
@@ -129,7 +240,7 @@ cat > "${RES_BUNDLE}/Contents/Info.plist" <<PLIST
     <key>CFBundleIdentifier</key>
     <string>${BUNDLE_ID}.resources</string>
     <key>CFBundleName</key>
-    <string>Kooky_KookyKit</string>
+    <string>Ygbx_YgbxKit</string>
     <key>CFBundlePackageType</key>
     <string>BNDL</string>
     <key>CFBundleShortVersionString</key>
@@ -166,7 +277,7 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
     <key>CFBundleName</key>
     <string>${APP_NAME}</string>
     <key>CFBundleDisplayName</key>
-    <string>kooky</string>
+    <string>${APP_NAME}</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -175,8 +286,8 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
     <string>${VERSION}</string>
     <key>CFBundleSignature</key>
     <string>????</string>
-    <!-- kooky:// deep links (resume an agent conversation from outside the
-         app). Grammar + handler: Sources/KookyKit/App/DeepLink.swift. -->
+    <!-- ygbx:// deep links (resume an agent conversation from outside the
+         app). Grammar + handler: Sources/YgbxKit/App/DeepLink.swift. -->
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -186,7 +297,7 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
             <string>${BUNDLE_ID}</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>kooky</string>
+                <string>ygbx</string>
             </array>
         </dict>
     </array>
@@ -215,55 +326,55 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
          off/on (or tccutil reset) to re-grant. Durable fix is Developer ID
          signing (same deferral as notarization). -->
     <key>NSAppleEventsUsageDescription</key>
-    <string>A program running in kooky wants to control another application.</string>
+    <string>A program running in ygbx wants to control another application.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>A program running in kooky wants to access your calendar.</string>
+    <string>A program running in ygbx wants to access your calendar.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>A program running in kooky wants to access your calendar.</string>
+    <string>A program running in ygbx wants to access your calendar.</string>
     <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-    <string>A program running in kooky wants to add events to your calendar.</string>
+    <string>A program running in ygbx wants to add events to your calendar.</string>
     <key>NSRemindersUsageDescription</key>
-    <string>A program running in kooky wants to access your reminders.</string>
+    <string>A program running in ygbx wants to access your reminders.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>A program running in kooky wants to access your reminders.</string>
+    <string>A program running in ygbx wants to access your reminders.</string>
     <key>NSContactsUsageDescription</key>
-    <string>A program running in kooky wants to access your contacts.</string>
+    <string>A program running in ygbx wants to access your contacts.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>A program running in kooky wants to access your photo library.</string>
+    <string>A program running in ygbx wants to access your photo library.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>A program running in kooky wants to add photos to your photo library.</string>
+    <string>A program running in ygbx wants to add photos to your photo library.</string>
     <key>NSAppleMusicUsageDescription</key>
-    <string>A program running in kooky wants to access your music library.</string>
+    <string>A program running in ygbx wants to access your music library.</string>
     <key>NSCameraUsageDescription</key>
-    <string>A program running in kooky wants to use the camera.</string>
+    <string>A program running in ygbx wants to use the camera.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>A program running in kooky wants to use the microphone.</string>
+    <string>A program running in ygbx wants to use the microphone.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>A program running in kooky wants to capture system audio.</string>
+    <string>A program running in ygbx wants to capture system audio.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>A program running in kooky wants to use speech recognition.</string>
+    <string>A program running in ygbx wants to use speech recognition.</string>
     <key>NSLocationUsageDescription</key>
-    <string>A program running in kooky wants to access your location.</string>
+    <string>A program running in ygbx wants to access your location.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>A program running in kooky wants to access your location.</string>
+    <string>A program running in ygbx wants to access your location.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>A program running in kooky wants to find and connect to devices on your local network.</string>
+    <string>A program running in ygbx wants to find and connect to devices on your local network.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>A program running in kooky wants to use Bluetooth.</string>
+    <string>A program running in ygbx wants to use Bluetooth.</string>
     <key>NSMotionUsageDescription</key>
-    <string>A program running in kooky wants to access motion data.</string>
+    <string>A program running in ygbx wants to access motion data.</string>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>A program running in kooky wants to access files in your Desktop folder.</string>
+    <string>A program running in ygbx wants to access files in your Desktop folder.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>A program running in kooky wants to access files in your Documents folder.</string>
+    <string>A program running in ygbx wants to access files in your Documents folder.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>A program running in kooky wants to access files in your Downloads folder.</string>
+    <string>A program running in ygbx wants to access files in your Downloads folder.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>A program running in kooky wants to access files on a removable volume.</string>
+    <string>A program running in ygbx wants to access files on a removable volume.</string>
     <key>NSNetworkVolumesUsageDescription</key>
-    <string>A program running in kooky wants to access files on a network volume.</string>
+    <string>A program running in ygbx wants to access files on a network volume.</string>
     <key>NSSystemAdministrationUsageDescription</key>
-    <string>A program running in kooky wants to administer this computer.</string>
+    <string>A program running in ygbx wants to administer this computer.</string>
 ${APPLE_ICON_PLIST_KEYS}
 </dict>
 </plist>
@@ -275,13 +386,19 @@ echo "==> Adhoc codesign (skips Gatekeeper kill on first launch)"
 # Sign inside-out: inner resource bundle first, then binaries, then the
 # .app — each layer wants its descendants already signed before signing
 # itself.
-codesign --force --sign - "${APP}/Contents/Resources/Kooky_KookyKit.bundle"
+codesign --force --sign - "${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
 codesign --force --sign - "${APP}/Contents/MacOS/${APP_NAME}"
-codesign --force --sign - "${APP}/Contents/MacOS/KookyHook"
-codesign --force --sign - "${APP}/Contents/MacOS/kooky-cli"
+codesign --force --sign - "${APP}/Contents/MacOS/YgbxHook"
+codesign --force --sign - "${APP}/Contents/MacOS/ygbx-cli"
 codesign --force --sign - "${APP}" 2>&1 | tail -3
 
 echo ""
 echo "✓ Built ${APP} (v${VERSION})"
-echo "  open ${APP}              # launch"
-echo "  cp -R ${APP} /Applications  # install"
+
+if [ "$INSTALL" = "1" ]; then
+    install_bundle
+    echo "  open -a ${APP_NAME}          # launch the installed copy"
+else
+    echo "  跳过安装（--no-install）：产物只在 ${APP}"
+    echo "  open ${APP}                  # launch the uninstalled build"
+fi

@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
-# Build a distributable DMG from dist/Kooky.app — standard
+# Build a distributable DMG from dist/yguangbxiu-cli.app — standard
 # drag-to-Applications layout with /Applications symlink.
 #
 # Run scripts/build-app.sh first (or invoke this with --build to chain).
+# The chained build passes --no-install: a DMG is packaging for *other*
+# machines, it must not overwrite the copy this machine already runs.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+APP_NAME="yguangbxiu-cli"
+
 if [ "${1:-}" = "--build" ]; then
-    ./scripts/build-app.sh
+    ./scripts/build-app.sh --no-install
 fi
 
-APP="dist/Kooky.app"
+APP="dist/${APP_NAME}.app"
 [ -d "$APP" ] || {
     echo "build-dmg.sh: ${APP} not found. Run scripts/build-app.sh first (or pass --build)." >&2
     exit 1
 }
 
 VERSION="$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.plist")"
-DMG="dist/Kooky-v${VERSION}.dmg"
+DMG="dist/${APP_NAME}-v${VERSION}.dmg"
 STAGING="dist/dmg-staging"
 
 echo "==> Staging ${APP} for DMG (v${VERSION})"
@@ -32,7 +36,7 @@ ln -s /Applications "$STAGING/Applications"
 echo "==> Creating ${DMG}"
 # UDZO = zlib-compressed read-only — standard format for distribution.
 hdiutil create \
-    -volname "Kooky" \
+    -volname "${APP_NAME}" \
     -srcfolder "$STAGING" \
     -ov \
     -format UDZO \
