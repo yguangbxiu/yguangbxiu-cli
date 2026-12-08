@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>yguangbxiu-cli · AI agent 终端图标 10 款</title>
+<style>
+  :root {
+    --page: #f4f5f7;
+    --card: #ffffff;
+    --ink: #14161c;
+    --ink-2: #4b5261;
+    --ink-3: #8b92a6;
+    --line: #e3e5ea;
+    --blue: #5b8def;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 48px 40px 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  header.top { margin-bottom: 36px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--ink-3); margin-bottom: 14px;
+  }
+  h1 {
+    font-size: 30px; line-height: 1.25; margin: 0 0 12px;
+    letter-spacing: -.01em; font-weight: 650;
+  }
+  .lede { font-size: 14px; line-height: 1.75; color: var(--ink-2); max-width: 760px; margin: 0; }
+  .lede code {
+    font-family: var(--mono); font-size: 12.5px;
+    background: #e9ebf1; padding: 1px 5px; border-radius: 4px;
+  }
+
+  .principles {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+    background: var(--line); border: 1px solid var(--line);
+    border-radius: 12px; overflow: hidden; margin: 28px 0 40px;
+  }
+  .principles div { background: var(--card); padding: 14px 16px; }
+  .principles dt {
+    font-size: 11px; font-family: var(--mono); color: var(--ink-3);
+    letter-spacing: .06em; margin-bottom: 6px;
+  }
+  .principles dd { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px; display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 18px;
+  }
+  .card.base { border-color: #c7d6ff; background: linear-gradient(180deg, #f8faff, #ffffff); }
+  .art { display: flex; flex-direction: column; gap: 10px; }
+  .hero { width: 148px; height: 148px; display: block; border-radius: 34px; }
+  .sizes { display: flex; align-items: flex-end; gap: 9px; padding-left: 3px; }
+  .sizes svg { display: block; border-radius: 4px; }
+  .sizes span { font-family: var(--mono); font-size: 9px; color: var(--ink-3); }
+
+  .meta { display: flex; flex-direction: column; min-width: 0; }
+  .num {
+    font-family: var(--mono); font-size: 10.5px; color: var(--ink-3);
+    letter-spacing: .1em; margin-bottom: 5px;
+  }
+  .badge {
+    font-family: var(--mono); font-size: 9px; letter-spacing: .1em;
+    color: var(--blue); border: 1px solid #c7d6ff; background: #eef3ff;
+    border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 1px;
+  }
+  .meta h3 { font-size: 15px; margin: 0 0 7px; font-weight: 600; letter-spacing: -.005em; }
+  .meta p { font-size: 12.5px; line-height: 1.65; color: var(--ink-2); margin: 0 0 12px; }
+  .meta p b { color: var(--ink); font-weight: 600; }
+
+  .lockup {
+    margin-top: auto; display: flex; align-items: center; gap: 9px;
+    padding-top: 12px; border-top: 1px dashed var(--line);
+  }
+  .lockup svg { border-radius: 7px; flex: none; }
+  .wordmark { font-size: 15px; font-weight: 650; letter-spacing: -.01em; line-height: 1; }
+  .wordmark .sub {
+    display: block; font-family: var(--mono); font-size: 8.5px;
+    font-weight: 500; letter-spacing: .2em; color: var(--ink-3);
+    margin-top: 5px; text-transform: uppercase;
+  }
+  .wm-mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.02em; }
+  .wm-wide { font-family: var(--mono); font-size: 12.5px; letter-spacing: .28em; font-weight: 500; }
+
+  .section-title {
+    font-size: 13px; font-family: var(--mono); color: var(--ink-3);
+    letter-spacing: .12em; text-transform: uppercase;
+    margin: 52px 0 16px; display: flex; align-items: center; gap: 12px;
+  }
+  .section-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  table.names { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.names th, table.names td {
+    text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  table.names th {
+    font-family: var(--mono); font-weight: 500; font-size: 10.5px;
+    letter-spacing: .1em; color: var(--ink-3); text-transform: uppercase;
+  }
+  table.names td:first-child { width: 180px; font-weight: 600; }
+  table.names td:nth-child(2) { width: 220px; font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); }
+  table.names td:last-child { color: var(--ink-2); font-size: 12.5px; }
+
+  .picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .pick { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .pick .tag {
+    font-family: var(--mono); font-size: 10px; letter-spacing: .1em;
+    color: var(--blue); margin-bottom: 8px;
+  }
+  .pick h4 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  .pick p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-2); }
+
+  footer {
+    margin-top: 44px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 20px;
+  }
+
+  @media (max-width: 940px) {
+    body { padding: 32px 20px 60px; }
+    .grid, .principles, .picks { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="eyebrow">yguangbxiu-cli · icon study</div>
+    <h1>AI agent 终端 · 10 款图标</h1>
+    <p class="lede">
+      产品是一个跑 AI agent 的终端：侧栏任务树、分屏、每个 agent 一颗状态点、pane 底部一颗工具 pill。
+      所有款共用一个语法——<b>深色圆角底</b>（<code>#0f1a29</code>、23% 圆角）里嵌出一块<b>浅色的「屏」</b>，
+      屏里是<b>负形</b>的终端符号；只用一个渐变（<code>#e8eeff → #94b2ff</code>）加一个琥珀点缀（<code>#e39244</code>，对应「等你处理」）。
+      每款都附 18 / 28 / 40px 真尺寸。
+    </p>
+  </header>
+
+  <dl class="principles">
+    <div><dt>01 一块屏</dt><dd>深底 + 浅屏 + 负形符号，10 款同一个骨架。</dd></div>
+    <div><dt>02 两种色</dt><dd>一个渐变加一个琥珀，退成单色仍然成立。</dd></div>
+    <div><dt>03 两笔以内</dt><dd>主形不超过两笔，16px 不糊。</dd></div>
+    <div><dt>04 语义两层</dt><dd>一眼是终端，二眼才看见分屏 / 任务树 / 状态。</dd></div>
+  </dl>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="section-title">锁定组合与占位名</div>
+  <table class="names">
+    <thead>
+      <tr><th>写法</th><th>字面</th><th>用在哪儿</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>全小写等宽</td><td>yguangbxiu</td><td>命令名、配置目录（<code>~/.config/yguangbxiu</code>）、About 窗口。跟终端语汇同调。</td></tr>
+      <tr><td>宽字距大写</td><td>YGUANGBXIU</td><td>图标右侧的英文锁定组合。11 个字母偏长，正式名定了建议换短名。</td></tr>
+      <tr><td>三字母缩写</td><td>YGX</td><td>空间只够三个字符时用：菜单栏、tab 角标、小尺寸旁边。</td></tr>
+      <tr><td>纯符号</td><td>&gt;_</td><td>不做字标，只留提示符。适合启动器、通知、社群头像。</td></tr>
+    </tbody>
+  </table>
+  <p class="lede" style="margin-top:14px; font-size:12.5px; color:var(--ink-3)">
+    正式品牌名还没定，这一版统一用项目名占位；定了之后只改一个变量，图形不用动。
+  </p>
+
+  <div class="picks">
+    <div class="pick">
+      <div class="tag">首选 · 01 反白屏</div>
+      <h4>最稳的那一个</h4>
+      <p>就是这个终端最小的一次呼吸：一块屏、一个提示符、一个光标。16px 仍然锐利，也是其余 9 款的原点。</p>
+    </div>
+    <div class="pick">
+      <div class="tag">次选 · 03 双屏</div>
+      <h4>把主交互画进图标</h4>
+      <p><code>⌘D</code> 分屏是这个产品最常用的动作，两块屏的识别路径最短，也不用解释。</p>
+    </div>
+    <div class="pick">
+      <div class="tag">备选 · 04 任务树</div>
+      <h4>最能跟上游区分</h4>
+      <p>三条线的左端一级级缩进，正是「项目 → 任务 → 侧边任务」。这是二开真正动过的地方。</p>
+    </div>
+  </div>
+
+  <footer>
+    <span>草案 v2 · 2026-12-07 · 未落到 branding/ 与 Package.swift</span>
+    <span>选定后出：1024 png / icns 全套 / 单色反白 / 16px 手工微调</span>
+  </footer>
+</div>
+
+<script>
+const BG = "#0f1a29";
+const AMBER = "#e39244";
+
+function frame(n, body) {
+  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" role="img">
+    <defs>
+      <linearGradient id="gd${n}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#e8eeff"/><stop offset="1" stop-color="#94b2ff"/>
+      </linearGradient>
+    </defs>
+    <rect width="100" height="100" rx="23" fill="${BG}"/>
+    ${body}
+  </svg>`;
+}
+
+const items = [
+  {
+    num: "01", title: "反白屏", base: true,
+    concept: "一块浅色的屏，屏里是负形的 <b>&gt;_</b>。整个产品最小的一次呼吸，也是其余 9 款的原点。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu<span class="sub">cli</span></span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <path d="M34 37 L47 50 L34 63" fill="none" stroke="${BG}"
+            stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M50 63 H66" stroke="${BG}" stroke-width="7" stroke-linecap="round"/>`)
+  },
+  {
+    num: "02", title: "块光标",
+    concept: "只留那个方块光标——agent 在等你打字。做成启动动效时，让它一秒闪一次就够。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu<span class="sub">cli</span></span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <rect x="37" y="37" width="26" height="26" rx="4" fill="${BG}"/>`)
+  },
+  {
+    num: "03", title: "双屏",
+    concept: "<code>⌘D</code> 分屏是这里最常用的动作，于是直接画成两块屏：宽的那块在跑，窄的留给侧边任务。",
+    wm: `<span class="wordmark wm-wide">YGX</span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="32" height="56" rx="12" fill="url(#gd${n})"/>
+      <rect x="58" y="22" width="20" height="56" rx="9" fill="url(#gd${n})"/>
+      <path d="M34 43 L42 50 L34 57" fill="none" stroke="${BG}"
+            stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`)
+  },
+  {
+    num: "04", title: "任务树",
+    concept: "三条线，右端对齐、左端一级一级往里缩——就是侧栏「项目 → 任务 → 侧边任务」的缩进。这是二开真正动过的地方。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu</span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <path d="M32 37 H 72" stroke="${BG}" stroke-width="6" stroke-linecap="round"/>
+      <path d="M40 50 H 72" stroke="${BG}" stroke-width="6" stroke-linecap="round"/>
+      <path d="M48 63 H 72" stroke="${BG}" stroke-width="6" stroke-linecap="round"/>`)
+  },
+  {
+    num: "05", title: "运行中",
+    concept: "一圈环是一颗在转的 agent，中间那颗琥珀是它停下来等你。侧栏那颗状态点，放大成一整个图标。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu<span class="sub">agent</span></span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <circle cx="50" cy="50" r="13" fill="none" stroke="${BG}" stroke-width="7"/>
+      <circle cx="50" cy="50" r="4.5" fill="${AMBER}"/>`)
+  },
+  {
+    num: "06", title: "对话",
+    concept: "agent 说话的地方。气泡里两点是「正在回」，比三个点更省，也更像打字机。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu</span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <rect x="32" y="36" width="36" height="22" rx="8" fill="${BG}"/>
+      <path d="M41 57 L41 66 L51 57 Z" fill="${BG}"/>
+      <circle cx="44" cy="47" r="2.6" fill="${AMBER}"/>
+      <circle cx="53" cy="47" r="2.6" fill="${AMBER}"/>`)
+  },
+  {
+    num: "07", title: "工具 pill",
+    concept: "pane 底部那颗显示 Bash / Edit 的胶囊，右边跟一颗状态点。跑什么工具、什么状态，一眼看完。",
+    wm: `<span class="wordmark wm-wide">YGX</span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <rect x="28" y="43" width="30" height="14" rx="7" fill="${BG}"/>
+      <circle cx="66" cy="50" r="4.5" fill="${AMBER}"/>`)
+  },
+  {
+    num: "08", title: "等你处理",
+    concept: "三点并排：它还想说，正在等你。也是整套里最省笔墨的状态符号，缩到 16px 还是三颗点。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu<span class="sub">cli</span></span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <circle cx="36" cy="50" r="5" fill="${BG}"/>
+      <circle cx="50" cy="50" r="5" fill="${BG}"/>
+      <circle cx="64" cy="50" r="5" fill="${BG}"/>`)
+  },
+  {
+    num: "09", title: "输入",
+    concept: "一个向上的箭头：既是回车前的那一下，也是 <code>⌘L</code> 弹出输入框的动作。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu</span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <path d="M50 65 V 35" stroke="${BG}" stroke-width="8" stroke-linecap="round"/>
+      <path d="M50 35 L38 47" stroke="${BG}" stroke-width="8" stroke-linecap="round"/>
+      <path d="M50 35 L62 47" stroke="${BG}" stroke-width="8" stroke-linecap="round"/>`)
+  },
+  {
+    num: "10", title: "多任务",
+    concept: "四块屏＝一个项目里同时跑的几摊活；右下那块换成琥珀，表示其中有一个正在等你。",
+    wm: `<span class="wordmark wm-mono">yguangbxiu<span class="sub">agent</span></span>`,
+    svg: n => frame(n, `
+      <rect x="22" y="22" width="56" height="56" rx="15" fill="url(#gd${n})"/>
+      <rect x="32" y="32" width="16" height="16" rx="4" fill="${BG}"/>
+      <rect x="52" y="32" width="16" height="16" rx="4" fill="${BG}"/>
+      <rect x="32" y="52" width="16" height="16" rx="4" fill="${BG}"/>
+      <rect x="52" y="52" width="16" height="16" rx="4" fill="${AMBER}"/>`)
+  }
+];
+
+const grid = document.getElementById("grid");
+items.forEach((it, i) => {
+  const n = i + 1;
+  const big = it.svg(n);
+  const small = [18, 28, 40].map(s =>
+    `<svg width="${s}" height="${s}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${big.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "")}</svg>`
+  ).join("");
+  const card = document.createElement("article");
+  card.className = "card" + (it.base ? " base" : "");
+  card.innerHTML = `
+    <div class="art">
+      <div class="hero">${big}</div>
+      <div class="sizes">${small}<span>18 28 40</span></div>
+    </div>
+    <div class="meta">
+      <div class="num">${it.num}${it.base ? '<span class="badge">BASE</span>' : ""}</div>
+      <h3>${it.title}</h3>
+      <p>${it.concept}</p>
+      <div class="lockup">
+        <svg width="26" height="26" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${big.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "")}</svg>
+        ${it.wm}
+      </div>
+    </div>`;
+  const hero = card.querySelector(".hero").firstElementChild;
+  hero.style.width = "148px";
+  hero.style.height = "148px";
+  hero.style.borderRadius = "34px";
+  grid.appendChild(card);
+});
+</script>
+</body>
+</html>
