@@ -60,6 +60,9 @@ GEMINI.md
 .junie/
 .aider*
 .mcp.json
+# WorkBuddy project data (agent memory logs, local notes) — machine-local,
+# same rule as the agent context above: not for public history.
+.workbuddy/
 
 # Private design drafts — not for public history
 docs/rust-rewrite-design.md
