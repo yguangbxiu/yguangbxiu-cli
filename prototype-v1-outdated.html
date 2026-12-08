@@ -1,0 +1,3034 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>yguangbxiu-cli · 简略原型 v1</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page: #08090d;
+      --window: #10121a;
+      --sidebar: #141622;
+      --titlebar: #171927;
+      --line: #262a38;
+      --line-soft: #1e2130;
+      --ink: #d8dbe8;
+      --ink-dim: #8b90a6;
+      --ink-faint: #62677d;
+      --violet: #a78bfa;
+      --link: #7aa2f7;
+      --green: #4ade80;
+      --blue: #3b82f6;
+      --radius: 11px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+      background:
+        radial-gradient(900px 520px at 50% -10%, rgba(80, 70, 140, .16), transparent 70%),
+        var(--page);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.62;
+    }
+
+    .stage {
+      position: relative;
+      width: min(1120px, 96vw);
+    }
+
+    .window {
+      height: min(660px, 86vh);
+      min-height: 520px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid #2a2e3d;
+      border-radius: var(--radius);
+      background: var(--window);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, .55), 0 2px 0 rgba(255, 255, 255, .03) inset;
+    }
+
+    .titlebar {
+      flex: 0 0 34px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 16px;
+      background: var(--titlebar);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .titlebar-left { display: flex; align-items: center; gap: 10px; }
+    .titlebar-right { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+
+    .lights { display: flex; gap: 8px; }
+    .light { width: 11px; height: 11px; border-radius: 50%; }
+    .light.red { background: #ff5f57; }
+    .light.yellow { background: #febc2e; }
+    .light.green { background: #28c840; }
+
+    .titlebar .title {
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: .02em;
+    }
+
+    .titlebar .title .caret { color: var(--violet); }
+
+    .title-icon {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+
+    .title-icon:hover { color: var(--ink); }
+    .title-icon svg { width: 13px; height: 13px; }
+
+    .quota-panel {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 7px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, .02);
+    }
+
+    .provider-icon {
+      flex: 0 0 14px;
+      width: 14px;
+      height: 14px;
+      color: #e6e9f5;
+    }
+
+    .quota-meters { display: flex; align-items: center; gap: 6px; }
+
+    .meter {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      cursor: help;
+    }
+
+    .meter-tag {
+      color: var(--ink-faint);
+      font-family: var(--mono);
+      font-size: 7px;
+    }
+
+    .meter-ring {
+      position: relative;
+      flex: 0 0 20px;
+      width: 20px;
+      height: 20px;
+    }
+
+    .meter-ring svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-90deg);
+    }
+
+    .meter-ring circle { fill: none; stroke-width: 2.5; }
+    .meter-track { stroke: #262a38; }
+    .meter-5h { stroke: var(--link); stroke-linecap: round; }
+    .meter-7d { stroke: var(--violet); stroke-linecap: round; }
+    .meter-reset { stroke: var(--green); stroke-linecap: round; }
+
+    .meter-val {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 7px;
+    }
+
+    .app {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 204px minmax(0, 1fr) 420px;
+    }
+
+    /* ---------- sidebar ---------- */
+    .sidebar {
+      min-height: 0;
+      overflow: auto;
+      padding: 12px 8px 16px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--line);
+    }
+
+    .side-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 6px 8px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      letter-spacing: .04em;
+    }
+
+    .side-actions { display: flex; align-items: center; gap: 4px; }
+
+    .dim-switch { display: flex; align-items: center; gap: 1px; }
+
+    .dim-tab {
+      padding: 2px 5px;
+      border: 0;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      font-size: 10px;
+      letter-spacing: .04em;
+      line-height: 1.4;
+      cursor: pointer;
+      transition: color .15s ease, background .15s ease;
+    }
+
+    .dim-tab:hover { color: var(--ink-dim); background: rgba(255, 255, 255, .03); }
+
+    .dim-tab.active {
+      color: var(--ink);
+      background: rgba(167, 139, 250, .12);
+    }
+
+    .dim-tab:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+    .dim-sep { color: #3a3f52; font-size: 9px; }
+
+    .side-toolbar .add {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink-dim);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .side-toolbar .add:hover { border-color: #3a3f52; color: var(--ink); }
+
+    /* ---------- sort menu ---------- */
+    .sort-wrap { position: relative; }
+
+    .sort-btn {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink-dim);
+      cursor: pointer;
+    }
+
+    .sort-btn svg { width: 11px; height: 11px; }
+    .sort-btn:hover { border-color: #3a3f52; color: var(--ink); }
+
+    .sort-btn[aria-expanded="true"],
+    .sort-btn.has-sort {
+      border-color: rgba(167, 139, 250, .45);
+      background: rgba(167, 139, 250, .1);
+      color: var(--violet);
+    }
+
+    .sort-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      z-index: 30;
+      display: none;
+      width: 164px;
+      padding: 5px;
+      border: 1px solid #313647;
+      border-radius: 8px;
+      background: #191c2a;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, .55);
+    }
+
+    .sort-menu.open {
+      display: block;
+      animation: menu-in .14s ease;
+    }
+
+    @keyframes menu-in {
+      from { opacity: 0; transform: translateY(-3px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .sort-menu-title {
+      padding: 3px 6px 5px;
+      color: var(--ink-faint);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: .1em;
+    }
+
+    .sort-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      width: 100%;
+      padding: 5px 6px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink-dim);
+      font-family: var(--sans);
+      font-size: 10px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .sort-item:hover { background: rgba(255, 255, 255, .05); color: var(--ink); }
+    .sort-item .tick { width: 9px; color: var(--violet); opacity: 0; }
+    .sort-item .lab { flex: 1; }
+    .sort-item .dir { color: var(--violet); font-family: var(--mono); font-size: 9px; opacity: 0; }
+    .sort-item.active { color: var(--ink); }
+    .sort-item.active .tick,
+    .sort-item.active .dir { opacity: 1; }
+
+    .sort-menu-foot {
+      margin-top: 4px;
+      padding: 6px 6px 2px;
+      border-top: 1px solid var(--line-soft);
+      color: var(--ink-faint);
+      font-size: 9px;
+      line-height: 1.5;
+    }
+
+    .search-toggle { display: none; }
+    .search-box { display: none; padding: 0 2px 8px; }
+    .search-toggle:checked ~ .app .search-box { display: block; }
+
+    .search-box input {
+      width: 100%;
+      padding: 5px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #11131d;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 10px;
+      outline: none;
+    }
+
+    .search-box input:focus { border-color: var(--violet); }
+    .search-box input::placeholder { color: var(--ink-faint); }
+
+    .group-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 9px 6px 5px;
+      color: var(--ink-faint);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: .12em;
+    }
+
+    .group-label::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--line-soft);
+    }
+
+    .project {
+      margin-bottom: 7px;
+      border: 1px solid var(--line-soft);
+      border-radius: 9px;
+      background: #11131d;
+      overflow: hidden;
+    }
+
+    .project.pinned {
+      border-color: rgba(167, 139, 250, .38);
+      background: #151426;
+    }
+
+    .project-head {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 4px;
+      color: var(--ink);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .project.pinned .project-head {
+      background: rgba(167, 139, 250, .07);
+    }
+
+    .project-head:hover { background: rgba(255, 255, 255, .035); }
+    .project.pinned .project-head:hover { background: rgba(167, 139, 250, .13); }
+
+    .chev-btn {
+      display: grid;
+      place-items: center;
+      flex: 0 0 14px;
+      width: 14px;
+      height: 14px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      cursor: pointer;
+    }
+
+    .chev-btn:hover { color: var(--ink); }
+    .chev-btn:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; border-radius: 3px; }
+
+    .project-head .chev {
+      display: inline-block;
+      color: var(--ink-faint);
+      font-size: 9px;
+      line-height: 1;
+      transform-origin: 50% 50%;
+      transition: transform .18s ease;
+    }
+
+    .project.collapsed .project-head .chev { transform: rotate(-90deg); }
+
+    .project-head .folder { color: var(--violet); font-size: 12px; }
+
+    .folder { display: inline-flex; align-items: center; }
+    .folder svg { width: 11px; height: 11px; }
+
+    .project-head .name {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .project-head .count {
+      color: var(--ink-faint);
+      font-family: var(--mono);
+      font-size: 9px;
+    }
+
+    .project-head .acts { display: flex; gap: 3px; }
+
+    .act {
+      display: grid;
+      place-items: center;
+      width: 15px;
+      height: 15px;
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    .act:hover { border-color: #3a3f52; color: var(--ink); }
+    .act:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+
+    .act svg { width: 9px; height: 9px; }
+
+    .act.on {
+      border-color: rgba(167, 139, 250, .5);
+      background: rgba(167, 139, 250, .1);
+      color: var(--violet);
+    }
+
+    .act.locate.on {
+      border-color: rgba(74, 222, 128, .4);
+      background: rgba(74, 222, 128, .08);
+      color: var(--green);
+    }
+
+    .project-body {
+      display: grid;
+      grid-template-rows: 1fr;
+      transition: grid-template-rows .22s cubic-bezier(.2, .8, .2, 1);
+    }
+
+    .project.collapsed .project-body { grid-template-rows: 0fr; }
+
+    .project-tasks {
+      min-height: 0;
+      overflow: hidden;
+      margin: 0 6px 6px 14px;
+      padding-left: 6px;
+      border-left: 1px solid var(--line);
+      transition: margin-bottom .22s ease;
+    }
+
+    .project.collapsed .project-tasks { margin-bottom: 0; }
+
+    .task {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      min-height: 22px;
+      padding: 4px 5px;
+      border-radius: 6px;
+      color: var(--ink-dim);
+      font-size: 10px;
+      line-height: 1.35;
+      cursor: grab;
+      user-select: none;
+    }
+
+    .task:hover { background: rgba(255, 255, 255, .035); }
+
+    .task::before {
+      content: "";
+      flex: 0 0 5px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #3a3f52;
+      order: 1;
+    }
+
+    .task.current {
+      background: #274a86;
+      color: #eaf0ff;
+    }
+
+    .task.current:hover { background: #2b508f; }
+
+    .task.current::before {
+      background: var(--green);
+      box-shadow: 0 0 0 3px rgba(74, 222, 128, .15);
+    }
+
+    .task .t {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: 1.35;
+      order: 2;
+    }
+
+    .task .meta {
+      color: var(--ink-faint);
+      font-family: var(--mono);
+      font-size: 9px;
+      line-height: 1.2;
+      order: 2;
+    }
+
+    .task.current .meta { display: none; }
+
+    .task .here {
+      color: var(--green);
+      font-family: var(--mono);
+      font-size: 9px;
+      line-height: 1.2;
+      white-space: nowrap;
+      order: 2;
+    }
+
+    .task-pin-mark {
+      display: none;
+      flex: 0 0 9px;
+      width: 9px;
+      height: 9px;
+      color: var(--violet);
+      order: 2;
+    }
+
+    .task-pin-mark svg { width: 9px; height: 9px; }
+    .task-node.task-pinned > .task .task-pin-mark { display: grid; place-items: center; }
+    .task-node.task-pinned > .task { box-shadow: inset 2px 0 0 var(--violet); }
+
+    .task-tw {
+      flex: 0 0 9px;
+      display: grid;
+      place-items: center;
+      width: 9px;
+      height: 9px;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      font-size: 7px;
+      line-height: 1;
+      cursor: pointer;
+      order: 0;
+      transform-origin: 50% 50%;
+      transition: transform .16s ease, color .16s ease;
+    }
+
+    .task-tw:hover { color: var(--ink); }
+    .task-tw:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; border-radius: 3px; }
+    .task-node.children-collapsed > .task > .task-tw { transform: rotate(-90deg); }
+    .task-node:not(.has-children) > .task > .task-tw { visibility: hidden; cursor: default; }
+
+    .task-actions {
+      position: absolute;
+      top: 50%;
+      right: 2px;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 1px;
+      padding: 1px;
+      border-radius: 5px;
+      background: #171a27;
+      box-shadow: -8px 0 10px 4px rgba(16, 18, 26, .85);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-50%);
+      transition: opacity .14s ease;
+    }
+
+    .task:hover .task-actions,
+    .task:focus-within .task-actions { opacity: 1; pointer-events: auto; }
+
+    .task.current .task-actions {
+      background: #22406f;
+      box-shadow: -8px 0 10px 4px rgba(39, 74, 134, .9);
+    }
+
+    .task-act {
+      display: grid;
+      place-items: center;
+      width: 13px;
+      height: 13px;
+      padding: 0;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      font-size: 9px;
+      line-height: 1;
+      cursor: pointer;
+      transition: color .14s ease, background .14s ease;
+    }
+
+    .task-act svg { width: 9px; height: 9px; }
+    .task-act:hover { background: rgba(255, 255, 255, .08); color: var(--ink); }
+    .task-act.on { color: var(--violet); }
+    .task-act:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+
+    .task-node.archived .task-actions [data-act="pin-task"],
+    .task-node.archived .task-actions [data-act="archive-task"],
+    .task-node.archived .task-actions [data-act="add-child"] { display: none; }
+
+    .task-node:not(.archived) .task-actions [data-act="restore-task"] { display: none; }
+
+    .task.editing .meta,
+    .task.editing .here,
+    .task.editing .task-act { display: none; }
+
+    .task-input {
+      flex: 1;
+      min-width: 0;
+      width: 100%;
+      padding: 1px 4px;
+      border: 1px solid var(--violet);
+      border-radius: 4px;
+      background: #0c0e16;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 10px;
+      outline: none;
+      cursor: text;
+      order: 2;
+    }
+
+    .task-children {
+      margin-left: 11px;
+      padding-left: 4px;
+      border-left: 1px solid var(--line-soft);
+    }
+
+    .task-node.children-collapsed > .task-children { display: none; }
+
+    .add-task { margin-top: 4px; }
+
+    .add-task-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      padding: 4px 6px;
+      border: 1px dashed var(--line);
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      font-size: 9px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .add-task-btn:hover {
+      border-color: rgba(167, 139, 250, .45);
+      background: rgba(167, 139, 250, .06);
+      color: var(--violet);
+    }
+
+    .add-task-btn:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+
+    .task-node.archived > .task { color: var(--ink-faint); }
+    .task-node.archived > .task .t { opacity: .6; }
+    .task-node.archived > .task::before { background: #454a5c; }
+    .task-node.archived > .task .meta { opacity: .55; }
+    .task-node.archived .task-children .task-node > .task { color: var(--ink-faint); }
+    .task-node.archived .task-children .task-node > .task .t { opacity: .6; }
+    .task-node.archived .task-children .task-actions { display: none; }
+
+    .project-archive {
+      margin-top: 5px;
+      padding-top: 3px;
+      border-top: 1px dashed var(--line-soft);
+    }
+
+    .archive-toggle {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      width: 100%;
+      padding: 4px 5px;
+      border: 0;
+      border-radius: 5px;
+      background: transparent;
+      color: var(--ink-faint);
+      font-family: var(--sans);
+      font-size: 9px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .archive-toggle:hover { background: rgba(255, 255, 255, .03); color: var(--ink-dim); }
+    .archive-toggle:focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+    .archive-toggle .archive-ico { display: inline-flex; }
+    .archive-toggle .archive-ico svg { width: 10px; height: 10px; }
+
+    .archive-toggle .archive-count {
+      margin-left: auto;
+      color: var(--ink-faint);
+      font-family: var(--mono);
+      font-size: 8px;
+    }
+
+    .archive-toggle .chev {
+      color: var(--ink-faint);
+      font-size: 8px;
+      line-height: 1;
+      transition: transform .15s ease;
+    }
+
+    .project-archive.open .archive-toggle .chev { transform: rotate(90deg); }
+    .archive-list { display: none; }
+    .project-archive.open .archive-list { display: block; }
+    .sidebar.searching .project-archive { display: none !important; }
+
+    .conv-group.is-pinned .group-label { color: var(--violet); }
+
+    .task.dragging { opacity: .38; cursor: grabbing; }
+    .task-node.drop-before > .task { box-shadow: inset 0 2px 0 var(--violet); }
+
+    .project-tasks.drop-end::after,
+    .task-children.drop-end::after {
+      content: "";
+      display: block;
+      height: 2px;
+      margin: 2px 6px;
+      border-radius: 1px;
+      background: var(--violet);
+    }
+
+    .task.flash { animation: task-flash 1.1s ease; }
+
+    @keyframes task-flash {
+      0% { box-shadow: inset 0 0 0 2px rgba(74, 222, 128, .65); }
+      70% { box-shadow: inset 0 0 0 2px rgba(74, 222, 128, .18); }
+      100% { box-shadow: inset 0 0 0 2px rgba(74, 222, 128, 0); }
+    }
+
+    /* ---------- conversation view ---------- */
+    .conversation-panel { display: none; padding-top: 2px; }
+
+    .sidebar[data-view="conversation"] .project-group { display: none; }
+    .sidebar[data-view="conversation"] .conversation-panel { display: block; }
+    .sidebar[data-view="conversation"] .sort-item[data-key="count"],
+    .sidebar[data-view="conversation"] .sort-item[data-key="manual"] { display: none; }
+
+    .conv-group { margin-bottom: 4px; }
+    .conv-group .group-label { padding: 8px 6px 4px; }
+
+    .conv-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 5px 6px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .conv-item:hover { background: rgba(255, 255, 255, .035); }
+    .conv-item.current { background: #274a86; }
+    .conv-item.current:hover { background: #2b508f; }
+    .conv-item:focus-visible { outline: 1px solid var(--violet); outline-offset: -1px; }
+
+    .conv-dot {
+      flex: 0 0 5px;
+      width: 5px;
+      height: 5px;
+      margin-top: 5px;
+      border-radius: 50%;
+      background: #3a3f52;
+    }
+
+    .conv-item.current .conv-dot {
+      background: var(--green);
+      box-shadow: 0 0 0 3px rgba(74, 222, 128, .15);
+    }
+
+    .conv-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .conv-title {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      min-width: 0;
+      color: var(--ink-dim);
+      font-size: 10px;
+      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+
+    .conv-item.current .conv-title { color: #eaf0ff; }
+    .conv-branch { flex: 0 0 auto; color: var(--ink-faint); font-size: 8px; }
+
+    .conv-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .conv-meta {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+      color: var(--ink-faint);
+      font-family: var(--mono);
+      font-size: 8px;
+      line-height: 1.3;
+    }
+
+    .conv-project {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      flex: 0 1 auto;
+      min-width: 0;
+      color: var(--violet);
+      opacity: .8;
+    }
+
+    .conv-project svg { flex: 0 0 8px; width: 8px; height: 8px; }
+
+    .conv-project-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .conv-time { margin-left: auto; white-space: nowrap; }
+    .conv-now { display: none; margin-left: auto; color: var(--green); white-space: nowrap; }
+    .conv-item.current .conv-now { display: inline; }
+    .conv-item.current .conv-time { display: none; }
+    .conv-item.current .conv-project { color: #a9c6ff; opacity: 1; }
+
+    .conv-empty {
+      display: none;
+      padding: 14px 8px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      text-align: center;
+    }
+
+    /* ---------- main ---------- */
+    .main {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background-color: #10131b;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, .016) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, .016) 1px, transparent 1px);
+      background-size: 36px 36px;
+    }
+
+    .scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 20px 30px 16px;
+      scrollbar-width: thin;
+      scrollbar-color: #2b3040 transparent;
+    }
+
+    .lead { margin: 0 0 14px; color: var(--ink-faint); font-size: 12px; }
+
+    .task-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 0 24px 12px 0;
+      border-bottom: 1px solid var(--line-soft);
+    }
+
+    .task-crumb { color: var(--ink); font-size: 12px; }
+    .task-crumb .sep { margin: 0 7px; color: var(--ink-faint); }
+    .task-crumb .folder { margin-right: 5px; color: var(--violet); vertical-align: -1px; }
+
+    .task-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink-faint);
+      font-size: 10px;
+      white-space: nowrap;
+    }
+
+    .pill-live {
+      padding: 2px 8px;
+      border: 1px solid rgba(74, 222, 128, .35);
+      border-radius: 6px;
+      background: rgba(74, 222, 128, .08);
+      color: var(--green);
+    }
+
+    .pill-idle {
+      padding: 2px 8px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, .03);
+      color: var(--ink-dim);
+    }
+
+    h2 {
+      margin: 18px 0 8px;
+      color: var(--violet);
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: .01em;
+    }
+
+    p { margin: 0 0 11px; color: var(--ink); font-size: 12px; }
+    p + h2 { margin-top: 16px; }
+
+    a {
+      color: var(--link);
+      text-decoration: underline;
+      text-decoration-color: rgba(122, 162, 247, .45);
+      text-underline-offset: 2px;
+    }
+
+    .file-list {
+      margin: 4px 0 0;
+      padding-left: 20px;
+      color: var(--ink-dim);
+      font-family: var(--mono);
+      font-size: 11px;
+    }
+
+    .file-list li { margin-bottom: 3px; }
+
+    .composer {
+      flex: 0 0 auto;
+      border-top: 1px solid var(--line);
+      background: rgba(10, 12, 18, .94);
+      padding: 10px 16px 12px;
+    }
+
+    .prompt-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #e6e9f5;
+      font-family: var(--mono);
+      font-size: 14px;
+    }
+
+    .prompt-line .gt { color: var(--violet); }
+    .composer .caret {
+      width: 7px;
+      height: 16px;
+      background: var(--ink);
+      animation: blink 1.1s steps(1, end) infinite;
+    }
+
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .mode-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 9px;
+      color: var(--ink-faint);
+      font-size: 10px;
+    }
+
+    .free {
+      padding: 2px 8px;
+      border: 1px solid rgba(74, 222, 128, .35);
+      border-radius: 6px;
+      background: rgba(74, 222, 128, .09);
+      color: var(--green);
+    }
+
+    .mode-row .sep { color: #3a3f52; }
+    .mode-row .spacer { flex: 1; }
+    .mode-row .status { font-family: var(--mono); color: #9a9fb4; }
+
+    /* ---------- file tree panel ---------- */
+    .tree-toggle { display: none; }
+    .sidebar-toggle { display: none; }
+
+    .file-panel {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #10121a;
+      border-left: 1px solid var(--line);
+    }
+
+    .file-body {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 190px minmax(0, 1fr);
+    }
+
+    .file-head {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--line-soft);
+      background: #131520;
+      color: var(--ink-dim);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: .04em;
+    }
+
+    .tree {
+      min-height: 0;
+      overflow: auto;
+      padding: 8px 6px 16px;
+      border-right: 1px solid var(--line-soft);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+
+    .tree-node {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 4px;
+      border-radius: 5px;
+      color: var(--ink-dim);
+      white-space: nowrap;
+    }
+
+    .tree-node:hover { background: rgba(255, 255, 255, .035); }
+    .tree-node.active { background: #274a86; color: #eaf0ff; }
+    .tree-node.folder { cursor: pointer; }
+    .tree-node.file { cursor: pointer; }
+
+    .tree-node .tw {
+      width: 8px;
+      flex: 0 0 8px;
+      color: var(--ink-faint);
+      font-size: 8px;
+    }
+
+    .tree-node .ico {
+      display: inline-flex;
+      align-items: center;
+      width: 11px;
+      flex: 0 0 11px;
+      color: var(--violet);
+      font-size: 10px;
+    }
+
+    .tree-node .ico svg { width: 9px; height: 9px; }
+
+    .tree-node.file .ico { color: var(--link); }
+
+    .tree-children {
+      margin-left: 12px;
+      padding-left: 7px;
+      border-left: 1px solid var(--line-soft);
+    }
+
+    .preview {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #0e1017;
+    }
+
+    .preview-head {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--line-soft);
+      background: #131520;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 10px;
+    }
+
+    .preview-head .ico { color: var(--link); font-size: 11px; }
+
+    .preview-body {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      margin: 0;
+      padding: 10px 12px;
+      color: var(--ink-dim);
+      font-family: var(--mono);
+      font-size: 10px;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .tree-toggle:not(:checked) ~ .app {
+      grid-template-columns: 204px minmax(0, 1fr);
+    }
+
+    .tree-toggle:not(:checked) ~ .app .file-panel { display: none; }
+    .tree-toggle:not(:checked) ~ .titlebar .expand-icon { display: none; }
+
+    .sidebar-toggle:not(:checked) ~ .app {
+      grid-template-columns: minmax(0, 1fr) 236px;
+    }
+
+    .sidebar-toggle:not(:checked) ~ .app .sidebar { display: none; }
+
+    .sidebar-toggle:not(:checked) ~ .tree-toggle:not(:checked) ~ .app {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    @media (max-width: 900px) {
+      .app, .tree-toggle:not(:checked) ~ .app { grid-template-columns: 180px minmax(0, 1fr); }
+      .sidebar-toggle:not(:checked) ~ .app { grid-template-columns: minmax(0, 1fr); }
+      .file-panel { display: none !important; }
+      .sort-menu { right: -24px; }
+    }
+
+    @media (max-width: 760px) {
+      body { padding: 14px; }
+      .app { grid-template-columns: 180px minmax(0, 1fr); }
+      .sidebar-toggle:not(:checked) ~ .app { grid-template-columns: minmax(0, 1fr); }
+      .scroll { padding: 16px 18px; }
+      .window { height: 92vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="window">
+      <input type="checkbox" id="sidebar-toggle" class="sidebar-toggle" checked>
+      <input type="checkbox" id="tree-toggle" class="tree-toggle">
+      <input type="checkbox" id="search-toggle" class="search-toggle">
+
+      <div class="titlebar">
+        <div class="titlebar-left">
+          <div class="lights" aria-hidden="true">
+            <i class="light red"></i><i class="light yellow"></i><i class="light green"></i>
+          </div>
+          <label for="sidebar-toggle" class="title-icon" title="显示/隐藏左侧栏">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="12" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg>
+          </label>
+          <label for="search-toggle" class="title-icon" title="搜索">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L14 14" stroke-linecap="round"></path></svg>
+          </label>
+          <div class="title"><span class="caret">&gt;</span>_ yguangbxiu</div>
+        </div>
+
+        <div class="quota-panel" title="Agent 额度">
+          <svg class="provider-icon" viewBox="0 0 24 24" aria-label="GPT" role="img">
+            <path fill="currentColor" d="M22.2819 9.8211a5.98 5.98 0 0 0-5.07029-2.90493c-.27369-.00242-.55972.0058-.83701.02414A5.971 5.971 0 0 0 11.963 3.82 5.97 5.97 0 0 0 6.54675 7.05799a5.98 5.98 0 0 0-3.99199 2.90175 5.97 5.97 0 0 0 .73677 7.00428 5.98 5.98 0 0 0 5.07177 2.906 5.98 5.98 0 0 0 4.40901-3.099 5.97 5.97 0 0 0 5.41547-1.23699 5.97 5.97 0 0 0-.73618-7.00404zm-9.5049 10.6841a4.48 4.48 0 0 1-2.88675-1.0485c.07563-.04243.21162-.11341.2984-.16998l4.78978-2.76637a.8.8 0 0 0 .4-.69282v-6.73671l2.0218 1.16779a.07.07 0 0 1 .03733.06172v5.58833a4.483 4.483 0 0 1-4.66056 4.58654zm-7.70213-4.2846a4.48 4.48 0 0 1-.53797-3.00317c.07567.04523.21099.11771.2984.17058l4.78978 2.76638a.8.8 0 0 0 .79999 0l5.84255-3.37289v2.33518a.07.07 0 0 1-.028.05831l-4.82993 2.78855a4.483 4.483 0 0 1-6.11514-1.63875zm-1.17583-4.85878a4.48 4.48 0 0 1 2.36175-2.47625v5.68333a.8.8 0 0 0 .4.69282l5.84256 3.37257-2.0218 1.1678a.07.07 0 0 1-.06667.006L5.23202 14.2386a4.483 4.483 0 0 1-1.33296-5.83188zm15.92202 3.70973a4.48 4.48 0 0 1-.61029 1.95684 4.483 4.483 0 0 1-1.45817 1.38867V9.28318a.8.8 0 0 0-.4-.69282l-4.79049-2.76471 2.0218-1.1678a.07.07 0 0 1 .06667-.006l4.82937 2.78856a4.483 4.483 0 0 1 .33899 4.75625zm-7.28603-9.01735a4.48 4.48 0 0 1 2.88675 1.0485c-.07567.04243-.21162.11341-.2984.16998l-4.78978 2.76637a.8.8 0 0 0-.4.69282v6.73671l-2.0218-1.16779a.07.07 0 0 1-.03733-.06172V9.5502a4.483 4.483 0 0 1 4.66056-4.58654zm-3.80515 4.27031l2.60677-1.50483a.07.07 0 0 1 .06667 0l2.60744 1.50483v3.00966l-2.60677 1.50483a.07.07 0 0 1-.06667 0L7.12832 11.22V7.2104z"></path>
+          </svg>
+          <div class="quota-meters">
+            <div class="meter" title="5h 额度：已用 1,380 / 2,000，02:18 后刷新">
+              <span class="meter-tag">5h</span>
+              <span class="meter-ring">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle class="meter-track" cx="10" cy="10" r="8" pathLength="100"></circle>
+                  <circle class="meter-5h" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="69 100"></circle>
+                </svg>
+                <span class="meter-val">69</span>
+              </span>
+            </div>
+            <div class="meter" title="7 天额度：已用 3,180 / 10,000，周三 08:00 重置">
+              <span class="meter-tag">7天</span>
+              <span class="meter-ring">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle class="meter-track" cx="10" cy="10" r="8" pathLength="100"></circle>
+                  <circle class="meter-7d" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="32 100"></circle>
+                </svg>
+                <span class="meter-val">32</span>
+              </span>
+            </div>
+            <div class="meter" title="7 天额度重置：还剩 62 小时（周三 08:00）">
+              <span class="meter-tag">重置</span>
+              <span class="meter-ring">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle class="meter-track" cx="10" cy="10" r="8" pathLength="100"></circle>
+                  <circle class="meter-reset" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="37 100"></circle>
+                </svg>
+                <span class="meter-val">62h</span>
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="titlebar-right">
+          <span class="title-icon expand-icon" title="放大">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3H3v3.5"></path><path d="M3 3l4 4"></path><path d="M9.5 13H13V9.5"></path><path d="M13 13l-4-4"></path></svg>
+          </span>
+          <label for="tree-toggle" class="title-icon" title="显示/隐藏文件目录">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="12" height="11" rx="2"></rect><path d="M10 2.5v11"></path></svg>
+          </label>
+        </div>
+      </div>
+
+      <div class="app">
+        <aside class="sidebar" data-view="project">
+          <div class="side-toolbar">
+            <div class="dim-switch" role="group" aria-label="侧边栏维度">
+              <button type="button" class="dim-tab active" data-view="project" aria-pressed="true" title="按项目维度查看">项目</button>
+              <span class="dim-sep" aria-hidden="true">·</span>
+              <button type="button" class="dim-tab" data-view="conversation" aria-pressed="false" title="按会话维度查看">会话</button>
+            </div>
+            <div class="side-actions">
+              <div class="sort-wrap">
+                <button type="button" class="sort-btn" id="sort-btn" aria-haspopup="menu" aria-expanded="false" title="排序：更新时间 ↓">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 2.6v8.2"></path>
+                    <path d="M2.9 8.7L5 10.8l2.1-2.1"></path>
+                    <path d="M11 13.4V5.2"></path>
+                    <path d="M8.9 7.3L11 5.2l2.1 2.1"></path>
+                  </svg>
+                </button>
+                <div class="sort-menu" id="sort-menu" role="menu" aria-label="排序方式">
+                  <div class="sort-menu-title">排序方式</div>
+                  <button type="button" class="sort-item" data-key="updated" role="menuitemradio" aria-checked="false">
+                    <span class="tick">✓</span><span class="lab">更新时间</span><span class="dir">↓</span>
+                  </button>
+                  <button type="button" class="sort-item" data-key="created" role="menuitemradio" aria-checked="false">
+                    <span class="tick">✓</span><span class="lab">创建时间</span><span class="dir">↓</span>
+                  </button>
+                  <button type="button" class="sort-item" data-key="name" role="menuitemradio" aria-checked="false">
+                    <span class="tick">✓</span><span class="lab">名称</span><span class="dir">↑</span>
+                  </button>
+                  <button type="button" class="sort-item" data-key="count" role="menuitemradio" aria-checked="false">
+                    <span class="tick">✓</span><span class="lab">会话数</span><span class="dir">↓</span>
+                  </button>
+                  <button type="button" class="sort-item" data-key="manual" role="menuitemradio" aria-checked="false">
+                    <span class="tick">✓</span><span class="lab">手动排序</span><span class="dir"></span>
+                  </button>
+                  <div class="sort-menu-foot">再次点击切换升降序</div>
+                </div>
+              </div>
+              <button type="button" class="add" title="在当前项目新建任务" aria-label="在当前项目新建任务">＋</button>
+            </div>
+          </div>
+
+          <div class="search-box">
+            <input id="sidebar-search" type="text" placeholder="搜索项目 / 会话" autocomplete="off">
+          </div>
+
+          <div class="project-group" data-group="pinned">
+            <div class="group-label">已置顶</div>
+
+            <section class="project pinned" data-created="2026-10-18T09:20:00" data-updated="2026-12-05T15:38:00" data-count="4">
+              <div class="project-head">
+                <button type="button" class="chev-btn" aria-expanded="true" aria-label="收起项目" title="收起项目"><span class="chev">▾</span></button>
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>
+                <span class="name">yguangbxiu-cli</span>
+                <span class="count">4</span>
+                <span class="acts">
+                  <button type="button" class="act on" data-act="pin" title="取消置顶" aria-label="取消置顶"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"/><path d="M8 8.3v5.3"/></svg></button>
+                  <button type="button" class="act locate on" data-act="locate" title="已定位到当前任务" aria-label="定位到当前任务"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v2.2M8 12.4v2.2M1.4 8h2.2M12.4 8h2.2"/></svg></button>
+                </span>
+              </div>
+              <div class="project-body">
+                <div class="project-tasks">
+                  <div class="task-node has-children" data-task-id="cli-1" data-created="2026-12-05T15:34:00" data-updated="2026-12-05T15:38:00" data-status="进行中" data-goal="将侧边栏调整为「项目 → 任务」两级结构，补齐折叠、排序、任务切换与层级管理。">
+                    <div class="task current" draggable="true" title="拖动调整任务顺序">
+                      <button type="button" class="task-tw" aria-expanded="true" aria-label="收起子任务" title="收起子任务">▾</button>
+                      <span class="t">项目维度侧边栏改版</span>
+                      <span class="meta">2h</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                    <div class="task-children">
+                      <div class="task-node" data-task-id="cli-1-1" data-created="2026-12-05T11:20:00" data-updated="2026-12-05T14:10:00" data-status="待开始" data-goal="补齐折叠、排序、任务切换与拖拽排序的交互细节，确保层级关系清晰。">
+                        <div class="task" draggable="true" title="拖动调整任务顺序">
+                          <span class="task-tw" aria-hidden="true"></span>
+                          <span class="t">补齐折叠与任务层级交互</span>
+                          <span class="meta">3h</span>
+                          <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="cli-2" data-created="2026-12-03T10:20:00" data-updated="2026-12-05T13:45:00" data-status="待开始" data-goal="统一命令、参数与帮助文案，补齐示例和错误提示。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">梳理命令参数与帮助信息</span>
+                      <span class="meta">2h</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="cli-3" data-created="2026-11-30T09:10:00" data-updated="2026-12-04T14:00:00" data-status="待开始" data-goal="实现配置文件的初始化与校验流程，覆盖首次运行场景。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">接入配置初始化流程</span>
+                      <span class="meta">1d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="cli-4" data-created="2026-11-28T16:40:00" data-updated="2026-12-02T10:15:00" data-status="待开始" data-goal="汇总发布前的构建、测试与版本检查项。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">整理发布检查清单</span>
+                      <span class="meta">3d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="add-task">
+                    <button type="button" class="add-task-btn" data-act="add-root">＋ 新建任务</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="project pinned" data-created="2026-11-02T14:05:00" data-updated="2026-12-04T18:12:00" data-count="3">
+              <div class="project-head">
+                <button type="button" class="chev-btn" aria-expanded="true" aria-label="收起项目" title="收起项目"><span class="chev">▾</span></button>
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>
+                <span class="name">yguangbxiu-tool</span>
+                <span class="count">3</span>
+                <span class="acts">
+                  <button type="button" class="act on" data-act="pin" title="取消置顶" aria-label="取消置顶"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"/><path d="M8 8.3v5.3"/></svg></button>
+                  <button type="button" class="act locate" data-act="locate" title="定位到当前任务" aria-label="定位到当前任务"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v2.2M8 12.4v2.2M1.4 8h2.2M12.4 8h2.2"/></svg></button>
+                </span>
+              </div>
+              <div class="project-body">
+                <div class="project-tasks">
+                  <div class="task-node" data-task-id="tool-1" data-created="2026-11-25T09:00:00" data-updated="2026-12-04T16:10:00" data-status="进行中" data-goal="完善工具脚本的打包产物与发布步骤，保证产物可追溯。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">工具脚本打包与发布</span>
+                      <span class="meta">2h</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="tool-2" data-created="2026-11-20T11:30:00" data-updated="2026-12-03T17:00:00" data-status="待开始" data-goal="统一日志级别、字段和输出样式，便于检索与排查。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">统一日志输出格式</span>
+                      <span class="meta">1d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="tool-3" data-created="2026-11-15T15:20:00" data-updated="2026-12-01T11:30:00" data-status="待开始" data-goal="补齐核心命令的单元测试覆盖，补充边界用例。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">补充单元测试用例</span>
+                      <span class="meta">3d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="add-task">
+                    <button type="button" class="add-task-btn" data-act="add-root">＋ 新建任务</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="project-group" data-group="all">
+            <div class="group-label">全部项目</div>
+
+            <section class="project" data-created="2026-09-27T10:40:00" data-updated="2026-12-05T11:05:00" data-count="4">
+              <div class="project-head">
+                <button type="button" class="chev-btn" aria-expanded="true" aria-label="收起项目" title="收起项目"><span class="chev">▾</span></button>
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>
+                <span class="name">yguangbxiu-web</span>
+                <span class="count">4</span>
+                <span class="acts">
+                  <button type="button" class="act" data-act="pin" title="置顶" aria-label="置顶"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"/><path d="M8 8.3v5.3"/></svg></button>
+                  <button type="button" class="act locate" data-act="locate" title="定位到当前任务" aria-label="定位到当前任务"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v2.2M8 12.4v2.2M1.4 8h2.2M12.4 8h2.2"/></svg></button>
+                </span>
+              </div>
+              <div class="project-body">
+                <div class="project-tasks">
+                  <div class="task-node" data-task-id="web-1" data-created="2026-12-01T09:20:00" data-updated="2026-12-05T10:45:00" data-status="进行中" data-goal="完成首页布局与多尺寸响应式适配，覆盖常见断点。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">首页布局与响应式适配</span>
+                      <span class="meta">5h</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="web-2" data-created="2026-11-26T14:10:00" data-updated="2026-12-04T09:30:00" data-status="待开始" data-goal="接入搜索接口并处理加载、空态与错误状态。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">接入搜索接口</span>
+                      <span class="meta">1d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="web-3" data-created="2026-11-22T10:00:00" data-updated="2026-12-03T15:40:00" data-status="待开始" data-goal="优化资源加载与首屏渲染性能，减少阻塞请求。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">优化页面加载性能</span>
+                      <span class="meta">2d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="web-4" data-created="2026-11-18T13:30:00" data-updated="2026-12-01T18:20:00" data-status="待开始" data-goal="沉淀组件命名、结构与样式规范，统一复用方式。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">整理前端组件规范</span>
+                      <span class="meta">4d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="add-task">
+                    <button type="button" class="add-task-btn" data-act="add-root">＋ 新建任务</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="project" data-created="2026-11-21T16:30:00" data-updated="2026-11-29T09:40:00" data-count="2">
+              <div class="project-head">
+                <button type="button" class="chev-btn" aria-expanded="true" aria-label="收起项目" title="收起项目"><span class="chev">▾</span></button>
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>
+                <span class="name">yguangbxiu-orbit</span>
+                <span class="count">2</span>
+                <span class="acts">
+                  <button type="button" class="act" data-act="pin" title="置顶" aria-label="置顶"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"/><path d="M8 8.3v5.3"/></svg></button>
+                  <button type="button" class="act locate" data-act="locate" title="定位到当前任务" aria-label="定位到当前任务"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v2.2M8 12.4v2.2M1.4 8h2.2M12.4 8h2.2"/></svg></button>
+                </span>
+              </div>
+              <div class="project-body">
+                <div class="project-tasks">
+                  <div class="task-node" data-task-id="orbit-1" data-created="2026-11-27T10:00:00" data-updated="2026-11-29T09:40:00" data-status="进行中" data-goal="重做轨道图与整体配色方案，强化状态区分。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">轨道图与配色重做</span>
+                      <span class="meta">1d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="orbit-2" data-created="2026-11-22T15:30:00" data-updated="2026-11-26T12:10:00" data-status="待开始" data-goal="梳理快捷键映射与冲突处理方案，补齐提示。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">快捷键方案梳理</span>
+                      <span class="meta">3d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="add-task">
+                    <button type="button" class="add-task-btn" data-act="add-root">＋ 新建任务</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="project collapsed" data-created="2026-11-08T08:15:00" data-updated="2026-11-16T20:25:00" data-count="2">
+              <div class="project-head">
+                <button type="button" class="chev-btn" aria-expanded="false" aria-label="展开项目" title="展开项目"><span class="chev">▾</span></button>
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>
+                <span class="name">yguangbxiu-api</span>
+                <span class="count">2</span>
+                <span class="acts">
+                  <button type="button" class="act" data-act="pin" title="置顶" aria-label="置顶"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"/><path d="M8 8.3v5.3"/></svg></button>
+                  <button type="button" class="act locate" data-act="locate" title="定位到当前任务" aria-label="定位到当前任务"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.4v2.2M8 12.4v2.2M1.4 8h2.2M12.4 8h2.2"/></svg></button>
+                </span>
+              </div>
+              <div class="project-body">
+                <div class="project-tasks">
+                  <div class="task-node" data-task-id="api-1" data-created="2026-11-16T19:40:00" data-updated="2026-11-16T20:25:00" data-status="进行中" data-goal="接入鉴权中间件并补齐未授权、过期等错误响应。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">接入鉴权中间件</span>
+                      <span class="meta">4h</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="task-node" data-task-id="api-2" data-created="2026-11-09T10:20:00" data-updated="2026-11-12T15:10:00" data-status="待开始" data-goal="补充分页参数校验与边界测试，统一错误提示。">
+                    <div class="task" draggable="true" title="拖动调整任务顺序">
+                      <span class="task-tw" aria-hidden="true"></span>
+                      <span class="t">补充分页参数校验</span>
+                      <span class="meta">4d</span>
+                      <button type="button" class="task-act" data-act="add-child" title="新建子任务" aria-label="新建子任务">＋</button>
+                    </div>
+                  </div>
+                  <div class="add-task">
+                    <button type="button" class="add-task-btn" data-act="add-root">＋ 新建任务</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="conversation-panel" id="conversation-panel">
+            <div id="conversation-list"></div>
+            <div class="conv-empty" id="conv-empty">暂无会话</div>
+            <div class="add-task" id="conv-footer">
+              <button type="button" class="add-task-btn" data-act="add-conv" title="新建任务并切换到项目视图">＋ 新建任务</button>
+            </div>
+          </div>
+
+        </aside>
+
+        <main class="main">
+          <div class="scroll">
+            <div class="task-header">
+              <div class="task-crumb">
+                <span class="folder" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>yguangbxiu-cli<span class="sep">/</span>项目维度侧边栏改版
+              </div>
+              <div class="task-meta">
+                <span class="pill-live">进行中</span>
+                <span>更新于 2 分钟前</span>
+              </div>
+            </div>
+
+            <h2>任务目标</h2>
+            <p>
+              将侧边栏从扁平分组调整为「项目 → 任务 / 智能体会话」两级结构，项目支持
+              <a href="#">置顶</a> 与 <a href="#">定位到当前任务</a>。
+            </p>
+
+            <h2>层级与操作</h2>
+            <p>
+              置顶项目统一归入「已置顶」分组，并以紫色描边区分；普通项目保留在「全部项目」分组。
+              每个项目头部包含展开/收起箭头、任务数与操作区。
+            </p>
+            <p>
+              点击「定位」会展开目标项目，把当前会话滚动到视野内并高亮提示；
+              子任务缩进并带竖向连接线，形成清晰的父子层级。
+            </p>
+
+            <h2>折叠与排序</h2>
+            <p>
+              点击项目头部或左侧箭头，可折叠整个项目，仅保留项目名、任务数与操作区；
+              箭头旋转 90° 作为状态提示，折叠高度使用过渡动画，再次操作即可展开。
+            </p>
+            <p>
+              标题栏右侧新增排序入口，支持按更新时间、创建时间、名称、会话数排序。
+              再次点击当前排序项即可切换升序 / 降序；排序分别在「已置顶」与「全部项目」分组内生效，
+              项目与会话同步重排，并带位移动画。
+            </p>
+            <p>
+              搜索命中折叠项目时会临时展开命中的会话，清空搜索后恢复原有折叠状态；
+              分组内项目全部隐藏时，分组标题也会自动收起。
+            </p>
+
+            <h2>项目 / 会话维度</h2>
+            <p>
+              左上角「项目 · 会话」是二选一的维度切换，当前维度以紫色底高亮。
+              项目维度按树形展示项目、任务与子任务；会话维度跨项目拍平，按最近更新分为今天、昨天、更早。
+            </p>
+            <p>
+              两个维度共享当前任务与新建入口，但分别保留排序状态；会话维度隐藏仅适用于项目维度的
+              「会话数」与「手动排序」选项。
+            </p>
+            <p>
+              会话维度点击任一会话即可切换当前任务并更新右侧工作区；新建任务会回到项目维度，
+              以便直接在对应项目中进行命名与层级定位。
+            </p>
+
+            <h2>任务层级与操作</h2>
+            <p>
+              点击任意任务，可将右侧工作区切换到该任务，并同步左侧「当前」标记与项目定位状态；
+              子任务会显示「项目 / 父任务 / 子任务」完整路径。
+            </p>
+            <p>
+              项目底部「＋ 新建任务」创建同级任务，任务行右侧「＋」创建子任务；
+              新建后直接进入行内命名，Enter 保存、Esc 退出命名。具备子任务的节点会出现折叠箭头。
+            </p>
+            <p>
+              任务行可直接拖动调整同级顺序，拖动范围限制在同一父级内；
+              拖动或新建后排序自动切换为「手动排序」，在排序菜单中重新选择时间或名称排序即可恢复自动排序。
+            </p>
+            <p>
+              悬停任务行会在右侧显示置顶、归档与新建子任务按钮。置顶任务始终排在同级任务顶部，
+              并在会话维度进入「已置顶」分组；归档任务移入项目底部的「已归档」区，可展开查看并随时恢复，
+              同时不再出现在会话列表与搜索结果中。
+            </p>
+
+            <h2>相关文件</h2>
+            <ul class="file-list">
+              <li><a href="#">~/project/yguangbxiu-cli/prototype-v1.html</a></li>
+              <li><a href="#">~/project/yguangbxiu-cli/docs/sidebar-hierarchy.md</a></li>
+              <li><a href="#">~/project/yguangbxiu-tool/README.md</a></li>
+            </ul>
+          </div>
+
+          <div class="composer">
+            <div class="prompt-line">
+              <span class="gt">&gt;</span>
+              <span>cf_mian</span>
+              <span class="caret" aria-hidden="true"></span>
+            </div>
+            <div class="mode-row">
+              <span class="free">免费</span>
+              <span class="sep">|</span>
+              <span>精读</span>
+              <span>圈标</span>
+              <span>繁体</span>
+              <span>突简</span>
+              <span>简析</span>
+              <span class="spacer"></span>
+              <span class="status">auto · Gemini 4 Hydrogen · xhigh</span>
+            </div>
+          </div>
+        </main>
+
+        <aside class="file-panel">
+          <div class="file-head">
+            <span>文件目录</span>
+          </div>
+          <div class="file-body">
+            <div class="tree">
+              <div class="tree-node folder"><span class="tw">▾</span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>yguangbxiu-cli</div>
+              <div class="tree-children">
+                <div class="tree-node folder"><span class="tw">▾</span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>docs</div>
+                <div class="tree-children">
+                  <div class="tree-node file" data-file="sidebar-hierarchy.md"><span class="tw">·</span><span class="ico">▤</span>sidebar-hierarchy.md</div>
+                  <div class="tree-node file" data-file="quota-meter.md"><span class="tw">·</span><span class="ico">▤</span>quota-meter.md</div>
+                </div>
+                <div class="tree-node folder"><span class="tw">▾</span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>src</div>
+                <div class="tree-children">
+                  <div class="tree-node folder"><span class="tw">▾</span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>components</div>
+                  <div class="tree-children">
+                    <div class="tree-node file" data-file="QuotaMeter.tsx"><span class="tw">·</span><span class="ico">▤</span>QuotaMeter.tsx</div>
+                    <div class="tree-node file" data-file="ProjectTree.tsx"><span class="tw">·</span><span class="ico">▤</span>ProjectTree.tsx</div>
+                  </div>
+                  <div class="tree-node file" data-file="app.ts"><span class="tw">·</span><span class="ico">▤</span>app.ts</div>
+                </div>
+                <div class="tree-node folder"><span class="tw">▸</span><span class="ico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg></span>tests</div>
+                <div class="tree-children" style="display:none">
+                  <div class="tree-node file" data-file="quota.spec.ts"><span class="tw">·</span><span class="ico">▤</span>quota.spec.ts</div>
+                </div>
+                <div class="tree-node file" data-file="README.md"><span class="tw">·</span><span class="ico">▤</span>README.md</div>
+                <div class="tree-node file" data-file="package.json"><span class="tw">·</span><span class="ico">▤</span>package.json</div>
+                <div class="tree-node file active" data-file="prototype-v1.html"><span class="tw">·</span><span class="ico">▤</span>prototype-v1.html</div>
+              </div>
+            </div>
+            <div class="preview">
+              <div class="preview-head"><span class="ico">▤</span><span id="preview-name">prototype-v1.html</span></div>
+              <pre class="preview-body" id="preview-body">&lt;!doctype html&gt;
+&lt;html lang="zh-CN"&gt;
+&lt;head&gt;
+  &lt;meta charset="utf-8" /&gt;
+  &lt;title&gt;yguangbxiu-cli · 简略原型 v1&lt;/title&gt;
+  &lt;style&gt;
+    /* 终端风格控制台原型 */
+  &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+  &lt;div class="stage"&gt;
+    &lt;div class="window"&gt;
+      &lt;div class="titlebar"&gt;...&lt;/div&gt;
+      &lt;div class="app"&gt;...&lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+&lt;/body&gt;
+&lt;/html&gt;</pre>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      document.querySelector('label[for="search-toggle"]').addEventListener('click', function () {
+        document.getElementById('sidebar-toggle').checked = true;
+      });
+
+      var previews = {
+        'prototype-v1.html': '<!doctype html>\n<html lang="zh-CN">\n<head>\n  <meta charset="utf-8" />\n  <title>yguangbxiu-cli · 简略原型 v1</title>\n  <style>/* 终端风格控制台原型 */</style>\n</head>\n<body>\n  <div class="stage">\n    <div class="window">\n      <div class="titlebar">...</div>\n      <div class="app">...</div>\n    </div>\n  </div>\n</body>\n</html>',
+        'sidebar-hierarchy.md': '# 侧边栏层级设计\n\n侧边栏以「项目 → 任务 / 智能体会话」两级结构组织。\n\n- 项目支持置顶，置顶项集中在「已置顶」分组\n- 项目支持折叠整个项目\n- 项目支持排序与定位到当前任务\n- 任务支持点击切换、同级与子级新建、拖动排序\n- 任务支持悬停置顶、归档与恢复\n- 子任务缩进并带竖向连接线',
+        'quota-meter.md': '# Agent 额度展示\n\n标题栏以三个圆环展示额度状态：\n\n1. 蓝色环：5h 额度已用 69%\n2. 紫色环：7 天额度已用 32%\n3. 绿色环：距 7 天重置还剩 62h',
+        'QuotaMeter.tsx': 'export function QuotaMeter() {\n  return (\n    <div className="quota-meters">\n      <Meter value={69} label="5h" />\n      <Meter value={32} label="7天" />\n      <Meter value={37} label="62h" />\n    </div>\n  );\n}',
+        'ProjectTree.tsx': 'export function ProjectTree({ projects }) {\n  return projects.map(project => (\n    <Project key={project.id} {...project} />\n  ));\n}',
+        'app.ts': 'import { ProjectTree } from "./components/ProjectTree";\nimport { QuotaMeter } from "./components/QuotaMeter";\n\nexport function App() {\n  return <ProjectTree projects={projects} />;\n}',
+        'quota.spec.ts': 'describe("quota meters", () => {\n  it("renders three meters", () => {\n    expect(meters.length).toBe(3);\n  });\n});',
+        'README.md': '# yguangbxiu-cli\n\n终端风格的智能体控制台原型。\n\n## 功能\n\n- 项目 / 任务两级侧边栏\n- 项目 · 会话双维度切换\n- 项目折叠与多维度排序\n- 任务切换、层级新建与拖拽排序\n- 任务悬停置顶、归档与恢复\n- Agent 额度圆环展示\n- 文件目录与文件预览',
+        'package.json': '{\n  "name": "yguangbxiu-cli",\n  "version": "0.1.0",\n  "private": true\n}'
+      };
+
+      document.querySelectorAll('.tree-node.folder').forEach(function (node) {
+        node.addEventListener('click', function () {
+          var kids = this.nextElementSibling;
+          if (kids && kids.classList.contains('tree-children')) {
+            var opening = kids.style.display === 'none';
+            kids.style.display = opening ? '' : 'none';
+            this.querySelector('.tw').textContent = opening ? '▾' : '▸';
+          }
+        });
+      });
+
+      document.querySelectorAll('.tree-node.file').forEach(function (node) {
+        node.title = node.getAttribute('data-file');
+        node.addEventListener('click', function () {
+          document.querySelectorAll('.tree-node.file').forEach(function (n) {
+            n.classList.remove('active');
+          });
+          this.classList.add('active');
+          var name = this.getAttribute('data-file');
+          document.getElementById('preview-name').textContent = name;
+          document.getElementById('preview-body').textContent = previews[name] || '// ' + name + '\n// 暂无预览内容';
+        });
+      });
+
+      /* ---------- 侧边栏：折叠 / 排序 / 置顶 / 定位 / 搜索 ---------- */
+      var sortBtn = document.getElementById('sort-btn');
+      var sortMenu = document.getElementById('sort-menu');
+      var searchInput = document.getElementById('sidebar-search');
+      var sidebar = document.querySelector('.sidebar');
+      var scrollEl = document.querySelector('.scroll');
+      var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      var sortState = { key: 'updated', dir: 'desc' };
+      var viewSortState = {
+        project: { key: 'updated', dir: 'desc' },
+        conversation: { key: 'updated', dir: 'desc' }
+      };
+      var defaultDir = { updated: 'desc', created: 'desc', name: 'asc', count: 'desc' };
+      var sortLabel = { updated: '更新时间', created: '创建时间', name: '名称', count: '会话数', manual: '手动排序' };
+      var initialTaskNode = document.querySelector('.task-node .task.current');
+      initialTaskNode = initialTaskNode ? initialTaskNode.closest('.task-node') : null;
+      var initialTaskId = initialTaskNode ? initialTaskNode.dataset.taskId : '';
+      var initialScrollHTML = scrollEl.innerHTML;
+      var dragNode = null;
+      var dropRef = null;
+      var suppressClick = false;
+      var currentView = 'project';
+      var viewScroll = { project: 0, conversation: 0 };
+      var dimTabs = Array.prototype.slice.call(document.querySelectorAll('.dim-tab'));
+      var conversationListEl = document.getElementById('conversation-list');
+      var convEmptyEl = document.getElementById('conv-empty');
+      var convFooterEl = document.getElementById('conv-footer');
+      var FOLDER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M2 3.4h4l1.4 1.7H14v7.1H2z"></path></svg>';
+      var PIN_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5.6 2.4h4.8l-.6 3.7 2 2.2H4.2l2-2.2-.6-3.7z"></path><path d="M8 8.3v5.3"></path></svg>';
+      var ARCHIVE_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 3.5h11v2.2h-11z"></path><path d="M3.5 5.7v6.8h9V5.7"></path><path d="M6 8.2h4"></path></svg>';
+      var RESTORE_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12.8h10"></path><path d="M8 12V4"></path><path d="M5.4 6.6L8 4l2.6 2.6"></path></svg>';
+
+      function projectNodes(group) {
+        return Array.prototype.filter.call(group.children, function (el) {
+          return el.classList && el.classList.contains('project');
+        });
+      }
+
+      function taskNodes(list) {
+        return Array.prototype.filter.call(list.children, function (el) {
+          return el.classList && el.classList.contains('task-node');
+        });
+      }
+
+      function directTaskRow(node) {
+        return node ? node.querySelector(':scope > .task') : null;
+      }
+
+      function taskTitle(node) {
+        var el = node ? node.querySelector(':scope > .task .t') : null;
+        return el ? el.textContent.trim() : '';
+      }
+
+      function readValue(node, key, kind) {
+        if (key === 'name') {
+          var nameEl = node.querySelector(kind === 'project' ? '.name' : ':scope > .task .t');
+          return nameEl ? nameEl.textContent.trim() : '';
+        }
+        if (key === 'count' && kind === 'project') return Number(node.dataset.count || 0);
+        return Date.parse(node.dataset[key] || '') || 0;
+      }
+
+      function compareBy(key, dir, kind) {
+        return function (a, b) {
+          var av = readValue(a, key, kind);
+          var bv = readValue(b, key, kind);
+          var diff = key === 'name' ? av.localeCompare(bv, 'zh-CN') : av - bv;
+          if (diff === 0 && kind === 'project' && key !== 'name') {
+            return readValue(a, 'name', kind).localeCompare(readValue(b, 'name', kind), 'zh-CN');
+          }
+          return dir === 'asc' ? diff : -diff;
+        };
+      }
+
+      function reorder(container, nodes, compare, animate, anchor) {
+        var before = nodes.map(function (node) { return node.getBoundingClientRect().top; });
+        var sorted = nodes.slice().sort(compare);
+        sorted.forEach(function (node) { container.insertBefore(node, anchor || null); });
+        if (!animate || reduceMotion.matches) return;
+        sorted.forEach(function (node) {
+          var delta = before[nodes.indexOf(node)] - node.getBoundingClientRect().top;
+          if (!delta) return;
+          node.animate(
+            [{ transform: 'translateY(' + delta + 'px)' }, { transform: 'translateY(0)' }],
+            { duration: 220, easing: 'cubic-bezier(.2, .8, .2, 1)' }
+          );
+        });
+      }
+
+      function applySort(animate) {
+        if (currentView === 'conversation') {
+          renderConversations();
+          return;
+        }
+
+        if (sortState.key === 'manual') {
+          document.querySelectorAll('.project-tasks, .task-children').forEach(function (list) {
+            enforcePinnedOrder(list, animate);
+          });
+          return;
+        }
+
+        document.querySelectorAll('.project-group').forEach(function (group) {
+          var projects = projectNodes(group);
+          if (projects.length > 1) {
+            reorder(group, projects, compareBy(sortState.key, sortState.dir, 'project'), animate);
+          }
+        });
+
+        if (sortState.key === 'count') {
+          document.querySelectorAll('.project-tasks, .task-children').forEach(function (list) {
+            enforcePinnedOrder(list, animate);
+          });
+          return;
+        }
+
+        var baseCompare = compareBy(sortState.key, sortState.dir, 'task');
+        var taskCompare = function (a, b) {
+          var ap = a.classList.contains('task-pinned');
+          var bp = b.classList.contains('task-pinned');
+          if (ap !== bp) return ap ? -1 : 1;
+          return baseCompare(a, b);
+        };
+
+        document.querySelectorAll('.project-tasks, .task-children').forEach(function (list) {
+          var tasks = taskNodes(list);
+          if (tasks.length < 2) return;
+          var anchor = list.classList.contains('project-tasks') ? list.querySelector(':scope > .add-task') : null;
+          reorder(list, tasks, taskCompare, animate, anchor);
+        });
+      }
+
+      function setManualSort() {
+        if (sortState.key === 'manual') return;
+        sortState = { key: 'manual', dir: 'asc' };
+        syncSortUI();
+      }
+
+      function sortArrow() {
+        return sortState.dir === 'asc' ? '↑' : '↓';
+      }
+
+      function syncSortUI() {
+        var open = sortMenu.classList.contains('open');
+        var manual = sortState.key === 'manual';
+        sortMenu.querySelectorAll('.sort-item').forEach(function (item) {
+          var active = item.dataset.key === sortState.key;
+          var label = item.querySelector('.lab').textContent;
+          item.classList.toggle('active', active);
+          item.setAttribute('aria-checked', String(active));
+          item.setAttribute('aria-label', label + (active ? (manual ? '，当前' : '，' + (sortState.dir === 'asc' ? '升序' : '降序')) : ''));
+          item.querySelector('.dir').textContent = active && !manual ? sortArrow() : '';
+        });
+        sortBtn.setAttribute('aria-expanded', String(open));
+        sortBtn.classList.toggle('has-sort', sortState.key !== 'updated' || sortState.dir !== 'desc');
+        sortBtn.title = '排序：' + sortLabel[sortState.key] + (manual ? '' : ' ' + sortArrow());
+      }
+
+      function closeMenu() {
+        if (!sortMenu.classList.contains('open')) return;
+        sortMenu.classList.remove('open');
+        syncSortUI();
+      }
+
+      function openMenu() {
+        sortMenu.classList.add('open');
+        syncSortUI();
+        var active = sortMenu.querySelector('.sort-item.active');
+        if (active) active.focus({ preventScroll: true });
+      }
+
+      sortBtn.addEventListener('click', function () {
+        if (sortMenu.classList.contains('open')) closeMenu();
+        else openMenu();
+      });
+
+      sortMenu.querySelectorAll('.sort-item').forEach(function (item) {
+        item.addEventListener('click', function () {
+          var key = item.dataset.key;
+          if (key === 'manual') {
+            setManualSort();
+            closeMenu();
+            sortBtn.focus({ preventScroll: true });
+            return;
+          }
+          if (sortState.key === key) {
+            sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+            syncSortUI();
+            applySort(true);
+            return;
+          }
+          sortState.key = key;
+          sortState.dir = defaultDir[key] || 'desc';
+          syncSortUI();
+          applySort(true);
+          closeMenu();
+          sortBtn.focus({ preventScroll: true });
+        });
+      });
+
+      sortMenu.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        e.preventDefault();
+        var items = Array.prototype.slice.call(sortMenu.querySelectorAll('.sort-item')).filter(function (item) {
+          return item.offsetParent !== null;
+        });
+        var index = items.indexOf(document.activeElement);
+        var next = e.key === 'ArrowDown' ? (index + 1) % items.length : (index - 1 + items.length) % items.length;
+        items[next].focus();
+      });
+
+      document.addEventListener('click', function (e) {
+        if (!sortMenu.classList.contains('open')) return;
+        if (e.target.closest('.sort-wrap')) return;
+        closeMenu();
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && sortMenu.classList.contains('open')) {
+          closeMenu();
+          sortBtn.focus({ preventScroll: true });
+        }
+      });
+
+      /* ---------- 维度切换：项目 / 会话 ---------- */
+      function shortTime(value) {
+        var stamp = Date.parse(value || '');
+        if (!stamp) return '刚刚';
+        var diff = Math.max(0, Date.now() - stamp);
+        var minutes = Math.round(diff / 60000);
+        if (minutes < 1) return '刚刚';
+        if (minutes < 60) return minutes + 'm';
+        var hours = Math.round(minutes / 60);
+        if (hours < 24) return hours + 'h';
+        var days = Math.round(hours / 24);
+        if (days < 30) return days + 'd';
+        return new Date(stamp).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
+      }
+
+      function dayBucket(value) {
+        var stamp = Date.parse(value || '');
+        if (!stamp) return '更早';
+        var now = new Date();
+        var today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        if (stamp >= today) return '今天';
+        if (stamp >= today - 86400000) return '昨天';
+        return '更早';
+      }
+
+      function buildConvItem(node, currentId) {
+        var title = taskTitle(node);
+        var project = node.closest('.project');
+        var projectName = project ? project.querySelector('.name').textContent.trim() : '';
+        var parentNode = node.parentElement ? node.parentElement.closest('.task-node') : null;
+        var parentTitle = parentNode ? taskTitle(parentNode) : '';
+
+        var item = document.createElement('div');
+        item.className = 'conv-item' + (node.dataset.taskId === currentId ? ' current' : '');
+        item.dataset.taskId = node.dataset.taskId;
+        item.dataset.searchText = (title + ' ' + projectName + ' ' + parentTitle).toLowerCase();
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.title = title + ' · ' + projectName;
+
+        var dot = document.createElement('span');
+        dot.className = 'conv-dot';
+
+        var body = document.createElement('div');
+        body.className = 'conv-body';
+
+        var titleLine = document.createElement('span');
+        titleLine.className = 'conv-title';
+        if (parentTitle) {
+          var branch = document.createElement('span');
+          branch.className = 'conv-branch';
+          branch.textContent = '↳';
+          titleLine.appendChild(branch);
+        }
+        var name = document.createElement('span');
+        name.className = 'conv-name';
+        name.textContent = title;
+        titleLine.appendChild(name);
+
+        var meta = document.createElement('span');
+        meta.className = 'conv-meta';
+
+        var proj = document.createElement('span');
+        proj.className = 'conv-project';
+        proj.innerHTML = FOLDER_SVG;
+        var projName = document.createElement('span');
+        projName.className = 'conv-project-name';
+        projName.textContent = projectName;
+        proj.appendChild(projName);
+
+        var now = document.createElement('span');
+        now.className = 'conv-now';
+        now.textContent = '当前';
+
+        var time = document.createElement('span');
+        time.className = 'conv-time';
+        time.textContent = shortTime(node.dataset.updated);
+
+        meta.appendChild(proj);
+        meta.appendChild(now);
+        meta.appendChild(time);
+        body.appendChild(titleLine);
+        body.appendChild(meta);
+        item.appendChild(dot);
+        item.appendChild(body);
+        return item;
+      }
+
+      function renderConversations() {
+        if (!conversationListEl) return;
+
+        var nodes = Array.prototype.filter.call(document.querySelectorAll('.task-node'), function (node) {
+          if (node.classList.contains('archived')) return false;
+          return !(node.parentElement && node.parentElement.closest('.task-node.archived'));
+        });
+        var key = sortState.key;
+        var dir = sortState.dir;
+        if (key === 'manual' || key === 'count') {
+          key = 'updated';
+          dir = 'desc';
+        }
+
+        var baseCompare = compareBy(key, dir, 'task');
+        var sorted = nodes.slice().sort(function (a, b) {
+          var ap = a.classList.contains('task-pinned');
+          var bp = b.classList.contains('task-pinned');
+          if (ap !== bp) return ap ? -1 : 1;
+          return baseCompare(a, b);
+        });
+        var grouped = key === 'updated' && dir === 'desc';
+        var hasPinned = sorted.some(function (node) { return node.classList.contains('task-pinned'); });
+        var current = currentTaskNode();
+        var currentId = current ? current.dataset.taskId : '';
+        var query = searchInput.value.trim().toLowerCase();
+
+        conversationListEl.innerHTML = '';
+        var groupEl = null;
+        var lastBucket = '';
+
+        sorted.forEach(function (node) {
+          var pinned = node.classList.contains('task-pinned');
+          var bucket = pinned ? 'pinned' : (grouped ? dayBucket(node.dataset.updated) : 'all');
+          if (!groupEl || bucket !== lastBucket) {
+            groupEl = document.createElement('div');
+            groupEl.className = 'conv-group' + (pinned ? ' is-pinned' : '');
+            var labelText = pinned ? '已置顶' : (grouped ? bucket : (hasPinned ? '全部会话' : ''));
+            if (labelText) {
+              var label = document.createElement('div');
+              label.className = 'group-label';
+              label.textContent = labelText;
+              groupEl.appendChild(label);
+            }
+            conversationListEl.appendChild(groupEl);
+            lastBucket = bucket;
+          }
+          groupEl.appendChild(buildConvItem(node, currentId));
+        });
+
+        filterConversations(query);
+      }
+
+      function filterConversations(query) {
+        if (!conversationListEl) return;
+        var any = false;
+
+        conversationListEl.querySelectorAll('.conv-group').forEach(function (group) {
+          var visible = 0;
+          group.querySelectorAll('.conv-item').forEach(function (item) {
+            var hit = !query || item.dataset.searchText.indexOf(query) !== -1;
+            item.style.display = hit ? '' : 'none';
+            if (hit) visible++;
+          });
+          group.style.display = visible ? '' : 'none';
+          if (visible) any = true;
+        });
+
+        if (convEmptyEl) {
+          convEmptyEl.textContent = query ? '没有匹配的会话' : '暂无会话';
+          convEmptyEl.style.display = any ? 'none' : 'block';
+        }
+        if (convFooterEl) convFooterEl.style.display = query ? 'none' : '';
+      }
+
+      function syncConversationCurrent() {
+        if (!conversationListEl) return;
+        var current = currentTaskNode();
+        var id = current ? current.dataset.taskId : '';
+        conversationListEl.querySelectorAll('.conv-item').forEach(function (item) {
+          item.classList.toggle('current', item.dataset.taskId === id);
+        });
+      }
+
+      function setView(view) {
+        view = view === 'conversation' ? 'conversation' : 'project';
+        if (view === currentView) return;
+
+        viewScroll[currentView] = sidebar.scrollTop;
+        viewSortState[currentView] = { key: sortState.key, dir: sortState.dir };
+        currentView = view;
+        sidebar.dataset.view = view;
+        sortState = { key: viewSortState[view].key, dir: viewSortState[view].dir };
+
+        dimTabs.forEach(function (tab) {
+          var active = tab.dataset.view === view;
+          tab.classList.toggle('active', active);
+          tab.setAttribute('aria-pressed', String(active));
+        });
+
+        syncSortUI();
+        if (view === 'conversation') renderConversations();
+        sidebar.scrollTop = viewScroll[view];
+
+        var addBtn = document.querySelector('.side-toolbar .add');
+        if (addBtn) {
+          addBtn.title = view === 'conversation' ? '新建任务并切换到项目视图' : '在当前项目新建任务';
+          addBtn.setAttribute('aria-label', addBtn.title);
+        }
+      }
+
+      dimTabs.forEach(function (tab) {
+        tab.addEventListener('click', function () { setView(tab.dataset.view); });
+      });
+
+      function setCollapsed(project, collapsed) {
+        project.classList.toggle('collapsed', collapsed);
+        var btn = project.querySelector('.chev-btn');
+        if (btn) {
+          btn.setAttribute('aria-expanded', String(!collapsed));
+          btn.title = collapsed ? '展开项目' : '收起项目';
+          btn.setAttribute('aria-label', btn.title);
+        }
+      }
+
+      function toggleProject(project) {
+        if (!project) return;
+        setCollapsed(project, !project.classList.contains('collapsed'));
+      }
+
+      document.querySelectorAll('.project').forEach(function (project) {
+        var head = project.querySelector('.project-head');
+        var chev = project.querySelector('.chev-btn');
+        if (chev) {
+          chev.addEventListener('click', function (e) {
+            e.stopPropagation();
+            toggleProject(project);
+          });
+        }
+        head.addEventListener('click', function (e) {
+          if (e.target.closest('button')) return;
+          toggleProject(project);
+        });
+      });
+
+      /* ---------- 任务：切换 / 层级 / 新建 / 拖动排序 ---------- */
+      function escapeHTML(value) {
+        return String(value).replace(/[&<>"']/g, function (ch) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+        });
+      }
+
+      function relativeTime(value) {
+        var stamp = Date.parse(value || '');
+        if (!stamp) return '刚刚';
+        var diff = Math.max(0, Date.now() - stamp);
+        var minutes = Math.round(diff / 60000);
+        if (minutes < 1) return '刚刚';
+        if (minutes < 60) return minutes + ' 分钟前';
+        var hours = Math.round(minutes / 60);
+        if (hours < 24) return hours + ' 小时前';
+        return Math.round(hours / 24) + ' 天前';
+      }
+
+      function currentTaskNode() {
+        var row = document.querySelector('.task.current');
+        return row ? row.closest('.task-node') : null;
+      }
+
+      function renderTaskView(node) {
+        if (!node) return;
+        if (node.dataset.taskId === initialTaskId && !node.classList.contains('archived')) {
+          scrollEl.innerHTML = initialScrollHTML;
+          scrollEl.scrollTop = 0;
+          return;
+        }
+
+        var project = node.closest('.project');
+        var projectName = project ? project.querySelector('.name').textContent.trim() : '';
+        var parentNode = node.parentElement ? node.parentElement.closest('.task-node') : null;
+        var title = taskTitle(node);
+        var parentTitle = parentNode ? taskTitle(parentNode) : '';
+        var archived = node.classList.contains('archived');
+        var status = archived ? '已归档' : (node.dataset.status || '待开始');
+        var goal = node.dataset.goal || '补充任务目标、实现方案与验收标准。';
+        var updated = relativeTime(node.dataset.updated);
+        var crumb = '<span class="folder" aria-hidden="true">' + FOLDER_SVG + '</span>' + escapeHTML(projectName) + '<span class="sep">/</span>' +
+          (parentTitle ? escapeHTML(parentTitle) + '<span class="sep">/</span>' : '') + escapeHTML(title);
+        var relation = parentTitle ? '父任务「' + escapeHTML(parentTitle) + '」的子任务' : '项目下的同级任务';
+        var pillClass = archived ? 'pill-idle' : (status === '进行中' ? 'pill-live' : 'pill-idle');
+
+        scrollEl.innerHTML =
+          '<div class="task-header">' +
+            '<div class="task-crumb">' + crumb + '</div>' +
+            '<div class="task-meta"><span class="' + pillClass + '">' + escapeHTML(status) + '</span><span>更新于 ' + updated + '</span></div>' +
+          '</div>' +
+          '<h2>任务目标</h2>' +
+          '<p>' + escapeHTML(goal) + '</p>' +
+          '<h2>任务关系</h2>' +
+          '<p>所属项目 <a href="#">' + escapeHTML(projectName) + '</a> · ' + relation + '</p>' +
+          '<h2>最近动态</h2>' +
+          '<p>状态：' + escapeHTML(status) + ' · 更新于 ' + updated + '</p>' +
+          '<h2>相关文件</h2>' +
+          '<ul class="file-list">' +
+            '<li><a href="#">~/project/' + escapeHTML(projectName) + '/README.md</a></li>' +
+            '<li><a href="#">~/project/' + escapeHTML(projectName) + '/prototype-v1.html</a></li>' +
+          '</ul>';
+        scrollEl.scrollTop = 0;
+      }
+
+      function selectTask(node, options) {
+        if (!node) return;
+        var row = directTaskRow(node);
+        if (!row) return;
+
+        document.querySelectorAll('.task.current').forEach(function (item) {
+          item.classList.remove('current');
+        });
+        document.querySelectorAll('.task .here').forEach(function (badge) {
+          badge.remove();
+        });
+
+        row.classList.add('current');
+        var badge = document.createElement('span');
+        badge.className = 'here';
+        badge.textContent = '当前';
+        row.insertBefore(badge, row.querySelector('.meta') || row.querySelector('.task-act'));
+
+        var project = node.closest('.project');
+        document.querySelectorAll('.act[data-act="locate"]').forEach(function (btn) {
+          var on = btn.closest('.project') === project;
+          btn.classList.toggle('on', on);
+          btn.title = on ? '已定位到当前任务' : '定位到当前任务';
+          btn.setAttribute('aria-label', btn.title);
+        });
+
+        if (!options || options.render !== false) renderTaskView(node);
+        syncConversationCurrent();
+        if (options && options.scroll) row.scrollIntoView({ block: 'nearest' });
+      }
+
+      function setTaskCollapsed(node, collapsed) {
+        node.classList.toggle('children-collapsed', collapsed);
+        var btn = node.querySelector(':scope > .task > button.task-tw');
+        if (btn) {
+          btn.setAttribute('aria-expanded', String(!collapsed));
+          btn.title = collapsed ? '展开子任务' : '收起子任务';
+          btn.setAttribute('aria-label', btn.title);
+        }
+      }
+
+      function ensureTaskChildren(node) {
+        var wrap = node.querySelector(':scope > .task-children');
+        if (!wrap) {
+          wrap = document.createElement('div');
+          wrap.className = 'task-children';
+          node.appendChild(wrap);
+        }
+        return wrap;
+      }
+
+      function promoteTaskParent(node) {
+        node.classList.add('has-children');
+        var row = directTaskRow(node);
+        var tw = row ? row.querySelector('.task-tw') : null;
+        if (tw && tw.tagName !== 'BUTTON') {
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'task-tw';
+          btn.textContent = '▾';
+          btn.title = '收起子任务';
+          btn.setAttribute('aria-label', '收起子任务');
+          btn.setAttribute('aria-expanded', 'true');
+          tw.replaceWith(btn);
+        }
+        setTaskCollapsed(node, false);
+      }
+
+      function makeTaskAction(action, title, content) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'task-act';
+        btn.dataset.act = action;
+        btn.title = title;
+        btn.setAttribute('aria-label', title);
+        if (content.indexOf('<') === 0) btn.innerHTML = content;
+        else btn.textContent = content;
+        return btn;
+      }
+
+      function ensureTaskActions(node) {
+        var row = directTaskRow(node);
+        if (!row || row.querySelector(':scope > .task-actions')) return;
+
+        var actions = document.createElement('span');
+        actions.className = 'task-actions';
+        actions.appendChild(makeTaskAction('pin-task', '置顶任务', PIN_SVG));
+        actions.appendChild(makeTaskAction('archive-task', '归档任务', ARCHIVE_SVG));
+
+        var add = row.querySelector(':scope > [data-act="add-child"]');
+        if (add) actions.appendChild(add);
+        else actions.appendChild(makeTaskAction('add-child', '新建子任务', '＋'));
+
+        actions.appendChild(makeTaskAction('restore-task', '取消归档', RESTORE_SVG));
+        row.appendChild(actions);
+
+        var mark = document.createElement('span');
+        mark.className = 'task-pin-mark';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.innerHTML = PIN_SVG;
+        var title = row.querySelector('.t');
+        if (title) row.insertBefore(mark, title.nextSibling);
+
+        updateTaskActionState(node);
+      }
+
+      function updateTaskActionState(node) {
+        if (!node) return;
+        var pin = node.querySelector(':scope > .task .task-actions [data-act="pin-task"]');
+        if (!pin) return;
+        var pinned = node.classList.contains('task-pinned');
+        pin.classList.toggle('on', pinned);
+        pin.title = pinned ? '取消置顶' : '置顶任务';
+        pin.setAttribute('aria-label', pin.title);
+      }
+
+      function pinnedFirst(a, b) {
+        var ap = a.classList.contains('task-pinned');
+        var bp = b.classList.contains('task-pinned');
+        if (ap !== bp) return ap ? -1 : 1;
+        return 0;
+      }
+
+      function enforcePinnedOrder(list, animate) {
+        var tasks = taskNodes(list);
+        var hasPinned = tasks.some(function (node) { return node.classList.contains('task-pinned'); });
+        if (!hasPinned) return;
+        var anchor = list.classList.contains('project-tasks') ? list.querySelector(':scope > .add-task') : null;
+        reorder(list, tasks, pinnedFirst, animate, anchor);
+      }
+
+      function toggleTaskPin(node) {
+        if (!node || node.classList.contains('archived')) return;
+        node.classList.toggle('task-pinned');
+        updateTaskActionState(node);
+        applySort(true);
+        renderConversations();
+      }
+
+      function ensureProjectArchive(project) {
+        var list = project ? project.querySelector(':scope > .project-body > .project-tasks') : null;
+        if (!list) return null;
+        var box = list.querySelector(':scope > .project-archive');
+        if (box) return box;
+
+        box = document.createElement('div');
+        box.className = 'project-archive';
+        var toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'archive-toggle';
+        toggle.dataset.act = 'toggle-archive';
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.innerHTML = '<span class="archive-ico" aria-hidden="true">' + ARCHIVE_SVG + '</span>' +
+          '<span>已归档</span><span class="archive-count">0</span><span class="chev" aria-hidden="true">▸</span>';
+        var archiveList = document.createElement('div');
+        archiveList.className = 'archive-list';
+        box.appendChild(toggle);
+        box.appendChild(archiveList);
+        list.appendChild(box);
+        return box;
+      }
+
+      function syncArchive(project) {
+        var box = project ? project.querySelector('.project-archive') : null;
+        if (!box) return;
+        var list = box.querySelector('.archive-list');
+        var count = list ? Array.prototype.filter.call(list.children, function (el) {
+          return el.classList.contains('task-node');
+        }).length : 0;
+        var countEl = box.querySelector('.archive-count');
+        if (countEl) countEl.textContent = String(count);
+        box.style.display = count ? '' : 'none';
+        if (!count) {
+          box.classList.remove('open');
+          var toggle = box.querySelector('.archive-toggle');
+          if (toggle) toggle.setAttribute('aria-expanded', 'false');
+        }
+      }
+
+      function syncTaskParentState(node) {
+        if (!node) return;
+        var wrap = node.querySelector(':scope > .task-children');
+        var kids = wrap ? Array.prototype.filter.call(wrap.children, function (el) {
+          return el.classList.contains('task-node');
+        }) : [];
+        if (!kids.length) {
+          node.classList.remove('has-children', 'children-collapsed');
+          if (wrap) wrap.remove();
+          var tw = node.querySelector(':scope > .task > .task-tw');
+          if (tw && tw.tagName === 'BUTTON') {
+            var span = document.createElement('span');
+            span.className = 'task-tw';
+            span.setAttribute('aria-hidden', 'true');
+            tw.replaceWith(span);
+          }
+        } else if (!node.classList.contains('has-children')) {
+          promoteTaskParent(node);
+        }
+      }
+
+      function findArchiveFallback(node, project) {
+        var next = node.nextElementSibling;
+        while (next && !next.classList.contains('task-node')) next = next.nextElementSibling;
+        if (next && !next.classList.contains('archived')) return next;
+
+        var prev = node.previousElementSibling;
+        while (prev && !prev.classList.contains('task-node')) prev = prev.previousElementSibling;
+        if (prev && !prev.classList.contains('archived')) return prev;
+
+        var parentNode = node.parentElement && node.parentElement.classList.contains('task-children')
+          ? node.parentElement.closest('.task-node') : null;
+        if (parentNode && !parentNode.classList.contains('archived')) return parentNode;
+
+        var others = Array.prototype.filter.call(project.querySelectorAll('.task-node:not(.archived)'), function (other) {
+          return other !== node && !node.contains(other) && !other.closest('.project-archive');
+        });
+        return others[0] || null;
+      }
+
+      function setTaskTreeDraggable(node, draggable) {
+        var rows = Array.prototype.slice.call(node.querySelectorAll('.task'));
+        rows.push(directTaskRow(node));
+        rows.forEach(function (row) {
+          if (row) row.draggable = draggable;
+        });
+      }
+
+      function archiveTask(node) {
+        if (!node || node.classList.contains('archived') || node.closest('.project-archive')) return;
+        var project = node.closest('.project');
+        if (!project) return;
+
+        var originalParent = node.parentElement && node.parentElement.classList.contains('task-children')
+          ? node.parentElement.closest('.task-node') : null;
+        node.dataset.archivedParent = originalParent ? originalParent.dataset.taskId : '';
+        var fallback = node === currentTaskNode() ? findArchiveFallback(node, project) : null;
+        var wasCurrent = node === currentTaskNode();
+
+        node.classList.remove('task-pinned');
+        node.classList.add('archived');
+        updateTaskActionState(node);
+        setTaskTreeDraggable(node, false);
+
+        var row = directTaskRow(node);
+        if (row) row.title = taskTitle(node) + ' · 已归档';
+
+        var box = ensureProjectArchive(project);
+        box.querySelector('.archive-list').appendChild(node);
+        box.classList.add('open');
+        box.style.display = '';
+        box.querySelector('.archive-toggle').setAttribute('aria-expanded', 'true');
+
+        syncArchive(project);
+        syncProjectCount(project);
+        syncTaskParentState(originalParent);
+        if (wasCurrent) {
+          if (fallback) selectTask(fallback, { scroll: false });
+          else renderTaskView(node);
+        }
+        applySort(true);
+        renderConversations();
+      }
+
+      function restoreTask(node) {
+        if (!node || !node.classList.contains('archived')) return;
+        var project = node.closest('.project');
+        if (!project) return;
+
+        var parentId = node.dataset.archivedParent || '';
+        var parent = parentId ? project.querySelector('.task-node[data-task-id="' + parentId + '"]') : null;
+        var targetList;
+        if (parent && !parent.closest('.task-node.archived')) {
+          targetList = ensureTaskChildren(parent);
+          promoteTaskParent(parent);
+          setTaskCollapsed(parent, false);
+        } else {
+          targetList = project.querySelector(':scope > .project-body > .project-tasks');
+        }
+        if (!targetList) return;
+        var footer = targetList.classList.contains('project-tasks') ? targetList.querySelector(':scope > .add-task') : null;
+        targetList.insertBefore(node, footer || null);
+
+        node.classList.remove('archived');
+        delete node.dataset.archivedParent;
+        setTaskTreeDraggable(node, true);
+        var row = directTaskRow(node);
+        if (row) row.title = taskTitle(node) + ' · 拖动调整顺序';
+        updateTaskActionState(node);
+
+        syncArchive(project);
+        syncProjectCount(project);
+        syncTaskParentState(parent);
+        setCollapsed(project, false);
+        selectTask(node, { scroll: true });
+        applySort(true);
+        renderConversations();
+      }
+
+      function createTaskNode(title, status) {
+        var node = document.createElement('div');
+        node.className = 'task-node';
+        node.dataset.taskId = 'task-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        node.dataset.status = status || '待开始';
+        node.dataset.goal = '补充「' + title + '」的目标、实现方案与验收标准。';
+        var now = new Date().toISOString();
+        node.dataset.created = now;
+        node.dataset.updated = now;
+
+        var row = document.createElement('div');
+        row.className = 'task';
+        row.draggable = true;
+        row.title = title + ' · 拖动调整顺序';
+
+        var tw = document.createElement('span');
+        tw.className = 'task-tw';
+        tw.setAttribute('aria-hidden', 'true');
+
+        var label = document.createElement('span');
+        label.className = 't';
+        label.textContent = title;
+
+        var meta = document.createElement('span');
+        meta.className = 'meta';
+        meta.textContent = '刚刚';
+
+        var act = document.createElement('button');
+        act.type = 'button';
+        act.className = 'task-act';
+        act.dataset.act = 'add-child';
+        act.title = '新建子任务';
+        act.setAttribute('aria-label', '新建子任务');
+        act.textContent = '＋';
+
+        row.appendChild(tw);
+        row.appendChild(label);
+        row.appendChild(meta);
+        row.appendChild(act);
+        node.appendChild(row);
+        ensureTaskActions(node);
+        return node;
+      }
+
+      function syncProjectCount(project) {
+        var list = project.querySelector(':scope > .project-body > .project-tasks');
+        if (!list) return;
+        var total = taskNodes(list).length;
+        project.dataset.count = String(total);
+        var badge = project.querySelector('.project-head .count');
+        if (badge) badge.textContent = String(total);
+      }
+
+      function touchProject(project) {
+        if (project) project.dataset.updated = new Date().toISOString();
+      }
+
+      function beginTaskEdit(node) {
+        var row = directTaskRow(node);
+        if (!row || row.querySelector('.task-input')) return;
+        var titleEl = row.querySelector('.t');
+        if (!titleEl) return;
+
+        var input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'task-input';
+        input.value = titleEl.textContent;
+        input.setAttribute('aria-label', '任务名称');
+
+        titleEl.style.display = 'none';
+        row.classList.add('editing');
+        row.insertBefore(input, titleEl.nextSibling);
+        input.focus();
+        input.select();
+
+        var finished = false;
+        function finish(commit) {
+          if (finished) return;
+          finished = true;
+          var value = input.value.trim();
+          if (commit && value) {
+            titleEl.textContent = value;
+            row.title = value + ' · 拖动调整顺序';
+            node.dataset.goal = '补充「' + value + '」的目标、实现方案与验收标准。';
+            node.dataset.updated = new Date().toISOString();
+          }
+          input.remove();
+          titleEl.style.display = '';
+          row.classList.remove('editing');
+          if (node === currentTaskNode()) renderTaskView(node);
+        }
+
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            finish(true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            finish(false);
+          }
+        });
+        input.addEventListener('blur', function () { finish(true); });
+      }
+
+      function addRootTask(project) {
+        if (!project) return;
+        if (currentView === 'conversation') setView('project');
+        if (searchInput.value.trim()) {
+          searchInput.value = '';
+          searchInput.dispatchEvent(new Event('input'));
+        }
+        setManualSort();
+        var list = project.querySelector(':scope > .project-body > .project-tasks');
+        if (!list) return;
+        var node = createTaskNode('新任务', '待开始');
+        var footer = list.querySelector(':scope > .add-task');
+        list.insertBefore(node, footer || null);
+        syncProjectCount(project);
+        touchProject(project);
+        setCollapsed(project, false);
+        selectTask(node, { scroll: true });
+        beginTaskEdit(node);
+      }
+
+      function addChildTask(parentNode) {
+        if (!parentNode) return;
+        if (searchInput.value.trim()) {
+          searchInput.value = '';
+          searchInput.dispatchEvent(new Event('input'));
+        }
+        setManualSort();
+        var children = ensureTaskChildren(parentNode);
+        promoteTaskParent(parentNode);
+        setTaskCollapsed(parentNode, false);
+        var node = createTaskNode('新子任务', '待开始');
+        children.appendChild(node);
+        touchProject(parentNode.closest('.project'));
+        selectTask(node, { scroll: true });
+        beginTaskEdit(node);
+      }
+
+      function clearDropMarkers() {
+        document.querySelectorAll('.task.drop-before').forEach(function (row) {
+          row.classList.remove('drop-before');
+        });
+        document.querySelectorAll('.project-tasks.drop-end, .task-children.drop-end').forEach(function (list) {
+          list.classList.remove('drop-end');
+        });
+        dropRef = null;
+      }
+
+      function updateDropMarker(clientY, container) {
+        clearDropMarkers();
+        var nodes = taskNodes(container).filter(function (node) { return node !== dragNode; });
+        var index;
+        for (index = 0; index < nodes.length; index++) {
+          var row = directTaskRow(nodes[index]);
+          var rect = row.getBoundingClientRect();
+          if (clientY < rect.top + rect.height / 2) {
+            dropRef = nodes[index];
+            row.classList.add('drop-before');
+            return;
+          }
+        }
+        container.classList.add('drop-end');
+      }
+
+      function cleanupDrag() {
+        document.querySelectorAll('.task.dragging').forEach(function (row) {
+          row.classList.remove('dragging');
+        });
+        clearDropMarkers();
+        dragNode = null;
+      }
+
+      sidebar.addEventListener('click', function (e) {
+        var globalAdd = e.target.closest('.side-toolbar .add');
+        if (globalAdd) {
+          e.stopPropagation();
+          var activeNode = currentTaskNode();
+          var project = activeNode ? activeNode.closest('.project') : document.querySelector('.sidebar .project');
+          addRootTask(project);
+          return;
+        }
+
+        var pinTaskBtn = e.target.closest('[data-act="pin-task"]');
+        if (pinTaskBtn) {
+          e.stopPropagation();
+          toggleTaskPin(pinTaskBtn.closest('.task-node'));
+          return;
+        }
+
+        var archiveTaskBtn = e.target.closest('[data-act="archive-task"]');
+        if (archiveTaskBtn) {
+          e.stopPropagation();
+          archiveTask(archiveTaskBtn.closest('.task-node'));
+          return;
+        }
+
+        var restoreTaskBtn = e.target.closest('[data-act="restore-task"]');
+        if (restoreTaskBtn) {
+          e.stopPropagation();
+          restoreTask(restoreTaskBtn.closest('.task-node'));
+          return;
+        }
+
+        var archiveToggle = e.target.closest('[data-act="toggle-archive"]');
+        if (archiveToggle) {
+          e.stopPropagation();
+          var archiveBox = archiveToggle.closest('.project-archive');
+          var opened = archiveBox.classList.toggle('open');
+          archiveToggle.setAttribute('aria-expanded', String(opened));
+          return;
+        }
+
+        var addConv = e.target.closest('[data-act="add-conv"]');
+        if (addConv) {
+          e.stopPropagation();
+          var convActive = currentTaskNode();
+          var convProject = convActive ? convActive.closest('.project') : document.querySelector('.sidebar .project');
+          addRootTask(convProject);
+          return;
+        }
+
+        var convItem = e.target.closest('.conv-item');
+        if (convItem) {
+          var targetNode = document.querySelector('.task-node[data-task-id="' + convItem.dataset.taskId + '"]');
+          if (targetNode) selectTask(targetNode, { scroll: false });
+          return;
+        }
+
+        var addChild = e.target.closest('[data-act="add-child"]');
+        if (addChild) {
+          e.stopPropagation();
+          addChildTask(addChild.closest('.task-node'));
+          return;
+        }
+
+        var addRoot = e.target.closest('[data-act="add-root"]');
+        if (addRoot) {
+          e.stopPropagation();
+          addRootTask(addRoot.closest('.project'));
+          return;
+        }
+
+        var tw = e.target.closest('button.task-tw');
+        if (tw) {
+          e.stopPropagation();
+          var parentNode = tw.closest('.task-node');
+          setTaskCollapsed(parentNode, !parentNode.classList.contains('children-collapsed'));
+          return;
+        }
+
+        if (suppressClick) {
+          suppressClick = false;
+          return;
+        }
+
+        var row = e.target.closest('.task');
+        if (!row || e.target.closest('button, input')) return;
+        var node = row.closest('.task-node');
+        if (node) selectTask(node, { scroll: false });
+      });
+
+      sidebar.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        var item = e.target.closest('.conv-item');
+        if (!item) return;
+        e.preventDefault();
+        var node = document.querySelector('.task-node[data-task-id="' + item.dataset.taskId + '"]');
+        if (node) selectTask(node, { scroll: false });
+      });
+
+      sidebar.addEventListener('dragstart', function (e) {
+        var row = e.target.closest('.task');
+        if (!row) return;
+        if (row.querySelector('.task-input') || searchInput.value.trim()) {
+          e.preventDefault();
+          return;
+        }
+        dragNode = row.closest('.task-node');
+        if (!dragNode) return;
+        row.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try {
+          e.dataTransfer.setData('text/plain', dragNode.dataset.taskId);
+        } catch (err) {}
+      });
+
+      sidebar.addEventListener('dragover', function (e) {
+        if (!dragNode) return;
+        var parent = dragNode.parentElement;
+        if (!parent || !parent.contains(e.target)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        updateDropMarker(e.clientY, parent);
+      });
+
+      sidebar.addEventListener('drop', function (e) {
+        if (!dragNode) return;
+        var parent = dragNode.parentElement;
+        if (!parent || !parent.contains(e.target)) {
+          cleanupDrag();
+          return;
+        }
+        e.preventDefault();
+        updateDropMarker(e.clientY, parent);
+        var footer = parent.classList.contains('project-tasks') ? parent.querySelector(':scope > .add-task') : null;
+        parent.insertBefore(dragNode, dropRef || footer || null);
+        setManualSort();
+        applySort(true);
+        suppressClick = true;
+        window.setTimeout(function () { suppressClick = false; }, 120);
+        cleanupDrag();
+      });
+
+      sidebar.addEventListener('dragend', cleanupDrag);
+
+      function syncGroupLabels() {
+        document.querySelectorAll('.project-group').forEach(function (group) {
+          var hasVisible = projectNodes(group).some(function (project) {
+            return project.style.display !== 'none';
+          });
+          var label = group.querySelector('.group-label');
+          if (label) label.style.display = hasVisible ? '' : 'none';
+        });
+      }
+
+      document.querySelectorAll('.act[data-act="pin"]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var project = btn.closest('.project');
+          var pinned = !project.classList.contains('pinned');
+          project.classList.toggle('pinned', pinned);
+          btn.classList.toggle('on', pinned);
+          btn.title = pinned ? '取消置顶' : '置顶';
+          btn.setAttribute('aria-label', btn.title);
+          document.querySelector('.project-group[data-group="' + (pinned ? 'pinned' : 'all') + '"]').appendChild(project);
+          applySort(true);
+          syncGroupLabels();
+        });
+      });
+
+      document.querySelectorAll('.act[data-act="locate"]').forEach(function (btn) {
+        btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var project = btn.closest('.project');
+          var wasCollapsed = project.classList.contains('collapsed');
+          if (wasCollapsed) setCollapsed(project, false);
+
+          var targetRow = project.querySelector('.task.current') || project.querySelector('.task');
+          if (!targetRow) return;
+          var node = targetRow.closest('.task-node');
+
+          var taskCollapsed = false;
+          var ancestor = node.parentElement ? node.parentElement.closest('.task-node') : null;
+          while (ancestor) {
+            if (ancestor.classList.contains('children-collapsed')) {
+              taskCollapsed = true;
+              setTaskCollapsed(ancestor, false);
+            }
+            ancestor = ancestor.parentElement ? ancestor.parentElement.closest('.task-node') : null;
+          }
+
+          selectTask(node, { scroll: false });
+
+          targetRow.classList.remove('flash');
+          void targetRow.offsetWidth;
+          targetRow.classList.add('flash');
+          window.setTimeout(function () { targetRow.classList.remove('flash'); }, 1100);
+
+          var reveal = function () {
+            if (typeof targetRow.scrollIntoView === 'function') targetRow.scrollIntoView({ block: 'nearest' });
+          };
+          if (wasCollapsed || taskCollapsed) window.setTimeout(reveal, 240);
+          else reveal();
+        });
+      });
+
+      function filterTaskNode(node, query, force) {
+        var titleEl = node.querySelector(':scope > .task .t');
+        var selfHit = !query || force || (titleEl && titleEl.textContent.toLowerCase().indexOf(query) !== -1);
+        var kidsWrap = node.querySelector(':scope > .task-children');
+        var kids = kidsWrap ? taskNodes(kidsWrap) : [];
+        var childHit = false;
+
+        kids.forEach(function (child) {
+          if (filterTaskNode(child, query, selfHit)) childHit = true;
+        });
+
+        var visible = selfHit || childHit;
+        node.style.display = visible ? '' : 'none';
+
+        if (query && visible && kids.length && node.classList.contains('children-collapsed')) {
+          node.dataset.searchExpanded = '1';
+          setTaskCollapsed(node, false);
+        } else if (!query && node.dataset.searchExpanded) {
+          delete node.dataset.searchExpanded;
+          setTaskCollapsed(node, true);
+        }
+        return visible;
+      }
+
+      searchInput.addEventListener('input', function () {
+        var query = searchInput.value.trim().toLowerCase();
+        sidebar.classList.toggle('searching', !!query);
+        document.querySelectorAll('.project').forEach(function (project) {
+          var name = project.querySelector('.name').textContent.toLowerCase();
+          var matchedName = !query || name.indexOf(query) !== -1;
+          var matchedTasks = false;
+          var list = project.querySelector('.project-tasks');
+
+          if (list) {
+            taskNodes(list).forEach(function (node) {
+              if (filterTaskNode(node, query, matchedName)) matchedTasks = true;
+            });
+          }
+
+          var visible = !query || matchedName || matchedTasks;
+          project.style.display = visible ? '' : 'none';
+
+          var footer = project.querySelector('.add-task');
+          if (footer) footer.style.display = query ? 'none' : '';
+
+          if (query && visible && project.classList.contains('collapsed')) {
+            project.dataset.searchExpanded = '1';
+            setCollapsed(project, false);
+          } else if (!query && project.dataset.searchExpanded) {
+            delete project.dataset.searchExpanded;
+            setCollapsed(project, true);
+          }
+        });
+        filterConversations(query);
+        syncGroupLabels();
+      });
+
+      document.querySelectorAll('.task-node').forEach(function (node) {
+        ensureTaskActions(node);
+        var row = directTaskRow(node);
+        if (!row) return;
+        row.title = taskTitle(node) + ' · 拖动调整顺序';
+        var meta = row.querySelector(':scope > .meta');
+        if (meta) meta.textContent = shortTime(node.dataset.updated);
+      });
+
+      applySort(false);
+      syncSortUI();
+      syncGroupLabels();
+      if (initialTaskNode) selectTask(initialTaskNode, { render: false, scroll: false });
+      renderConversations();
+    })();
+  </script>
+</body>
+</html>
