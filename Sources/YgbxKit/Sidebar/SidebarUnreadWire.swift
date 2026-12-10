@@ -3,8 +3,8 @@ import SwiftUI
 /// `.flow-wire` — the folder → task wire, ported from `prototype-gui-v3.html`.
 ///
 /// The prototype draws one path per folder: a trunk running straight down the
-/// list's own 1pt rail (`x = 17`), a quarter-round `Q` corner into each unread
-/// row, a horizontal run to that row's leading edge, then the pen lifts back to
+/// folder gutter (`x = 9`), a quarter-round `Q` corner into each unread
+/// row, a short run to the task well's left edge, then the pen lifts back to
 /// the trunk at the same y and continues down. The last row's horizontal end is
 /// the path's end, so the trunk never dangles below the final branch.
 ///
@@ -15,12 +15,12 @@ import SwiftUI
 /// once per 4.2s — the dash says "this pipe always carries flow", the spark
 /// says "this particular result just arrived".
 enum SidebarUnreadWire {
-    /// `.wire-track { stroke: rgba(255,204,122,.42); stroke-width: 2 }`
-    static let trackLineWidth: CGFloat = 2
+    /// `.wire-track { stroke: rgba(255,204,122,.42); stroke-width: 1.6 }`
+    static let trackLineWidth: CGFloat = 1.6
     static let trackOpacity: Double = 0.42
 
-    /// `.wire-flow` — 2.2pt so the moving light sits proud of its own track.
-    static let flowLineWidth: CGFloat = 2.2
+    /// `.wire-flow` — 1.8pt so the moving light sits proud of its own track.
+    static let flowLineWidth: CGFloat = 1.8
     static let flowOpacity: Double = 1
 
     /// `stroke-dasharray: 17 15` — period 32, and 32/0.5s is the prototype's
@@ -29,9 +29,9 @@ enum SidebarUnreadWire {
     static var dashPeriod: CGFloat { dash.reduce(0, +) }
     static let dashSpeed: CGFloat = 64
 
-    /// `.wire-dot { r: 2.4 }`, `.wire-spark { r: 3 }`.
-    static let dotRadius: CGFloat = 2.4
-    static let sparkRadius: CGFloat = 3
+    /// `.wire-dot { r: 2 }`, `.wire-spark { r: 2.4 }`.
+    static let dotRadius: CGFloat = 2
+    static let sparkRadius: CGFloat = 2.4
 
     /// The spark's own cycle: leaves the folder exit at 0, reaches the end by
     /// 42% of the cycle, holds, gone by 44%. The rest of the cycle is dark —
@@ -42,9 +42,14 @@ enum SidebarUnreadWire {
     static let sparkHoldEnd: Double = 0.38
     static let sparkFadeOutEnd: Double = 0.44
 
-    /// `.flow-wire` geometry, all four numbers straight from `commitWires`.
-    static let trunkX: CGFloat = 17
-    static let minimumEndX: CGFloat = 25
+    /// `.flow-wire` geometry, mirrored from `commitWires`. The trunk lives in
+    /// the 18pt gutter between a folder card and its task well; the branch
+    /// stops at the well's left edge, well clear of the agent glyph.
+    static let trunkX: CGFloat = 9
+    /// Literal rather than `Theme.sidebarTaskWellGutter + 2`: this enum is
+    /// nonisolated while Theme is @MainActor. Keep the two numbers in sync.
+    static let landingX: CGFloat = 20
+    static let minimumEndX: CGFloat = landingX
     static let minimumDrop: CGFloat = 8
     static let cornerRange: ClosedRange<CGFloat> = 3...14
     static let cornerFactor: CGFloat = 0.42
@@ -119,7 +124,7 @@ struct UnreadWireGeometry {
             // `filter(it => it.y > 8)` — a row that overlaps the head is not a
             // destination, it is part of the exit.
             guard drop > SidebarUnreadWire.minimumDrop else { continue }
-            let endX = max(SidebarUnreadWire.minimumEndX, item.frame.minX)
+            let endX = SidebarUnreadWire.landingX
             let raw = (min(drop - 1, endX - SidebarUnreadWire.trunkX) * SidebarUnreadWire.cornerFactor).rounded()
             let radius = min(
                 SidebarUnreadWire.cornerRange.upperBound,

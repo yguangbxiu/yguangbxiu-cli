@@ -61,6 +61,16 @@ enum Theme {
     /// permanently pressed button.
     static var chromeSelection: Color { resolved.chromeSelection }
 
+    /// Recessed well that holds one folder's task rows. Dark chrome gets a
+    /// true inset (black wash); light chrome keeps the same hierarchy with a
+    /// faint shadow instead of turning the panel grey.
+    static var sidebarTaskWellFill: Color {
+        resolvedAppearanceIsDark ? Color.black.opacity(0.30) : Color.black.opacity(0.035)
+    }
+    static var sidebarTaskWellStroke: Color {
+        chromeHairline.opacity(resolvedAppearanceIsDark ? 0.55 : 0.9)
+    }
+
     /// Color libghostty draws inside the terminal surface. Exposed as NSColor
     /// so AppKit code (engines, etc.) can reach it without bridging.
     static var terminalSurface: NSColor { resolved.backgroundColor }
@@ -349,10 +359,24 @@ enum Theme {
     /// Task-tree accents, straight from `prototype-gui-v3.html`. Fixed values
     /// rather than theme-derived, for the same reason the activity dots are:
     /// they are signals (this row is selected), and a signal that changes hue
-    /// with the theme stops being one. `taskSelection` is the 2pt bar down a
-    /// selected row — the row no longer wears a 当前 pill, so the bar plus the
-    /// fill are the whole "you are here" statement.
+    /// with the theme stops being one. `taskSelection` now speaks in three
+    /// places on a selected row: a 3pt leading bar, a 1pt ring and a violet
+    /// fill — the row no longer wears a 当前 pill, so "you are here" has to be
+    /// unmistakable without adding another badge.
     static let taskSelection = Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
+
+    /// 批量勾选 — deliberately a step away from `taskSelection`'s violet: the
+    /// violet bar says "you are here", the blue tick says "you have gathered
+    /// these". They can be true of the same row (the row you sit on, also
+    /// selected for archiving), so one hue doing both jobs would read as one
+    /// state. Same light-theme deepening rule as the activity inks — an 11pt
+    /// filled box on near-white needs the darker blue to stay a signal.
+    static let bulkSelect = Color(.sRGB, red: 0.43, green: 0.66, blue: 1.0, opacity: 1)
+    static var bulkSelectInk: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.11, green: 0.38, blue: 0.78, opacity: 1)
+            : bulkSelect
+    }
 
     /// 待查看 — the unread guide's amber, from the prototype's `#ffcc7a` family.
     ///
@@ -479,12 +503,65 @@ enum Theme {
         Font.custom(monoName, size: size).weight(weight)
     }
 
+    // MARK: Sidebar typography
+
+    /// Authored-size baseline for the left sidebar. The setting's default is
+    /// 16pt (see `YgbxSettingsModel.defaultSidebarFontSize`), but the row
+    /// constants stay expressed against 13 so the shipped 16pt state scales
+    /// them up by 16/13 — the same step the terminal takes from ghostty's
+    /// native 13pt to ygbx's pinned 16pt default.
+    static let sidebarFontDesignBaseline: CGFloat = 13
+
+    /// Left-sidebar text scale, driven by `sidebar.fontSize` in settings.json.
+    /// One dial grows titles, meta lines and section headers together instead
+    /// of only moving the largest row. Reading `YgbxSettingsModel.shared`
+    /// registers the `@Observable` dependency: the sidebar re-renders as soon
+    /// as the Settings stepper moves, no restart needed.
+    static var sidebarFontScale: CGFloat {
+        sidebarFontScale(for: YgbxSettingsModel.shared.sidebarFontSize)
+    }
+
+    /// Pure form so the scale maths can be tested without touching the
+    /// user's real settings.json through the singleton.
+    static func sidebarFontScale(for size: Int) -> CGFloat {
+        CGFloat(size) / sidebarFontDesignBaseline
+    }
+
+    /// Display face used by left-sidebar text. Do not use in terminal panes
+    /// or popovers — those keep their authored sizes.
+    static func sidebarDisplay(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        Font.custom(displayName, size: size * sidebarFontScale).weight(weight)
+    }
+
+    /// Monospaced sibling of `sidebarDisplay` (counts, clocks, diff badges).
+    static func sidebarMono(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        Font.custom(monoName, size: size * sidebarFontScale).weight(weight)
+    }
+
+    /// SF Pro glyphs that carry text semantics (✓, ⌄, ×) inside the sidebar.
+    /// Icon-only SF Symbols keep their authored size.
+    static func sidebarSystem(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: size * sidebarFontScale, weight: weight)
+    }
+
     // MARK: Spacing rhythm — multiples of 4. Use space3+ for chrome breathing.
     static let space1: CGFloat = 4
     static let space2: CGFloat = 8
     static let space3: CGFloat = 12
     static let space4: CGFloat = 16
     static let space5: CGFloat = 24
+
+    // MARK: Sidebar grid — shared by project heads, task rows and archive rows.
+    static let sidebarRowHeight: CGFloat = 40
+    static let sidebarFolderRowHeight: CGFloat = 48
+    static let sidebarArchiveRowHeight: CGFloat = 36
+    static let sidebarPrimaryMarkSize: CGFloat = 24
+    static let sidebarMetaColumnWidth: CGFloat = 44
+    static let sidebarIndentStep: CGFloat = 8
+    /// The folder owns a card; its tasks live in a well 18pt inside it.
+    static let sidebarTaskWellGutter: CGFloat = 18
+    static let sidebarTaskWellInset: CGFloat = 10
+    static let sidebarSelectionBarWidth: CGFloat = 3
 
     // MARK: Chrome controls
 
@@ -625,12 +702,12 @@ enum YgbxFonts {
         registered = true
         for name in ["Onest", "JetBrainsMono-Regular"] {
             guard let url = bundleResourceURL(name: name, ext: "ttf", subdirectory: "Fonts") else {
-                NSLog("ygbx: missing font \(name).ttf")
+                NSLog("ygbx-cli: missing font \(name).ttf")
                 continue
             }
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
-                NSLog("ygbx: font register failed for \(name): \(String(describing: error?.takeRetainedValue()))")
+                NSLog("ygbx-cli: font register failed for \(name): \(String(describing: error?.takeRetainedValue()))")
             }
         }
     }

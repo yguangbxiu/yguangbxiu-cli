@@ -203,6 +203,127 @@
   .side-search.has-value .search-clear { display: grid; }
   .search-clear:hover { background: rgba(255,255,255,.08); color: var(--ink); }
   .filter-chips { display: flex; gap: 4px; padding: 0 10px 8px; flex-wrap: wrap; }
+  #filterChips[hidden] { display: none; }
+  /* 筛选条在模式内只隐身、不塌陷：操作条浮在它上面，树一行都不动 */
+  .filter-slot { position: relative; }
+  .filter-slot .batch-bar {
+    position: absolute; left: 10px; right: 10px; top: 50%;
+    transform: translateY(-50%); margin: 0;
+  }
+
+  /* ---------- 批量选择 ---------- */
+  /* 批量是低频动作，不常驻控件：勾选框只在悬停时出现在行尾，
+     进入模式后筛选条让位给操作条，行尾图标让位给勾选框。 */
+  .batch-bar {
+    display: flex; align-items: center; gap: 3px;
+    margin: 0 10px 8px; padding: 1px 8px; height: 25px;
+    border: 1px solid rgba(110,168,254,.35); border-radius: 999px;
+    background: rgba(110,168,254,.09);
+  }
+  .batch-bar[hidden] { display: none; }
+  .batch-n { font-family: var(--mono); font-size: 10px; color: var(--ink-dim); white-space: nowrap; }
+  .batch-n b { color: var(--blue); font-size: 11px; }
+  .batch-act {
+    height: 19px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px;
+    background: transparent; color: var(--ink); font-size: 10.5px; line-height: 1;
+  }
+  .batch-act:hover { background: rgba(255,255,255,.07); border-color: #2d3444; }
+  .batch-act.danger { color: var(--red); border-color: rgba(255,107,129,.34); }
+  .batch-act.danger:hover { background: rgba(255,107,129,.12); }
+  .batch-act:disabled { opacity: .35; pointer-events: none; }
+  .batch-push { flex: 1; }
+  .batch-mini {
+    height: 19px; padding: 0 3px; border: 0; background: transparent;
+    color: var(--ink-faint); font-size: 10px; white-space: nowrap;
+  }
+  .batch-mini:hover { color: var(--ink); }
+  .side-search input:disabled { opacity: .45; cursor: not-allowed; }
+  /* 批量选择的入口在 header，行上不放勾选框 —— 按钮常驻，模式内变蓝 */
+  .icon-btn.on {
+    color: var(--blue); background: rgba(110,168,254,.12);
+    border-color: rgba(110,168,254,.35);
+  }
+
+  /* 行上的勾选框：只在模式内出现，压在 chevron / 状态点原来的位置上，
+     所以切入模式不会把标题挤走一段 */
+  /* 选择器必须带 #tree：`.project-head > :not(.head-glow):not(.head-scan)`
+     给所有子元素设了 position:relative，特异性比裸 .selbox 高——被它赢掉之后
+     方框会退化成 grid/flex 子元素，把项目头挤成两列错位 */
+  #tree .selbox {
+    position: absolute; top: 50%; transform: translateY(-50%); left: 9px;
+    width: 14px; height: 14px; padding: 0; border: 0; background: transparent;
+    display: none; place-items: center; z-index: 3;
+    color: var(--ink-dim);
+  }
+  #tree.sel-mode .selbox { display: grid; }
+  .selbox svg { width: 12.5px; height: 12.5px; }
+  .selbox:hover { color: var(--ink); background: rgba(255,255,255,.06); border-radius: 4px; }
+  /* 模式内行尾的 ⌘⇧N 提示既点不了也用不上，收掉 */
+  #tree.sel-mode .key-hint { display: none; }
+  .selbox .tick, .selbox .part-mark { display: none; }
+  .selbox[aria-pressed="true"] { color: var(--blue); }
+  .selbox[aria-pressed="true"] .box { display: none; }
+  .selbox[aria-pressed="true"] .tick { display: block; }
+  /* 文件夹下只有部分任务被选：实心方块里一条横杠 */
+  .selbox.part .box, .selbox.part .tick { display: none; }
+  .selbox.part .part-mark { display: block; color: var(--blue); }
+  /* 方框借用了这些位置，模式内让它们隐身（仍占位，行不位移） */
+  #tree.sel-mode .task-row .task-tw,
+  #tree.sel-mode .project-head .chev-btn,
+  #tree.sel-mode .conv-item .conv-dot,
+  #tree.sel-mode .conv-item .agent-status,
+  #tree.sel-mode .conv-item .mark-slot { visibility: hidden; }
+
+  #tree.sel-mode { user-select: none; }
+  /* 行尾的单条操作整组让位：批量模式里最不该出现的，就是「删除」紧挨着一次勾选点击 */
+  #tree.sel-mode .task-row .task-acts { display: none; }
+  /* 模式内整行、项目行都是勾选目标，光标必须说「能点」——default 会让人以为点不动 */
+  #tree.sel-mode .task-row,
+  #tree.sel-mode .conv-item,
+  #tree.sel-mode .project-head { cursor: pointer; }
+  /* 点项目行 = 选这个文件夹的全部任务；置顶/新建在这种时刻只会误触，整组收掉 */
+  #tree.sel-mode .project-head .project-acts { display: none; }
+  #tree.sel-mode .project-head.sel-on {
+    border-radius: 6px;
+    background: rgba(110,168,254,.10);
+    box-shadow: inset 2px 0 0 rgba(110,168,254,.9);
+  }
+  #tree.sel-mode .project-head.sel-part {
+    border-radius: 6px;
+    box-shadow: inset 2px 0 0 rgba(110,168,254,.45);
+  }
+  /* 未读光晕会盖住项目头上的蓝底/蓝条，所以再给一枚实心徽标：
+     「这个文件夹选了 N 个」不依赖底色深浅也能读出来 */
+  .proj-sel { display: none; }
+  #tree.sel-mode .proj-sel:not([hidden]) {
+    display: inline-flex; align-items: center;
+    height: 14px; padding: 0 5px; border-radius: 999px;
+    background: var(--blue); color: #06101f;
+    font-family: var(--mono); font-size: 9px; font-weight: 700;
+    line-height: 1; letter-spacing: .2px;
+  }
+
+  /* 用 #tree 抬特异性：未读行的琥珀底、当前行的紫底都定义在更后面，不能盖掉勾选态 */
+  /* flow-row-hit 动画会在运行时改写 background，压过静态规则；模式内直接停掉 */
+  #tree.sel-mode .task-row.flow-loop,
+  #tree.sel-mode .conv-item.flow-loop { animation: none !important; }
+  /* 没有勾选框之后，底色和竖条就是唯一的「已圈选」声明，所以比 hover 底更实一档 */
+  #tree .task-row.checked { background: rgba(110,168,254,.16); box-shadow: inset 2px 0 0 rgba(110,168,254,.9); }
+  #tree .task-row.checked.unread-row { background: rgba(110,168,254,.18); }
+  #tree .task-row.checked.unread-row::after { display: none; }
+  #tree .task-row.checked.selected { background: rgba(110,168,254,.2); }
+  #tree .conv-item.checked { background: rgba(110,168,254,.16); box-shadow: inset 0 0 0 1px rgba(110,168,254,.3); }
+  #tree .conv-item.checked.selected { background: rgba(110,168,254,.2); }
+  #tree .conv-item.checked.unread-row::after { display: none; }
+  /* 未读行的标题是暖白色，压在蓝底上会让「已圈选」看起来还是未读态；模式内回到中性色 */
+  #tree.sel-mode .task-row.checked .task-title { color: var(--ink); }
+  #tree.sel-mode .conv-item.checked .conv-name { color: var(--ink); }
+
+  .marquee {
+    position: fixed; z-index: 40; pointer-events: none;
+    border: 1px solid rgba(110,168,254,.75); border-radius: 2px;
+    background: rgba(110,168,254,.12);
+  }
   .chip {
     display: inline-flex; align-items: center; gap: 4px;
     height: 23px; padding: 0 8px;
@@ -239,9 +360,9 @@
   }
   .group-label {
     display: flex; align-items: center; gap: 8px;
-    padding: 8px 8px 5px;
+    padding: 10px 8px 6px;
     color: var(--ink-faint);
-    font-size: 9.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+    font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
   }
   .group-label::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
   .project { position: relative; margin-bottom: 5px; border-radius: 8px; }
@@ -249,7 +370,7 @@
     position: relative;
     display: grid; grid-template-columns: 17px minmax(0,1fr) auto auto;
     align-items: center; gap: 8px;
-    min-height: 33px; padding: 3px 7px;
+    min-height: 38px; padding: 5px 7px;
     border-radius: 8px; color: var(--ink);
     background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.022));
     box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
@@ -264,19 +385,19 @@
   .project.pinned .project-head:hover { background: linear-gradient(180deg, rgba(167,139,250,.21), rgba(167,139,250,.07)); }
   .chev-btn {
     display: grid; place-items: center;
-    width: 17px; height: 17px; padding: 0;
+    width: 19px; height: 19px; padding: 0;
     border: 0; border-radius: 4px;
     background: transparent; color: #7d8598;
     transition: transform .18s var(--ease), color .14s;
   }
   .chev-btn:hover { color: var(--ink); }
-  .chev-btn svg { width: 9px; height: 9px; }
+  .chev-btn svg { width: 11px; height: 11px; }
   .project.collapsed .chev-btn { transform: rotate(-90deg); }
-  .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 650; color: #e9edf8; letter-spacing: .01em; }
+  .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; color: #e9edf8; letter-spacing: .01em; }
   .project-count {
     padding: 1px 5px; border-radius: 999px;
     background: rgba(255,255,255,.06);
-    color: #8b93a7; font-family: var(--mono); font-size: 9.5px;
+    color: #8b93a7; font-family: var(--mono); font-size: 11px;
   }
   .project.pinned .project-count { background: rgba(167,139,250,.16); color: #c9bbff; }
   .project-acts { display: flex; align-items: center; gap: 1px; }
@@ -284,11 +405,11 @@
   .project-head:hover .act, .project.pinned .act, .project-head .act:focus-visible { opacity: 1; pointer-events: auto; }
   .act {
     display: grid; place-items: center;
-    width: 20px; height: 20px; padding: 0;
+    width: 23px; height: 23px; padding: 0;
     border: 0; border-radius: 4px;
     background: transparent; color: var(--ink-faint);
   }
-  .act svg { width: 11px; height: 11px; }
+  .act svg { width: 13px; height: 13px; }
   .act:hover { background: rgba(255,255,255,.08); color: var(--ink); }
   .act.on { color: var(--violet); background: rgba(167,139,250,.1); }
   .project-head .act-add { opacity: .7; pointer-events: auto; color: var(--ink-dim); }
@@ -318,8 +439,8 @@
   #appRoot.show-keys .task-row .wt-badge { opacity: 0; }
   .task-row {
     position: relative;
-    display: flex; align-items: center; gap: 6px;
-    min-height: 27px; padding: 2px 5px 2px 4px;
+    display: flex; align-items: center; gap: 8px;
+    min-height: 48px; padding: 8px 5px 8px 4px;
     border-radius: 6px;
     color: var(--ink-dim);
     cursor: pointer; user-select: none;
@@ -346,13 +467,13 @@
     100% { box-shadow: inset 0 0 0 2px rgba(91,214,162,0); }
   }
   .task-tw {
-    flex: 0 0 12px; display: grid; place-items: center;
-    width: 12px; height: 12px; padding: 0;
+    flex: 0 0 13px; display: grid; place-items: center;
+    width: 14px; height: 14px; padding: 0;
     border: 0; border-radius: 3px; background: transparent;
     color: var(--ink-faint);
     transition: transform .16s var(--ease);
   }
-  .task-tw svg { width: 8px; height: 8px; }
+  .task-tw svg { width: 10px; height: 10px; }
   .task-tw:hover { color: var(--ink); }
   .task-wrap.kids-collapsed > .task-row > .task-tw { transform: rotate(-90deg); }
   .task-tw.no-kids { visibility: hidden; cursor: default; }
@@ -412,10 +533,12 @@
   }
   @keyframes st-breathe { 0%,100% { transform: scale(1); opacity: .5; } 50% { transform: scale(1.16); opacity: 1; } }
   @keyframes st-blink { 0%,100% { opacity: 1; } 50% { opacity: .32; } }
+  @keyframes st-soft { 0%,100% { opacity: .45; } 50% { opacity: .78; } }
   @media (prefers-reduced-motion: reduce) {
     .status-dot.running, .status-dot.running::after,
     .status-dot.approval::before, .status-dot.input::after,
     .conv-dot.running, .conv-dot.running::after,
+    .agent-status.running::before, .agent-status.approval::before, .as-pip.spin::after,
     .proj-live i, .chip-live, .pill .pill-spin { animation: none !important; }
     .task-row.unread-arrive, .task-row.unread-arrive::before,
     .unread-arrive .unread-pip .pip-halo, .unread-arrive .unread-pip .pip-spark,
@@ -933,7 +1056,7 @@
   .task-pin-mark { flex: 0 0 9px; display: none; color: var(--violet); }
   .task-pin-mark svg { width: 9px; height: 9px; }
   .task-row.pinned .task-pin-mark { display: grid; place-items: center; }
-  .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+  .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
   .wt-badge {
     flex: 0 0 auto;
     display: grid; place-items: center;
@@ -974,14 +1097,70 @@
   .agent-more { flex: 0 0 auto; margin-left: -2px; color: var(--ink-faint); font-family: var(--mono); font-size: 8.5px; }
   .meta-agent { display: inline-flex; align-items: center; gap: 6px; }
   .meta-agent .agent-badge { width: 15px; height: 15px; }
+  /* 合成标记：焦点在 agent 图形与角标符号上；所有圈都弱化。
+     方形底框 1px 弱线；动态边框和角标描边都用半透明，只做余光提示。 */
+  .agent-status {
+    position: relative; flex: 0 0 30px; width: 30px; height: 30px;
+    display: grid; place-items: center; border-radius: 8px;
+    background: rgba(255,255,255,.035); border: 1px solid var(--line);
+  }
+  .agent-status .agent-badge {
+    width: 27px; height: 27px; padding: 0;
+    border: 0; background: none; border-radius: 7px;
+  }
+  .agent-status .agent-badge svg { width: 26px; height: 26px; }
+  .agent-status.custom .agent-badge { background: rgba(255,255,255,.05); }
+  .agent-status::before {
+    content: ""; position: absolute; inset: 0; box-sizing: border-box;
+    border-radius: 8px; pointer-events: none;
+  }
+  .agent-status.running::before {
+    color: var(--blue);
+    border: 1.4px solid color-mix(in srgb, currentColor 55%, transparent);
+    animation: st-soft 1.8s var(--ease) infinite;
+  }
+  .agent-status.approval::before {
+    color: var(--orange);
+    border: 1.4px solid color-mix(in srgb, currentColor 55%, transparent);
+    animation: st-soft 2.4s var(--ease) infinite;
+  }
+  .as-pip {
+    position: absolute; right: -12px; bottom: -12px; min-width: 17px; height: 17px; padding: 0 1px;
+    display: grid; place-items: center; border-radius: 999px;
+    border: 1px solid color-mix(in srgb, currentColor 60%, transparent);
+    background: var(--panel); box-shadow: 0 0 0 2.5px var(--sidebar);
+    font-family: var(--mono); font-size: 12px; font-weight: 800; line-height: 1;
+  }
+  .agent-status.approval .as-pip { color: var(--orange); }
+  .agent-status.input .as-pip { color: var(--violet); }
+  .agent-status.failed .as-pip { color: var(--red); }
+  .agent-status.done .as-pip { color: var(--green); }
+  .agent-status.running .as-pip { color: var(--blue); }
+  .as-pip.spin::after {
+    content: ""; position: absolute; inset: 2.5px; border-radius: 50%;
+    border: 1.4px solid transparent;
+    border-top-color: color-mix(in srgb, currentColor 75%, transparent);
+    border-right-color: color-mix(in srgb, currentColor 45%, transparent);
+    animation: st-spin .85s linear infinite;
+  }
+  .conv-item > .agent-status { margin-top: 0; }
+  /* shell 行没有 agent 图形，但状态点也坐进同一 30px 槽位，标题左边缘才不动 */
+  .mark-slot {
+    flex: 0 0 30px; width: 30px; height: 30px;
+    display: grid; place-items: center;
+  }
+  .conv-item > .mark-slot { margin-top: 0; }
+  .mark-slot .status-dot { flex-basis: 20px; width: 20px; height: 20px; }
+  .mark-slot .conv-dot { margin-top: 0; flex-basis: 14px; width: 14px; height: 14px; }
+  .mark-slot .conv-dot.running { flex-basis: 20px; width: 20px; height: 20px; }
   /* 行尾时间列：固定宽、右对齐、等宽数字。
      固定宽是为了让「12分前 / 昨天 / 12/05」在同一根竖线上 —— 读起来像一列，
      而不是一堆长短不一的徽标；右对齐是让长短不齐的左边缘不干扰标题。
      颜色取 ink-faint 与 ink-dim 之间的一档（≈4.9:1）：比标题暗一档、又过得了小字可读性，
      直接压到 ink-dim 会和标题同亮度，时间就会去抢标题。 */
   .task-time {
-    flex: 0 0 46px; text-align: right; white-space: nowrap;
-    color: #7b8396; font-family: var(--mono); font-size: 9.5px;
+    flex: 0 0 54px; text-align: right; white-space: nowrap;
+    color: #7b8396; font-family: var(--mono); font-size: 11px;
     font-variant-numeric: tabular-nums; letter-spacing: .01em;
     transition: opacity .12s;
   }
@@ -1028,7 +1207,7 @@
     width: 100%; padding: 4px 7px;
     border: 1px dashed transparent; border-radius: 6px;
     background: transparent; color: var(--ink-faint);
-    font-size: 10.5px; text-align: left;
+    font-size: 12px; text-align: left;
   }
   .add-task-btn:hover { border-color: var(--line); background: rgba(167,139,250,.05); color: #c4b5fd; }
   .add-task-btn svg { flex: 0 0 11px; width: 11px; height: 11px; }
@@ -1205,8 +1384,8 @@
   .conv-group { margin-bottom: 4px; }
   .conv-item {
     position: relative;
-    display: flex; align-items: flex-start; gap: 7px;
-    padding: 6px; border-radius: 6px;
+    display: flex; align-items: flex-start; gap: 14px;
+    padding: 14px; border-radius: 6px;
     cursor: pointer; user-select: none;
   }
   .conv-item:hover { background: rgba(255,255,255,.045); }
@@ -1237,14 +1416,14 @@
   .conv-dot.input { background: var(--violet); }
   .conv-dot.done { background: var(--green); }
   .conv-dot.failed { background: var(--red); }
-  .conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .conv-title { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink-dim); font-size: 11.5px; white-space: nowrap; }
+  .conv-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .conv-title { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink-dim); font-size: 13.5px; white-space: nowrap; }
   .conv-item.selected .conv-title { color: var(--ink); }
   .conv-branch { flex: 0 0 auto; color: var(--ink-faint); font-size: 9px; }
   .conv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .conv-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ink-faint); font-family: var(--mono); font-size: 9px; }
+  .conv-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ink-faint); font-family: var(--mono); font-size: 10.5px; }
   .conv-project { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--violet); opacity: .75; }
-  .conv-project svg { flex: 0 0 8px; width: 8px; height: 8px; }
+  .conv-project svg { flex: 0 0 11px; width: 11px; height: 11px; }
   .conv-project-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* 时间永远是最外侧的一列：未读胶囊排在它左边，未读销账时时间不跳 */
   .conv-meta-push { flex: 1 1 auto; }
@@ -1773,6 +1952,10 @@
             <button class="icon-btn" id="openProjectTop" title="打开本地文件夹（⌘⇧O）" aria-label="打开本地文件夹">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" stroke-linecap="round"><path d="M2.1 4.2h3.9l1.3 1.6h6.6v7.1H2.1z"></path><path d="M8 7.6v3.6M6.2 9.4h3.6"></path></svg>
             </button>
+            <!-- 批量选择的唯一入口：常驻，不用先悬停到行上 -->
+            <button class="icon-btn" id="bulkToggle" title="批量选择任务" aria-label="批量选择任务" aria-pressed="false">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 4.6l1.5 1.5 2.5-2.9"></path><path d="M2.4 10.6l1.5 1.5 2.5-2.9"></path><path d="M9.8 5.2h3.8M9.8 11.2h3.8"></path></svg>
+            </button>
           </div>
         </div>
 
@@ -1780,12 +1963,24 @@
           <input id="searchInput" type="text" placeholder="搜索项目 / 任务 / Agent…" autocomplete="off" aria-label="搜索项目或任务">
           <button class="search-clear" id="searchClear" title="清空搜索" aria-label="清空搜索">✕</button>
         </div>
+        <div class="filter-slot">
         <div class="filter-chips" id="filterChips">
           <button class="chip on" data-filter="all">全部</button>
           <button class="chip unread-chip" data-filter="unread">待查看<span class="chip-n"></span></button>
           <button class="chip" data-filter="running"><i class="chip-live" aria-hidden="true"></i>运行中<span class="chip-n"></span></button>
           <button class="chip" data-filter="attention">待处理<span class="chip-n warn"></span></button>
           <button class="chip" data-filter="done">已完成</button>
+        </div>
+
+        <div class="batch-bar" id="batchBar" hidden>
+          <span class="batch-n"><b id="batchCount">0</b> 已选</span>
+          <button class="batch-act" data-batch="archive">归档</button>
+          <button class="batch-act danger" data-batch="delete">删除</button>
+          <span class="batch-push"></span>
+          <button class="batch-mini" data-batch="all" title="选中当前可见的全部行（⌘A）">全选</button>
+          <button class="batch-mini" data-batch="invert" title="对当前可见行反选（⌘⇧A）">反选</button>
+          <button class="batch-mini" data-batch="cancel" title="退出批量选择（Esc）">取消</button>
+        </div>
         </div>
 
         <div class="tree" id="tree" aria-label="任务树"></div>
@@ -1971,7 +2166,10 @@
     agentGpt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.28 9.82a5.98 5.98 0 0 0-5.07-2.9 5.97 5.97 0 0 0-10.66-3.9 5.98 5.98 0 0 0-3.99 2.9 5.97 5.97 0 0 0 .74 7.01 5.98 5.98 0 0 0 5.07 2.9 5.97 5.97 0 0 0 10.66 3.9 5.98 5.98 0 0 0 3.99-2.9 5.97 5.97 0 0 0-.74-7.01zM12.78 20.5a4.48 4.48 0 0 1-2.89-1.05c.08-.04.21-.11.3-.17l4.79-2.77a.8.8 0 0 0 .4-.69V9.09l2.02 1.17a.07.07 0 0 1 .04.06v5.59a4.48 4.48 0 0 1-4.66 4.59zM5.07 16.22a4.48 4.48 0 0 1-.54-3 .07.07 0 0 1 .07 0l.23.13 4.79 2.76a.8.8 0 0 0 .8 0l5.84-3.37v2.34a.07.07 0 0 1-.03.06l-4.83 2.79a4.48 4.48 0 0 1-6.11-1.64zm-1.17-4.86a4.48 4.48 0 0 1 2.36-2.48v5.68a.8.8 0 0 0 .4.7l5.85 3.37-2.03 1.17a.07.07 0 0 1-.06 0L5.23 14.24a4.48 4.48 0 0 1-1.33-5.83zm15.92 3.7a4.48 4.48 0 0 1-.61 1.96 4.48 4.48 0 0 1-1.46 1.39V9.28a.8.8 0 0 0-.4-.69L12.56 5.83l2.02-1.17a.07.07 0 0 1 .07 0l4.83 2.79a4.48 4.48 0 0 1 .34 4.76zm-7.28-9.02a4.48 4.48 0 0 1 2.88 1.05c-.08.04-.21.11-.3.17l-4.79 2.77a.8.8 0 0 0-.4.69v6.74l-2.02-1.17a.07.07 0 0 1-.04-.06V9.55a4.48 4.48 0 0 1 4.67-4.59zM8.32 10.3l2.61-1.5a.07.07 0 0 1 .06 0l2.61 1.5v3.01l-2.61 1.5a.07.07 0 0 1-.06 0l-2.61-1.5z"></path></svg>',
     agentGemini: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l1.65 5.05L14.7 8l-5.05 1.65L8 14.7l-1.65-5.05L1.3 8l5.05-1.65z"></path></svg>',
     agentRobot: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.2" width="10" height="7.2" rx="2.2"></rect><path d="M8 2.4v2.8"></path><path d="M6.2 8.6v.4M9.8 8.6v.4"></path></svg>',
-    worktree: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.7" cy="3.9" r="1.5"></circle><circle cx="11.3" cy="3.9" r="1.5"></circle><circle cx="4.7" cy="12.1" r="1.5"></circle><path d="M4.7 5.4v5.2"></path><path d="M11.3 5.4c0 3-6.6 2.4-6.6 5.2"></path></svg>'
+    worktree: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.7" cy="3.9" r="1.5"></circle><circle cx="11.3" cy="3.9" r="1.5"></circle><circle cx="4.7" cy="12.1" r="1.5"></circle><path d="M4.7 5.4v5.2"></path><path d="M11.3 5.4c0 3-6.6 2.4-6.6 5.2"></path></svg>',
+    selBox: '<svg class="box" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.9" y="2.9" width="10.2" height="10.2" rx="3"></rect></svg>',
+    selTick: '<svg class="tick" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.9" y="2.9" width="10.2" height="10.2" rx="3"></rect><path d="M5.7 8.2l1.7 1.7 3.1-3.5"></path></svg>',
+    selPart: '<svg class="part-mark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="2.9" y="2.9" width="10.2" height="10.2" rx="3"></rect><path d="M5.9 8h4.2"></path></svg>',
   };
 
   const NOW = Date.now();
@@ -2096,6 +2294,12 @@
     statusFlash: null,
     paletteOpen: false,
     paletteIndex: 0,
+    /* 批量选择：默认关闭，进入后才接管行点击；selection 存任务 id，跨项目和折叠行都只是 id */
+    selMode: false,
+    selection: [],
+    /* 空项目没有任务 id 可装，按项目 id 单独记；它们唯一的去处是「删除」 */
+    folderSelection: [],
+    selAnchor: '',
     projectScroll: { project: 0, conversation: 0 },
     peerHover: null
   };
@@ -2163,6 +2367,23 @@
     const tip = names.length > 1 ? '由 ' + names.join(' → ') + ' 执行' : '由 ' + primary.label + ' 执行';
     const more = names.length > 1 ? '<span class="agent-more">+' + (names.length - 1) + '</span>' : '';
     return '<span class="agent-badge ' + primary.cls + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + primary.svg + '</span>' + more;
+  }
+
+  /* 一行只留一枚标记：有 agent 就把状态画在它身上，shell 行退回纯状态点 */
+  function agentStatusMark(task, st, kind) {
+    const names = taskAgentNames(task);
+    if (!names.length) {
+      if (kind === 'conv') return '<span class="mark-slot"><span class="conv-dot ' + st.dot + '"></span></span>';
+      return '<span class="mark-slot"><span class="status-dot ' + st.dot + '" title="运行时状态：' + st.label + '"></span></span>';
+    }
+    const primary = agentInfo(names[0]) || { cls: 'generic', label: names[0], svg: ICO.agentRobot };
+    const tip = '由 ' + (names.length > 1 ? names.join(' → ') : primary.label) + ' 执行 · ' + st.label;
+    const pip = st.dot === 'approval' ? '!' : st.dot === 'input' ? '•' : st.dot === 'failed' ? '✕' : st.dot === 'done' ? '✓' : '';
+    const showPip = st.dot === 'running' || !!pip;
+    return '<span class="agent-status ' + st.dot + (primary.cls === 'generic' ? ' custom' : '') + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
+      '<span class="agent-badge ' + primary.cls + '">' + primary.svg + '</span>' +
+      (showPip ? '<span class="as-pip' + (st.dot === 'running' ? ' spin' : '') + '">' + pip + '</span>' : '') +
+    '</span>';
   }
 
   const DEFAULT_DIR = { created: 'asc', updated: 'desc', manual: 'asc' };
@@ -2344,10 +2565,11 @@
       : '';
     return '<div class="task-wrap' + (kidsOpen ? '' : ' kids-collapsed') + '" data-task="' + esc(task.id) + '">' +
       '<div class="task-row' + (selected ? ' selected' : '') + (task.pinned ? ' pinned' : '') + runCls + ctx + flash + (!selected && task.unseen ? ' unread-row' : '') + (state.flashId === task.id ? ' flash' : '') + '"' +
-        ' data-task-id="' + esc(task.id) + '" draggable="true" title="' + esc(task.title + (taskWorktree(task) ? ' · ⎇ ' + taskWorktree(task).branch : '') + (taskAgentNames(task).length ? ' · ' + taskAgentNames(task).join(' / ') : '') + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(task)) : ' · 结束于 ' + fullTime(endTimeOf(task))) + (task.unseen ? ' · ' + task.unseen + ' 条结果未查看' : '') + ' · 拖动调整同级顺序') + '"' +
+        ' data-task-id="' + esc(task.id) + '" draggable="' + (state.selMode ? 'false' : 'true') + '" title="' + esc(task.title + (taskWorktree(task) ? ' · ⎇ ' + taskWorktree(task).branch : '') + (taskAgentNames(task).length ? ' · ' + taskAgentNames(task).join(' / ') : '') + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(task)) : ' · 结束于 ' + fullTime(endTimeOf(task))) + (task.unseen ? ' · ' + task.unseen + ' 条结果未查看' : '') + ' · 拖动调整同级顺序') + '"' +
         ' style="padding-left:' + (4 + depth * 10) + 'px">' +
+        '<button class="selbox" data-sel-toggle="' + esc(task.id) + '" style="left:' + (4 + depth * 10) + 'px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
         '<button class="task-tw' + (showKids ? '' : ' no-kids') + '" data-toggle-kids="' + esc(task.id) + '" aria-label="展开/收起子任务" aria-expanded="' + (kidsOpen ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
-        '<span class="status-dot ' + st.dot + '" title="运行时状态：' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(task)) : '') + '"></span>' +
+        agentStatusMark(task, st, 'task') +
         '<span class="task-pin-mark" aria-hidden="true">' + ICO.pin + '</span>' +
         '<span class="task-title">' + esc(task.title) + '</span>' +
         worktreeBadge(task) +
@@ -2403,8 +2625,10 @@
     return '<section class="project' + (project.pinned ? ' pinned' : '') + (expanded ? '' : ' collapsed') + isActive + '" data-project="' + esc(project.id) + '">' +
       '<div class="project-head" data-project-head="' + esc(project.id) + '">' +
         '<button class="chev-btn" data-toggle-project="' + esc(project.id) + '" aria-label="收起/展开项目" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
+        '<button class="selbox" data-sel-project="' + esc(project.id) + '" style="left:6px" title="选择此项目的全部任务" aria-label="选择此项目的全部任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
         '<span class="project-name">' + esc(project.name) + '</span>' +
         '<span class="project-badges">' +
+          '<span class="proj-sel" data-proj-sel="' + esc(project.id) + '" hidden></span>' +
           (unreadN ? '<button class="proj-unread" data-jump-unread="' + esc(project.id) + '" title="' + unreadN + ' 条结果未查看 · 点此打开"><i></i>' + unreadN + '</button>' : '') +
           (runningCount ? '<span class="proj-live" title="' + runningCount + ' 个任务正在运行"><i></i>' + runningCount + '</span>' : '') +
           '<span class="project-count">' + projectTaskCount(project) + '</span>' +
@@ -2489,20 +2713,21 @@
           ? '<span class="conv-time run-clock" data-since="' + (e.task.startedAt || e.task.updated) + '">' + clockText(elapsedSec(e.task)) + '</span>'
           : '<span class="conv-time" data-ts="' + ended + '">' + shortTime(ended) + '</span>';
         return '<div class="conv-item' + sel + (running ? ' run' : '') + (!sel && e.task.unseen ? ' unread-row' : '') + '" data-conv-id="' + esc(e.task.id) + '" tabindex="0" role="button" title="' + esc(e.task.title + ' · ' + e.project.name + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(e.task)) : ' · 结束于 ' + fullTime(ended))) + '">' +
-          '<span class="conv-dot ' + st.dot + '"></span>' +
+          '<button class="selbox" data-sel-toggle="' + esc(e.task.id) + '" style="left:5px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
+          agentStatusMark(e.task, st, 'conv') +
           '<span class="conv-body">' +
             '<span class="conv-title">' + (e.parent ? '<span class="conv-branch">↳</span>' : '') +
               '<span class="conv-name">' + esc(e.task.title) + '</span></span>' +
             '<span class="conv-meta">' +
               worktreeBadge(e.task) +
-              agentBadges(e.task) +
               '<span class="conv-project">' + ICO.folder +
                 '<span class="conv-project-name">' + esc(e.project.name) + '</span></span>' +
               '<span class="conv-meta-push"></span>' +
               unreadPip(e.task) +
               liveTime +
             '</span>' +
-          '</span></div>';
+          '</span>' +
+          '</div>';
       }).join('') +
     '</div>').join('');
   }
@@ -3065,6 +3290,7 @@
     syncChrome();
     paintKeyHints();
     syncFlowGuides();
+    syncSelectionUI();
   }
 
   function paintKeyHints() {
@@ -3229,6 +3455,252 @@
     showToast(e.task.pinned ? '已置顶任务' : '已取消置顶', e.task.title, 'ok');
   }
 
+  /* ---------- 批量选择 ---------- */
+  /* 入口固定在 header 右上角；行上不放任何勾选控件，选中态只靠底色和竖条。
+     进入模式后筛选条让位给操作条、行尾单条操作整组隐藏、拖拽临时关闭。 */
+  function visibleIds() {
+    return $$('#tree .task-row[data-task-id], #tree .conv-item[data-conv-id]')
+      .map((el) => el.dataset.taskId || el.dataset.convId)
+      .filter(Boolean);
+  }
+
+  function syncSelectionUI() {
+    const on = state.selMode;
+    $('#tree').classList.toggle('sel-mode', on);
+    $('#filterChips').style.visibility = on ? 'hidden' : '';
+    $('#batchBar').hidden = !on;
+    $('#searchInput').disabled = on;
+    $('#searchInput').title = on ? '批量选择时不搜索，退出后可继续' : '';
+    const toggle = $('#bulkToggle');
+    if (toggle) {
+      toggle.classList.toggle('on', on);
+      toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+      toggle.title = on ? '退出批量选择' : '批量选择任务';
+    }
+    $$('#tree .task-row[data-task-id], #tree .conv-item[data-conv-id]').forEach((row) => {
+      const id = row.dataset.taskId || row.dataset.convId;
+      row.classList.toggle('checked', on && state.selection.indexOf(id) !== -1);
+    });
+    /* 方框跟着选择集走：任务行只有两种态，项目行多一个半选横杠 */
+    $$('#tree .selbox').forEach((box) => {
+      const tid = box.dataset.selToggle;
+      if (tid) {
+        box.setAttribute('aria-pressed', on && state.selection.indexOf(tid) !== -1 ? 'true' : 'false');
+        box.classList.remove('part');
+        return;
+      }
+      const pid = box.dataset.selProject;
+      if (!pid) return;
+      const ids = projectTaskIds(pid);
+      const picked = ids.filter((id) => state.selection.indexOf(id) !== -1).length;
+      const emptyOn = state.folderSelection.indexOf(pid) !== -1;
+      const filled = ids.length ? picked === ids.length : emptyOn;
+      box.setAttribute('aria-pressed', on && filled ? 'true' : 'false');
+      box.classList.toggle('part', on && ids.length > 0 && picked > 0 && picked < ids.length);
+    });
+
+    /* 项目头跟着任务走：全选 = 实心蓝条，部分 = 淡蓝条，让「点文件夹」有可读的回报 */
+    $$('#tree .project[data-project]').forEach((sec) => {
+      const head = sec.querySelector('.project-head');
+      if (!head) return;
+      const ids = projectTaskIds(sec.dataset.project);
+      const n = ids.filter((id) => state.selection.indexOf(id) !== -1).length;
+      const emptyOn = state.folderSelection.indexOf(sec.dataset.project) !== -1;
+      head.classList.toggle('sel-on', on && (ids.length ? n === ids.length : emptyOn));
+      head.classList.toggle('sel-part', on && ids.length > 0 && n > 0 && n < ids.length);
+      const chip = head.querySelector('[data-proj-sel]');
+      if (chip) {
+        chip.hidden = !(on && n > 0);
+        chip.textContent = n > 0 ? '✓ ' + n : '';
+      }
+    });
+    const n = state.selection.length + state.folderSelection.length;
+    const cnt = $('#batchCount');
+    if (cnt) cnt.textContent = String(n);
+    $$('#batchBar [data-batch="archive"], #batchBar [data-batch="delete"]').forEach((b) => { b.disabled = n === 0; });
+  }
+
+  function enterSelectMode() {
+    if (state.selMode) return;
+    state.selMode = true;
+    /* 进入时先圈上当前任务：模式需要第一帧就有反馈，否则「0 已选」看起来像没生效。
+       只有它在当前可见集里才圈，免得多出一个看不见的计数。 */
+    const active = state.selectedTaskId;
+    const visible = !!active && visibleIds().indexOf(active) !== -1;
+    state.selection = visible ? [active] : [];
+    state.folderSelection = [];
+    state.selAnchor = visible ? active : '';
+    $$('#tree [draggable]').forEach((el) => { el.draggable = false; });
+  }
+
+  function exitSelectMode() {
+    if (!state.selMode) return;
+    state.selMode = false;
+    state.selection = [];
+    state.folderSelection = [];
+    state.selAnchor = '';
+    $('#tree').classList.remove('sel-mode');
+    $$('#tree [draggable]').forEach((el) => { el.draggable = true; });
+    $$('#tree .checked').forEach((el) => el.classList.remove('checked'));
+    $('#filterChips').style.visibility = '';
+    $('#batchBar').hidden = true;
+    $('#searchInput').disabled = false;
+    $('#searchInput').title = '';
+    /* 退出有 Esc / 取消 / 执行完三条路，统一在这里把 header 按钮复位，
+       不然 Esc 之后入口还亮着，看起来像模式没关干净 */
+    syncSelectionUI();
+  }
+
+  /* 一个项目下所有未归档任务（含子任务）。折叠与否都算：
+     「选这个文件夹」不该因为它是收起的就少选一半。 */
+  function projectTaskIds(projectId) {
+    const p = findProject(projectId);
+    if (!p) return [];
+    const out = [];
+    const walk = (list) => (list || []).forEach((t) => {
+      if (!t.archived) out.push(t.id);
+      walk(t.children);
+    });
+    walk(p.tasks);
+    return out;
+  }
+
+  /* 项目行：没选满就补满，已选满就整组取消。 */
+  function toggleProjectSelection(projectId) {
+    const ids = projectTaskIds(projectId);
+    // 空项目没有任务可装，但它仍然是一行「可以关掉的东西」——按项目 id 记。
+    if (!ids.length) {
+      const i = state.folderSelection.indexOf(projectId);
+      if (i === -1) state.folderSelection.push(projectId);
+      else state.folderSelection.splice(i, 1);
+      syncSelectionUI();
+      return;
+    }
+    const all = ids.every((id) => state.selection.indexOf(id) !== -1);
+    if (all) {
+      state.selection = state.selection.filter((id) => ids.indexOf(id) === -1);
+    } else {
+      ids.forEach((id) => { if (state.selection.indexOf(id) === -1) state.selection.push(id); });
+    }
+    const f = state.folderSelection.indexOf(projectId);
+    if (f !== -1) state.folderSelection.splice(f, 1);
+    state.selAnchor = ids[0];
+    syncSelectionUI();
+  }
+
+  function toggleSelect(id, range) {
+    if (!state.selMode) {
+      enterSelectMode();
+      state.selection = [id];
+      state.selAnchor = id;
+      syncSelectionUI();
+      return;
+    }
+    if (range) {
+      const ids = visibleIds();
+      const a = ids.indexOf(state.selAnchor || id);
+      const b = ids.indexOf(id);
+      if (a !== -1 && b !== -1) {
+        for (let i = Math.min(a, b); i <= Math.max(a, b); i++) {
+          if (state.selection.indexOf(ids[i]) === -1) state.selection.push(ids[i]);
+        }
+        syncSelectionUI();
+        return;
+      }
+    }
+    const i = state.selection.indexOf(id);
+    if (i === -1) state.selection.push(id); else state.selection.splice(i, 1);
+    state.selAnchor = id;
+    syncSelectionUI();
+  }
+
+  function selectAllVisible() {
+    if (!state.selMode) enterSelectMode();
+    state.selection = visibleIds();
+    syncSelectionUI();
+  }
+
+  function invertSelection() {
+    if (!state.selMode) return;
+    state.selection = visibleIds().filter((id) => state.selection.indexOf(id) === -1);
+    syncSelectionUI();
+  }
+
+  function descendantCount(task) {
+    return (task.children || []).reduce((n, k) => n + 1 + descendantCount(k), 0);
+  }
+
+  /* 批量操作后主区不能停在被移走的那条上 */
+  function fallbackSelection() {
+    const next = allEntries().filter((x) => !x.task.archived)[0];
+    if (next) selectTask(next.task.id, { reveal: true });
+    else if (DATA.projects[0]) selectProject(DATA.projects[0].id);
+    else renderAll();
+  }
+
+  function batchArchive() {
+    const ids = state.selection.slice();
+    // 归档对空文件夹没有意义；只选了空文件夹时直接收掉模式，免得按钮像是坏了
+    if (!ids.length) {
+      if (state.folderSelection.length) { exitSelectMode(); renderAll(); }
+      return;
+    }
+    const wasSelected = ids.indexOf(state.selectedTaskId) !== -1;
+    const projects = {};
+    let n = 0;
+    ids.forEach((id) => {
+      const e = findEntry(id);
+      if (!e || e.task.archived) return;
+      e.task.archived = true;
+      e.task.archivedParent = e.parent ? e.parent.id : '';
+      e.task.pinned = false;
+      projects[e.project.id] = 1;
+      n++;
+    });
+    exitSelectMode();
+    renderAll();
+    if (!n) return;
+    if (wasSelected) fallbackSelection();
+    const projN = Object.keys(projects).length;
+    showToast('已归档 ' + n + ' 个任务',
+      (projN > 1 ? '跨 ' + projN + ' 个项目，' : '') + '可在各项目底部的「已归档」里恢复。',
+      'warn');
+  }
+
+  function batchDelete() {
+    const ids = state.selection.slice();
+    const folders = state.folderSelection.slice();
+    if (!ids.length && !folders.length) return;
+    const entries = ids.map((id) => findEntry(id)).filter(Boolean);
+    const running = entries.filter((e) => e.task.status === 'running' ||
+      (e.task.children || []).some((k) => !k.archived && k.status === 'running')).length;
+    const kids = entries.reduce((n, e) => n + descendantCount(e.task), 0);
+    const reasons = [];
+    if (entries.length) reasons.push('选中的 ' + entries.length + ' 条记录会被删除，不进入「已归档」，无法恢复。');
+    if (folders.length) reasons.push(folders.length + ' 个没有任务的文件夹会被关闭，从侧栏移除。');
+    if (running) reasons.push('其中 ' + running + ' 个任务正在运行，进程会被一并终止。');
+    if (kids) reasons.push('其下 ' + kids + ' 个子任务会整体上移一级，不会被删除。');
+    if (entries.length) reasons.push('agent 会话文件仍保留，可在历史记录中找到。');
+    const wasSelected = ids.indexOf(state.selectedTaskId) !== -1;
+    askDeleteRecord((entries.length + folders.length) + ' 项', reasons, () => {
+      let n = 0;
+      entries.forEach((e) => { if (detachTaskNode(e)) n++; });
+      let closed = 0;
+      folders.forEach((pid) => {
+        const i = DATA.projects.findIndex((p) => p.id === pid);
+        if (i >= 0) { DATA.projects.splice(i, 1); closed++; }
+      });
+      exitSelectMode();
+      renderAll();
+      if (wasSelected) fallbackSelection();
+      showToast(
+        '已删除 ' + (n + closed) + ' 项',
+        closed ? '其中 ' + closed + ' 个空文件夹已关闭。' : 'agent 会话文件仍保留，可在历史记录中找到。',
+        'err'
+      );
+    }, { batch: true });
+  }
+
   function archiveTask(id) {
     const e = findEntry(id);
     if (!e) return;
@@ -3270,9 +3742,13 @@
   let pendingDelete = null;
 
   /* 删除不可恢复，先确认；文案由调用方按活任务 / 归档记录分别拼 */
-  function askDeleteRecord(title, reasons, onConfirm) {
+  function askDeleteRecord(title, reasons, onConfirm, opts) {
     pendingDelete = onConfirm;
-    $('#deleteConfirmTitle').textContent = '删除记录“' + title + '”？';
+    const batch = !!(opts && opts.batch);
+    $('#deleteConfirmTitle').textContent = batch ? '删除 ' + title + '？' : '删除记录“' + title + '”？';
+    const kicker = document.querySelector('#deleteConfirm .confirm-kicker');
+    if (kicker) kicker.textContent = batch ? 'DELETE RECORDS' : 'DELETE RECORD';
+    $('#deleteConfirmOk').textContent = batch ? '确认删除' : '删除记录';
     $('#deleteConfirmNote').innerHTML = reasons.map(function (r) {
       return '<div class="confirm-line">' + esc(r) + '</div>';
     }).join('');
@@ -4177,13 +4653,91 @@
     $('#sortBtn').focus({ preventScroll: true });
   });
 
+  /* 框选：只在选择模式里启用，否则会和拖拽排序抢同一个 mousedown */
+  let marqueeEl = null;
+  let marqueeStart = null;
+  let marqueeMoved = false;
+  let suppressClick = false;
+
+  $('#tree').addEventListener('mousedown', (e) => {
+    if (!state.selMode || e.button !== 0) return;
+    if (e.target.closest('button, input, textarea, select, [contenteditable="true"]')) return;
+    const hb = $('#tree').getBoundingClientRect();
+    if (e.clientX > hb.right - 12) return;
+    marqueeStart = { x: e.clientX, y: e.clientY, base: state.selection.slice() };
+    marqueeMoved = false;
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!marqueeStart || !state.selMode) return;
+    if (!marqueeMoved && Math.abs(e.clientX - marqueeStart.x) < 5 && Math.abs(e.clientY - marqueeStart.y) < 5) return;
+    if (!marqueeMoved) {
+      marqueeMoved = true;
+      marqueeEl = document.createElement('div');
+      marqueeEl.className = 'marquee';
+      document.body.appendChild(marqueeEl);
+    }
+    const x1 = Math.min(marqueeStart.x, e.clientX);
+    const y1 = Math.min(marqueeStart.y, e.clientY);
+    const x2 = Math.max(marqueeStart.x, e.clientX);
+    const y2 = Math.max(marqueeStart.y, e.clientY);
+    marqueeEl.style.left = x1 + 'px';
+    marqueeEl.style.top = y1 + 'px';
+    marqueeEl.style.width = (x2 - x1) + 'px';
+    marqueeEl.style.height = (y2 - y1) + 'px';
+    const next = marqueeStart.base.slice();
+    $$('#tree .task-row[data-task-id], #tree .conv-item[data-conv-id]').forEach((row) => {
+      const r = row.getBoundingClientRect();
+      if (r.right < x1 || r.left > x2 || r.bottom < y1 || r.top > y2) return;
+      const id = row.dataset.taskId || row.dataset.convId;
+      if (id && next.indexOf(id) === -1) next.push(id);
+    });
+    const same = next.length === state.selection.length && next.every((id) => state.selection.indexOf(id) !== -1);
+    if (!same) { state.selection = next; syncSelectionUI(); }
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!marqueeStart) return;
+    if (marqueeMoved) suppressClick = true;
+    marqueeStart = null;
+    marqueeMoved = false;
+    if (marqueeEl) { marqueeEl.remove(); marqueeEl = null; }
+  });
+
+  $('#bulkToggle').addEventListener('click', () => {
+    if (state.selMode) { exitSelectMode(); return; }
+    enterSelectMode();
+    syncSelectionUI();
+  });
+
+  $('#batchBar').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-batch]');
+    if (!b) return;
+    const act = b.dataset.batch;
+    if (act === 'archive') { batchArchive(); return; }
+    if (act === 'delete') { batchDelete(); return; }
+    if (act === 'all') { selectAllVisible(); return; }
+    if (act === 'invert') { invertSelection(); return; }
+    if (act === 'cancel') { exitSelectMode(); return; }
+  });
+
   $('#tree').addEventListener('click', (e) => {
+    if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); return; }
     const t = e.target;
+    const selBox = t.closest('[data-sel-toggle]');
+    if (selBox) { e.stopPropagation(); toggleSelect(selBox.dataset.selToggle, e.shiftKey); return; }
+    const projBox = t.closest('[data-sel-project]');
+    if (projBox) { e.stopPropagation(); toggleProjectSelection(projBox.dataset.selProject); return; }
     const pinProjectBtn = t.closest('[data-pin-project]');
     if (pinProjectBtn) { e.stopPropagation(); pinProject(pinProjectBtn.dataset.pinProject); return; }
     const toggleProjectBtn = t.closest('[data-toggle-project]');
     if (toggleProjectBtn) { e.stopPropagation(); toggleProject(toggleProjectBtn.dataset.toggleProject); return; }
     const head = t.closest('[data-project-head]');
+    if (head && state.selMode) {
+      e.stopPropagation();
+      toggleProjectSelection(head.dataset.projectHead);
+      return;
+    }
     if (head && !t.closest('button')) {
       const hp = findProject(head.dataset.projectHead);
       if (hp && hp.tasks.filter((x) => !x.archived).length === 0) { selectProject(hp.id); return; }
@@ -4209,19 +4763,31 @@
     const kidsBtn = t.closest('[data-toggle-kids]');
     if (kidsBtn) { e.stopPropagation(); toggleKids(kidsBtn.dataset.toggleKids); return; }
     const unreadBtn = t.closest('[data-jump-unread]');
-    if (unreadBtn) { e.stopPropagation(); jumpUnreadInProject(unreadBtn.dataset.jumpUnread); return; }
+    if (unreadBtn) {
+      e.stopPropagation();
+      if (state.selMode) return;
+      jumpUnreadInProject(unreadBtn.dataset.jumpUnread);
+      return;
+    }
+    if (state.selMode) {
+      const srow = t.closest('.task-row[data-task-id]');
+      const sconv = t.closest('.conv-item[data-conv-id]');
+      const sid = srow ? srow.dataset.taskId : (sconv ? sconv.dataset.convId : '');
+      if (sid) { toggleSelect(sid, e.shiftKey); return; }
+    }
     const conv = t.closest('[data-conv-id]');
     if (conv) { selectTask(conv.dataset.convId, { reveal: false }); return; }
     const row = t.closest('.task-row[data-task-id]');
     if (row) { selectTask(row.dataset.taskId); return; }
     const archRow = t.closest('.arch-row[data-task-id]');
-    if (archRow) { selectTask(archRow.dataset.taskId); return; }
+    if (archRow) { if (state.selMode) return; selectTask(archRow.dataset.taskId); return; }
   });
 
   $('#tree').addEventListener('dblclick', (e) => {
     const row = e.target.closest && e.target.closest('.task-row[data-task-id]');
     if (!row) return;
     if (e.target.closest('button')) return;
+    if (state.selMode) { exitSelectMode(); selectTask(row.dataset.taskId); return; }
     beginRename(row.dataset.taskId, false);
   });
 
@@ -4547,6 +5113,11 @@
     if (meta && e.shiftKey && key === 'p') { e.preventDefault(); openPalette(); return; }
     if (meta && e.shiftKey && key === 'o') { e.preventDefault(); openPicker(); return; }
     if (meta && e.shiftKey && key === 'f') { e.preventDefault(); toggleFilePanel(); return; }
+    if (meta && key === 'a' && state.selMode && !typing) {
+      e.preventDefault();
+      if (e.shiftKey) invertSelection(); else selectAllVisible();
+      return;
+    }
     if (meta && key === 'f') { e.preventDefault(); focusSearch(); return; }
     if (meta && key === 'b') { e.preventDefault(); toggleSidebar(); return; }
     if (meta && key === 'n') { e.preventDefault(); addTask(selectedProjectId()); return; }
@@ -4565,6 +5136,7 @@
       if ($('#deleteConfirm').classList.contains('open')) { closeDeleteConfirm(); return; }
       if ($('#picker').classList.contains('open')) { closePicker(); return; }
       if (state.paletteOpen) { closePalette(); return; }
+      if (state.selMode) { exitSelectMode(); return; }
       $('#sortMenu').classList.remove('open');
       $('#sortBtn').setAttribute('aria-expanded', 'false');
       $('#toast').classList.remove('show');

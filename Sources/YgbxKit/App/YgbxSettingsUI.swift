@@ -107,7 +107,7 @@ enum YgbxAppLanguage: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// `@Observable` mirror of the typed slice of `~/.ygbx/settings.json` we
+/// `@Observable` mirror of the typed slice of `~/.ygbx-cli/settings.json` we
 /// expose in the Settings UI. Loads on init, debounces writes back to disk
 /// so rapid `Stepper` taps don't thrash the file. Only knows about keys that
 /// have working bindings in libghostty today — ygbx-specific keys
@@ -141,6 +141,11 @@ final class YgbxSettingsModel {
     /// config (or its default). Writing a default 13 unconditionally would
     /// silently shadow the user's `~/.config/ghostty/config` font-size.
     var fontSize: Int? = nil
+    /// App-side typography for the LEFT sidebar only. `terminal.font-size`
+    /// is forwarded to libghostty and has no effect on SwiftUI chrome; this
+    /// one scales every authored sidebar size. Persisted under
+    /// `sidebar.fontSize` (non-default only).
+    var sidebarFontSize: Int = YgbxSettingsModel.defaultSidebarFontSize
     var cursorStyle: String = "block"
     /// `terminal.background-blur` — one of ghostty's `macos-glass-*` values
     /// turns on macOS 26 Liquid Glass chrome. No UI control yet (set it in
@@ -182,7 +187,7 @@ final class YgbxSettingsModel {
     var agentOrder: [String] = []
     var hiddenAgents: Set<String> = []
     /// Per-agent CLI options appended after the binary name when launching.
-    /// E.g. `agentOptions["claude-code"] = "--model opus"` → YGBX_AGENT
+    /// E.g. `agentOptions["claude-code"] = "--model opus"` → YGBX_CLI_AGENT
     /// becomes `claude --model opus`. The wrapper rc's `eval` splits on
     /// whitespace, so users handle their own quoting for spaces.
     var agentOptions: [String: String] = [:]
@@ -348,6 +353,29 @@ final class YgbxSettingsModel {
         }
     }
 
+    /// User-facing default for both type sizes is 16pt (terminal default is
+    /// pinned in `YgbxSettings.baselineConfig`). Sidebar row sizes are still
+    /// authored against `Theme.sidebarFontDesignBaseline`, so shipping at 16
+    /// renders every row about 1.23× the authored size — the same jump the
+    /// terminal takes from ghostty's 13pt default.
+    static let defaultSidebarFontSize = 16
+    static let sidebarFontSizeRange = 10...20
+
+    /// Hand-edited settings.json can carry any JSON number. Clamp to the
+    /// UI's range so a stray `99` cannot blow up the sidebar layout.
+    static func resolvedSidebarFontSize(_ raw: Any?) -> Int {
+        let value: Int?
+        if let i = raw as? Int {
+            value = i
+        } else if let d = raw as? Double {
+            value = Int(d)
+        } else {
+            value = nil
+        }
+        guard let value else { return defaultSidebarFontSize }
+        return min(max(value, sidebarFontSizeRange.lowerBound), sidebarFontSizeRange.upperBound)
+    }
+
     init() {
         let language = YgbxAppLanguage.current()
         launchedAppLanguage = language
@@ -361,6 +389,8 @@ final class YgbxSettingsModel {
         terminalThemeChoices = YgbxTerminalTheme.availableThemes()
         let terminal = parsed["terminal"] as? [String: Any] ?? [:]
         let appearance = parsed["appearance"] as? [String: Any] ?? [:]
+        let sidebar = parsed["sidebar"] as? [String: Any] ?? [:]
+        sidebarFontSize = Self.resolvedSidebarFontSize(sidebar["fontSize"])
         fontFamily = (terminal["font-family"] as? String) ?? ""
         fontSize = nil
         if let n = terminal["font-size"] as? Int {
@@ -594,6 +624,19 @@ final class YgbxSettingsModel {
             terminal.removeValue(forKey: "theme")
         }
         parsed["terminal"] = terminal
+
+        // Preserve other `sidebar.*` keys (e.g. hand-written `"mode"`): only
+        // the fontSize key is owned by this model, and a default value is
+        // omitted so settings.json stays non-default-only.
+        var sidebar = parsed["sidebar"] as? [String: Any] ?? [:]
+        sidebar["fontSize"] = sidebarFontSize == Self.defaultSidebarFontSize
+            ? nil
+            : sidebarFontSize
+        if sidebar.isEmpty {
+            parsed.removeValue(forKey: "sidebar")
+        } else {
+            parsed["sidebar"] = sidebar
+        }
 
         let nonEmptyOptions = agentOptions.filter { !$0.value.isEmpty }
         let serialisedCustom = Self.serializeCustomAgents(customAgents)
@@ -1120,7 +1163,12 @@ struct YgbxSettingsView: View {
         .onChange(of: model.fileLinkAppId) { _, _ in model.scheduleSave() }
         .onChange(of: model.webLinkAppId) { _, _ in model.scheduleSave() }
 
-        return core
+        // Third statement: adding one more modifier to either existing chain
+        // pushes the Swift type-checker past its expression budget again.
+        let withSidebarFont = core
+            .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
+
+        return withSidebarFont
             .onChange(of: model.customAgents) { _, _ in model.scheduleSave() }
             .onChange(of: model.resumeConversations) { _, _ in model.scheduleSave() }
             .onChange(of: model.sshRemoteAgentDetection) { _, _ in model.scheduleSave() }
@@ -1322,6 +1370,26 @@ struct YgbxSettingsView: View {
             }
             .padding(.top, 22)
 
+            SettingsSection(title: "Sidebar") {
+                SettingsRow(label: "font-size") {
+                    HStack(spacing: 8) {
+                        Text("\(model.sidebarFontSize)")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.chromeForeground)
+                            .monospacedDigit()
+                            .frame(width: 28, alignment: .trailing)
+                        Stepper(
+                            "",
+                            value: $model.sidebarFontSize,
+                            in: YgbxSettingsModel.sidebarFontSizeRange
+                        )
+                        .labelsHidden()
+                    }
+                }
+                SettingsCaption("Scales text in the left sidebar only — terminal font has its own setting above.")
+            }
+            .padding(.top, 22)
+
             SettingsSection(title: "Window Chrome") {
                 SettingsRow(label: "show-search-pill") {
                     Toggle("", isOn: $model.showSearchPill)
@@ -1512,7 +1580,7 @@ struct YgbxSettingsView: View {
 
     private var advancedDetail: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsRow(label: "~/.ygbx/settings.json") {
+            SettingsRow(label: "~/.ygbx-cli/settings.json") {
                 BracketButton("open in new tab", action: onOpenInTab)
             }
             Text(String(localized: "Edit the raw JSON for any key not exposed above. Comments (`//`, `/* */`) are accepted.", bundle: .ygbxResources))
@@ -1588,9 +1656,10 @@ struct YgbxSettingsView: View {
         .frame(minWidth: 220, alignment: .trailing)
     }
 
-    /// Falls back to 13 when the user hasn't explicitly chosen a size —
-    /// matches libghostty's own default so the Stepper display doesn't lie.
-    private static let defaultFontSize = 13
+    /// Falls back to 16 when the user hasn't explicitly chosen a size —
+    /// matches the `font-size = 16` ygbx pins in `YgbxSettings.baselineConfig`,
+    /// so the Stepper display shows what the terminal really renders.
+    private static let defaultFontSize = 16
 
     /// Bridges `model.fontSize: Int?` to `Stepper`'s required `Binding<Int>`.
     /// Reading the Stepper always shows a concrete number; writing sets the
@@ -2269,7 +2338,7 @@ final class YgbxSettingsWindowController: NSWindowController {
         }
     }
 
-    /// Opens `~/.ygbx/settings.json` in a new ygbx tab via `$EDITOR`
+    /// Opens `~/.ygbx-cli/settings.json` in a new ygbx tab via `$EDITOR`
     /// (defaulting to `vi`). Falls back to the system default editor (via
     /// NSWorkspace) when no active workspace exists.
     private func openSettingsInNewTab() {
@@ -2281,7 +2350,7 @@ final class YgbxSettingsWindowController: NSWindowController {
             NSWorkspace.shared.open(YgbxSettings.url)
             return
         }
-        // YGBX_AGENT is auto-evaluated by the wrapper rcfile; shell expands
+        // YGBX_CLI_AGENT is auto-evaluated by the wrapper rcfile; shell expands
         // `${EDITOR:-vi}` at runtime, so the user's chosen editor wins.
         let template = AgentTemplate(
             id: "ygbx-settings-editor",

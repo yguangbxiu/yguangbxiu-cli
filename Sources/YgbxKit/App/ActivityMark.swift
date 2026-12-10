@@ -217,12 +217,13 @@ struct ActivitySpinner: View {
 struct RunningClock: View {
     let since: Date?
     var tint: Color = Theme.activityRunningInk
+    var size: CGFloat = 9
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             if let clock = SidebarListRules.elapsedClock(since: since, now: context.date) {
                 Text(verbatim: clock)
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(size))
                     .monospacedDigit()
                     .foregroundStyle(tint)
             }
@@ -248,6 +249,9 @@ struct RelativeTimeLabel: View {
     var width: CGFloat? = 46
     var color: Color = Theme.chromeQuiet
     var size: CGFloat = 9
+    /// What the timestamp means, for the accessibility readout. A live row
+    /// ends a turn; an archive row was archived. Same clock, two honest words.
+    var label: String = "结束于"
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in
@@ -258,7 +262,7 @@ struct RelativeTimeLabel: View {
                 .lineLimit(1)
                 .frame(width: width, alignment: .trailing)
         }
-        .accessibilityLabel("结束于 \(SidebarListRules.fullTime(date))")
+        .accessibilityLabel("\(label) \(SidebarListRules.fullTime(date))")
     }
 }
 

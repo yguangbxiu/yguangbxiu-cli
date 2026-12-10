@@ -25,9 +25,9 @@ struct FileTreeView: View {
         // Tokened: an animated unmount's late onDisappear must not deactivate
         // the model a newer mount just activated (frozen-tree race).
         .onDisappear { model.deactivate(token: activationToken) }
-        // Follows the active workspace, and — for plain workspaces, where
-        // `diskPath == workingDirectory` — OSC 7 cwd drift; worktrees stay
-        // pinned via `worktreePath`.
+        // Follows the active PROJECT's pinned folder (`worktreePath ??
+        // rootDirectory`). A task's `cd` / OSC 7 drift no longer re-roots the
+        // tree — only switching projects does.
         .onChange(of: store.fileTreeRoot?.path) { _, newPath in
             model.setRoot(newPath.map { URL(fileURLWithPath: $0) })
             store.refreshFileTreeGitDiff()
@@ -38,17 +38,17 @@ struct FileTreeView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Image(systemName: "folder.fill")
-                    .font(.system(size: 11))
+                    .font(Theme.sidebarSystem(size: 11))
                     .foregroundStyle(Theme.chromeForeground.opacity(0.6))
                     .frame(width: Theme.sidebarPrimaryIconSize)
                 Text(root.lastPathComponent)
-                    .font(Theme.display(13, weight: .medium))
+                    .font(Theme.sidebarDisplay(13, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Text((root.path as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.mono(10))
+                .font(Theme.sidebarMono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
                 .truncationMode(.head)
@@ -99,10 +99,10 @@ struct FileTreeView: View {
     private func emptyState(_ symbol: String, _ message: String) -> some View {
         VStack(spacing: Theme.space2) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
+                .font(Theme.sidebarSystem(size: 22, weight: .light))
                 .foregroundStyle(Theme.chromeFaint)
             Text(message)
-                .font(Theme.display(12))
+                .font(Theme.sidebarDisplay(12))
                 .foregroundStyle(Theme.chromeMuted)
                 .multilineTextAlignment(.center)
         }
@@ -186,12 +186,12 @@ private struct FileTreeRowView: View {
         return rowShell {
             ZStack(alignment: .leading) {
                 Image(systemName: FileTreeLister.symbolName(for: node))
-                    .font(.system(size: 11))
+                    .font(Theme.sidebarSystem(size: 11))
                     .foregroundStyle(iconColor(node, selected: isSelected))
                     .frame(width: Self.iconColumn)
                 if node.isDirectory {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(Theme.sidebarSystem(size: 9, weight: .semibold))
                         .foregroundStyle(isSelected || isHovered ? Theme.chromeMuted : Theme.chromeFaint)
                         .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                         .frame(width: Self.chevronColumn)
@@ -205,7 +205,7 @@ private struct FileTreeRowView: View {
             // Spacer + two negotiating Texts re-split compression per frame,
             // which visibly judders the right-pinned badge.
             Text(node.name)
-                .font(Theme.display(12.5))
+                .font(Theme.sidebarDisplay(12.5))
                 .foregroundStyle(nameColor(selected: isSelected))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -273,10 +273,10 @@ private struct FileTreeRowView: View {
     private func dragPreview(_ node: FileNode) -> some View {
         HStack(spacing: Theme.space1) {
             Image(systemName: FileTreeLister.symbolName(for: node))
-                .font(.system(size: 11))
+                .font(Theme.sidebarSystem(size: 11))
                 .foregroundStyle(Theme.chromeForeground.opacity(0.8))
             Text(node.name)
-                .font(Theme.display(12))
+                .font(Theme.sidebarDisplay(12))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(1)
         }
@@ -323,7 +323,7 @@ private struct FileTreeRowView: View {
         rowShell {
             Color.clear.frame(width: Self.iconColumn, height: 1)
             Text(String(localized: "no access", bundle: .ygbxResources))
-                .font(Theme.display(11.5))
+                .font(Theme.sidebarDisplay(11.5))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
                 .padding(.leading, 2)

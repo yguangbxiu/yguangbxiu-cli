@@ -13,9 +13,14 @@ enum ConfirmDeleteRecord {
     /// `title` names the task; `reasons` are the consequences, one sentence
     /// each, composed by the caller from the live state it can see (running
     /// process, last task in the folder, closed-folder record).
+    ///
+    /// `isBulk` switches the copy from "delete this record" to "delete these N
+    /// records": the batch paths pass a count ("5 条记录") instead of a title,
+    /// and the button stops implying a single row.
     static func request(
         title: String,
         reasons: [String],
+        isBulk: Bool = false,
         onConfirm: @escaping @MainActor () -> Void
     ) {
         // The click came from a window, so one of these exists; refusing to
@@ -39,7 +44,7 @@ enum ConfirmDeleteRecord {
                 onConfirm()
             }
         ) { decide in
-            DeleteRecordSheet(title: title, reasons: reasons, decide: decide)
+            DeleteRecordSheet(title: title, reasons: reasons, isBulk: isBulk, decide: decide)
         }
         pendingByWindow.setObject(controller, forKey: window)
     }
@@ -48,17 +53,18 @@ enum ConfirmDeleteRecord {
 private struct DeleteRecordSheet: View {
     let title: String
     let reasons: [String]
+    let isBulk: Bool
     let decide: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: "DELETE RECORD")
+            Text(verbatim: isBulk ? "DELETE RECORDS" : "DELETE RECORD")
                 .font(Theme.mono(10, weight: .medium))
                 .tracking(1.6)
                 .foregroundStyle(Theme.chromeMuted.opacity(0.85))
                 .padding(.bottom, 18)
 
-            Text(verbatim: "删除记录“\(title)”？")
+            Text(verbatim: isBulk ? "删除 \(title)？" : "删除记录“\(title)”？")
                 .font(Theme.display(20, weight: .medium))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(2)
@@ -83,7 +89,7 @@ private struct DeleteRecordSheet: View {
                 Button {
                     decide(true)
                 } label: {
-                    Text(verbatim: "删除记录")
+                    Text(verbatim: isBulk ? "确认删除" : "删除记录")
                         .font(Theme.mono(11.5, weight: .medium))
                         .foregroundStyle(Theme.activityFailure)
                         .padding(.horizontal, 10)

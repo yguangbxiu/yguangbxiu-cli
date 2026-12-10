@@ -371,7 +371,7 @@ struct AttentionBadge: View {
 
     var body: some View {
         Text(verbatim: "\(count)")
-            .font(Theme.mono(9, weight: .bold))
+            .font(Theme.sidebarMono(9, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(Theme.activityAttentionInk)
             .padding(.horizontal, 5)
@@ -394,7 +394,7 @@ struct UnreadBadge: View {
 
     var body: some View {
         Text(verbatim: "\(count)")
-            .font(Theme.mono(9, weight: .bold))
+            .font(Theme.sidebarMono(9, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(Theme.taskUnreadBadgeInk)
             .padding(.horizontal, 5)
@@ -481,7 +481,7 @@ struct UnreadCountChip: View {
 
     var body: some View {
         Text(verbatim: "\(count)")
-            .font(Theme.mono(9, weight: .bold))
+            .font(Theme.sidebarMono(9, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(Theme.taskUnreadBadgeInk)
             .padding(.horizontal, 4)

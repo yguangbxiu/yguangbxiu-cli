@@ -32,14 +32,72 @@ struct SidebarHeader: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
 
-            SidebarFilterChips(
-                selection: store.sidebarFilter,
-                counts: filterCounts
-            ) { filter in
-                store.setSidebarFilter(filter)
+            // 批量选择 takes the chips' place rather than pushing them down:
+            // the chips stay laid out (invisible, inert) so the list below
+            // never jumps when the mode opens or closes.
+            ZStack(alignment: .center) {
+                SidebarFilterChips(
+                    selection: store.sidebarFilter,
+                    counts: filterCounts
+                ) { filter in
+                    store.setSidebarFilter(filter)
+                }
+                .opacity(store.isBulkSelecting ? 0 : 1)
+                .allowsHitTesting(!store.isBulkSelecting)
+
+                if store.isBulkSelecting {
+                    SidebarBulkBar(
+                        count: store.bulkSelectionCount,
+                        onArchive: archiveSelection,
+                        onDelete: confirmDeleteSelection,
+                        onSelectAll: { store.selectAllBulk() },
+                        onInvert: { store.invertBulkSelection() },
+                        onCancel: { store.endBulkSelection() }
+                    )
+                }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
+        }
+    }
+
+    // MARK: - 批量选择
+
+    /// Archiving keeps the record, so it needs no question — the mode ends and
+    /// the rows leave the list.
+    private func archiveSelection() {
+        store.bulkArchiveSelection()
+    }
+
+    /// Deleting is final inside the app: spell out what the batch is about to
+    /// take with it before anything is torn down. Counted first — after the
+    /// first delete the live rows are gone and the numbers would drift.
+    private func confirmDeleteSelection() {
+        let summary = store.bulkDeletionSummary()
+        let itemCount = summary.total + summary.emptyFolders
+        guard itemCount > 0 else { return }
+        var reasons: [String] = []
+        if summary.total > 0 {
+            reasons.append("选中的 \(summary.total) 条记录会被删除，不进入「已归档」，无法恢复。")
+        }
+        if summary.emptyFolders > 0 {
+            reasons.append("\(summary.emptyFolders) 个没有任务的文件夹会被关闭，从侧栏移除。")
+        }
+        if summary.running > 0 {
+            reasons.append("其中 \(summary.running) 个任务正在运行，进程会被一并终止。")
+        }
+        if summary.sideTasks > 0 {
+            reasons.append("其下 \(summary.sideTasks) 个子任务会整体上移一级，不会被删除。")
+        }
+        if summary.total > 0 {
+            reasons.append("agent 会话文件仍保留，可在历史记录中找到。")
+        }
+        ConfirmDeleteRecord.request(
+            title: "\(itemCount) 项",
+            reasons: reasons,
+            isBulk: true
+        ) {
+            store.bulkDeleteSelection()
         }
     }
 
@@ -89,6 +147,32 @@ struct SidebarHeader: View {
                 help: "打开本地文件夹",
                 action: onOpenFolder
             )
+            // 批量选择's one permanent entry point. It lives here rather than
+            // on the rows so the mode is findable without hovering, and so a
+            // task row never carries an extra checkbox in its resting state.
+            // The glyph is the prototype's own path data (two ticks + two
+            // bars), not SF's `checklist` — see `BulkToggleGlyph`.
+            HoverableIconButton(
+                size: 26,
+                help: store.isBulkSelecting ? "退出批量选择" : "批量选择任务",
+                action: {
+                    if store.isBulkSelecting {
+                        store.endBulkSelection()
+                    } else {
+                        // Gather the row you are on so the mode has something to
+                        // show from its first frame — but only when that row is
+                        // inside the current filter, otherwise the bar would
+                        // count a row the list isn't drawing.
+                        let active = store.active?.activeSession?.id
+                        let visible = active.map { store.bulkSelectableIds.contains($0) } ?? false
+                        store.beginBulkSelection(with: visible ? active : nil)
+                    }
+                },
+                activeTint: store.isBulkSelecting ? Theme.bulkSelectInk : nil,
+                activePlate: false
+            ) {
+                BulkToggleGlyph()
+            }
         }
     }
 
@@ -138,14 +222,14 @@ private struct SidebarSegmentButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.display(11.5))
+                .font(Theme.sidebarDisplay(11.5))
                 .foregroundStyle(
                     isOn
                         ? Theme.sidebarAccentText
                         : (isHovered ? Theme.chromeForeground : Theme.chromeMuted)
                 )
                 .padding(.horizontal, 10)
-                .frame(height: 25)
+                .frame(height: 26)
                 .background(
                     RoundedRectangle(cornerRadius: 6)
                         .fill(isOn ? Theme.taskSelection.opacity(0.16) : .clear)
@@ -165,12 +249,12 @@ private struct SidebarSearchField: View {
     var body: some View {
         TextField("搜索项目 / 任务 / Agent…", text: $store.sidebarQuery)
             .textFieldStyle(.plain)
-            .font(Theme.display(11.5))
+            .font(Theme.sidebarDisplay(11.5))
             .foregroundStyle(Theme.chromeForeground)
             .focused($isFocused)
             .padding(.leading, 10)
             .padding(.trailing, 26)
-            .frame(height: 30)
+            .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: 7)
                     .fill(Theme.chromeForeground.opacity(0.045))
@@ -192,7 +276,7 @@ private struct SidebarSearchField: View {
                         store.sidebarQuery = ""
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(Theme.sidebarSystem(size: 9, weight: .semibold))
                             .foregroundStyle(Theme.chromeFaint)
                             .frame(width: 16, height: 16)
                             .contentShape(Rectangle())
@@ -266,19 +350,19 @@ private struct SidebarChip: View {
                 Text(title)
                 if count > 0 {
                     Text(verbatim: "\(count)")
-                        .font(Theme.mono(9, weight: .bold))
+                        .font(Theme.sidebarMono(9, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(countTint)
                 }
             }
-            .font(Theme.display(10.5))
+            .font(Theme.sidebarDisplay(10.5))
             .foregroundStyle(
                 isOn
                     ? Theme.sidebarChipText
                     : (isHovered ? Theme.chromeMuted : Theme.chromeFaint)
             )
             .padding(.horizontal, 8)
-            .frame(height: 23)
+            .frame(height: 22)
             .background(
                 Capsule().fill(isOn ? Theme.sidebarChipAccent.opacity(0.12) : .clear)
             )
@@ -318,7 +402,7 @@ private struct SidebarSortMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("排序方式")
-                .font(Theme.display(10, weight: .bold))
+                .font(Theme.sidebarDisplay(10, weight: .bold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.chromeFaint)
                 .padding(.horizontal, 8)
@@ -341,7 +425,7 @@ private struct SidebarSortMenu: View {
                 .padding(.top, 4)
 
             Text("再次点击当前项切换升降序")
-                .font(Theme.display(9.5))
+                .font(Theme.sidebarDisplay(9.5))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineSpacing(1.5)
                 .padding(.horizontal, 8)
@@ -372,16 +456,16 @@ private struct SidebarSortMenuRow: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text("✓")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(Theme.sidebarSystem(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.taskSelection)
                     .opacity(isOn ? 1 : 0)
                     .frame(width: 14, alignment: .leading)
                 Text(key.title)
-                    .font(Theme.display(11.5))
+                    .font(Theme.sidebarDisplay(11.5))
                     .foregroundStyle(isOn || isHovered ? Theme.chromeForeground : Theme.chromeMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(direction)
-                    .font(Theme.mono(10))
+                    .font(Theme.sidebarMono(10))
                     .foregroundStyle(Theme.taskSelection)
                     .opacity(isOn ? 1 : (isHovered ? 0.55 : 0))
             }

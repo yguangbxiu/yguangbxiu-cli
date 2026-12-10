@@ -24,14 +24,16 @@ private enum SidebarSheet: Identifiable {
 }
 
 struct SidebarView: View {
-    /// Floor for the user-draggable width.
-    static let fullWidth: CGFloat = 220
-    /// Width a fresh window opens at. Wider than the floor because every row
-    /// now carries a fixed 46pt time column: at 220 a Chinese title keeps
-    /// about four characters before the ellipsis, which reads as a bug rather
-    /// than as a list. 264 is the narrowest width where the column plus a
-    /// readable title still fit; drag it narrower and the title gives way.
-    static let defaultWidth: CGFloat = 264
+    /// Floor for the user-draggable width. Raised from 220 when the header
+    /// gained its fourth action (批量选择): at 220 the two segment labels
+    /// (项目 / 会话) wrapped to one character per line, which reads as a bug
+    /// rather than as a narrow sidebar. 252 is the measured minimum that keeps
+    /// both labels on one line beside four 26pt buttons.
+    static let fullWidth: CGFloat = 252
+    /// Width a fresh window opens at. The breathing prototype is 306px wide;
+    /// 280 keeps most of that room after the shared 44pt meta column and 24pt
+    /// mark. 252 remains the hard floor for a dragged sidebar.
+    static let defaultWidth: CGFloat = 280
     /// Ceiling for the user-draggable width (`fullWidth` is the
     /// floor — the sidebar only grows from its design width).
     static let maxWidth: CGFloat = 480
@@ -69,6 +71,17 @@ struct SidebarView: View {
     /// Set only by `presentParkedSheetRequest`; cleared by
     /// `dismissCurrentSheet` or by SwiftUI itself (Esc / ⌘.).
     @State private var sheet: SidebarSheet?
+
+    // MARK: - 批量选择 marquee
+
+    /// Laid-out row boxes, reported only while the mode is on. The marquee
+    /// hit-tests against these instead of guessing row heights.
+    @State private var bulkRowFrames: [UUID: CGRect] = [:]
+    @State private var bulkDragStart: CGPoint?
+    @State private var bulkDragCurrent: CGPoint?
+    /// What was already gathered when the drag began — every tick recomputes
+    /// "baseline ∪ covered", so sliding back off a row un-gathers it.
+    @State private var bulkDragBaseline: Set<UUID> = []
 
     /// Invisible trailing-edge strip that widens the sidebar by drag. A width
     /// drag re-frames every libghostty NSView per frame → SIGWINCH storm
@@ -391,7 +404,18 @@ struct SidebarView: View {
             help: help
         ) {
             withAnimation(Theme.chromeTransition) {
-                store.setSidebarContent(content)
+                switch content {
+                case .files:
+                    // This segment means "show THIS project's folder", so it
+                    // goes through `revealFileTree()` with no root: that drops
+                    // any temporary repo root the diff pill's "Show in File
+                    // Tree" parked on the store. Cleared only when the sidebar
+                    // left files mode before, so clicking the one obvious way
+                    // back did nothing while the tree sat on the repo root.
+                    store.revealFileTree()
+                case .workspaces:
+                    store.setSidebarContent(.workspaces)
+                }
             }
         }
     }
@@ -456,6 +480,15 @@ struct SidebarView: View {
                 handleDroppedURLs(urls, tabOpensWorkspace: false)
             } isTargeted: { dropHover.insideList = $0 }
         }
+        // 批量选择: rows report their boxes in this space, and the marquee
+        // gesture draws in the same one — mixing spaces would put the band a
+        // scroll-offset away from the rows it is covering.
+        .coordinateSpace(.named(BulkListSpace.name))
+        .onPreferenceChange(BulkRowFramePreference.self) { frames in
+            if frames != bulkRowFrames { bulkRowFrames = frames }
+        }
+        .simultaneousGesture(bulkMarqueeGesture)
+        .overlay(alignment: .topLeading) { bulkMarqueeLayer }
         // ⌘⇧R parks the active workspace on the store; reveal its row so the
         // row's own rename popover can open. onChange catches a request made
         // while the sidebar is up; onAppear catches one parked while the
@@ -539,6 +572,60 @@ struct SidebarView: View {
         return sorted.map { (indexById[$0.id] ?? 0, $0) }
     }
 
+    // MARK: - 批量选择
+
+    /// Drag across rows to gather them. `simultaneousGesture`, not `gesture`:
+    /// a plain click still has to select / open the row underneath, and the
+    /// 4pt threshold is what separates the two.
+    ///
+    /// Mouse-dragging a ScrollView on macOS does not scroll it (that's the
+    /// wheel / trackpad), so the band never fights the list for the drag.
+    private var bulkMarqueeGesture: some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named(BulkListSpace.name))
+            .onChanged { value in
+                guard store.isBulkSelecting else { return }
+                if bulkDragStart == nil {
+                    bulkDragStart = value.startLocation
+                    bulkDragBaseline = store.bulkSelection
+                }
+                bulkDragCurrent = value.location
+                let rect = Self.marqueeRect(from: value.startLocation, to: value.location)
+                guard rect.width > 2 || rect.height > 2 else { return }
+                var next = bulkDragBaseline
+                for (id, frame) in bulkRowFrames where frame.intersects(rect) {
+                    next.insert(id)
+                }
+                store.setBulkSelection(next)
+            }
+            .onEnded { _ in
+                bulkDragStart = nil
+                bulkDragCurrent = nil
+                bulkDragBaseline = []
+            }
+    }
+
+    private static func marqueeRect(from start: CGPoint, to end: CGPoint) -> CGRect {
+        CGRect(
+            x: min(start.x, end.x),
+            y: min(start.y, end.y),
+            width: abs(end.x - start.x),
+            height: abs(end.y - start.y)
+        )
+    }
+
+    @ViewBuilder
+    private var bulkMarqueeLayer: some View {
+        if store.isBulkSelecting,
+           let start = bulkDragStart,
+           let current = bulkDragCurrent {
+            let rect = Self.marqueeRect(from: start, to: current)
+            BulkMarquee(rect: rect)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+                .allowsHitTesting(false)
+        }
+    }
+
     /// 回到当前任务: expand, scroll to the active task and flash its row.
     private func performLocate(using proxy: ScrollViewProxy) {
         guard store.pendingLocateRequest != nil else { return }
@@ -616,9 +703,17 @@ struct SidebarView: View {
                             onRename: { store.renameWorkspace(worktree, to: $0) },
                             onSetTag: { store.setTag($0, for: worktree) },
                             onGoToSource: { store.activateWorkspace(parent) },
-                            onAddTask: { store.addMainTask(in: worktree) }
+                            onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: worktree) },
+                            bulkCount: store.bulkCount(for: worktree),
+                            bulkSelecting: store.isBulkSelecting,
+                            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: worktree)
                         )
                         .modifier(TabDropTarget(workspace: worktree, store: store))
+                        .bulkSelectable(
+                            store.isBulkSelecting
+                                ? { store.toggleBulkSelection(forWorkspace: worktree) }
+                                : nil
+                        )
                         // Source-list hierarchy should be visible without decoding a
                         // badge: worktree children sit one rhythm step inside their
                         // source workspace while keeping the row itself lightweight.
@@ -679,7 +774,7 @@ struct SidebarView: View {
     }
 }
 
-/// `.group-label` — 已置顶 / 全部项目: a 9.5pt bold caps label with the
+/// `.group-label` — 已置顶 / 全部项目: an 11pt caps label with the
 /// prototype's .1em tracking, followed by a hairline that runs to the
 /// content edge. Lives in the list's own 8pt gutter, so the label's left
 /// edge lines up with the rows' fill.
@@ -689,15 +784,15 @@ struct SidebarGroupLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(Theme.display(9.5, weight: .bold))
+                .font(Theme.sidebarDisplay(11, weight: .bold))
                 .tracking(0.95)
                 .foregroundStyle(Theme.chromeFaint)
             Rectangle()
                 .fill(Theme.chromeForeground.opacity(0.07))
                 .frame(height: 1)
         }
-        .padding(.top, 8)
-        .padding(.bottom, 5)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityAddTraits(.isHeader)
@@ -711,7 +806,7 @@ struct SidebarEmptyLabel: View {
 
     var body: some View {
         Text(text)
-            .font(Theme.display(11))
+            .font(Theme.sidebarDisplay(11))
             .foregroundStyle(Theme.chromeFaint)
             .frame(maxWidth: .infinity)
             .padding(.top, 18)
@@ -740,6 +835,33 @@ private struct DraggableWorkspaceRow: View {
     @State private var isTargeted = false
 
     var body: some View {
+        // While gathering, the row is a marquee start point, not a drag source:
+        // an AppKit drag session would swallow the mouse and the band would
+        // never appear over a project head.
+        if store.isBulkSelecting {
+            rowBase
+        } else {
+            rowBase
+                .onDrag {
+                    store.tabDragEnded()
+                    draggingId = workspace.id
+                    return NSItemProvider(object: workspace.id.uuidString as NSString)
+                }
+                .dropDestination(for: String.self) { dropped, _ in
+                    defer { draggingId = nil }
+                    guard let id = dropped.first.flatMap(UUID.init) else { return false }
+                    guard let from = store.workspaces.firstIndex(where: { $0.id == id }) else {
+                        return store.dropTab(id, onto: workspace)
+                    }
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        store.moveWorkspace(from: from, to: myIndex)
+                    }
+                    return true
+                } isTargeted: { isTargeted = $0 }
+        }
+    }
+
+    private var rowBase: some View {
         let originIndex: Int? = {
             guard let id = draggingId, id != workspace.id else { return nil }
             return store.workspaces.firstIndex(where: { $0.id == id })
@@ -751,7 +873,7 @@ private struct DraggableWorkspaceRow: View {
         // reorders. Nil when the drag isn't a tab.
         let takesTab = isTargeted ? store.draggedTabFits(workspace) : nil
 
-        SidebarWorkspaceRow(
+        return SidebarWorkspaceRow(
             workspace: workspace,
             isActive: workspace.id == store.activeWorkspaceId,
             canCloseOthers: store.workspaces.count > 1,
@@ -761,30 +883,25 @@ private struct DraggableWorkspaceRow: View {
             onDuplicate: { store.duplicateWorkspace(workspace) },
             onRename: { store.renameWorkspace(workspace, to: $0) },
             onSetTag: { store.setTag($0, for: workspace) },
-            disclosure: disclosure,
-            onCreateWorktree: onCreateWorktree,
+            // While gathering the head is one target: no chevron to fold, no
+            // pin / ＋ to mis-click. The overlay below turns any click on it
+            // into "gather this folder".
+            disclosure: store.isBulkSelecting ? nil : disclosure,
+            onCreateWorktree: store.isBulkSelecting ? nil : onCreateWorktree,
             onGoToSource: onGoToSource,
-            onTogglePin: onTogglePin,
-            onAddTask: { store.addMainTask(in: workspace) }
+            onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
+            onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
+            bulkCount: store.bulkCount(for: workspace),
+            bulkSelecting: store.isBulkSelecting,
+            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace)
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }
-        .onDrag {
-            store.tabDragEnded()
-            draggingId = workspace.id
-            return NSItemProvider(object: workspace.id.uuidString as NSString)
-        }
-        .dropDestination(for: String.self) { dropped, _ in
-            defer { draggingId = nil }
-            guard let id = dropped.first.flatMap(UUID.init) else { return false }
-            guard let from = store.workspaces.firstIndex(where: { $0.id == id }) else {
-                return store.dropTab(id, onto: workspace)
-            }
-            withAnimation(.easeInOut(duration: 0.18)) {
-                store.moveWorkspace(from: from, to: myIndex)
-            }
-            return true
-        } isTargeted: { isTargeted = $0 }
+        .bulkSelectable(
+            store.isBulkSelecting
+                ? { store.toggleBulkSelection(forWorkspace: workspace) }
+                : nil
+        )
     }
 }
 

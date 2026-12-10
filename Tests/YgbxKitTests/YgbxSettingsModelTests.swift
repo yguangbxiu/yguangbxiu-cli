@@ -139,6 +139,24 @@ final class YgbxSettingsModelTests: XCTestCase {
         }.first)
     }
 
+    // MARK: - Left-sidebar font size
+
+    func testSidebarFontSizeCodecClampsAndDefaults() {
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize(nil), 16)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize("17"), 16)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize(18), 18)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize(15.8), 15)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize(99), 20)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarFontSize(1), 10)
+    }
+
+    func testSidebarFontScaleUsesAuthoredBaselineAndShipsAtSixteen() {
+        XCTAssertEqual(Theme.sidebarFontScale(for: 13), 1)
+        XCTAssertEqual(Theme.sidebarFontScale(for: 16), 16.0 / 13.0, accuracy: 0.0001)
+        XCTAssertEqual(Theme.sidebarFontScale(for: 20), 20.0 / 13.0, accuracy: 0.0001)
+        XCTAssertEqual(Theme.sidebarFontScale(for: 10), 10.0 / 13.0, accuracy: 0.0001)
+    }
+
     func testShowSearchPillDefaultsToVisible() {
         XCTAssertTrue(
             YgbxSettingsModel.resolvedShowSearchPill(
@@ -372,6 +390,7 @@ final class YgbxSettingsModelTests: XCTestCase {
             "cursor-click-to-move = true",
             "macos-option-as-alt = false",
             "confirm-close-surface = false",
+            "font-size = 16",
         ] {
             XCTAssertTrue(
                 YgbxSettings.baselineConfig.contains(line + "\n"),

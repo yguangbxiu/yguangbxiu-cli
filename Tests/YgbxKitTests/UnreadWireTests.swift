@@ -37,35 +37,37 @@ final class UnreadWireTests: XCTestCase {
         XCTAssertNil(geometry.targets.first)
     }
 
-    func testEndXClampsToTheMinimum() {
+    func testEndXLandsInTheWellGutter() {
+        // The branch stops at the task well's left edge, never at the row's
+        // own leading edge — that is what keeps the dot clear of the icon.
         let geometry = UnreadWireGeometry(
             rowFrames: [(id: UUID(), frame: frame(2, 100))],
             headBottom: 0
         )
-        XCTAssertEqual(geometry.targets.first?.endX, SidebarUnreadWire.minimumEndX)
+        XCTAssertEqual(geometry.targets.first?.endX, SidebarUnreadWire.landingX)
     }
 
     func testCornerRadiusFollowsThePrototypeFormula() {
-        // r = clamp(round(min(drop - 1, endX - 17) * 0.42), 3, 14)
+        // r = clamp(round(min(drop - 1, landingX - trunkX) * 0.42), 3, 14)
         let shortHop = UnreadWireGeometry(
             rowFrames: [(id: UUID(), frame: frame(26, 100))],
             headBottom: 0
         )
-        // min(112.5, 9) * 0.42 = 3.78 → round 4
-        XCTAssertEqual(shortHop.targets.first?.cornerRadius, 4)
+        // min(112.5, 11) * 0.42 = 4.62 → round 5
+        XCTAssertEqual(shortHop.targets.first?.cornerRadius, 5)
 
         let deepRow = UnreadWireGeometry(
             rowFrames: [(id: UUID(), frame: frame(260, 400))],
             headBottom: 0
         )
-        // min(412.5, 243) * 0.42 = 102 → clamped to 14
-        XCTAssertEqual(deepRow.targets.first?.cornerRadius, SidebarUnreadWire.cornerRange.upperBound)
+        // The fixed 11pt gutter run caps the corner at 5 even for a far row.
+        XCTAssertEqual(deepRow.targets.first?.cornerRadius, 5)
 
         let tinyRow = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(25, 20))],
+            rowFrames: [(id: UUID(), frame: frame(26, -5))],
             headBottom: 0
         )
-        // min(32.5, 8) * 0.42 = 3.36 → round 3
+        // min(7.5, 11) * 0.42 = 3.15 → round 3
         XCTAssertEqual(tinyRow.targets.first?.cornerRadius, SidebarUnreadWire.cornerRange.lowerBound)
     }
 
@@ -94,7 +96,7 @@ final class UnreadWireTests: XCTestCase {
         // One subpath per branch: the trunk's start, then a pen-up per row.
         XCTAssertEqual(moveCount, 2)
         // The trunk never dangles past the final branch.
-        XCTAssertEqual(lastPoint.x, 26, accuracy: 0.001)
+        XCTAssertEqual(lastPoint.x, SidebarUnreadWire.landingX, accuracy: 0.001)
         XCTAssertEqual(lastPoint.y, 213.5, accuracy: 0.001)
     }
 
@@ -111,14 +113,14 @@ final class UnreadWireTests: XCTestCase {
         XCTAssertEqual(start.y, 0, accuracy: 0.001)
 
         let end = geometry.point(at: 1)
-        XCTAssertEqual(end.x, 60, accuracy: 0.001)
+        XCTAssertEqual(end.x, SidebarUnreadWire.landingX, accuracy: 0.001)
         XCTAssertEqual(end.y, 313.5, accuracy: 0.001)
 
         // Halfway along must be inside the drawn extent, never the empty region
         // between the trunk and a row that starts further right.
         let middle = geometry.point(at: 0.5)
         XCTAssertGreaterThan(middle.y, 0)
-        XCTAssertLessThan(middle.x, 61)
+        XCTAssertLessThanOrEqual(middle.x, SidebarUnreadWire.landingX + 0.001)
     }
 
     func testSparkFractionIsClamped() {
@@ -135,7 +137,7 @@ final class UnreadWireTests: XCTestCase {
             rowFrames: [(id: UUID(), frame: frame(26, 100))],
             headBottom: 0
         )
-        // Straight drop of 113.5 - r, an arc of ~r, then 9pt across.
+        // Straight drop of 113.5 - r, an arc of ~r, then 11pt across.
         XCTAssertGreaterThan(geometry.length, 100)
         XCTAssertEqual(geometry.distances.last ?? 0, geometry.length, accuracy: 0.001)
         // Distances are non-decreasing, which is what `point(at:)` walks.

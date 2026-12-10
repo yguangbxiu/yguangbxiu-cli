@@ -147,9 +147,13 @@ final class AgentMonitor {
     /// same words and colors the agents list gives it — two derivations would
     /// drift the moment a state is added.
     static func state(of session: Session) -> State {
-        if session.activityState == .attention { return .attention }
+        // `displayActivityState`, not `activityState`: a hook-less agent
+        // (dsh-tui) keeps whatever `running` its launch wrapper sent, and the
+        // raw value would hold the menu bar / CLI listing at 运行中 forever.
+        let state = session.displayActivityState
+        if state == .attention { return .attention }
         if let exit = session.lastCommandExit, exit != 0 { return .failed }
-        if session.activityState == .running { return .running }
+        if state == .running { return .running }
         return .idle
     }
 

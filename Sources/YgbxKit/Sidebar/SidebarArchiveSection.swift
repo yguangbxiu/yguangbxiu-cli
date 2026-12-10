@@ -23,15 +23,15 @@ struct SidebarArchiveSection: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "archivebox")
-                            .font(.system(size: 9))
+                            .font(Theme.sidebarSystem(size: 9))
                             .frame(width: 10, height: 10)
                         Text("已归档")
-                            .font(Theme.display(10))
+                            .font(Theme.sidebarDisplay(10))
                         Spacer(minLength: 0)
                         Text(verbatim: "\(entries.count)")
-                            .font(Theme.mono(9))
+                            .font(Theme.sidebarMono(9))
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(Theme.sidebarSystem(size: 8, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 0 : -90))
                             .frame(width: 10, height: 10)
                     }
@@ -55,7 +55,10 @@ struct SidebarArchiveSection: View {
     }
 }
 
-/// `.arch-row` — 24pt line: muted title, its project, a bordered 恢复 button.
+/// `.arch-row` — 24pt line: the agent glyph and archived time carry the same
+/// two columns as a live row, so archiving changes the task's state without
+/// changing its identity. Title, project badge and a bordered 恢复 button fill
+/// the middle. The project badge yields space first on a narrow sidebar.
 private struct SidebarArchivedRow: View {
     let entry: ArchivedTaskEntry
     let store: WorkspaceStore
@@ -68,56 +71,75 @@ private struct SidebarArchivedRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        let agent = entry.task.agent
+        HStack(spacing: 7) {
+            AgentIconView(
+                asset: agent.iconAsset,
+                fallbackSymbol: agent.symbol,
+                size: Theme.sidebarPrimaryMarkSize
+            )
+            .frame(width: Theme.sidebarPrimaryMarkSize, height: Theme.sidebarPrimaryMarkSize)
+
             Text(title)
-                .font(Theme.display(10.5))
+                .font(Theme.sidebarDisplay(12.5))
                 .foregroundStyle(Theme.chromeMuted)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .opacity(0.7)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 3) {
                 Image(systemName: "folder")
-                    .font(.system(size: 8))
+                    .font(Theme.sidebarSystem(size: 8))
                 Text(entry.workspaceTitle)
-                    .font(Theme.mono(9))
+                    .font(Theme.sidebarMono(9))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             .foregroundStyle(Theme.taskSelection.opacity(0.7))
-            .frame(maxWidth: 84, alignment: .trailing)
+            .frame(maxWidth: 52, alignment: .trailing)
             .layoutPriority(-1)
 
-            Button {
-                store.restoreArchivedEntry(entry)
-            } label: {
-                Text("恢复")
-                    .font(Theme.display(9.5))
-                    .foregroundStyle(isHovered ? Theme.activitySuccess : Theme.chromeMuted)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(
-                                isHovered ? Theme.activitySuccess.opacity(0.35) : Theme.chromeHairline,
-                                lineWidth: 1
-                            )
-                    )
-            }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
+            RelativeTimeLabel(
+                date: entry.task.archivedAt,
+                width: Theme.sidebarMetaColumnWidth,
+                size: 11,
+                label: "归档于"
+            )
+            .help("归档于 " + SidebarListRules.fullTime(entry.task.archivedAt))
+            .opacity(isHovered ? 0 : 1)
 
-            // 恢复 keeps the conversation; 删除 gives it up for good. Only
-            // revealed on hover so an expanded archive stays quiet. Same
-            // muted tier as 恢复 and the row text — the red destructive
-            // accent lives in the confirmation sheet, not on the glyph.
-            if isHovered {
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .frame(minHeight: Theme.sidebarArchiveRowHeight)
+        .background(isHovered ? Theme.chromeForeground.opacity(0.045) : .clear)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
+        // 恢复 / 删除 share the task row's hover-slot language: the time column
+        // yields its place instead of being squeezed by a permanent button.
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 2) {
+                Button {
+                    store.restoreArchivedEntry(entry)
+                } label: {
+                    Text("恢复")
+                        .font(Theme.sidebarDisplay(10.5))
+                        .foregroundStyle(isDeleteHovered ? Theme.activitySuccess : Theme.chromeMuted)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 4)
+                                .strokeBorder(Theme.activitySuccess.opacity(0.35), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
                 Button(action: requestDelete) {
                     Image(systemName: "trash")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(Theme.sidebarSystem(size: 9, weight: .medium))
                         .foregroundStyle(isDeleteHovered ? Theme.chromeForeground : Theme.chromeMuted)
-                        .frame(width: 18, height: 16)
+                        .frame(width: 18, height: 18)
                         .background(
                             RoundedRectangle(cornerRadius: 4)
                                 .fill(isDeleteHovered ? Theme.chromeHover : .clear)
@@ -129,14 +151,11 @@ private struct SidebarArchivedRow: View {
                 .hoverCursor(.pointingHand)
                 .help("删除记录（不可恢复，agent 会话文件仍保留）")
             }
+            .padding(.horizontal, 1)
+            .background(Theme.chromeBackground, in: RoundedRectangle(cornerRadius: 5))
+            .opacity(isHovered ? 1 : 0)
+            .allowsHitTesting(isHovered)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
-        .frame(minHeight: 24)
-        .background(isHovered ? Theme.chromeForeground.opacity(0.04) : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
         .help("已归档 · \(entry.workspaceTitle) · 恢复后从原对话继续")
     }
 

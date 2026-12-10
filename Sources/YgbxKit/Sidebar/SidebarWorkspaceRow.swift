@@ -73,7 +73,7 @@ private struct ColorTagStrip: View {
                     .strokeBorder(Theme.chromeMuted, lineWidth: 1.5)
                     .overlay(
                         Image(systemName: "line.diagonal")
-                            .font(.system(size: 9, weight: .medium))
+                            .font(Theme.sidebarSystem(size: 9, weight: .medium))
                             .foregroundStyle(Theme.chromeMuted)
                             // Mirrored: the stock glyph leans the other way.
                             .scaleEffect(x: -1)
@@ -118,7 +118,7 @@ private struct TagEditor: View {
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Theme.chromeHairline, lineWidth: 1))
                 Text(String(localized: "color", bundle: .ygbxResources))
-                    .font(Theme.mono(11.5))
+                    .font(Theme.sidebarMono(11.5))
                     .foregroundStyle(Theme.chromeMuted)
                 Spacer(minLength: 0)
             }
@@ -226,6 +226,18 @@ struct SidebarWorkspaceRow: View {
     /// (`.project-head .act-add` in the prototype). Kept as a callback so the
     /// row stays store-free like the rest of its actions.
     var onAddTask: (() -> Void)? = nil
+    /// Non-nil while the sidebar is gathering tasks: clicking the head gathers
+    /// this folder instead of folding / activating it. Handled by the caller's
+    /// `bulkSelectable` overlay.
+    ///
+    /// `bulkCount` is how many of its tasks are in the set — 0 in the normal
+    /// state, so the head wears no extra chrome. `bulkSelecting` draws the
+    /// leading box even at 0 (an empty box is the affordance).
+    var bulkCount: Int = 0
+    var bulkSelecting: Bool = false
+    /// A folder with no tasks gathers by its own id; its box is either off or
+    /// fully on (there is no partial state to show).
+    var bulkWorkspaceSelected: Bool = false
 
     @State private var isHovered = false
     /// A click that lands on a row action is not a request to fold the row.
@@ -256,6 +268,33 @@ struct SidebarWorkspaceRow: View {
         fullBody(runningCount: workspace.runningTaskCount, unread: unread, blocked: blocked)
         .background(rowBackground)
         .clipShape(Theme.chromeSelectionShape)
+        // A gathered folder says so twice: the count badge in the head (the
+        // authoritative "how many"), plus a bar + hairline that survive even
+        // when an unread glow is washing over the card.
+        .overlay(alignment: .leading) {
+            if bulkCount > 0 { BulkRowBar() }
+        }
+        // `.selbox` on a project head: 全选 = tick, 部分 = dash, 未选 = empty.
+        // Indicator only — the whole head is the click target.
+        .overlay(alignment: .leading) {
+            if bulkSelecting {
+                let total = workspace.taskRows.count
+                BulkCheckBox(
+                    isChecked: total > 0 ? bulkCount == total : bulkWorkspaceSelected,
+                    isPartial: total > 0 && bulkCount > 0 && bulkCount < total,
+                    help: total > 0
+                        ? "点这一行选中「\(workspace.title)」的全部任务"
+                        : "点这一行选中空的「\(workspace.title)」，可用于删除"
+                )
+                .padding(.leading, 4)
+            }
+        }
+        .overlay {
+            if bulkCount > 0 {
+                Theme.chromeSelectionShape
+                    .strokeBorder(Theme.bulkSelect.opacity(0.55), lineWidth: 1)
+            }
+        }
         .contentShape(Rectangle())
         // `.project-head` toggles from anywhere on the row — the 17pt chevron
         // was the only hit target and was too easy to miss. Action buttons
@@ -383,8 +422,9 @@ struct SidebarWorkspaceRow: View {
         }
     }
 
-    /// `.project-head` from the prototype: a 33pt card of
-    /// [chevron · name · count · actions] over a faint top-lit fill.
+    /// `.project-head` from the prototype: a 48pt card of
+    /// [folder tile · name · count · actions] over a top-lit fill. The tile —
+    /// not a bare chevron — is what separates a folder from an agent glyph.
     ///
     /// The avatar, the path subtitle and the activity dot are gone on purpose
     /// — the prototype puts all three on the TASK rows, where they distinguish
@@ -392,34 +432,54 @@ struct SidebarWorkspaceRow: View {
     /// which is exactly what made "which of these is a project?" unanswerable.
     /// The path still reaches the user through the row tooltip.
     private func fullBody(runningCount: Int, unread: Int, blocked: Int) -> some View {
-        HStack(spacing: Theme.space2) {
+        // Breathing rule: one signal capsule + the tally, never four badges.
+        // Priority follows urgency — blocked, then unread, then running.
+        let signal = blocked > 0 ? 3 : (unread > 0 ? 2 : (runningCount > 0 ? 1 : 0))
+        return HStack(spacing: Theme.space2) {
             // `.chev-btn` — visual only now: the whole row is the hit target,
             // so wrapping this in a Button would toggle twice per click.
-            Group {
+            // `.chev-btn` — a solid violet container mark with the fold
+            // triangle tucked into its corner. Worktree rows have no
+            // disclosure but still get the tile, so they read as folders too.
+            ZStack(alignment: .bottomTrailing) {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Theme.taskSelection.opacity(0.18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(Theme.taskSelection.opacity(0.32), lineWidth: 1)
+                    )
+                Image(systemName: "folder")
+                    .font(Theme.sidebarSystem(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.taskSelection)
                 if let disclosure {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .rotationEffect(.degrees(disclosure.isCollapsed ? 0 : 90))
-                        .frame(width: 17, height: 17)
-                        .foregroundStyle(Theme.chromeMuted)
-                        .allowsHitTesting(false)
-                } else {
-                    Color.clear.frame(width: 17, height: 17)
+                    Image(systemName: "chevron.down")
+                        .font(Theme.sidebarSystem(size: 7, weight: .bold))
+                        .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+                        .foregroundStyle(Theme.taskSelection)
+                        .offset(x: 3, y: 3)
                 }
             }
+            .frame(width: 22, height: 22)
+            .allowsHitTesting(false)
 
             Text(workspace.title)
-                .font(Theme.display(12.5, weight: .semibold))
+                .font(Theme.sidebarDisplay(14, weight: .semibold))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
             Spacer(minLength: 0)
 
+            // 批量选择 — "这个文件夹选了 N 个". Leads the badge strip: while
+            // gathering, the count that matters is the one the next click acts on.
+            if bulkCount > 0 {
+                BulkCountBadge(count: bulkCount)
+            }
+
             // `.proj-live` — "N tasks executing inside". The only signal that
             // survives a folded project: the rows that would say so are the
             // ones hidden behind this head.
-            if runningCount > 0 {
+            if signal == 1 {
                 liveBadge(runningCount)
             }
 
@@ -428,7 +488,7 @@ struct SidebarWorkspaceRow: View {
             // unread guide that changes *shape*, which peripheral vision picks
             // up long before any brightness difference. Sits before the task
             // tally so "2 waiting" reads ahead of "9 tasks".
-            if unread > 0 {
+            if signal == 2 {
                 UnreadBadge(count: unread)
             }
 
@@ -436,7 +496,7 @@ struct SidebarWorkspaceRow: View {
             // so it gets its own capsule in the attention orange rather than
             // being folded into the amber count — and it is the only signal a
             // folded folder has for "you have to answer something in here".
-            if blocked > 0 {
+            if signal == 3 {
                 AttentionBadge(count: blocked)
             }
 
@@ -444,7 +504,7 @@ struct SidebarWorkspaceRow: View {
             // pinned project's capsule picks up the violet so the head reads
             // as one state instead of a violet card with a neutral badge.
             Text(verbatim: "\(workspace.taskRows.count)")
-                .font(Theme.mono(9.5))
+                .font(Theme.sidebarMono(10.5))
                 .foregroundStyle(workspace.isPinned ? Theme.taskSelection : Theme.chromeMuted)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -500,8 +560,8 @@ struct SidebarWorkspaceRow: View {
             }
         }
         .padding(.horizontal, 7)
-        .padding(.vertical, 3)
-        .frame(minHeight: 33)
+        .padding(.vertical, 6)
+        .frame(minHeight: Theme.sidebarFolderRowHeight)
         .background {
             // `.project-head`'s own top-lit card first, then the guide on top of
             // it. Both live in the background so the name and the counts are
@@ -532,7 +592,7 @@ struct SidebarWorkspaceRow: View {
                 .fill(Theme.chromeForeground.opacity(0.05))
                 .frame(height: 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         // `.project.pinned > .project-head` / `.project.is-active >
         // .project-head` — the 2pt violet edge down the leading side. Pinned
         // (.7) wins over active (.6): a pinned row is not "where you are", it
@@ -540,10 +600,20 @@ struct SidebarWorkspaceRow: View {
         .overlay(alignment: .leading) {
             if isActive || workspace.isPinned {
                 Rectangle()
-                    .fill(Theme.taskSelection.opacity(workspace.isPinned ? 0.7 : 0.6))
-                    .frame(width: 2)
-                    .clipShape(RoundedRectangle(cornerRadius: 1))
+                    .fill(Theme.taskSelection.opacity(workspace.isPinned ? 0.9 : 0.8))
+                    .frame(width: Theme.sidebarSelectionBarWidth)
+                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
             }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(
+                    isActive || workspace.isPinned
+                        ? Theme.taskSelection.opacity(0.35)
+                        : Theme.chromeHairline.opacity(0.16),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
         }
     }
 
@@ -563,8 +633,8 @@ struct SidebarWorkspaceRow: View {
         if workspace.isPinned {
             return LinearGradient(
                 colors: [
-                    Theme.taskSelection.opacity(isHovered ? 0.21 : 0.16),
-                    Theme.taskSelection.opacity(isHovered ? 0.07 : 0.05),
+                    Theme.taskSelection.opacity(isHovered ? 0.27 : 0.26),
+                    Theme.taskSelection.opacity(isHovered ? 0.10 : 0.085),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -574,8 +644,8 @@ struct SidebarWorkspaceRow: View {
             // `.project-head`'s top-lit gradient, in theme ink so it survives
             // light and dark chrome alike.
             colors: [
-                Theme.chromeForeground.opacity(isHovered ? 0.085 : 0.06),
-                Theme.chromeForeground.opacity(isHovered ? 0.04 : 0.022),
+                Theme.chromeForeground.opacity(isHovered ? 0.14 : 0.13),
+                Theme.chromeForeground.opacity(isHovered ? 0.065 : 0.05),
             ],
             startPoint: .top,
             endPoint: .bottom
@@ -590,7 +660,7 @@ struct SidebarWorkspaceRow: View {
         return HStack(spacing: 4) {
             ActivitySpinner(side: 7)
             Text(verbatim: "\(count)")
-                .font(Theme.mono(9, weight: .bold))
+                .font(Theme.sidebarMono(9, weight: .bold))
                 .monospacedDigit()
         }
         .foregroundStyle(Theme.activityRunningInk)
@@ -626,7 +696,7 @@ struct SidebarWorkspaceRow: View {
             subtitleBadge(glyph: "network", glyphSize: 7, text: host)
         } else {
             Text((workspace.workingDirectory.path as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.mono(10.5))
+                .font(Theme.sidebarMono(10.5))
                 .foregroundStyle(Theme.chromeMuted)
                 .lineLimit(1)
                 .truncationMode(.head)
@@ -640,12 +710,12 @@ struct SidebarWorkspaceRow: View {
         let badgeColor = Theme.chromeForeground.opacity(0.82)
         return HStack(spacing: 6) {
             Image(systemName: glyph)
-                .font(.system(size: glyphSize, weight: .semibold))
+                .font(Theme.sidebarSystem(size: glyphSize, weight: .semibold))
                 .foregroundStyle(Theme.chromeBackground)
                 .frame(width: 12, height: 12)
                 .background(badgeColor, in: RoundedRectangle(cornerRadius: 3))
             Text(text)
-                .font(Theme.mono(10.5, weight: .medium))
+                .font(Theme.sidebarMono(10.5, weight: .medium))
                 .foregroundStyle(badgeColor)
                 .lineLimit(1)
                 .truncationMode(.middle)

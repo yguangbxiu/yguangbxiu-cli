@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The sidebar's 项目 → 任务 → 侧边任务 rows. The 已归档 fold is global now —
@@ -35,10 +36,8 @@ struct TaskTreeView: View {
     @State private var unreadRowFrames: [UUID: CGRect] = [:]
 
     /// Where the trunk starts, in this view's space: the top edge. The folder
-    /// head sits one `VStack(spacing: 3)` above it, and a `Canvas` clips at its
-    /// own bounds, so starting the geometry at the head's exact bottom would
-    /// lose that 3pt rather than draw it. Starting at the block's top edge is
-    /// the same picture — the trunk emerges from under the head card.
+    /// head sits one 3pt stack gap plus a 5pt well offset above it; starting at
+    /// the view's top edge makes the trunk emerge from under the head card.
     private static let headBottomOffset: CGFloat = 0
 
     var body: some View {
@@ -53,7 +52,7 @@ struct TaskTreeView: View {
         )
         let visibleFamilies = Array(families.prefix(fold.familyCount))
 
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(visibleFamilies, id: \.row.id) { family in
                 mainTask(family.row, kids: family.kids)
             }
@@ -73,17 +72,27 @@ struct TaskTreeView: View {
             addTaskRow
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 9)
-        // `.project-tasks`' 1pt border-left. Drawn as an overlay, not a
-        // sibling: a flexible-height Rectangle beside a VStack inside a
-        // LazyVStack has no height to divide, and stretches the row instead.
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Theme.chromeForeground.opacity(0.07))
-                .frame(width: 1)
+        // `.project-tasks` — a recessed well, not another flat strip. The
+        // padding here is inside the panel; the gutter added after the
+        // background is outside it, so the wire can run down the gutter.
+        .padding(.leading, Theme.sidebarTaskWellInset)
+        .padding(.vertical, 5)
+        .background {
+            RoundedRectangle(cornerRadius: 9)
+                .fill(Theme.sidebarTaskWellFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .strokeBorder(Theme.sidebarTaskWellStroke, lineWidth: 1)
+                )
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Theme.taskSelection.opacity(0.2))
+                        .frame(width: 1)
+                }
         }
-        .padding(.leading, 17)
-        .padding(.vertical, 3)
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .padding(.leading, Theme.sidebarTaskWellGutter)
+        .padding(.top, 5)
         // Rows report their frames here so the wire is drawn against real
         // laid-out positions. Declared on each project's tree, so a `.named`
         // lookup resolves to the nearest one — every folder gets its own space.
@@ -273,7 +282,7 @@ struct TaskTreeView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 7)
+            .padding(.leading, 0)
             // `.task-children`' rail — a touch stronger than the project's.
             .overlay(alignment: .leading) {
                 Rectangle()
@@ -301,10 +310,10 @@ struct TaskTreeView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .medium))
+                    .font(Theme.sidebarSystem(size: 9, weight: .medium))
                     .frame(width: 11, height: 11)
                 Text("新建任务")
-                    .font(Theme.display(10.5))
+                    .font(Theme.sidebarDisplay(10.5))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(Theme.chromeMuted)
@@ -347,10 +356,10 @@ private struct SidebarShowMoreRow: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: systemName)
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(Theme.sidebarSystem(size: 8, weight: .semibold))
                     .frame(width: 9)
                 Text(title)
-                    .font(Theme.display(10.5))
+                    .font(Theme.sidebarDisplay(10.5))
                 Spacer(minLength: 0)
             }
             .foregroundStyle(isHovered ? Theme.taskSelection : Theme.chromeFaint)
@@ -407,6 +416,11 @@ private struct TaskRowView: View {
         return workspace.root.pane(id: row.paneId)?.activeTabId == row.id
     }
 
+    /// 批量选择 — the row's membership, read straight off the store so the
+    /// tree, the conversation list and the header bar can never disagree.
+    private var isBulkSelecting: Bool { store.isBulkSelecting }
+    private var isBulkChecked: Bool { store.bulkSelection.contains(row.id) }
+
     private var activity: SessionActivityReadout { SessionActivityReadout(session: session) }
 
     /// "Running" in the sense the row paints, which is the mark's precedence:
@@ -456,8 +470,8 @@ private struct TaskRowView: View {
 
     /// The row's fill — also the colour the hover controls fade in over.
     private var fill: Color {
+        if isSelected { return Theme.taskSelection.opacity(0.16) }
         if isRunningRow { return Theme.activityRunning.opacity(0.14) }
-        if isSelected { return Theme.chromeForeground.opacity(0.065) }
         if isHovered { return Theme.chromeForeground.opacity(0.045) }
         return .clear
     }
@@ -476,6 +490,12 @@ private struct TaskRowView: View {
                 UnreadRowWash()
             } else {
                 fill
+            }
+            // Gathered wins the fill: a running or unread row can also be
+            // picked for archiving, and the mode's whole job is to show what
+            // the next click will act on.
+            if isBulkChecked {
+                BulkRowFill()
             }
         }
     }
@@ -509,40 +529,15 @@ private struct TaskRowView: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            // `.task-tw` — 12pt disclosure, kept in the layout (invisible) when
-            // there are no children so titles stay on one axis. Visual only:
-            // the row itself is the hit target, so a Button here would toggle
-            // twice per click.
-            Image(systemName: "chevron.right")
-                .font(.system(size: 8, weight: .semibold))
-                .rotationEffect(.degrees(isKidsCollapsed ? 0 : 90))
-                .frame(width: 12, height: 12)
-                .opacity(hasChildren ? 1 : 0)
-                .allowsHitTesting(false)
-            .foregroundStyle(Theme.chromeMuted)
-            .opacity(hasChildren ? 1 : 0)
-            .disabled(!hasChildren)
-
+        HStack(spacing: 7) {
             statusMark
-
-            // `.task-pin-mark` — 9pt violet pin, drawn only while pinned, so
-            // the mark (not a background tint) is what tells a pinned row
-            // apart. It sits before the title exactly as in the prototype.
-            if row.session.isPinned {
-                Image(systemName: "pin")
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundStyle(Theme.taskSelection)
-                    .frame(width: 9, height: 9)
-                    .accessibilityHidden(true)
-            }
 
             // `.task-title { flex: 1 }` — the title takes the slack so the
             // time column rides the trailing edge instead of hugging the text.
             // A running row lifts its title to the foreground tier so "this
             // one is alive" survives even before the clock is read.
             Text(title)
-                .font(Theme.display(11.5, weight: isRunningRow || hasUnread ? .medium : .regular))
+                .font(Theme.sidebarDisplay(13, weight: isSelected || isRunningRow || hasUnread ? .medium : .regular))
                 .foregroundStyle(
                     isSelected || isRunningRow || hasUnread
                         ? Theme.chromeForeground
@@ -569,14 +564,26 @@ private struct TaskRowView: View {
             // the leading 2pt bar and the fill already say "you are here", and
             // the row you are sitting on is exactly the one you want a time for.
             timeSlot
-                .opacity(isHovered ? 0 : 1)
+                .opacity(isHovered && !isBulkSelecting ? 0 : 1)
                 .animation(.easeOut(duration: 0.12), value: isHovered)
         }
-        .padding(.leading, 4 + CGFloat(depth) * 10)
+        .padding(.leading, 4 + CGFloat(depth) * Theme.sidebarIndentStep)
         .padding(.trailing, 5)
-        .padding(.vertical, 2)
-        .frame(minHeight: 27)
+        .padding(.vertical, 5)
+        .frame(minHeight: Theme.sidebarRowHeight)
         .background { rowBackground }
+        // Marquee target while gathering: the row's own box, in the list's
+        // space, so the rubber band hits what the eye sees.
+        .background {
+            if isBulkSelecting {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: BulkRowFramePreference.self,
+                        value: [row.id: proxy.frame(in: .named(BulkListSpace.name))]
+                    )
+                }
+            }
+        }
         // The band, above the content and clipped to the row's rounded shape.
         // Selection does not silence it: unlike a debt, being blocked on an
         // answer is not settled by clicking the row.
@@ -593,17 +600,65 @@ private struct TaskRowView: View {
         // unread bar. One slot, one meaning: selection is where you are, unread
         // is where you are owed, and selecting a row settles the debt anyway.
         .overlay(alignment: .leading) {
-            if isSelected {
+            if isBulkChecked {
+                BulkRowBar()
+            } else if isSelected {
                 Rectangle()
-                    .fill(Theme.taskSelection.opacity(0.85))
-                    .frame(width: 2)
-                    .clipShape(RoundedRectangle(cornerRadius: 1))
+                    .fill(Theme.taskSelection)
+                    .frame(width: Theme.sidebarSelectionBarWidth)
+                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
             } else if showsUnreadMarks {
                 UnreadRowBar()
             }
         }
+        // The ring is drawn above every state wash, so a running or unread row
+        // still reads as the current task at a glance.
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(Theme.taskSelection.opacity(isSelected ? 0.5 : 0), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
         .overlay(alignment: .trailing) {
-            hoverActions.revealed(isHovered)
+            hoverActions.revealed(isHovered && !isBulkSelecting)
+        }
+        // Chevron and pin are painted into the rail, not laid out before the
+        // title: a pinned row must not push its title out of the shared column.
+        .overlay(alignment: .leading) {
+            if !isBulkSelecting, hasChildren {
+                Image(systemName: "chevron.right")
+                    .font(Theme.sidebarSystem(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(isKidsCollapsed ? 0 : 90))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .frame(width: 12, height: 12)
+                    .padding(.leading, 2 + CGFloat(depth) * Theme.sidebarIndentStep)
+                    .allowsHitTesting(false)
+            }
+        }
+        .overlay(alignment: .leading) {
+            if row.session.isPinned && !isBulkSelecting {
+                Image(systemName: "pin")
+                    .font(Theme.sidebarSystem(size: 9, weight: .medium))
+                    .foregroundStyle(Theme.taskSelection)
+                    .frame(width: 10, height: 10)
+                    .padding(.leading, 28 + CGFloat(depth) * Theme.sidebarIndentStep)
+                    .accessibilityHidden(true)
+            }
+        }
+        // `.selbox` — sits exactly where the chevron was, so entering the mode
+        // never moves the title; the row itself is still a target, the box is
+        // the part users recognise as "this is selectable".
+        .overlay(alignment: .leading) {
+            if isBulkSelecting {
+                BulkCheckBox(
+                    isChecked: isBulkChecked,
+                    help: isBulkChecked ? "取消选择" : "选择此任务",
+                    action: {
+                        suppressRowTap()
+                        store.toggleBulkSelection(row.id)
+                    }
+                )
+                .padding(.leading, CGFloat(depth) * Theme.sidebarIndentStep + 2)
+            }
         }
         // `.task-row.flash` — a green inset ring that fades out after the
         // locate jump. Kept as an overlay so it never nudges the layout.
@@ -626,6 +681,16 @@ private struct TaskRowView: View {
         // tasks. Filtering forces children open, so leave the fold alone then.
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
+            // While gathering, a click gathers — that is the mode. The row's
+            // own "open this task" remains one ⇧-free way out: the tick's
+            // neighbour in the header (取消) or Esc-free cancel button.
+            if isBulkSelecting {
+                store.toggleBulkSelection(
+                    row.id,
+                    extending: NSEvent.modifierFlags.contains(.shift)
+                )
+                return
+            }
             store.focusTask(row.session, in: workspace)
             if hasChildren, !isNarrowing {
                 onToggleKids()
@@ -633,7 +698,11 @@ private struct TaskRowView: View {
         }
         .onHover { isHovered = $0 }
         .hoverCursor(.pointingHand)
-        .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
+        .overlay {
+            if !isBulkSelecting {
+                RightClickCatcher { _ in isContextMenuOpen = true }
+            }
+        }
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) { contextMenu }
         .popover(isPresented: $isRenameOpen, arrowEdge: .trailing) {
             YgbxRenameField(placeholder: "任务名称", text: $pendingRename) {
@@ -644,29 +713,29 @@ private struct TaskRowView: View {
         .help(tooltip)
     }
 
-    /// `.status-dot` — now a 13pt slot carrying the shape-coded mark:
-    /// spinning arc (running), `!` ring (attention), `✕` disc (failure),
-    /// hollow ring (idle). Reads `displayActivityState`, so an unintegrated
-    /// CLI (dsh-tui) running in a shell tab lights up too.
+    /// One leading mark instead of a status dot + agent badge: the agent's
+    /// glyph fills a 30pt rounded square and the state sits in a separated
+    /// pip at its bottom-right. Shell tabs have no agent identity and fall
+    /// back to the plain `ActivityMark` inside the same 30pt slot.
     private var statusMark: some View {
-        ActivityMark(state: activity.state, hasFailure: activity.hasFailure, isDone: activity.isDone, size: 13)
+        AgentStatusMark(session: session, size: Theme.sidebarPrimaryMarkSize)
     }
 
     /// The live cluster's tooltip — the clock is the only thing here that
     /// needs wording; the bar has none by design.
     private var runningHelp: String { activity.label }
 
-    /// `.task-time` — one column, two states. Both are 9pt mono digits with a
-    /// fixed 46pt frame so the right edge lines up down the whole list; a live
+    /// `.task-time` — one column, two states. Both are 11pt mono digits with a
+    /// fixed 54pt frame so the right edge lines up down the whole list; a live
     /// run and a finished turn never change the column's geometry.
     private var timeSlot: some View {
         Group {
             if isRunningRow {
-                RunningClock(since: session.runningSince)
-                    .frame(width: 46, alignment: .trailing)
+                RunningClock(since: session.runningSince, size: 11)
+                    .frame(width: Theme.sidebarMetaColumnWidth, alignment: .trailing)
                     .help(runningHelp)
             } else {
-                RelativeTimeLabel(date: SidebarListRules.endTime(of: session))
+                RelativeTimeLabel(date: SidebarListRules.endTime(of: session), width: Theme.sidebarMetaColumnWidth, size: 11)
                     .help(timeHelp)
             }
         }
@@ -685,61 +754,68 @@ private struct TaskRowView: View {
     /// `.task-acts` — overlaid, not inline: revealing them must not re-truncate
     /// the title. The gradient leading edge is the prototype's shadow mask,
     /// expressed in the row's own fill so it works on every theme.
+    ///
+    /// Gone entirely in 批量 mode: the entry point is the header's checklist
+    /// button, and a row that still offered 归档/删除 next to a "gather" click
+    /// is exactly how a delete gets clicked when a selection was meant.
+    @ViewBuilder
     private var hoverActions: some View {
-        HStack(spacing: 1) {
-            // `.task-act[data-pin-task]` leads the cluster; `.on` keeps the
-            // pin violet while the row is already pinned.
-            HoverableIconButton(
-                systemName: "pin",
-                fontSize: 9,
-                size: 18,
-                help: row.session.isPinned ? "取消置顶任务" : "置顶任务",
-                action: { suppressRowTap(); store.setPinned(!row.session.isPinned, for: row.session) },
-                activeTint: row.session.isPinned ? Theme.taskSelection : nil
-            )
-            if store.canArchiveTask(row.session, in: workspace) {
+        if !isBulkSelecting {
+            HStack(spacing: 1) {
+                // `.task-act[data-pin-task]` leads the cluster; `.on` keeps the
+                // pin violet while the row is already pinned.
                 HoverableIconButton(
-                    systemName: "archivebox",
+                    systemName: "pin",
                     fontSize: 9,
                     size: 18,
-                    help: "归档任务",
-                    action: { suppressRowTap(); store.archiveTask(row.session, in: workspace) }
+                    help: row.session.isPinned ? "取消置顶任务" : "置顶任务",
+                    action: { suppressRowTap(); store.setPinned(!row.session.isPinned, for: row.session) },
+                    activeTint: row.session.isPinned ? Theme.taskSelection : nil
+                )
+                if store.canArchiveTask(row.session, in: workspace) {
+                    HoverableIconButton(
+                        systemName: "archivebox",
+                        fontSize: 9,
+                        size: 18,
+                        help: "归档任务",
+                        action: { suppressRowTap(); store.archiveTask(row.session, in: workspace) }
+                    )
+                }
+                // Deleting the record is the one action here that cannot be undone
+                // (⌘⇧T only reopens closed tabs), so it asks first in
+                // `requestDeleteRecord`. The glyph stays in the same muted tier as
+                // pin/archive/＋: the confirmation sheet is where the destructive
+                // red belongs, not in a row of otherwise identical icon buttons.
+                // It sits before ＋ so the outermost target is never the risky one.
+                HoverableIconButton(
+                    systemName: "trash",
+                    fontSize: 9,
+                    size: 18,
+                    help: "删除记录（不可恢复）",
+                    action: { suppressRowTap(); requestDeleteRecord() }
+                )
+                HoverableIconButton(
+                    systemName: "plus",
+                    fontSize: 9,
+                    size: 18,
+                    help: "分屏新建子任务（⌘D）",
+                    action: { suppressRowTap(); store.addSideTask(to: row.session, in: workspace) }
                 )
             }
-            // Deleting the record is the one action here that cannot be undone
-            // (⌘⇧T only reopens closed tabs), so it asks first in
-            // `requestDeleteRecord`. The glyph stays in the same muted tier as
-            // pin/archive/＋: the confirmation sheet is where the destructive
-            // red belongs, not in a row of otherwise identical icon buttons.
-            // It sits before ＋ so the outermost target is never the risky one.
-            HoverableIconButton(
-                systemName: "trash",
-                fontSize: 9,
-                size: 18,
-                help: "删除记录（不可恢复）",
-                action: { suppressRowTap(); requestDeleteRecord() }
+            .padding(.horizontal, 1)
+            .padding(.vertical, 1)
+            // `.task-acts`' opaque plate + big left shadow: the cluster sits on
+            // its own copy of the sidebar surface so no title, 当前 pill or agent
+            // badge shows through behind the buttons.
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Theme.chromeBackground)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5).fill(fill)
+                    }
             )
-            HoverableIconButton(
-                systemName: "plus",
-                fontSize: 9,
-                size: 18,
-                help: "分屏新建子任务（⌘D）",
-                action: { suppressRowTap(); store.addSideTask(to: row.session, in: workspace) }
-            )
+            .shadow(color: Theme.chromeBackground.opacity(0.85), radius: 6, x: -10, y: 0)
         }
-        .padding(.horizontal, 1)
-        .padding(.vertical, 1)
-        // `.task-acts`' opaque plate + big left shadow: the cluster sits on
-        // its own copy of the sidebar surface so no title, 当前 pill or agent
-        // badge shows through behind the buttons.
-        .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Theme.chromeBackground)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 5).fill(fill)
-                }
-        )
-        .shadow(color: Theme.chromeBackground.opacity(0.85), radius: 6, x: -10, y: 0)
     }
 
     private var contextMenu: some View {
