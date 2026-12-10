@@ -44,7 +44,7 @@ final class SurfaceTeardownCoordinator: @unchecked Sendable {
         releaseHost: @escaping HostRelease = { _ in }
     ) {
         let queue = OperationQueue()
-        queue.name = "ygbx.surface-teardown"
+        queue.name = "ygbx-cli.surface-teardown"
         queue.qualityOfService = .utility
         queue.maxConcurrentOperationCount = max(1, maxConcurrentFrees)
         freeQueue = queue

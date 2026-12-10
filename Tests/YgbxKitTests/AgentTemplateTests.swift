@@ -4,15 +4,15 @@ import XCTest
 @MainActor
 final class AgentTemplateTests: XCTestCase {
     func testTerminalTemplateHasNoAgentEnv() {
-        XCTAssertNil(AgentTemplate.terminal.makeSessionConfig().environment["YGBX_AGENT"])
+        XCTAssertNil(AgentTemplate.terminal.makeSessionConfig().environment["YGBX_CLI_AGENT"])
     }
 
     func testAgentTemplatesPublishYgbxAgentEnv() {
         for template in AgentTemplate.all where template.id != "terminal" {
             XCTAssertEqual(
-                template.makeSessionConfig().environment["YGBX_AGENT"],
+                template.makeSessionConfig().environment["YGBX_CLI_AGENT"],
                 template.initialCommand,
-                "agent template \(template.id) must publish YGBX_AGENT matching its initialCommand"
+                "agent template \(template.id) must publish YGBX_CLI_AGENT matching its initialCommand"
             )
         }
     }
@@ -30,7 +30,7 @@ final class AgentTemplateTests: XCTestCase {
 
     func testAgentTemplatesPickAShellWithIntegrationWrapper() {
         // Agent must run under one of our wrappers (zsh ZDOTDIR or bash
-        // --rcfile) — anything else means YGBX_AGENT never fires.
+        // --rcfile) — anything else means YGBX_CLI_AGENT never fires.
         for template in AgentTemplate.all where template.id != "terminal" {
             let cmd = template.makeSessionConfig().command
             XCTAssertTrue(
@@ -212,12 +212,12 @@ final class AgentTemplateTests: XCTestCase {
 
     func testMakeSessionConfigInjectsResumeFlagForClaude() {
         let config = AgentTemplate.claudeCode.makeSessionConfig(resumeId: "abc-123")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude --resume abc-123")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude --resume abc-123")
     }
 
     func testMakeSessionConfigCombinesResumeAndExtras() {
         let config = AgentTemplate.claudeCode.makeSessionConfig(extraOptions: "--model opus", resumeId: "abc-123")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude --resume abc-123 --model opus")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude --resume abc-123 --model opus")
     }
 
     func testClaudeNoSessionPersistenceDisablesConversationPersistence() {
@@ -230,7 +230,7 @@ final class AgentTemplateTests: XCTestCase {
             AgentTemplate.claudeCode.makeSessionConfig(
                 extraOptions: "--print --no-session-persistence",
                 resumeId: "ephemeral-id"
-            ).environment["YGBX_AGENT"],
+            ).environment["YGBX_CLI_AGENT"],
             "claude --print --no-session-persistence"
         )
     }
@@ -274,7 +274,7 @@ final class AgentTemplateTests: XCTestCase {
 
     func testMakeSessionConfigSkipsResumeWhenIdEmpty() {
         let config = AgentTemplate.claudeCode.makeSessionConfig(resumeId: "")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude")
     }
 
     func testMakeSessionConfigInjectsAgentSpecificResumeArguments() {
@@ -295,7 +295,7 @@ final class AgentTemplateTests: XCTestCase {
         ]
         for (template, command) in expected {
             XCTAssertEqual(
-                template.makeSessionConfig(resumeId: "abc-123").environment["YGBX_AGENT"],
+                template.makeSessionConfig(resumeId: "abc-123").environment["YGBX_CLI_AGENT"],
                 command,
                 "wrong resume command for \(template.id)"
             )
@@ -311,28 +311,28 @@ final class AgentTemplateTests: XCTestCase {
 
     func testResumeIdIsShellQuotedWhenUnexpectedCharactersAppear() {
         let config = AgentTemplate.codex.makeSessionConfig(resumeId: "id; echo injected")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "codex resume 'id; echo injected'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "codex resume 'id; echo injected'")
     }
 
     func testMakeSessionConfigInjectsResumeForClaudeBasedCustom() {
         let custom = CustomAgentData(id: "claude-opus", baseAgentId: "claude-code")
         let template = AgentTemplate.fromCustom(custom)
         let config = template.makeSessionConfig(resumeId: "xyz")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude --resume xyz")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude --resume xyz")
     }
 
     func testMakeSessionConfigInjectsResumeForPi() {
         // Pi takes a launch-time `--session <id>`; the extension captures the
         // session id and reports it via `ygbx-hook pi conversation <id>`.
         let config = AgentTemplate.pi.makeSessionConfig(resumeId: "abc-123")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "pi --session abc-123")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "pi --session abc-123")
     }
 
     func testMakeSessionConfigNormalizesLegacyPiFilenameStem() {
         let legacy = "2026-07-14T19-24-02-459Z_019f6216-161b-737e-ba6b-0f974a7b7b8c"
         let config = AgentTemplate.pi.makeSessionConfig(resumeId: legacy)
         XCTAssertEqual(
-            config.environment["YGBX_AGENT"],
+            config.environment["YGBX_CLI_AGENT"],
             "pi --session 019f6216-161b-737e-ba6b-0f974a7b7b8c"
         )
     }
@@ -344,7 +344,7 @@ final class AgentTemplateTests: XCTestCase {
         let legacy = "2026-07-14T19-24-02-459Z_019f6216-161b-737e-ba6b-0f974a7b7b8c"
         let config = custom.makeSessionConfig(resumeId: legacy)
         XCTAssertEqual(
-            config.environment["YGBX_AGENT"],
+            config.environment["YGBX_CLI_AGENT"],
             "pi --session 019f6216-161b-737e-ba6b-0f974a7b7b8c"
         )
     }
@@ -352,20 +352,20 @@ final class AgentTemplateTests: XCTestCase {
     func testMakeSessionConfigPreservesPiCustomIdEndingInUUID() {
         let id = "team_019f6216-161b-737e-ba6b-0f974a7b7b8c"
         let config = AgentTemplate.pi.makeSessionConfig(resumeId: id)
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "pi --session \(id)")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "pi --session \(id)")
     }
 
     func testMakeSessionConfigPreservesPiConversationIdCase() {
         let id = "019F6216-161B-737E-BA6B-0F974A7B7B8C"
         let config = AgentTemplate.pi.makeSessionConfig(resumeId: id)
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "pi --session \(id)")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "pi --session \(id)")
     }
 
     func testMakeSessionConfigPreservesLegacyPiUUIDCaseWhenNormalizing() {
         let legacy = "2026-07-14T19-24-02-459Z_019F6216-161B-737E-BA6B-0F974A7B7B8C"
         let config = AgentTemplate.pi.makeSessionConfig(resumeId: legacy)
         XCTAssertEqual(
-            config.environment["YGBX_AGENT"],
+            config.environment["YGBX_CLI_AGENT"],
             "pi --session 019F6216-161B-737E-BA6B-0F974A7B7B8C"
         )
     }
@@ -373,7 +373,7 @@ final class AgentTemplateTests: XCTestCase {
     func testMakeSessionConfigDoesNotNormalizeClaudeConversationId() {
         let id = "2026-07-14T19-24-02-459Z_019f6216-161b-737e-ba6b-0f974a7b7b8c"
         let config = AgentTemplate.claudeCode.makeSessionConfig(resumeId: id)
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude --resume \(id)")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude --resume \(id)")
     }
 
     func testReportsToolCallsOnlyForToolFeedingAgents() {
@@ -408,32 +408,32 @@ final class AgentTemplateTests: XCTestCase {
 
     func testMakeSessionConfigPositionalPromptForClaude() {
         let config = AgentTemplate.claudeCode.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude -- 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude -- 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForCopilot() {
         let config = AgentTemplate.copilot.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "copilot -p 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "copilot -p 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForAmp() {
         let config = AgentTemplate.amp.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "amp -x 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "amp -x 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForAntigravity() {
         let config = AgentTemplate.antigravity.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "agy -i 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "agy -i 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForKimi() {
         let config = AgentTemplate.kimi.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "kimi -p 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "kimi -p 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForPi() {
         let config = AgentTemplate.pi.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "pi -p 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "pi -p 'fix this error'")
     }
 
     func testMakeSessionConfigFlagPromptForReasonix() {
@@ -442,7 +442,7 @@ final class AgentTemplateTests: XCTestCase {
         // like Kimi and Pi) rather than seeding a live REPL the way Droid
         // and Kiro do.
         let config = AgentTemplate.reasonix.makeSessionConfig(initialPrompt: "fix this error")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "reasonix -p 'fix this error'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "reasonix -p 'fix this error'")
     }
 
     // MARK: - Monochrome icon theming
@@ -572,33 +572,33 @@ final class AgentTemplateTests: XCTestCase {
         ]
         for (template, bin) in pairs {
             let config = template.makeSessionConfig(initialPrompt: "hello")
-            XCTAssertEqual(config.environment["YGBX_AGENT"], "\(bin) -- 'hello'", "agent \(template.id)")
+            XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "\(bin) -- 'hello'", "agent \(template.id)")
         }
     }
 
     func testMakeSessionConfigQuotesSingleQuotesInPrompt() {
         // POSIX wrap: `'` inside single quotes becomes `'\''`
         let config = AgentTemplate.claudeCode.makeSessionConfig(initialPrompt: "don't fix it")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude -- 'don'\\''t fix it'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude -- 'don'\\''t fix it'")
     }
 
     func testMakeSessionConfigCombinesPromptAndExtras() {
         let config = AgentTemplate.claudeCode.makeSessionConfig(extraOptions: "--model opus", initialPrompt: "review this")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude -- 'review this' --model opus")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude -- 'review this' --model opus")
     }
 
     func testInitialPromptSuppressesResume() {
         // Ask <agent> is a fresh question — don't graft onto a stale
         // conversation. Both supplied → prompt wins, resume dropped.
         let config = AgentTemplate.claudeCode.makeSessionConfig(resumeId: "old-convo", initialPrompt: "new question")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "claude -- 'new question'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "claude -- 'new question'")
     }
 
     func testEmptyInitialPromptIgnored() {
         let blankConfig = AgentTemplate.claudeCode.makeSessionConfig(initialPrompt: "   ")
-        XCTAssertEqual(blankConfig.environment["YGBX_AGENT"], "claude")
+        XCTAssertEqual(blankConfig.environment["YGBX_CLI_AGENT"], "claude")
         let resumeConfig = AgentTemplate.claudeCode.makeSessionConfig(resumeId: "abc", initialPrompt: "")
-        XCTAssertEqual(resumeConfig.environment["YGBX_AGENT"], "claude --resume abc")
+        XCTAssertEqual(resumeConfig.environment["YGBX_CLI_AGENT"], "claude --resume abc")
     }
 
     func testFromCustomInheritsPromptLaunchFlagFromCopilotBase() {
@@ -608,14 +608,14 @@ final class AgentTemplateTests: XCTestCase {
         let custom = CustomAgentData(id: "copilot-beta", baseAgentId: "copilot")
         let template = AgentTemplate.fromCustom(custom)
         let config = template.makeSessionConfig(initialPrompt: "hello")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "copilot -p 'hello'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "copilot -p 'hello'")
     }
 
     func testFromCustomInheritsPromptLaunchFlagFromAmpBase() {
         let custom = CustomAgentData(id: "amp-beta", baseAgentId: "amp")
         let template = AgentTemplate.fromCustom(custom)
         let config = template.makeSessionConfig(initialPrompt: "hello")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "amp -x 'hello'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "amp -x 'hello'")
     }
 
     func testPositionalPromptWithDashPrefixRoutedThroughSeparator() {
@@ -624,7 +624,7 @@ final class AgentTemplateTests: XCTestCase {
         // agent's argparse would reject it as an unknown flag. The
         // POSIX separator + POSIX-quoted prompt together neutralise it.
         let config = AgentTemplate.codex.makeSessionConfig(initialPrompt: "-rw-r--r--@  1 corey staff  44")
-        XCTAssertEqual(config.environment["YGBX_AGENT"], "codex -- '-rw-r--r--@  1 corey staff  44'")
+        XCTAssertEqual(config.environment["YGBX_CLI_AGENT"], "codex -- '-rw-r--r--@  1 corey staff  44'")
     }
 
     // MARK: - parseEnv (custom-agent environment block)
@@ -695,9 +695,9 @@ final class AgentTemplateTests: XCTestCase {
     }
 
     func testParseEnvDropsYgbxPrefixedKeys() {
-        // A custom agent must not shadow ygbx's own env — YGBX_SURFACE_ID
+        // A custom agent must not shadow ygbx's own env — YGBX_CLI_SURFACE_ID
         // in particular routes hook pings to the right tab.
-        XCTAssertEqual(AgentTemplate.parseEnv("YGBX_SURFACE_ID=evil\nFOO=ok"), ["FOO": "ok"])
+        XCTAssertEqual(AgentTemplate.parseEnv("YGBX_CLI_SURFACE_ID=evil\nFOO=ok"), ["FOO": "ok"])
     }
 
     func testParseEnvLaterLineWinsOnDuplicateKey() {
@@ -728,5 +728,32 @@ final class AgentTemplateTests: XCTestCase {
         for template in AgentTemplate.builtin {
             XCTAssertTrue(template.extraEnv.isEmpty, "builtin \(template.id) must not carry extraEnv")
         }
+    }
+
+    /// A custom agent's `command` can carry arguments while its wrapper's hook
+    /// only reports the binary name. Without matching the first token, that
+    /// agent can never be recognised from its own wrapper.
+    func testHookSlugMatchesCommandWithArguments() {
+        XCTAssertTrue(AgentTemplate.hookSlugMatches("dsh-tui --continue", slug: "dsh-tui"))
+        XCTAssertTrue(AgentTemplate.hookSlugMatches("claude", slug: "claude"))
+        XCTAssertTrue(AgentTemplate.hookSlugMatches("  spaced  --flag", slug: "spaced"))
+        XCTAssertFalse(AgentTemplate.hookSlugMatches("claude --model opus", slug: "claude-code"))
+        XCTAssertFalse(AgentTemplate.hookSlugMatches(nil, slug: "terminal"))
+    }
+
+    /// The mount-ledger repair keys off the command, because a custom agent's id
+    /// is whatever the user called it. Every spelling that ends up running a DSH
+    /// TUI must be recognised, and nothing else may be.
+    func testLaunchesDshTuiRecognisesEveryEntryPoint() {
+        XCTAssertTrue(AgentTemplate.commandLaunchesDshTui("dsh-tui --continue"))
+        XCTAssertTrue(AgentTemplate.commandLaunchesDshTui("dst"))
+        XCTAssertTrue(AgentTemplate.commandLaunchesDshTui("/Users/x/.local/bin/dst --resume abc"))
+        XCTAssertTrue(AgentTemplate.commandLaunchesDshTui(
+            "node /pkg/node_modules/@deepseek-harness-tui/dsh-tui/bin/dsh-tui.js"
+        ))
+        XCTAssertFalse(AgentTemplate.commandLaunchesDshTui("claude --continue"))
+        XCTAssertFalse(AgentTemplate.commandLaunchesDshTui("dsh"))
+        XCTAssertFalse(AgentTemplate.commandLaunchesDshTui("vim dsh-tui.log"))
+        XCTAssertFalse(AgentTemplate.commandLaunchesDshTui(""))
     }
 }

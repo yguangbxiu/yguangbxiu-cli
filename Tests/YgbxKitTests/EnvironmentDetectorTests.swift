@@ -102,7 +102,7 @@ final class EnvironmentDetectorTests: XCTestCase {
 
     func testPromptReportedNodeVersionWinsOverNvmBin() {
         let env = [
-            "YGBX_NODE_VERSION": "v23.2.0",
+            "YGBX_CLI_NODE_VERSION": "v23.2.0",
             "NVM_BIN": "/Users/corey/.nvm/versions/node/v20.1.0/bin",
         ]
         XCTAssertEqual(EnvironmentDetector.extract(shellEnv: env, cwd: tempDir).nodeVersion, "v23.2.0")
@@ -152,7 +152,7 @@ final class EnvironmentDetectorTests: XCTestCase {
                 "CONDA_DEFAULT_ENV": "",
                 "NVM_BIN": "",
                 "NVM_DIR": "",
-                "YGBX_NODE_VERSION": "",
+                "YGBX_CLI_NODE_VERSION": "",
             ],
             cwd: tempDir,
             allowProjectFallback: false

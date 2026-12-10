@@ -128,7 +128,7 @@ struct SessionInfoView: View {
                 }
 
                 // No Identifiers section: `session.id` is only ever
-                // `YGBX_SURFACE_ID` for hook routing — nothing in ygbx
+                // `YGBX_CLI_SURFACE_ID` for hook routing — nothing in ygbx
                 // accepts one, nothing logs one, and the shell already exposes
                 // it. `conversationId`'s one real use (reaching the transcript
                 // file, or resuming outside ygbx) wants an action, not a UUID

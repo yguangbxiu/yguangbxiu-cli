@@ -99,7 +99,7 @@
 
 **可配置。** Settings 面板（`⌘,`）还可以调字体、光标、背景透明度（搭配 liquid-glass 或数字 `background-blur`,任何 macOS 版本都能拥有传统毛玻璃）、默认新 tab 行为、Terminal 预设、agents、Open in 和 pane 底部状态栏。开启 `confirm-close-surface` 后,关闭有进程在跑的 tab 会先确认。外观修改会立即同步到所有已打开的窗口。
 
-**深层链接。** 其他应用可以在 yguangbxiu-cli 里重新打开一个 agent 会话：`ygbx://resume?agent=<agent>&id=<会话id>[&cwd=<路径>]` 在会话已打开时直接跳到对应 tab，否则在会话自己的项目目录里新开一个 tab 恢复（`agent` 与 History 面板使用同一套 id：`claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` 等）。可选的 `cwd` 让链接也能恢复超出会话扫描保留范围的更早会话。会话 id 严格校验，链接无法携带 prompt 或命令；被拒绝的链接会用弹窗说明原因。`cwd` 里的空格必须编码为 `%20`（`+` 不会被解码）。
+**深层链接。** 其他应用可以在 yguangbxiu-cli 里重新打开一个 agent 会话：`ygbx-cli://resume?agent=<agent>&id=<会话id>[&cwd=<路径>]` 在会话已打开时直接跳到对应 tab，否则在会话自己的项目目录里新开一个 tab 恢复（`agent` 与 History 面板使用同一套 id：`claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` 等）。可选的 `cwd` 让链接也能恢复超出会话扫描保留范围的更早会话。会话 id 严格校验，链接无法携带 prompt 或命令；被拒绝的链接会用弹窗说明原因。`cwd` 里的空格必须编码为 `%20`（`+` 不会被解码）。
 
 **默认本地。** 不需要账号，不做遥测，没有云同步。yguangbxiu-cli 的状态都留在本机。
 
@@ -115,7 +115,7 @@ ygbx-cli open --cwd ~/Github/vibex --agent claude-code             # 新 tab 里
 ygbx-cli open --agent claude-code                                  # 不给 --cwd：开在当前 workspace 所在目录
 ygbx-cli open --agent preset-1                                     # Terminal 预设自带目录，可以不给 --cwd
 ygbx-cli open -e "npm run dev" --title "dev server" --no-focus     # 命名 tab 并后台打开
-ygbx-cli resume --agent codex --id <会话id>                        # 与 ygbx://resume 深层链接同语义
+ygbx-cli resume --agent codex --id <会话id>                        # 与 ygbx-cli://resume 深层链接同语义
 ygbx-cli list --json                                               # 窗口 → workspace → tab 树，带 id
 ygbx-cli focus --tab <session-uuid>                                # 把某个 tab 带到最前
 ygbx-cli close --tab <session-uuid>                                # 遵循应用内的关闭确认规则
@@ -131,7 +131,7 @@ ygbx-cli status                                                    # 版本与�
 ln -s ~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli /usr/local/bin/ygbx-cli
 ```
 
-命令只经由 yguangbxiu-cli 本地的、仅属主可访问的 socket 传递——`ygbx://` URL 仍然无法携带命令。
+命令只经由 yguangbxiu-cli 本地的、仅属主可访问的 socket 传递——`ygbx-cli://` URL 仍然无法携带命令。
 
 ## 安装
 
@@ -189,6 +189,22 @@ swift test                           # 1000+ 个单测
 ```
 
 `Vendor/` 和 `dist/` 都在 `.gitignore` 里。libghostty 的 setup 脚本可以反复跑；SHA 没变时会直接跳过。
+
+## 自动出包
+
+`.github/workflows/package.yml` 在 GitHub Actions 上跑的就是上面这套本地打包脚本：
+
+- 推送到 `main`：跑测试、构建 `.app`，把 `yguangbxiu-cli-vX.Y.Z.dmg` 和 `.sha256` 作为 workflow artifact 挂到本次运行上。
+- 推送 `vX.Y.Z` 标签，或在 Actions 里手动指定一个已有标签：同样构建，并把这两个文件发布到 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases)。
+
+发版步骤：把 `Sources/YgbxKit/App/AppInfo.swift` 里的 `displayVersion` 改成新版本，在 `CHANGELOG.md` 里补一条 `## vX.Y.Z — YYYY-MM-DD` 记录，提交后执行：
+
+```sh
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+标签、`displayVersion` 和 CHANGELOG 标题三者不一致时，构建会在出包前失败。产物仍是 adhoc 签名，首次启动照样走上面的 Gatekeeper 说明；Developer ID 签名与公证是后续单独的一步。
 
 ## Star 趋势
 

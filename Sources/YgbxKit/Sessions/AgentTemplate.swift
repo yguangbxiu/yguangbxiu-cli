@@ -54,7 +54,7 @@ enum ConversationResumeStrategy: Hashable {
 /// A named profile that turns into a `TerminalSessionConfig` when the user
 /// picks it from the "+" menu. The shell starts under our wrapper `.zshrc`
 /// (YgbxShellIntegration), which sources the user's config, then — if
-/// `YGBX_AGENT` is set — invokes the agent inline. The user never sees the
+/// `YGBX_CLI_AGENT` is set — invokes the agent inline. The user never sees the
 /// shell prompt or the command echo, and on agent exit they land in a clean
 /// shell prompt with their full PATH/aliases intact.
 struct AgentTemplate: Identifiable, Hashable {
@@ -119,6 +119,43 @@ struct AgentTemplate: Identifiable, Hashable {
     /// <agent> right-click, the "based on" Picker, etc.) — once presets
     /// exist there are many shell templates, not one.
     var isShell: Bool { initialCommand == nil }
+
+    /// True when this template runs a DSH TUI — `dsh-tui`, its own `dst` alias,
+    /// or a path inside the `@deepseek-harness-tui` package. Such a tab resumes
+    /// by `--continue`, which the CLI gates on its own cross-process mount
+    /// ledger (`~/.dsh-tui/session-mounts.json`); `spawnSession` repairs the
+    /// provably stale records in there first, so a recycled pid cannot keep the
+    /// task's conversation unresumable. Matched on the command, not the id: a
+    /// custom agent's id is whatever the user called it.
+    var launchesDshTui: Bool {
+        guard let initialCommand else { return false }
+        return Self.commandLaunchesDshTui(initialCommand)
+    }
+
+    /// The command-shape half of `launchesDshTui`, pure and unit-tested.
+    /// Tokens are compared by file name, so a shell alias, an absolute path and
+    /// an `eval`-resolved wrapper all answer the same. Only interpreter scripts
+    /// are stemmed: `vim dsh-tui.log` must not read as a TUI launch.
+    static func commandLaunchesDshTui(_ command: String) -> Bool {
+        for token in command.split(whereSeparator: \.isWhitespace) {
+            let entry = String(token)
+            if entry.contains("@deepseek-harness-tui") { return true }
+            let name = (entry as NSString).lastPathComponent
+            if name == "dsh-tui" || name == "dst" { return true }
+            // A launcher handed to an interpreter (`node …/dsh-tui.js`).
+            let ext = (name as NSString).pathExtension.lowercased()
+            if ["js", "mjs", "cjs", "ts"].contains(ext),
+               (name as NSString).deletingPathExtension == "dsh-tui" {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Right-click "Ask" launches a fresh tab with the selected text as argv.
+    /// dsh-tui takes `--continue` only — a positional prompt is ignored, so it
+    /// would open an empty tab. Keep it out of the Ask roster.
+    var acceptsInitialPrompt: Bool { !launchesDshTui }
 
     /// The builtin roster id this template answers to — a custom agent
     /// resolves to its frozen base, a builtin to itself. This is the key the
@@ -230,7 +267,7 @@ struct AgentTemplate: Identifiable, Hashable {
     }
 
     /// `extraOptions` is appended after `initialCommand` (space-separated)
-    /// when forming `YGBX_AGENT`. The wrapper rc's `eval` splits on
+    /// when forming `YGBX_CLI_AGENT`. The wrapper rc's `eval` splits on
     /// whitespace, so the caller handles its own quoting for tokens that
     /// contain spaces.
     ///
@@ -240,14 +277,14 @@ struct AgentTemplate: Identifiable, Hashable {
     /// assigned ids (currently Grok).
     ///
     /// `initialPrompt`, when non-empty, drives the right-click "Ask <agent>"
-    /// path: the prompt is POSIX-quoted and inserted into `YGBX_AGENT` as
+    /// path: the prompt is POSIX-quoted and inserted into `YGBX_CLI_AGENT` as
     /// the first argv after the binary name (or after `promptLaunchFlag`
     /// when that's set — Copilot's `-p`, Amp's `-x`). Mutually exclusive
     /// with `resumeId` — asking a fresh question shouldn't graft onto a
     /// stale conversation, so `initialPrompt` wins and `resumeId` is
     /// silently dropped when both are supplied.
     /// `rawLaunchCommand` (CLI `open -e`) is a caller-supplied shell command
-    /// line that becomes YGBX_AGENT verbatim — the same eval channel agent
+    /// line that becomes YGBX_CLI_AGENT verbatim — the same eval channel agent
     /// templates use, minus the template composition. Local-only semantics:
     /// when `sshHost` is also set the ssh composition wins and the raw
     /// command is dropped (running caller commands on a remote is not this
@@ -263,7 +300,7 @@ struct AgentTemplate: Identifiable, Hashable {
         // Pick a shell that has a ygbx integration wrapper. Plain terminal
         // sessions respect $SHELL where we have a wrapper (zsh/bash/fish); other
         // shells (nu/...) get $SHELL too, just without cwd tracking.
-        // Any session that carries a YGBX_AGENT launch command — an agent
+        // Any session that carries a YGBX_CLI_AGENT launch command — an agent
         // template, ANY template connecting to an `sshHost`, or a raw CLI
         // command — forces a wrapped shell so the auto-launch eval actually
         // runs; `.other` users get zsh as a working fallback.
@@ -289,7 +326,7 @@ struct AgentTemplate: Identifiable, Hashable {
         }
         if let sshHost {
             // SSH workspace tab: the local shell's one-shot launch is the
-            // ygbx-ssh connection; the template's own launch command rides
+            // ygbx-cli-ssh connection; the template's own launch command rides
             // behind `--` and starts on the REMOTE via the ssh wrapper +
             // bootstrap. Built WITHOUT the resume id — conversation state
             // lives on this machine, so `--resume <local-id>` on the remote
@@ -301,23 +338,23 @@ struct AgentTemplate: Identifiable, Hashable {
                 initialPrompt: initialPrompt
             )
                 .map { " -- \($0)" } ?? ""
-            config.environment["YGBX_AGENT"] = "ygbx-ssh \(YgbxShellIntegration.quote(sshHost))\(agentSuffix)"
+            config.environment["YGBX_CLI_AGENT"] = "ygbx-cli-ssh \(YgbxShellIntegration.quote(sshHost))\(agentSuffix)"
         } else if let rawLaunchCommand {
-            config.environment["YGBX_AGENT"] = rawLaunchCommand
+            config.environment["YGBX_CLI_AGENT"] = rawLaunchCommand
         } else if let launch = launchCommand(
             extraOptions: extraOptions,
             resumeId: resumeId,
             newSessionId: newSessionId,
             initialPrompt: initialPrompt
         ) {
-            config.environment["YGBX_AGENT"] = launch
+            config.environment["YGBX_CLI_AGENT"] = launch
         }
         return config
     }
 
-    /// The YGBX_AGENT launch string for this template — binary + resume /
+    /// The YGBX_CLI_AGENT launch string for this template — binary + resume /
     /// prompt / extra-options fragments — or nil for plain shells. Single
-    /// source for both the local launch and the remote (`ygbx-ssh … -- <cmd>`)
+    /// source for both the local launch and the remote (`ygbx-cli-ssh … -- <cmd>`)
     /// composition above.
     private func launchCommand(
         extraOptions: String?,
@@ -381,8 +418,8 @@ struct AgentTemplate: Identifiable, Hashable {
     /// `export` keyword is dropped (so a block pasted from `.zshrc` works),
     /// and the split is on the *first* `=` so values may contain `=`. A value
     /// wrapped in one matching pair of quotes is unwrapped. Keys that aren't
-    /// valid shell identifiers are dropped, as are `YGBX_`-prefixed keys —
-    /// letting a custom agent set `YGBX_SURFACE_ID` would misroute hook pings.
+    /// valid shell identifiers are dropped, as are `YGBX_CLI_`-prefixed keys —
+    /// letting a custom agent set `YGBX_CLI_SURFACE_ID` would misroute hook pings.
     static func parseEnv(_ raw: String) -> [String: String] {
         var result: [String: String] = [:]
         // `\.isNewline` splits LF / CR / CRLF alike — `split(separator: "\n")`
@@ -408,9 +445,9 @@ struct AgentTemplate: Identifiable, Hashable {
         return result
     }
 
-    /// `^[A-Za-z_][A-Za-z0-9_]*$`, and not ygbx-internal (`YGBX_` prefix).
+    /// `^[A-Za-z_][A-Za-z0-9_]*$`, and not ygbx-internal (`YGBX_CLI_` prefix).
     private static func isValidEnvKey(_ key: String) -> Bool {
-        guard let first = key.first, !key.hasPrefix("YGBX_") else { return false }
+        guard let first = key.first, !key.hasPrefix("YGBX_CLI_") else { return false }
         guard first == "_" || (first.isASCII && first.isLetter) else { return false }
         return key.allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLetter || $0.isNumber)) }
     }
@@ -744,7 +781,19 @@ extension AgentTemplate {
     /// pulls the live `all` (built-in + custom).
     @MainActor
     static func from(hookSlug: String) -> AgentTemplate? {
-        all.first { $0.initialCommand == hookSlug }
+        all.first { hookSlugMatches($0.initialCommand, slug: hookSlug) }
+    }
+
+    /// Whether a template's `initialCommand` answers to a hook's slug. The
+    /// command may carry arguments (a custom agent is written as
+    /// `dsh-tui --continue`) while the hook only ever reports the binary name,
+    /// so the first token counts too. Comparing the whole string made such an
+    /// agent unreachable from its own wrapper's ping: `running` / `ended` were
+    /// dropped, the tab never upgraded, and a relaunch had nothing to restore.
+    static func hookSlugMatches(_ command: String?, slug: String) -> Bool {
+        guard let command else { return false }
+        if command == slug { return true }
+        return command.split(whereSeparator: \.isWhitespace).first.map(String.init) == slug
     }
 
     /// All non-terminal templates resolved against the user's saved order.
@@ -809,7 +858,10 @@ extension AgentTemplate {
     /// (Terminal + presets) are filtered HERE — there's nothing to ask them.
     @MainActor
     static func askAgents(model: YgbxSettingsModel) -> [AgentTemplate] {
-        visibleOrdered(model: model).filter { !$0.isShell }
+        // Only agents that actually consume a positional prompt. dsh-tui
+        // ignores one, so "Ask DSH TUI" used to open an empty tab and look
+        // like a plain new tab.
+        visibleOrdered(model: model).filter { !$0.isShell && $0.acceptsInitialPrompt }
     }
 
     /// The user's default launch template resolved against the ask roster —

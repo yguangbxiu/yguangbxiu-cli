@@ -391,7 +391,7 @@ final class YgbxCLIController {
             // the controller is an AppDelegate property that outlives the
             // ⌘Q drain.
             guard let self, !self.isShuttingDown() else {
-                completion(.failure("ygbx is shutting down"))
+                completion(.failure("yguangbxiu-cli is shutting down"))
                 return
             }
             guard let (exists, canonical) = resolution else {
@@ -457,7 +457,7 @@ final class YgbxCLIController {
     /// workspace); else the active window's active local workspace; else any
     /// local workspace there; else a fresh workspace at the cwd — the
     /// store's shared local-spawn policy, so SSH workspaces can never wrap a
-    /// local command in ygbx-ssh.
+    /// local command in ygbx-cli-ssh.
     /// `cwd` / `canonicalCwd` are nil when the caller named no directory —
     /// there is then nothing to match a workspace against, and the landing
     /// workspace supplies the directory itself.
@@ -503,7 +503,7 @@ final class YgbxCLIController {
                 host = fallback.context
                 builtWindow = fallback.builtWindow
             } else {
-                return refuse("ygbx is shutting down")
+                return refuse("yguangbxiu-cli is shutting down")
             }
             // One call, one tab: when this has to create the WORKSPACE,
             // `localSpawn` makes its seed tab the launch instead of leaving
@@ -565,9 +565,9 @@ final class YgbxCLIController {
         isCallerWaiting: @escaping @MainActor () -> Bool,
         completion: @escaping @MainActor (YgbxCLIResponse) -> Void
     ) {
-        // Byte-identical grammar with ygbx://resume — validateResume is the
+        // Byte-identical grammar with ygbx-cli://resume — validateResume is the
         // deep link's own field gate, so the CLI can't accept an id the URL
-        // form would refuse (both end up inside YGBX_AGENT).
+        // form would refuse (both end up inside YGBX_CLI_AGENT).
         switch YgbxDeepLink.validateResume(
             agentId: request.agent,
             conversationId: request.conversationId,
@@ -586,7 +586,7 @@ final class YgbxCLIController {
             }
             resume(agentId, conversationId, cwd, isCallerWaiting) { [weak self] outcome in
                 guard let self else {
-                    completion(.failure("ygbx is shutting down"))
+                    completion(.failure("yguangbxiu-cli is shutting down"))
                     return
                 }
                 switch outcome {

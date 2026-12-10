@@ -45,7 +45,7 @@ final class YgbxSecureInput {
         if err == noErr {
             enabled = desired
         } else {
-            NSLog("ygbx: secure input \(desired ? "enable" : "disable") failed (\(err))")
+            NSLog("ygbx-cli: secure input \(desired ? "enable" : "disable") failed (\(err))")
         }
     }
 }

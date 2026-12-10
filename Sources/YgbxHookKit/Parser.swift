@@ -72,7 +72,7 @@ public enum YgbxHookKit {
     /// Env-snapshot payload from positional args. Order follows the
     /// `ygbx-hook env ...` calling convention in `ShellIntegration.swift`'s
     /// precmd hook: VIRTUAL_ENV, CONDA_DEFAULT_ENV, NVM_BIN, NVM_DIR,
-    /// YGBX_NODE_VERSION, https_proxy, http_proxy, all_proxy.
+    /// YGBX_CLI_NODE_VERSION, https_proxy, http_proxy, all_proxy.
     public static func buildEnvPayload(surface: String, args: [String]) -> [String: String] {
         func arg(_ index: Int) -> String { args.indices.contains(index) ? args[index] : "" }
         return [
@@ -82,7 +82,7 @@ public enum YgbxHookKit {
             "CONDA_DEFAULT_ENV": arg(1),
             "NVM_BIN": arg(2),
             "NVM_DIR": arg(3),
-            "YGBX_NODE_VERSION": arg(4),
+            "YGBX_CLI_NODE_VERSION": arg(4),
             "https_proxy": arg(5),
             "http_proxy": arg(6),
             "all_proxy": arg(7),
@@ -182,7 +182,7 @@ public enum YgbxHookKit {
     /// Wrapper-scoped marker for a Claude invocation whose session cannot be
     /// resumed. The wrapper exports it only to that Claude process tree, so a
     /// later normal `claude` run in the same terminal is unaffected.
-    public static let claudeNoSessionPersistenceKey = "YGBX_CLAUDE_NO_SESSION_PERSISTENCE"
+    public static let claudeNoSessionPersistenceKey = "YGBX_CLI_CLAUDE_NO_SESSION_PERSISTENCE"
 
     /// Whether the CLI should mirror this hook payload's conversation id.
     /// Tool payloads are deliberately skipped because lifecycle hooks already
@@ -215,7 +215,7 @@ public enum YgbxHookKit {
 
     /// ConversationId payload routed to `HookServer` so `WorkspaceStore`
     /// can persist it on `Session` and prepend `--resume <id>` to
-    /// `YGBX_AGENT` on next launch.
+    /// `YGBX_CLI_AGENT` on next launch.
     public static func buildConversationIdPayload(surface: String, conversationId: String) -> [String: String] {
         [
             "kind": "conversationId",

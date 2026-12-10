@@ -595,7 +595,7 @@ final class AgentSessionResumeTests: XCTestCase {
     }
 
     func testResumeAgentSessionAvoidsSSHWorkspaces() throws {
-        // An SSH workspace would wrap the launch in ygbx-ssh and drop the
+        // An SSH workspace would wrap the launch in ygbx-cli-ssh and drop the
         // resume id — the tab must land in a local workspace instead.
         let store = makeStore(resumeSetting: true)
         store.addWorkspace(workingDirectory: FileManager.default.temporaryDirectory, sshRemoteHost: "user@box")

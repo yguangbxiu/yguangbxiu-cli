@@ -99,7 +99,7 @@ AI コーディングのために作られた、ミニマルでモダンな macO
 
 **設定可能。** Settings (`⌘,`) ではフォント、カーソル、背景の不透明度(liquid-glass または数値の `background-blur` と組み合わせると、どの macOS でも伝統的なすりガラス表現になります)、デフォルトの新規 tab 挙動、Terminal preset、agents、Open in、pane ステータスバーも調整できます。`confirm-close-surface` をオンにすると、プロセスが動作中の tab を閉じる前に確認が入ります。外観の変更は開いているすべてのウィンドウに即時反映されます。
 
-**ディープリンク。** 他のアプリから yguangbxiu-cli で agent の会話を再開できます。`ygbx://resume?agent=<agent>&id=<会話id>[&cwd=<パス>]` は、会話がすでに開いていればその tab へジャンプし、なければ会話のプロジェクトディレクトリで新しい tab として再開します（`agent` は History パネルと同じ id を受け付けます: `claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` など）。オプションの `cwd` を付けると、セッションスキャンの保持範囲より古い会話も再開できます。会話 id は厳密に検証され、リンクからプロンプトやコマンドは渡せません。拒否されたリンクは理由をシートで表示します。`cwd` のスペースは `%20` でエンコードしてください（`+` はデコードされません）。
+**ディープリンク。** 他のアプリから yguangbxiu-cli で agent の会話を再開できます。`ygbx-cli://resume?agent=<agent>&id=<会話id>[&cwd=<パス>]` は、会話がすでに開いていればその tab へジャンプし、なければ会話のプロジェクトディレクトリで新しい tab として再開します（`agent` は History パネルと同じ id を受け付けます: `claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` など）。オプションの `cwd` を付けると、セッションスキャンの保持範囲より古い会話も再開できます。会話 id は厳密に検証され、リンクからプロンプトやコマンドは渡せません。拒否されたリンクは理由をシートで表示します。`cwd` のスペースは `%20` でエンコードしてください（`+` はデコードされません）。
 
 **ローカルファースト。** アカウント不要、テレメトリなし、クラウド同期なし。yguangbxiu-cli の状態はすべて端末内に保存されます。
 
@@ -115,7 +115,7 @@ ygbx-cli open --cwd ~/Github/vibex --agent claude-code             # 新しい t
 ygbx-cli open --agent claude-code                                  # --cwd なし: アクティブな workspace のディレクトリで開く
 ygbx-cli open --agent preset-1                                     # Terminal preset は自前のディレクトリを持つ
 ygbx-cli open -e "npm run dev" --title "dev server" --no-focus     # 名前を付けてバックグラウンドで開く
-ygbx-cli resume --agent codex --id <会話id>                        # ygbx://resume ディープリンクと同じ意味論
+ygbx-cli resume --agent codex --id <会話id>                        # ygbx-cli://resume ディープリンクと同じ意味論
 ygbx-cli list --json                                               # ウィンドウ → workspace → tab のツリーと id
 ygbx-cli focus --tab <session-uuid>                                # tab を最前面へ
 ygbx-cli close --tab <session-uuid>                                # アプリ内の確認ルールに従います
@@ -131,7 +131,7 @@ ygbx-cli status                                                    # バージ�
 ln -s ~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli /usr/local/bin/ygbx-cli
 ```
 
-コマンドは yguangbxiu-cli のローカルな owner-only ソケットだけを通ります — `ygbx://` URL からは今までどおりコマンドを渡せません。
+コマンドは yguangbxiu-cli のローカルな owner-only ソケットだけを通ります — `ygbx-cli://` URL からは今までどおりコマンドを渡せません。
 
 ## インストール
 

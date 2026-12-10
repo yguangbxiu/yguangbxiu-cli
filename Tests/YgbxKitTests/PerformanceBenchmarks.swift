@@ -3,7 +3,7 @@ import XCTest
 @testable import YgbxKit
 
 /// Opt-in performance benchmarks — run via `scripts/bench.sh` (or
-/// `YGBX_BENCH=1 swift test -c release --filter PerformanceBenchmarks`).
+/// `YGBX_CLI_BENCH=1 swift test -c release --filter PerformanceBenchmarks`).
 /// Skipped in a normal `swift test` so the everyday suite stays fast.
 ///
 /// The synthetic fixture is FIXED-SIZE and deterministic, so its numbers are
@@ -15,7 +15,7 @@ final class PerformanceBenchmarks: XCTestCase {
 
     override func setUpWithError() throws {
         try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["YGBX_BENCH"] == "1",
+            ProcessInfo.processInfo.environment["YGBX_CLI_BENCH"] == "1",
             "benchmarks are opt-in — run scripts/bench.sh"
         )
         tempDir = FileManager.default.temporaryDirectory

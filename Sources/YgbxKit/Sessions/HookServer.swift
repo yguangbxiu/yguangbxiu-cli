@@ -131,7 +131,7 @@ final class HookServer {
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
-            NSLog("ygbx: HookServer socket() failed")
+            NSLog("ygbx-cli: HookServer socket() failed")
             return
         }
 
@@ -139,11 +139,11 @@ final class HookServer {
             bind(fd, addr, len)
         }) else {
             close(fd)
-            NSLog("ygbx: HookServer socket path too long")
+            NSLog("ygbx-cli: HookServer socket path too long")
             return
         }
         guard bound == 0 else {
-            NSLog("ygbx: HookServer bind() failed errno=\(errno)")
+            NSLog("ygbx-cli: HookServer bind() failed errno=\(errno)")
             close(fd)
             return
         }
@@ -152,7 +152,7 @@ final class HookServer {
         // umask default 0755 even though the parent dir is already 0700.
         chmod(path, 0o600)
         guard listen(fd, 8) == 0 else {
-            NSLog("ygbx: HookServer listen() failed errno=\(errno)")
+            NSLog("ygbx-cli: HookServer listen() failed errno=\(errno)")
             close(fd)
             return
         }
@@ -260,7 +260,7 @@ final class HookServer {
             // No bytes within SO_RCVTIMEO. For a hook sender this is a
             // dropped event — its write raced the timeout, it exited 0 and
             // won't retry — so leave a trace instead of failing silently.
-            NSLog("ygbx: HookServer connection produced no data; dropped")
+            NSLog("ygbx-cli: HookServer connection produced no data; dropped")
             return
         }
 
@@ -319,7 +319,7 @@ final class HookServer {
             return
         }
         guard let onCLIRequest else {
-            Self.writeCLIResponseAndClose(.failure("ygbx's CLI handler is not ready"), fd: fd)
+            Self.writeCLIResponseAndClose(.failure("ygbx-cli's CLI handler is not ready"), fd: fd)
             return
         }
         // A CLI request is a REQUEST, not a fire-and-forget event: if the
@@ -333,7 +333,7 @@ final class HookServer {
         // controller finally sees it. Asking the kernel whether the peer
         // hung up covers the whole span before that point.
         guard !Self.peerHasHungUp(fd) else {
-            NSLog("ygbx: CLI client hung up before dispatch; request dropped")
+            NSLog("ygbx-cli: CLI client hung up before dispatch; request dropped")
             close(fd)
             return
         }
@@ -351,7 +351,7 @@ final class HookServer {
         }
         onCLIRequest(request, isCallerWaiting) { response in
             guard !completed else {
-                NSLog("ygbx: CLI handler completed twice; extra response dropped")
+                NSLog("ygbx-cli: CLI handler completed twice; extra response dropped")
                 return
             }
             completed = true
@@ -395,7 +395,7 @@ final class HookServer {
 
     private static let envKeys = [
         "VIRTUAL_ENV", "CONDA_DEFAULT_ENV",
-        "NVM_BIN", "NVM_DIR", "YGBX_NODE_VERSION",
+        "NVM_BIN", "NVM_DIR", "YGBX_CLI_NODE_VERSION",
         "https_proxy", "http_proxy", "all_proxy",
     ]
 

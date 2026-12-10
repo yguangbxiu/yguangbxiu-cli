@@ -267,7 +267,7 @@ extension YgbxHookKit {
                                   later with focus
           resume --agent <agent-id> --id <conversation-id> [--cwd <dir>]
                                   reopen an agent conversation (same
-                                  semantics as ygbx://resume deep links)
+                                  semantics as ygbx-cli://resume deep links)
           list [--json]           windows → workspaces → tabs, with ids
           focus --tab <uuid>      bring a tab to the front
           close --tab <uuid>      close a tab (in-app confirmation rules apply)

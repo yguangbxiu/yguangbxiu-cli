@@ -99,7 +99,7 @@ A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / 
 
 **Configurable.** Settings (`⌘,`) also covers font, cursor, background opacity (pairs with liquid-glass or a numeric `background-blur` for the traditional frosted look on any macOS), default new-tab behavior, Terminal presets, agents, Open in, and the pane status bar. Opt into `confirm-close-surface` and closing a tab with a running process asks first. Appearance changes update every open window immediately.
 
-**Deep links.** Other apps can reopen an agent conversation in ygbx: `ygbx://resume?agent=<agent>&id=<conversation-id>[&cwd=<path>]` jumps to the tab when the conversation is already open, otherwise resumes it in a new tab at its own project directory (`agent` takes the same ids as the History panel: `claude-code`, `codex`, `copilot`, `cursor`, `opencode`, `kiro`, `gemini`, …). The optional `cwd` lets links reach conversations older than the session scan keeps. Conversation ids are strictly validated and links can't carry prompts or commands; a refused link explains why in a sheet. Percent-encode spaces in `cwd` as `%20` (`+` is not decoded).
+**Deep links.** Other apps can reopen an agent conversation in ygbx: `ygbx-cli://resume?agent=<agent>&id=<conversation-id>[&cwd=<path>]` jumps to the tab when the conversation is already open, otherwise resumes it in a new tab at its own project directory (`agent` takes the same ids as the History panel: `claude-code`, `codex`, `copilot`, `cursor`, `opencode`, `kiro`, `gemini`, …). The optional `cwd` lets links reach conversations older than the session scan keeps. Conversation ids are strictly validated and links can't carry prompts or commands; a refused link explains why in a sheet. Percent-encode spaces in `cwd` as `%20` (`+` is not decoded).
 
 **Local by default.** No accounts, no telemetry, no cloud sync. yguangbxiu-cli keeps its own state on your device.
 
@@ -115,7 +115,7 @@ ygbx-cli open --cwd ~/Github/vibex --agent claude-code             # new tab run
 ygbx-cli open --agent claude-code                                  # no --cwd: opens where the active workspace already is
 ygbx-cli open --agent preset-1                                     # a Terminal preset brings its own directory
 ygbx-cli open -e "npm run dev" --title "dev server" --no-focus     # named tab, opened in the background
-ygbx-cli resume --agent codex --id <conversation-id>               # same semantics as ygbx://resume
+ygbx-cli resume --agent codex --id <conversation-id>               # same semantics as ygbx-cli://resume
 ygbx-cli list --json                                               # windows → workspaces → tabs, with ids
 ygbx-cli focus --tab <session-uuid>                                # bring a tab to the front
 ygbx-cli close --tab <session-uuid>                                # in-app confirmation rules apply
@@ -131,7 +131,7 @@ The binary ships inside the app at `yguangbxiu-cli.app/Contents/MacOS/ygbx-cli`,
 ln -s ~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli /usr/local/bin/ygbx-cli
 ```
 
-Commands only flow through yguangbxiu-cli's local, owner-only socket — `ygbx://` URLs still can't carry commands.
+Commands only flow through yguangbxiu-cli's local, owner-only socket — `ygbx-cli://` URLs still can't carry commands.
 
 ## Install
 
@@ -189,6 +189,22 @@ swift test                           # 1000+ unit tests
 ```
 
 `Vendor/` and `dist/` are gitignored. The libghostty setup script is idempotent.
+
+## Release pipeline
+
+`.github/workflows/package.yml` runs the same local packaging scripts on GitHub Actions:
+
+- A push to `main` runs tests, builds the `.app`, and attaches `yguangbxiu-cli-vX.Y.Z.dmg` plus its `.sha256` to the workflow run as an artifact.
+- Pushing a `vX.Y.Z` tag — or running the workflow manually with an existing tag — does the same build and publishes those two files to [GitHub Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases).
+
+To cut a release, bump `displayVersion` in `Sources/YgbxKit/App/AppInfo.swift`, add a dated `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, commit, then:
+
+```sh
+git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git push origin vX.Y.Z
+```
+
+The build fails early if the tag, `displayVersion` and CHANGELOG heading disagree. Packages are adhoc-signed, so the Gatekeeper notes above still apply; Developer ID signing and notarization remain a separate step.
 
 ## Star History
 

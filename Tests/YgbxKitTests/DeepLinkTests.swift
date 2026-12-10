@@ -1,7 +1,7 @@
 import XCTest
 @testable import YgbxKit
 
-/// `ygbx://` deep-link grammar + the already-open-conversation lookup and
+/// `ygbx-cli://` deep-link grammar + the already-open-conversation lookup and
 /// store lookup the handler consults before spawning a duplicate resume. The
 /// AppKit half (`application(_:open:)`, window fronting, the failure sheet)
 /// stays manual — these pin the pure decisions underneath it.
@@ -24,28 +24,28 @@ final class DeepLinkTests: XCTestCase {
 
     func testParsesResumeLink() {
         XCTAssertEqual(
-            YgbxDeepLink.parse(URL(string: "ygbx://resume?agent=claude-code&id=1234-abcd")!),
+            YgbxDeepLink.parse(URL(string: "ygbx-cli://resume?agent=claude-code&id=1234-abcd")!),
             .resumeSession(agentId: "claude-code", conversationId: "1234-abcd", cwd: nil)
         )
         XCTAssertEqual(
-            YgbxDeepLink.parse(URL(string: "ygbx://resume?agent=codex&id=abc&cwd=/Users/x/proj%20dir")!),
+            YgbxDeepLink.parse(URL(string: "ygbx-cli://resume?agent=codex&id=abc&cwd=/Users/x/proj%20dir")!),
             .resumeSession(agentId: "codex", conversationId: "abc", cwd: "/Users/x/proj dir")
         )
     }
 
     func testSchemeHostAndAgentAreCaseNormalized() {
         XCTAssertEqual(
-            YgbxDeepLink.parse(URL(string: "YGBX://Resume?agent=Codex&id=aBc")!),
+            YgbxDeepLink.parse(URL(string: "YGBX-CLI://Resume?agent=Codex&id=aBc")!),
             .resumeSession(agentId: "codex", conversationId: "aBc", cwd: nil)
         )
     }
 
-    /// `ygbx:///resume` — the natural file:///-habit typo — parses with an
+    /// `ygbx-cli:///resume` — the natural file:///-habit typo — parses with an
     /// empty host and the action in the path; it must be accepted, not
     /// silently dropped.
     func testTripleSlashSpellingIsAccepted() {
         XCTAssertEqual(
-            YgbxDeepLink.parse(URL(string: "ygbx:///resume?agent=codex&id=abc")!),
+            YgbxDeepLink.parse(URL(string: "ygbx-cli:///resume?agent=codex&id=abc")!),
             .resumeSession(agentId: "codex", conversationId: "abc", cwd: nil)
         )
     }
@@ -72,7 +72,7 @@ final class DeepLinkTests: XCTestCase {
     /// Not ours at all → nil, dropped silently (public surface must not pop
     /// UI for arbitrary URLs).
     func testForeignLinksParseToNil() {
-        for raw in ["https://resume?agent=claude-code&id=x", "ygbx://open?agent=claude-code&id=x"] {
+        for raw in ["https://resume?agent=claude-code&id=x", "ygbx-cli://open?agent=claude-code&id=x"] {
             XCTAssertNil(YgbxDeepLink.parse(URL(string: raw)!), "should silently drop \(raw)")
         }
     }
@@ -82,15 +82,15 @@ final class DeepLinkTests: XCTestCase {
     /// clause), never a silent nil.
     func testBadParametersParseToInvalid() {
         let bad = [
-            "ygbx://resume",                          // no query at all
-            "ygbx://resume?agent=claude-code",        // missing id
-            "ygbx://resume?id=x",                     // missing agent
-            "ygbx://resume?agent=&id=x",              // empty agent
-            "ygbx://resume?agent=%20&id=x",           // whitespace-only agent
-            "ygbx://resume?agent=codex&id=x&cwd=rel/path",   // non-absolute cwd
-            "ygbx://resume?agent=codex&id=a%3Brm%20-rf%20~", // `a;rm -rf ~` id
-            "ygbx://resume?agent=\(String(repeating: "a", count: 65))&id=x",       // agent over cap
-            "ygbx://resume?agent=codex&id=x&cwd=/\(String(repeating: "p", count: 1024))", // cwd over cap
+            "ygbx-cli://resume",                          // no query at all
+            "ygbx-cli://resume?agent=claude-code",        // missing id
+            "ygbx-cli://resume?id=x",                     // missing agent
+            "ygbx-cli://resume?agent=&id=x",              // empty agent
+            "ygbx-cli://resume?agent=%20&id=x",           // whitespace-only agent
+            "ygbx-cli://resume?agent=codex&id=x&cwd=rel/path",   // non-absolute cwd
+            "ygbx-cli://resume?agent=codex&id=a%3Brm%20-rf%20~", // `a;rm -rf ~` id
+            "ygbx-cli://resume?agent=\(String(repeating: "a", count: 65))&id=x",       // agent over cap
+            "ygbx-cli://resume?agent=codex&id=x&cwd=/\(String(repeating: "p", count: 1024))", // cwd over cap
         ]
         for raw in bad {
             if case .invalid = YgbxDeepLink.parse(URL(string: raw)!) {
@@ -104,7 +104,7 @@ final class DeepLinkTests: XCTestCase {
     /// enters through; it must be the SAME grammar `parse` applies to URLs —
     /// for every good and bad shape above, both doors agree. A drift here
     /// means the CLI accepts an id the deep link would refuse (or vice
-    /// versa), and both end up inside YGBX_AGENT.
+    /// versa), and both end up inside YGBX_CLI_AGENT.
     func testValidateResumeMatchesParseForEveryShape() throws {
         let queries: [(agent: String?, id: String?, cwd: String?)] = [
             ("claude-code", "abc-123", nil),
@@ -119,7 +119,7 @@ final class DeepLinkTests: XCTestCase {
         ]
         for query in queries {
             var components = URLComponents()
-            components.scheme = "ygbx"
+            components.scheme = YgbxDeepLink.scheme
             components.host = "resume"
             var items: [URLQueryItem] = []
             if let agent = query.agent { items.append(URLQueryItem(name: "agent", value: agent)) }

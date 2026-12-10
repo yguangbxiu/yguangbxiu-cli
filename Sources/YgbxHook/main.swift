@@ -25,13 +25,13 @@ import YgbxHookKit
 //           | tool <pre|post> <id> <name> <identifier> [ok|fail]
 //                                            (extension-reported tool call — Pi)
 // Usage: ygbx-hook env <VIRTUAL_ENV> <CONDA_DEFAULT_ENV> <NVM_BIN> <NVM_DIR> <NODE_VERSION> <https_proxy> <http_proxy> <all_proxy>
-// Reads:  $YGBX_SURFACE_ID       UUID of the originating session
+// Reads:  $YGBX_CLI_SURFACE_ID       UUID of the originating session
 // Reads:  stdin                   Hook commands carrying --hook-stdin pipe a
 //                                 JSON object. The helper extracts that
 //                                 agent's exact session/conversation id and
 //                                 mirrors it as `kind: conversationId`.
 
-let surface = ProcessInfo.processInfo.environment["YGBX_SURFACE_ID"] ?? ""
+let surface = ProcessInfo.processInfo.environment["YGBX_CLI_SURFACE_ID"] ?? ""
 guard !surface.isEmpty else { exit(0) }
 
 let socketPath = YgbxHookKit.socketPath

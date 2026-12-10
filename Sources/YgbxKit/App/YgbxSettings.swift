@@ -2,20 +2,26 @@ import AppKit
 import Foundation
 import GhosttyKit
 
-/// Reads `~/.ygbx/settings.json` and forwards its `terminal.*` section to
+/// Reads `~/.ygbx-cli/settings.json` and forwards its `terminal.*` section to
 /// libghostty. JSONC-tolerant (line + block comments stripped before parse).
 ///
 /// The schema has two layers:
-///   - ygbx-specific keys (`agent`, `sidebar`, `tab`, …) — parsed by ygbx,
-///     currently mostly template placeholders until each is individually wired
+///   - yguangbxiu-cli-specific keys (`agent`, `sidebar`, `tab`, …) — parsed by
+///     the app, currently mostly template placeholders until each is
+///     individually wired
 ///   - `terminal.*` — flattened to ghostty's key=value format and pushed via
 ///     `ghostty_config_load_string`, so the user's keys ride on top of ghostty's
 ///     own `~/.config/ghostty/config` defaults (last write wins).
 enum YgbxSettings {
     static let pairedThemeSchemaVersion = 2
 
+    /// Settings home. Abbreviated names must stay at least `ygbx-cli` (the
+    /// full product name is `yguangbxiu-cli`), which is why this is not
+    /// `~/.ygbx`; `YgbxLegacyMigration` carries a pre-rename file over.
+    static let directoryName = ".ygbx-cli"
+
     static let directory: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".ygbx", isDirectory: true)
+        .appendingPathComponent(directoryName, isDirectory: true)
 
     static let url: URL = directory.appendingPathComponent("settings.json")
 
@@ -37,7 +43,8 @@ enum YgbxSettings {
       //   "remoteAgentDetection": true
       // },
       // "sidebar": {
-      //   "mode": "full"
+      //   "mode": "full",
+      //   "fontSize": 16  // left sidebar text; 10...20, scales all rows
       // },
       "appearance": {
         "themeSchemaVersion": 2,
@@ -50,7 +57,7 @@ enum YgbxSettings {
       // ghostty key reference: https://ghostty.org/docs/config/reference
       "terminal": {
         // "font-family": "JetBrains Mono",
-        // "font-size": 13,
+        // "font-size": 16,
         // "background-opacity": 0.85,
         // macOS 26+: "macos-glass-regular" | "macos-glass-clear" for Liquid Glass
         // "background-blur": "macos-glass-regular"
@@ -65,7 +72,7 @@ enum YgbxSettings {
     static func loadParsed() -> [String: Any]? {
         guard let data = try? Data(contentsOf: url) else { return nil }
         guard let obj = try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed]) else {
-            NSLog("ygbx: settings.json parse failed")
+            NSLog("ygbx-cli: settings.json parse failed")
             return nil
         }
         return obj as? [String: Any]
@@ -197,7 +204,7 @@ enum YgbxSettings {
 
     /// Builds the full libghostty configuration used at app start and for
     /// runtime reloads. Keep this as the single source for precedence:
-    /// ghostty defaults -> ygbx baselines -> ~/.ygbx/settings.json.
+    /// ghostty defaults -> ygbx baselines -> ~/.ygbx-cli/settings.json.
     /// Ownership: the caller owns the returned config and must keep it
     /// alive until the NEXT config replaces it, then free it — see
     /// `LibghosttyApp.currentConfig` for why freeing sooner is unsafe.
@@ -216,7 +223,7 @@ enum YgbxSettings {
     /// Ygbx's explicit ghostty overrides. Applied AFTER
     /// `ghostty_config_load_default_files` so they win over the user's own
     /// ghostty config, but BEFORE the settings.json `terminal.*` pass so each
-    /// key can still be overridden from ~/.ygbx/settings.json.
+    /// key can still be overridden from ~/.ygbx-cli/settings.json.
     /// - cursor-click-to-move: click anywhere on the current zsh / bash prompt
     ///   to jump the shell cursor there (the shell wrapper emits the OSC 133
     ///   `cl=line` markers libghostty needs).
@@ -236,8 +243,12 @@ enum YgbxSettings {
     ///   ⌘W on an active Claude tab would tax ygbx's core workflow. Pin
     ///   false (today's behavior); users opt into the guard via
     ///   `terminal.confirm-close-surface`.
+    /// - font-size: ygbx's default is 16 (ghostty itself defaults to 13).
+    ///   Declared here so the Settings stepper shows the size the terminal
+    ///   really renders; `terminal.font-size` in settings.json still wins.
     static let baselineConfig = "cursor-click-to-move = true\ncopy-on-select = true\n"
         + "macos-option-as-alt = false\nconfirm-close-surface = false\n"
+        + "font-size = 16\n"
 
     /// A `theme = light:…,dark:…` line pointing at two EMPTY sentinel theme
     /// files. The core's color-scheme machinery (CSI ?996n query, mode 2031
@@ -339,7 +350,7 @@ enum YgbxSettings {
         try? defaultTemplate.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// `mkdir -p ~/.ygbx/`. Idempotent.
+    /// `mkdir -p ~/.ygbx-cli/`. Idempotent.
     static func ensureDirectory() {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
@@ -357,7 +368,7 @@ enum YgbxSettings {
     }
 }
 
-/// First-launch onboarding: when `~/.ygbx/` doesn't exist, ask the user
+/// First-launch onboarding: when `~/.ygbx-cli/` doesn't exist, ask the user
 /// whether to import their existing `~/.config/ghostty/config` (if present)
 /// or start from a blank ygbx template. Either way creates `settings.json`
 /// so subsequent launches skip this branch.
@@ -365,7 +376,7 @@ enum YgbxSettings {
 enum YgbxOnboarding {
     static func runIfNeeded() {
         // Gate on the settings.json file existing rather than the directory —
-        // a previous run could have created `~/.ygbx/` but failed to write
+        // a previous run could have created `~/.ygbx-cli/` but failed to write
         // the file (disk full, perms), and skipping onboarding forever in
         // that state leaves the user with no settings at all.
         let fm = FileManager.default

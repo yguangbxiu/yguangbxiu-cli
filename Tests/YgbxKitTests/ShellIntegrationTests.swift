@@ -28,7 +28,7 @@ final class ShellIntegrationTests: XCTestCase {
             XCTAssertEqual(inner["type"] as? String, "command")
             XCTAssertEqual(
                 inner["command"] as? String,
-                "YGBX_MANAGED_HOOK=1 '\(Self.stubHook)' gemini \(state) --hook-stdin"
+                "YGBX_CLI_MANAGED_HOOK=1 '\(Self.stubHook)' gemini \(state) --hook-stdin"
             )
         }
     }
@@ -38,6 +38,10 @@ final class ShellIntegrationTests: XCTestCase {
         let hooks = try XCTUnwrap(object["hooks"] as? [String: Any])
 
         for (event, state) in [
+            // SessionStart is "the process is up", not "a turn is running".
+            // Mapping it to `running` made every `--resume` tab spin forever:
+            // no turn follows, so no Stop ever clears the state.
+            "SessionStart": "idle",
             "UserPromptSubmit": "running",
             "Stop": "done",
             "Notification": "attention",
@@ -47,7 +51,7 @@ final class ShellIntegrationTests: XCTestCase {
             let inner = try XCTUnwrap((entries.first?["hooks"] as? [[String: Any]])?.first)
             XCTAssertEqual(
                 inner["command"] as? String,
-                "YGBX_MANAGED_HOOK=1 '\(Self.stubHook)' claude \(state) --hook-stdin"
+                "YGBX_CLI_MANAGED_HOOK=1 '\(Self.stubHook)' claude \(state) --hook-stdin"
             )
         }
     }
@@ -55,11 +59,11 @@ final class ShellIntegrationTests: XCTestCase {
     func testClaudeWrapperScopesNoSessionPersistenceToActualInvocation() {
         let script = YgbxShellIntegration.claudeWrapperScript
         let scan = #"if [[ "$_ygbx_arg" == "--no-session-persistence" ]]; then"#
-        let marker = "export YGBX_CLAUDE_NO_SESSION_PERSISTENCE=1"
-        let launch = #""$real" --settings "$YGBX_HOOKS_PATH" "$@""#
+        let marker = "export YGBX_CLI_CLAUDE_NO_SESSION_PERSISTENCE=1"
+        let launch = #""$real" --settings "$YGBX_CLI_HOOKS_PATH" "$@""#
 
         XCTAssertTrue(script.contains(scan))
-        XCTAssertTrue(script.contains("unset YGBX_CLAUDE_NO_SESSION_PERSISTENCE"))
+        XCTAssertTrue(script.contains("unset YGBX_CLI_CLAUDE_NO_SESSION_PERSISTENCE"))
         XCTAssertTrue(script.contains(#"[[ "$_ygbx_arg" == "--" ]] && break"#))
         XCTAssertTrue(script.contains(marker))
         XCTAssertLessThan(
@@ -85,7 +89,7 @@ final class ShellIntegrationTests: XCTestCase {
             // argv[2] = raw Claude event name (not a HookEvent rawValue)
             XCTAssertEqual(
                 inner["command"] as? String,
-                "YGBX_MANAGED_HOOK=1 '\(Self.stubHook)' claude \(event) --hook-stdin"
+                "YGBX_CLI_MANAGED_HOOK=1 '\(Self.stubHook)' claude \(event) --hook-stdin"
             )
         }
     }
@@ -104,14 +108,14 @@ final class ShellIntegrationTests: XCTestCase {
         let script = YgbxShellIntegration.bracketWrapperScript(slug: "amp")
 
         XCTAssertTrue(script.contains("self_dir"), "must skip own dir on PATH walk")
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" amp running"))
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" amp ended"))
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" amp running"))
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" amp ended"))
         XCTAssertTrue(script.contains("ygbx-agent:amp:running"))
         XCTAssertTrue(script.contains("ygbx-agent:amp:ended"))
-        XCTAssertTrue(script.contains("YGBX_AGENT_MARKERS"))
+        XCTAssertTrue(script.contains("YGBX_CLI_AGENT_MARKERS"))
         XCTAssertTrue(script.contains("2>/dev/null > /dev/tty"), "OSC marker targets the tty (not a redirected agent's stdout), stderr silenced before the open so a missing tty can't leak")
-        XCTAssertTrue(script.contains("[[ -n \"$YGBX_AGENT_MARKERS\" ]] && printf"), "marker gated on YGBX_AGENT_MARKERS so local sessions stay socket-only")
-        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_SURFACE_ID is unset")
+        XCTAssertTrue(script.contains("[[ -n \"$YGBX_CLI_AGENT_MARKERS\" ]] && printf"), "marker gated on YGBX_CLI_AGENT_MARKERS so local sessions stay socket-only")
+        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_CLI_SURFACE_ID is unset")
     }
 
     func testWrapperPassesThroughForBackgroundPipedCaller() {
@@ -134,7 +138,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(script.contains(guardLine), "codex wrapper must pass through a pipe-driven background call")
 
         let guardIdx = script.range(of: guardLine)!.lowerBound
-        let pingIdx = script.range(of: "\"$YGBX_HOOK_BIN\" codex running")!.lowerBound
+        let pingIdx = script.range(of: "\"$YGBX_CLI_HOOK_BIN\" codex running")!.lowerBound
         let notifyIdx = script.range(of: "notify=")!.lowerBound
         XCTAssertLessThan(guardIdx, pingIdx, "tty guard must precede the YgbxHook running ping")
         XCTAssertLessThan(guardIdx, notifyIdx, "tty guard must precede the -c notify injection")
@@ -166,9 +170,9 @@ final class ShellIntegrationTests: XCTestCase {
         // TOML lifecycle hooks.
         let script = YgbxShellIntegration.bracketWrapperScript(slug: "kimi")
 
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" kimi running"))
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" kimi ended"))
-        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_SURFACE_ID is unset")
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" kimi running"))
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" kimi ended"))
+        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_CLI_SURFACE_ID is unset")
     }
 
     func testGeminiWrapperBracketsRunningAndEnded() {
@@ -177,15 +181,15 @@ final class ShellIntegrationTests: XCTestCase {
         // pings deduplicate.
         let script = YgbxShellIntegration.bracketWrapperScript(slug: "gemini")
 
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" gemini running"))
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" gemini ended"))
-        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_SURFACE_ID is unset")
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" gemini running"))
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" gemini ended"))
+        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_CLI_SURFACE_ID is unset")
     }
 
     func testSshWrapperInjectsRemoteBootstrapForPlainInteractiveLogin() {
         let script = YgbxShellIntegration.sshWrapperScript
 
-        XCTAssertTrue(script.contains("YGBX_DISABLE_SSH_AGENT_MARKERS"))
+        XCTAssertTrue(script.contains("YGBX_CLI_DISABLE_SSH_AGENT_MARKERS"))
         XCTAssertTrue(script.contains("! -t 0 || ! -t 1"), "must skip non-interactive ssh transport")
         XCTAssertTrue(script.contains("remote_command="), "must append exactly one remote shell command")
         XCTAssertTrue(script.contains("sh -lc"), "remote command should run through POSIX sh")
@@ -204,14 +208,14 @@ final class ShellIntegrationTests: XCTestCase {
     func testSshWrapperGatesAgentProtocolOnYgbxSshName() {
         let script = YgbxShellIntegration.sshWrapperScript
 
-        // The `--` remote-agent protocol must be locked to the ygbx-ssh
+        // The `--` remote-agent protocol must be locked to the ygbx-cli-ssh
         // filename. The public `ssh` shim shares this script; a manually
         // typed `ssh host -- cmd` must keep plain ssh semantics.
-        XCTAssertTrue(script.contains(#""${0##*/}" == "ygbx-ssh" && "$arg" == "--""#))
+        XCTAssertTrue(script.contains(#""${0##*/}" == "ygbx-cli-ssh" && "$arg" == "--""#))
         // Agent argv is re-quoted and handed to the bootstrap via an `env`
         // prefix — a command, not `VAR=val cmd` shell syntax, so a csh /
         // old-fish remote login shell can still parse the remote command.
-        XCTAssertTrue(script.contains("env YGBX_REMOTE_AGENT="))
+        XCTAssertTrue(script.contains("env YGBX_CLI_REMOTE_AGENT="))
         XCTAssertTrue(script.contains(#"printf -v _ygbx_remote_agent '%q '"#))
     }
 
@@ -224,10 +228,10 @@ final class ShellIntegrationTests: XCTestCase {
         // (password / passphrase auth workspaces can't paste otherwise).
         let muxLine = "_ygbx_mux_opts=(\(YgbxShellIntegration.sshMultiplexOptions.joined(separator: " ")))"
         XCTAssertTrue(script.contains(muxLine))
-        XCTAssertTrue(YgbxShellIntegration.sshMultiplexOptions.contains("ControlPath=/tmp/ygbx-ssh-%C"))
-        // Gated on the ygbx-ssh filename — the public `ssh` shim must not
+        XCTAssertTrue(YgbxShellIntegration.sshMultiplexOptions.contains("ControlPath=/tmp/ygbx-cli-ssh-%C"))
+        // Gated on the ygbx-cli-ssh filename — the public `ssh` shim must not
         // silently switch manual ssh onto shared connections.
-        XCTAssertTrue(script.contains("if [[ \"${0##*/}\" == \"ygbx-ssh\" ]]; then"))
+        XCTAssertTrue(script.contains("if [[ \"${0##*/}\" == \"ygbx-cli-ssh\" ]]; then"))
     }
 
     func testSshWrapperPassesThroughRemoteCommandsAndTransportModes() {
@@ -307,12 +311,12 @@ final class ShellIntegrationTests: XCTestCase {
         }
         XCTAssertTrue(script.contains(#"printf '\033]2;ygbx-agent:%s:running\a'"#))
         XCTAssertTrue(script.contains(#"printf '\033]2;ygbx-agent:%s:ended\a'"#))
-        XCTAssertTrue(script.contains("export YGBX_AGENT_MARKERS=1"))
+        XCTAssertTrue(script.contains("export YGBX_CLI_AGENT_MARKERS=1"))
         XCTAssertTrue(script.contains(#"export PATH="$_ygbx_bin:$PATH""#))
         XCTAssertTrue(script.contains("> /dev/tty"), "remote markers must target the tty, not the agent's redirected stdout")
         XCTAssertTrue(script.contains("export HISTFILE="), "remote zsh must reset HISTFILE off the ephemeral ZDOTDIR (else remote history is rm -rf'd on logout)")
         XCTAssertTrue(
-            script.contains("<<'YGBX_AGENT_WRAPPER'\n\(YgbxShellIntegration.remoteAgentShimScript)\nYGBX_AGENT_WRAPPER\n"),
+            script.contains("<<'YGBX_CLI_AGENT_WRAPPER'\n\(YgbxShellIntegration.remoteAgentShimScript)\nYGBX_CLI_AGENT_WRAPPER\n"),
             "the shim must land verbatim at column 0, or its heredoc never terminates"
         )
     }
@@ -324,12 +328,12 @@ final class ShellIntegrationTests: XCTestCase {
         // the agent must start AFTER the user's rc replay so PATH managers
         // like nvm are loaded — the whole reason agent launch rides the
         // bootstrap instead of a bare ssh remote command.
-        let evalSites = script.components(separatedBy: "YGBX_REMOTE_AGENT").count - 1
+        let evalSites = script.components(separatedBy: "YGBX_CLI_REMOTE_AGENT").count - 1
         XCTAssertGreaterThanOrEqual(evalSites, 6, "expected the launch block in all three shell branches")
         XCTAssertTrue(script.contains(#"eval "\$_ygbx_remote_agent""#), "zsh/bash rc branches eval the agent command")
         XCTAssertTrue(script.contains(#"eval "$_ygbx_remote_agent""#), "POSIX fallback branch evals the agent command")
         // Consumed exactly once — nested shells must not relaunch the agent.
-        XCTAssertTrue(script.contains("unset YGBX_REMOTE_AGENT"))
+        XCTAssertTrue(script.contains("unset YGBX_CLI_REMOTE_AGENT"))
     }
 
     func testAntigravityWrapperGuardsAgainstIDEShim() {
@@ -342,15 +346,15 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(script.contains("readlink \"$real\""), "must resolve symlink one hop")
         XCTAssertTrue(script.contains("*/Antigravity.app/*"), "must match IDE launcher resolved path")
         XCTAssertTrue(script.contains("antigravity.google/cli/install.sh"), "must surface CLI install command")
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" agy ended"), "must revert tab icon on shim-detection bail")
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" agy ended"), "must revert tab icon on shim-detection bail")
         XCTAssertTrue(script.contains("exit 127"), "must mirror preamble's not-installed exit code")
     }
 
     func testAntigravityWrapperBracketsRunningAndEndedForRealCLI() {
         let script = YgbxShellIntegration.antigravityWrapperScript
 
-        XCTAssertTrue(script.contains("\"$YGBX_HOOK_BIN\" agy running"))
-        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_SURFACE_ID is unset")
+        XCTAssertTrue(script.contains("\"$YGBX_CLI_HOOK_BIN\" agy running"))
+        XCTAssertTrue(script.contains("exec \"$real\" \"$@\""), "must passthrough when YGBX_CLI_SURFACE_ID is unset")
     }
 
     func testCursorHooksMergePreservesUserEntriesAndAddsResumeIdCapture() throws {
@@ -372,7 +376,7 @@ final class ShellIntegrationTests: XCTestCase {
             ($0["command"] as? String)?.contains("cursor-agent done --hook-stdin") == true
         })
         let start = try XCTUnwrap((hooks["sessionStart"] as? [[String: Any]])?.last)
-        XCTAssertTrue((start["command"] as? String)?.contains("YGBX_MANAGED_HOOK=1") == true)
+        XCTAssertTrue((start["command"] as? String)?.contains("YGBX_CLI_MANAGED_HOOK=1") == true)
     }
 
     func testDroidHooksMergePreservesUserGroups() throws {
@@ -521,7 +525,7 @@ final class ShellIntegrationTests: XCTestCase {
         let start = try XCTUnwrap((hooks["sessionStart"] as? [[String: Any]])?.first)
         let command = try XCTUnwrap(start["bash"] as? String)
         XCTAssertTrue(command.contains("copilot running --hook-stdin"))
-        XCTAssertTrue(command.contains("YGBX_MANAGED_HOOK=1"))
+        XCTAssertTrue(command.contains("YGBX_CLI_MANAGED_HOOK=1"))
     }
 
     func testOpencodePluginShellsOutToHookBinForBothEvents() {
@@ -539,7 +543,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(body.contains("reportRootSession(event?.properties?.sessionID)"))
         XCTAssertFalse(body.contains("reportSession(sessionID)"), "subagent ids must never bypass the root-session check")
         XCTAssertTrue(body.contains("!info?.parentID"), "subagent ids must not replace the root session id")
-        XCTAssertTrue(body.contains("YGBX_SURFACE_ID"))
+        XCTAssertTrue(body.contains("YGBX_CLI_SURFACE_ID"))
         XCTAssertTrue(body.contains("ygbx-managed-do-not-edit"), "plugin must carry the upgrade-safety marker")
     }
 
@@ -555,9 +559,9 @@ final class ShellIntegrationTests: XCTestCase {
 
     func testKiroWrapperScopesACPRecordingToYgbxInvocation() {
         let body = YgbxShellIntegration.kiroWrapperScript
-        XCTAssertTrue(body.contains("YGBX_KIRO_ACP_RECORD_PATH"))
-        XCTAssertTrue(body.contains(#"KIRO_ACP_RECORD_PATH="$YGBX_KIRO_ACP_RECORD_PATH" "$real" "$@""#))
-        XCTAssertTrue(body.contains("\"$YGBX_HOOK_BIN\" kiro-cli running"))
+        XCTAssertTrue(body.contains("YGBX_CLI_KIRO_ACP_RECORD_PATH"))
+        XCTAssertTrue(body.contains(#"KIRO_ACP_RECORD_PATH="$YGBX_CLI_KIRO_ACP_RECORD_PATH" "$real" "$@""#))
+        XCTAssertTrue(body.contains("\"$YGBX_CLI_HOOK_BIN\" kiro-cli running"))
         XCTAssertTrue(body.contains("exec \"$real\" \"$@\""), "outside ygbx it must stay transparent")
     }
 
@@ -587,8 +591,8 @@ final class ShellIntegrationTests: XCTestCase {
             "must not derive the id from pi's timestamp-prefixed filename"
         )
         XCTAssertTrue(body.contains(#"["pi", "conversation", id]"#), "must report the session id for resume")
-        XCTAssertTrue(body.contains("YGBX_SURFACE_ID"))
-        XCTAssertTrue(body.contains("YGBX_HOOK_BIN"))
+        XCTAssertTrue(body.contains("YGBX_CLI_SURFACE_ID"))
+        XCTAssertTrue(body.contains("YGBX_CLI_HOOK_BIN"))
         XCTAssertTrue(body.contains("ygbx-managed-do-not-edit"), "must carry the upgrade-safety marker")
     }
 
@@ -660,7 +664,7 @@ final class ShellIntegrationTests: XCTestCase {
         // wrapper so its own `ended` ping never fires.
         XCTAssertTrue(block.contains("eval \"$_ygbx_cmd\""))
         XCTAssertTrue(block.contains(#"_ygbx_agent_bin="${_ygbx_cmd%% *}""#), "must derive the agent binary for the revert ping")
-        XCTAssertTrue(block.contains(#""$YGBX_HOOK_BIN" "$_ygbx_agent_bin" ended"#), "must ping ended after the agent returns")
+        XCTAssertTrue(block.contains(#""$YGBX_CLI_HOOK_BIN" "$_ygbx_agent_bin" ended"#), "must ping ended after the agent returns")
         // The revert ping must not clobber the agent's exit code — capture it
         // before, restore it after, so the first prompt's `$?` is the agent's.
         XCTAssertTrue(block.contains("_ygbx_status=$?"), "must capture the agent exit status before the revert ping")
@@ -670,7 +674,7 @@ final class ShellIntegrationTests: XCTestCase {
     func testEnvStatusBlockReportsLiveShellEnvironment() {
         let body = YgbxShellIntegration.envStatusBlock
 
-        XCTAssertTrue(body.contains("\"$YGBX_HOOK_BIN\" env"))
+        XCTAssertTrue(body.contains("\"$YGBX_CLI_HOOK_BIN\" env"))
         XCTAssertTrue(body.contains(#""${VIRTUAL_ENV:-}""#))
         XCTAssertTrue(body.contains(#""${CONDA_DEFAULT_ENV:-}""#))
         XCTAssertTrue(body.contains(#""${NVM_BIN:-}""#))
@@ -686,8 +690,8 @@ final class ShellIntegrationTests: XCTestCase {
         // so a manually-typed `claude` resolves to our shim (lights the dot) —
         // even when config.fish / fish_add_path left it mid-PATH behind
         // ~/.local/bin. Must dedupe + prepend, not a `contains`-guarded skip.
-        XCTAssertTrue(s.contains(#"set -gx PATH "$YGBX_BIN_DIR" (string match -v -- "$YGBX_BIN_DIR" $PATH)"#), "must move the wrapper dir to the front, dropping any mid-PATH copy")
-        XCTAssertTrue(s.contains(#"test "$PATH[1]" = "$YGBX_BIN_DIR"; and return"#), "must skip when already first (no per-prompt PATH churn)")
+        XCTAssertTrue(s.contains(#"set -gx PATH "$YGBX_CLI_BIN_DIR" (string match -v -- "$YGBX_CLI_BIN_DIR" $PATH)"#), "must move the wrapper dir to the front, dropping any mid-PATH copy")
+        XCTAssertTrue(s.contains(#"test "$PATH[1]" = "$YGBX_CLI_BIN_DIR"; and return"#), "must skip when already first (no per-prompt PATH churn)")
         // PATH prepend lives in a fish_prompt hook so it runs AFTER config.fish.
         XCTAssertTrue(s.contains("function __ygbx_prompt --on-event fish_prompt"), "PATH/cwd work must defer to a prompt hook (runs after config.fish)")
         // fish never emits OSC 7, so cwd tracking is always ours.
@@ -739,7 +743,7 @@ final class ShellIntegrationTests: XCTestCase {
         )
         XCTAssertTrue(s.contains(":0:\(CommandMarker.maxLength)}"))
         XCTAssertFalse(
-            s.contains(#""$YGBX_HOOK_BIN" command"#),
+            s.contains(#""$YGBX_CLI_HOOK_BIN" command"#),
             "reporting rides the byte stream — no fork on the pre-command path"
         )
     }
@@ -761,9 +765,9 @@ final class ShellIntegrationTests: XCTestCase {
         // itself so it can't re-fire.
         XCTAssertTrue(s.contains("function __ygbx_agent_launch --on-event fish_prompt"), "agent launch must be a prompt hook (runs after config.fish set up PATH/env)")
         XCTAssertTrue(s.contains("functions -e __ygbx_agent_launch"), "must self-remove to stay one-shot")
-        XCTAssertTrue(s.contains("eval $_ygbx_cmd"), "must launch YGBX_AGENT via eval for multi-word commands")
-        XCTAssertTrue(s.contains("YGBX_AGENT_LAUNCHED"), "must guard against subshell re-entry")
-        XCTAssertTrue(s.contains(#""$YGBX_HOOK_BIN" $_ygbx_bin ended"#), "must ping ended after the agent returns")
+        XCTAssertTrue(s.contains("eval $_ygbx_cmd"), "must launch YGBX_CLI_AGENT via eval for multi-word commands")
+        XCTAssertTrue(s.contains("YGBX_CLI_AGENT_LAUNCHED"), "must guard against subshell re-entry")
+        XCTAssertTrue(s.contains(#""$YGBX_CLI_HOOK_BIN" $_ygbx_bin ended"#), "must ping ended after the agent returns")
     }
 
     func testCleanupRemovesOnlyCurrentPidTempFiles() throws {
@@ -834,7 +838,7 @@ final class ShellIntegrationTests: XCTestCase {
             "CONDA_DEFAULT_ENV": "",
             "NVM_BIN": "/Users/corey/.nvm/versions/node/v20.1.0/bin",
             "NVM_DIR": "/Users/corey/.nvm",
-            "YGBX_NODE_VERSION": "v20.1.0",
+            "YGBX_CLI_NODE_VERSION": "v20.1.0",
         ])
 
         guard case .shellEnvironment(let env, let sessionId) = HookServer.parseMessage(data) else {
@@ -844,7 +848,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertEqual(env["VIRTUAL_ENV"], "/tmp/app/.venv")
         XCTAssertEqual(env["NVM_BIN"], "/Users/corey/.nvm/versions/node/v20.1.0/bin")
         XCTAssertEqual(env["NVM_DIR"], "/Users/corey/.nvm")
-        XCTAssertEqual(env["YGBX_NODE_VERSION"], "v20.1.0")
+        XCTAssertEqual(env["YGBX_CLI_NODE_VERSION"], "v20.1.0")
     }
 
     func testBackslashEscapeLeavesPlainPathUntouched() {
@@ -880,7 +884,7 @@ final class ShellIntegrationTests: XCTestCase {
         let inner = try XCTUnwrap((entries.first?["hooks"] as? [[String: Any]])?.first)
         XCTAssertEqual(
             inner["command"] as? String,
-            "YGBX_MANAGED_HOOK=1 '\(Self.stubHook)' claude running --hook-stdin"
+            "YGBX_CLI_MANAGED_HOOK=1 '\(Self.stubHook)' claude running --hook-stdin"
         )
     }
 
@@ -950,7 +954,7 @@ final class ShellIntegrationTests: XCTestCase {
         // Cmd+Ctrl+Shift+4 screenshots show up as raw PNG bytes with no
         // fileURL representation. Without spill-to-disk the agent has no
         // way to read the image — we cache it under
-        // ~/Library/Caches/ygbx/pastes/screenshot-*.png and paste the
+        // ~/Library/Caches/yguangbxiu-cli/pastes/screenshot-*.png and paste the
         // escaped file path.
         let pb = makeIsolatedPasteboard()
         pb.declareTypes([.png], owner: nil)
@@ -962,7 +966,7 @@ final class ShellIntegrationTests: XCTestCase {
             FileManager.default.fileExists(atPath: rawPath),
             "Expected pasted path to point at a real file on disk: \(rawPath)"
         )
-        XCTAssertTrue(rawPath.contains("/ygbx/pastes/screenshot-"))
+        XCTAssertTrue(rawPath.contains("/yguangbxiu-cli/pastes/screenshot-"))
         XCTAssertTrue(rawPath.hasSuffix(".png"))
         try? FileManager.default.removeItem(atPath: rawPath)
     }
@@ -1074,7 +1078,7 @@ final class ShellIntegrationTests: XCTestCase {
         // interactive-auth setups past this).
         XCTAssertTrue(recorder.commands[0].1.contains("BatchMode=yes"))
         XCTAssertTrue(recorder.commands[0].1.contains("ControlMaster=auto"))
-        XCTAssertTrue(recorder.commands[1].1.contains("ControlPath=/tmp/ygbx-ssh-%C"))
+        XCTAssertTrue(recorder.commands[1].1.contains("ControlPath=/tmp/ygbx-cli-ssh-%C"))
     }
 
     func testRemotePasteUploadFailsClosedWhenTransferFails() async throws {
@@ -1238,7 +1242,7 @@ private struct ShimFixture {
     init() throws {
         try FileManager.default.createDirectory(atPath: shimDir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(atPath: realDir, withIntermediateDirectories: true)
-        try Self.install("#!/bin/sh\n{ command -v omp; printf '%s\\n' \"$PATH\"; } > \"$YGBX_TEST_OUT\"\n", at: realDir + "/omp")
+        try Self.install("#!/bin/sh\n{ command -v omp; printf '%s\\n' \"$PATH\"; } > \"$YGBX_CLI_TEST_OUT\"\n", at: realDir + "/omp")
     }
 
     func remove() { try? FileManager.default.removeItem(atPath: root) }
@@ -1263,7 +1267,7 @@ private struct ShimFixture {
         }
         posix_spawn_file_actions_addchdir_np(&actions, root)
         let argv = ([interpreter, shimDir + "/omp"] + args).map { (value: String) in strdup(value) } + [nil]
-        let envp = ["PATH=\(path)", "YGBX_TEST_OUT=\(out)"]
+        let envp = ["PATH=\(path)", "YGBX_CLI_TEST_OUT=\(out)"]
             .map { (value: String) in strdup(value) } + [nil]
         defer { for value in argv + envp { free(value) } }
         var pid: pid_t = 0

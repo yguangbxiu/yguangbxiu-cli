@@ -1,14 +1,14 @@
 import AppKit
 import SwiftUI
 
-/// A parsed `ygbx://` deep link. Parsing is structure + character-set
+/// A parsed `ygbx-cli://` deep link. Parsing is structure + character-set
 /// validation only — whether the agent is on the roster, the conversation
 /// exists, or the directory is real is the handler's concern
 /// (`AppDelegate.handleDeepLink`), so the grammar tests need no stores.
 ///
 /// v1 grammar (query form, so `URLComponents` owns all percent-encoding):
 ///
-///     ygbx://resume?agent=<agent-id>&id=<conversation-id>[&cwd=<abs-path>]
+///     ygbx-cli://resume?agent=<agent-id>&id=<conversation-id>[&cwd=<abs-path>]
 ///
 /// `agent` speaks the AgentTemplate/scanner roster ids — the caller contract
 /// (external session managers send `claude-code` / `codex` / `copilot` /
@@ -23,16 +23,20 @@ import SwiftUI
 /// Two-tier rejection: a URL that isn't a ygbx link we recognize parses to
 /// `nil` and is dropped silently (the scheme is public surface; arbitrary
 /// malformed links must not pop UI), while a RECOGNIZED resume link with
-/// parameters ygbx refuses parses to `.invalid(reason:)` — the requester
+/// parameters ygbx-cli refuses parses to `.invalid(reason:)` — the requester
 /// (an "Open In" button, a script) expects visible feedback, not a silent no-op.
 enum YgbxDeepLink: Equatable {
     case resumeSession(agentId: String, conversationId: String, cwd: String?)
     case invalid(reason: String)
 
-    static let scheme = "ygbx"
+    /// Abbreviated names stay at least `ygbx-cli` (full: `yguangbxiu-cli`),
+    /// so the scheme is not the bare `ygbx` it was before this rename. Links
+    /// written against the old scheme no longer resolve — the app registers
+    /// exactly one scheme, and `scripts/build-app.sh` must list the same one.
+    static let scheme = "ygbx-cli"
 
     /// Conversation ids may reach a shell command line (`claude --resume
-    /// <id>` via the YGBX_AGENT eval), so an id from an UNTRUSTED URL must
+    /// <id>` via the YGBX_CLI_AGENT eval), so an id from an UNTRUSTED URL must
     /// be shell-inert by construction: alphanumeric head (a leading `-`
     /// would parse as a flag), then `[A-Za-z0-9._-]`. Every real id shape
     /// across the 7 caller agents fits (UUIDs; opencode `ses_1da2…` — `_`
@@ -57,7 +61,7 @@ enum YgbxDeepLink: Equatable {
         guard url.scheme?.lowercased() == scheme,
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { return nil }
-        // `ygbx:///resume` (the natural file:///-habit typo) parses with an
+        // `ygbx-cli:///resume` (the natural file:///-habit typo) parses with an
         // EMPTY host and the action in the path — accept it, or the most
         // common hand-written mistake lands in the silent tier.
         var action = components.host?.lowercased()
@@ -87,7 +91,7 @@ enum YgbxDeepLink: Equatable {
         guard agent.count <= 64 else { return .invalid(reason: "agent id is too long") }
         guard let id = rawId.flatMap(normalizedTitle) else { return .invalid(reason: "missing 'id' parameter") }
         guard isValidConversationId(id) else {
-            return .invalid(reason: "conversation id contains characters ygbx refuses")
+            return .invalid(reason: "conversation id contains characters ygbx-cli refuses")
         }
         let cwd = rawCwd.flatMap(normalizedTitle)
         if let cwd {

@@ -147,7 +147,7 @@ final class CLIControllerTests: XCTestCase {
         let session = try XCTUnwrap(store.active?.activeSession)
         XCTAssertEqual(response.tabId, session.id.uuidString)
         XCTAssertEqual(engine(session).startedConfigs.first?.workingDirectory, dirA)
-        XCTAssertNil(engine(session).startedConfigs.first?.environment["YGBX_AGENT"])
+        XCTAssertNil(engine(session).startedConfigs.first?.environment["YGBX_CLI_AGENT"])
         XCTAssertEqual(revealed.last?.session, session.id)
         XCTAssertEqual(activations, 1)
     }
@@ -159,7 +159,7 @@ final class CLIControllerTests: XCTestCase {
         let response = await respond(controller, YgbxCLIRequest(verb: .open, cwd: dirA, command: command))
         XCTAssertTrue(response.ok)
         let session = try XCTUnwrap(store.active?.activeSession)
-        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_AGENT"], command)
+        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_CLI_AGENT"], command)
         XCTAssertEqual(engine(session).startedConfigs.first?.workingDirectory, dirA)
         XCTAssertTrue(session.agent.isShell, "a raw command tab stays a shell tab — wrappers promote the icon if it's an agent")
     }
@@ -171,7 +171,7 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertTrue(response.ok)
         let session = try XCTUnwrap(store.active?.activeSession)
         XCTAssertEqual(session.agent.id, "claude-code")
-        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_AGENT"], "claude")
+        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_CLI_AGENT"], "claude")
         XCTAssertEqual(engine(session).startedConfigs.first?.workingDirectory, dirA)
     }
 
@@ -232,7 +232,7 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertEqual(tabs.count, 1, "one `open` must produce one tab, not a blank shell plus the real one")
         XCTAssertEqual(response.tabId, tabs.first?.id.uuidString)
         // The surviving tab is the REQUESTED launch, not a default shell.
-        XCTAssertEqual(engine(try XCTUnwrap(tabs.first)).startedConfigs.first?.environment["YGBX_AGENT"], "make test")
+        XCTAssertEqual(engine(try XCTUnwrap(tabs.first)).startedConfigs.first?.environment["YGBX_CLI_AGENT"], "make test")
     }
 
     /// A pending confirm sheet belongs to ONE tab — its decision closure
@@ -292,7 +292,7 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertEqual(tabs.count, 1, "the window's seed tab must not outlive the call that built it")
         let survivor = try XCTUnwrap(tabs.first)
         XCTAssertEqual(response.tabId, survivor.id.uuidString, "and the survivor is the tab the caller was told about")
-        XCTAssertEqual(engine(survivor).startedConfigs.first?.environment["YGBX_AGENT"], "make test")
+        XCTAssertEqual(engine(survivor).startedConfigs.first?.environment["YGBX_CLI_AGENT"], "make test")
     }
 
     /// The mirror of the above, and the more important half: when ygbx
@@ -548,7 +548,7 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertNil(local.sshRemoteHost)
         XCTAssertEqual(revealed.last?.workspace, local.id, "an SSH-active window must land the tab in a local workspace")
         let session = try XCTUnwrap(local.root.allPanes.flatMap(\.tabs).last)
-        XCTAssertNil(engine(session).startedConfigs.first?.environment["YGBX_AGENT"], "local open must not be wrapped in ygbx-ssh")
+        XCTAssertNil(engine(session).startedConfigs.first?.environment["YGBX_CLI_AGENT"], "local open must not be wrapped in ygbx-cli-ssh")
     }
 
     func testOpenCreatesLocalWorkspaceWhenEveryWorkspaceIsSSH() async throws {

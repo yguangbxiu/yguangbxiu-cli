@@ -76,7 +76,7 @@ enum YgbxShellIntegration {
     ///    Warp / iTerm2 both do this; matches user expectation.
     /// 2. **Raw image data** (`Cmd+Ctrl+Shift+4` screenshot to
     ///    clipboard, Preview "Edit → Copy" on an open image) →
-    ///    spilled to `~/Library/Caches/ygbx/pastes/screenshot-<ts>.png`,
+    ///    spilled to `~/Library/Caches/yguangbxiu-cli/pastes/screenshot-<ts>.png`,
     ///    then `backslashEscape(file.path)`. Agents (Claude / Cursor /
     ///    Codex) take a file path as input; storing the bytes inline
     ///    would dump base64 garbage into the prompt.
@@ -145,7 +145,7 @@ enum YgbxShellIntegration {
     /// of tens-of-MB screenshot TIFFs never run concurrently. (The captured
     /// raw `Data` snapshots DO coexist while queued — the serialization
     /// bounds working-set peaks, not the queued inputs.)
-    private static let pasteTranscodeQueue = DispatchQueue(label: "ygbx.paste-transcode", qos: .userInitiated)
+    private static let pasteTranscodeQueue = DispatchQueue(label: "ygbx-cli.paste-transcode", qos: .userInitiated)
 
     /// THE paste entry for every site (surface ⌘V, right-click Paste,
     /// composer): owns all three tiers AND each tier's sync/async decision,
@@ -277,7 +277,7 @@ enum YgbxShellIntegration {
         }
     }
 
-    /// Connection-multiplex options shared by the ygbx-ssh MAIN connection
+    /// Connection-multiplex options shared by the ygbx-cli-ssh MAIN connection
     /// (see `sshWrapperScript`) and the paste upload's ssh/scp below. The
     /// SAME ControlPath template on both sides is load-bearing: the
     /// workspace's interactively authenticated connection becomes the master
@@ -289,7 +289,7 @@ enum YgbxShellIntegration {
     /// %C hashes host+port+user.
     static let sshMultiplexOptions = [
         "-o", "ControlMaster=auto",
-        "-o", "ControlPath=/tmp/ygbx-ssh-%C",
+        "-o", "ControlPath=/tmp/ygbx-cli-ssh-%C",
         "-o", "ControlPersist=30",
     ]
 
@@ -340,7 +340,7 @@ enum YgbxShellIntegration {
         do {
             try process.run()
         } catch {
-            NSLog("ygbx: remote paste could not launch %@: %@", executable, error.localizedDescription)
+            NSLog("ygbx-cli: remote paste could not launch %@: %@", executable, error.localizedDescription)
             return false
         }
         let watchdog = DispatchWorkItem { [weak process] in process?.terminate() }
@@ -348,7 +348,7 @@ enum YgbxShellIntegration {
         process.waitUntilExit()
         watchdog.cancel()
         guard process.terminationStatus == 0 else {
-            NSLog("ygbx: remote paste %@ exited %d", executable, process.terminationStatus)
+            NSLog("ygbx-cli: remote paste %@ exited %d", executable, process.terminationStatus)
             return false
         }
         return true
@@ -466,13 +466,13 @@ enum YgbxShellIntegration {
         return fmt
     }()
 
-    /// Lazy-created `~/Library/Caches/ygbx/pastes/`. Mirrors the
+    /// Lazy-created `~/Library/Caches/yguangbxiu-cli/pastes/`. Mirrors the
     /// `ygbxBinDirectory` / `hooksDirectory` pattern: one
     /// `createDirectory` at first access, all subsequent paste-spills
     /// skip the FS check.
     private static let pastesCacheDirectory: URL = {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let dir = caches.appendingPathComponent("ygbx/pastes", isDirectory: true)
+        let dir = caches.appendingPathComponent("yguangbxiu-cli/pastes", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -527,7 +527,7 @@ enum YgbxShellIntegration {
     }()
 
     /// Path to the generated Claude Code hooks JSON. Passed to `claude` via
-    /// `--settings <path>` by the wrapper script when `YGBX_SURFACE_ID` is set.
+    /// `--settings <path>` by the wrapper script when `YGBX_CLI_SURFACE_ID` is set.
     static let claudeHooksPath: String = {
         hooksDirectory.appendingPathComponent("claude.json").path
     }()
@@ -688,7 +688,7 @@ enum YgbxShellIntegration {
     /// Per-session env vars our wrappers + hook helper read. Caller supplies
     /// the surface UUID; everything else is process-wide. PATH prepends
     /// `ygbxBinDirectory` so wrapper shims resolve before the real binaries.
-    /// `claudeCustomSettingsAgentId`, when set, routes `YGBX_HOOKS_PATH` to
+    /// `claudeCustomSettingsAgentId`, when set, routes `YGBX_CLI_HOOKS_PATH` to
     /// that custom agent's per-agent Claude settings file (endpoint / key)
     /// instead of the shared `claude.json`.
     static func ygbxEnvironment(
@@ -703,12 +703,12 @@ enum YgbxShellIntegration {
         // stale conversation id before the new/resumed session records itself.
         try? FileManager.default.removeItem(atPath: kiroRecordPath)
         var env: [String: String] = [
-            "YGBX_SURFACE_ID": sessionId.uuidString,
-            "YGBX_HOOKS_PATH": hooksPath,
-            "YGBX_BIN_DIR": ygbxBinDirectory,
-            "YGBX_HOOK_BIN": ygbxHookBinaryPath,
-            "YGBX_KIRO_ACP_RECORD_PATH": kiroRecordPath,
-            // YGBX_AGENT_MARKERS is deliberately NOT set locally: the
+            "YGBX_CLI_SURFACE_ID": sessionId.uuidString,
+            "YGBX_CLI_HOOKS_PATH": hooksPath,
+            "YGBX_CLI_BIN_DIR": ygbxBinDirectory,
+            "YGBX_CLI_HOOK_BIN": ygbxHookBinaryPath,
+            "YGBX_CLI_KIRO_ACP_RECORD_PATH": kiroRecordPath,
+            // YGBX_CLI_AGENT_MARKERS is deliberately NOT set locally: the
             // YgbxHook socket is the local status channel. OSC-title markers
             // are the ssh-remote fallback (the remote bootstrap exports the
             // var there), so emitting them locally would double-report and
@@ -730,7 +730,7 @@ enum YgbxShellIntegration {
         // value (or no ZDOTDIR at all) and write PATH exports to ~/.zshrc
         // instead of our ephemeral wrapper rc.
         if let original = ProcessInfo.processInfo.environment["ZDOTDIR"], !original.isEmpty {
-            env["YGBX_ORIGINAL_ZDOTDIR"] = original
+            env["YGBX_CLI_ORIGINAL_ZDOTDIR"] = original
         }
         return env
     }
@@ -764,7 +764,16 @@ enum YgbxShellIntegration {
         // unlike the public `ssh` shim below (user-setting gated because it
         // changes manually typed ssh). Same script; the filename is what
         // unlocks the `--` remote-agent protocol.
-        writeWrapper(name: "ygbx-ssh", script: sshWrapperScript)
+        writeWrapper(name: "ygbx-cli-ssh", script: sshWrapperScript)
+        // The wrapper was `ygbx-ssh` before the rename; drop that copy so a
+        // stale entry on PATH can't shadow the current one. Guarded by the
+        // script's own markers, so anything the user put there survives — and
+        // the markers are the LEGACY spellings on purpose: they are what the
+        // old file contains, and matching it is the whole point.
+        removeManagedWrapper(
+            name: "ygbx-ssh",
+            markers: ["YGBX_DISABLE_SSH_AGENT_MARKERS", "ygbx-agent-markers"]
+        )
         refreshSshRemoteAgentDetection(enabled: sshRemoteAgentDetection)
 
         let hookCmd = ygbxHookBinaryPath
@@ -802,7 +811,7 @@ enum YgbxShellIntegration {
         } else {
             removeManagedWrapper(
                 name: "ssh",
-                markers: ["YGBX_DISABLE_SSH_AGENT_MARKERS", "ygbx-agent-markers"]
+                markers: ["YGBX_CLI_DISABLE_SSH_AGENT_MARKERS", "ygbx-agent-markers"]
             )
         }
     }
@@ -823,7 +832,12 @@ enum YgbxShellIntegration {
     }
 
     private static let hookStdinMarker = "--hook-stdin"
-    private static let managedHookEnvironmentMarker = "YGBX_MANAGED_HOOK=1"
+    private static let managedHookEnvironmentMarker = "YGBX_CLI_MANAGED_HOOK=1"
+    /// The marker every build before the `YGBX_` → `YGBX_CLI_` rename wrote.
+    /// Still recognized when stripping our own entries out of a user-owned
+    /// hooks config, so an upgrade replaces those instead of leaving a dead
+    /// duplicate behind (and the user's own entries are still never touched).
+    private static let legacyManagedHookEnvironmentMarker = "YGBX_MANAGED_HOOK=1"
 
     private static func hookCommand(hookCmd: String, slug: String, state: HookEvent) -> String {
         hookCommand(hookCmd: hookCmd, slug: slug, token: state.rawValue)
@@ -1060,6 +1074,7 @@ enum YgbxShellIntegration {
     private static func containsManagedHookValue(_ value: Any) -> Bool {
         if let string = value as? String {
             return string.contains(managedHookEnvironmentMarker)
+                || string.contains(legacyManagedHookEnvironmentMarker)
         }
         if let dictionary = value as? [String: Any] {
             return dictionary.values.contains(where: containsManagedHookValue)
@@ -1179,7 +1194,7 @@ enum YgbxShellIntegration {
     /// events and pings YgbxHook so the sidebar dot tracks per-session
     /// activity — running while a turn executes, attention when the turn ends
     /// and the agent waits on the user. Mirrors the OpenCode plugin: gated on
-    /// `YGBX_SURFACE_ID`, reads `YGBX_HOOK_BIN` from the env ygbx injects,
+    /// `YGBX_CLI_SURFACE_ID`, reads `YGBX_CLI_HOOK_BIN` from the env ygbx injects,
     /// and carries the managed marker so a user edit isn't clobbered.
     ///
     /// Shared verbatim by Pi and Oh My Pi — omp is a fork of pi, so the
@@ -1196,8 +1211,8 @@ enum YgbxShellIntegration {
     // resume the conversation after a restart. Safe to delete; it is
     // regenerated next time ygbx launches.
     export default function (pi) {
-      const surface = process.env.YGBX_SURFACE_ID
-      const hookBin = process.env.YGBX_HOOK_BIN
+      const surface = process.env.YGBX_CLI_SURFACE_ID
+      const hookBin = process.env.YGBX_CLI_HOOK_BIN
       if (!surface || !hookBin) return
 
       const ping = async (state) => {
@@ -1282,7 +1297,16 @@ enum YgbxShellIntegration {
             slug: "claude",
             hookCmd: hookCmd,
             events: [
-                "SessionStart":      .running,
+                // SessionStart is "the process is up", NOT "a turn is
+                // running": Claude fires it on launch and then waits for
+                // input, and `--resume` fires it with no turn behind it at
+                // all. Mapping it to `.running` left a resumed tab spinning
+                // forever — nothing ever sends the matching Stop, so the row
+                // never leaves 运行中. `.idle` still promotes the tab to
+                // `.claudeCode` (any non-ended event does that in
+                // `applyHookEvent`), which is the only thing SessionStart is
+                // here for.
+                "SessionStart":      .idle,
                 "UserPromptSubmit":  .running,
                 // Stop = the turn ended and the transcript is yours to read.
                 // That is 已完成 (green ✓), not 等你处理: an amber `!` after
@@ -1301,7 +1325,7 @@ enum YgbxShellIntegration {
     /// `claudeHooksPath`; named `claude-<agentId>.json` (id sanitised so a
     /// hand-edited settings.json can't escape the directory). Written by
     /// `refreshClaudeCustomSettings` and passed to `claude` via `--settings`
-    /// for that agent's sessions, overriding `YGBX_HOOKS_PATH`.
+    /// for that agent's sessions, overriding `YGBX_CLI_HOOKS_PATH`.
     static func claudeCustomSettingsPath(agentId: String) -> String {
         let safe = String(agentId.map {
             ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" || $0 == "_" ? $0 : "_"
@@ -1504,7 +1528,7 @@ enum YgbxShellIntegration {
     }
 
     /// OSC-2 status marker, gated and tty-targeted. Fires only when
-    /// `YGBX_AGENT_MARKERS` is set — ssh remotes export it, local sessions
+    /// `YGBX_CLI_AGENT_MARKERS` is set — ssh remotes export it, local sessions
     /// don't (they report through the YgbxHook socket), so the local bracket
     /// wrappers stay silent and never double-report. Writes to `/dev/tty`, not
     /// stdout: a redirected agent (`claude -p … > out`) must not get OSC bytes
@@ -1513,7 +1537,7 @@ enum YgbxShellIntegration {
     /// missing controlling tty (`/dev/tty` won't open) has its redirection error
     /// already silenced instead of leaking onto the caller's stderr.
     private static func agentMarkerCommand(slug: String, event: HookEvent) -> String {
-        "[[ -n \"$YGBX_AGENT_MARKERS\" ]] && printf '\\033]2;\(AgentStatusMarker.title(slug: slug, event: event))\\a' 2>/dev/null > /dev/tty"
+        "[[ -n \"$YGBX_CLI_AGENT_MARKERS\" ]] && printf '\\033]2;\(AgentStatusMarker.title(slug: slug, event: event))\\a' 2>/dev/null > /dev/tty"
     }
 
     /// Binary slugs the SSH remote bootstrap installs marker-emitting shims for.
@@ -1549,11 +1573,11 @@ enum YgbxShellIntegration {
             # The new-tab path eagerly sets session.agent based on the template,
             # expecting bracket wrapper to ping `running` next. We never got
             # there — revert the icon so it doesn't lie about what's running.
-            if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+            if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
                 \(agentMarkerCommand(slug: binary, event: .ended))
             fi
-            if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-                "$YGBX_HOOK_BIN" \(binary) ended 2>/dev/null
+            if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+                "$YGBX_CLI_HOOK_BIN" \(binary) ended 2>/dev/null
             fi
             exit 127
         fi
@@ -1593,9 +1617,9 @@ enum YgbxShellIntegration {
     /// first so a non-tty `update` is covered too.
     private static let agentEntryGuards = selfUpdatePathGuard + "\n\n" + ttyPassthroughGuard
 
-    /// Inside a ygbx session ($YGBX_SURFACE_ID set), injects --settings so
+    /// Inside a ygbx session ($YGBX_CLI_SURFACE_ID set), injects --settings so
     /// Claude Code's hooks report state back to the app via the bundled
-    /// YgbxHook helper. `YGBX_AGENT_MARKERS` enables the OSC-title fallback
+    /// YgbxHook helper. `YGBX_CLI_AGENT_MARKERS` enables the OSC-title fallback
     /// for remote shells that can write terminal bytes but cannot reach the
     /// local unix socket. Outside both, transparent passthrough.
     static let claudeWrapperScript = """
@@ -1603,23 +1627,23 @@ enum YgbxShellIntegration {
 
     \(agentEntryGuards)
 
-    if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+    if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
         \(agentMarkerCommand(slug: "claude", event: .running))
         # Claude still emits lifecycle hooks (and a session_id) for
         # --no-session-persistence runs. Mark only this wrapper invocation so
         # YgbxHook can decline that non-resumable id without disabling future
         # normal Claude runs in the same terminal tab.
-        unset YGBX_CLAUDE_NO_SESSION_PERSISTENCE
+        unset YGBX_CLI_CLAUDE_NO_SESSION_PERSISTENCE
         for _ygbx_arg in "$@"; do
             [[ "$_ygbx_arg" == "--" ]] && break
             if [[ "$_ygbx_arg" == "--no-session-persistence" ]]; then
-                export YGBX_CLAUDE_NO_SESSION_PERSISTENCE=1
+                export YGBX_CLI_CLAUDE_NO_SESSION_PERSISTENCE=1
                 break
             fi
         done
         unset _ygbx_arg
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOKS_PATH" ]]; then
-            "$real" --settings "$YGBX_HOOKS_PATH" "$@"
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOKS_PATH" ]]; then
+            "$real" --settings "$YGBX_CLI_HOOKS_PATH" "$@"
         else
             "$real" "$@"
         fi
@@ -1641,22 +1665,22 @@ enum YgbxShellIntegration {
 
     \(agentEntryGuards)
 
-    if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+    if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
         # Codex doesn't expose SessionStart / SessionEnd lifecycle hooks
         # we can override per-invocation. Bracket the run from the wrapper:
         # send `running` before codex starts (immediate icon promotion),
         # then `ended` after exit (revert to terminal). Mid-run state
         # transitions still come from Codex's `notify` config below.
         \(agentMarkerCommand(slug: "codex", event: .running))
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-            "$YGBX_HOOK_BIN" codex running 2>/dev/null
-            "$real" -c "notify=[\\"$YGBX_HOOK_BIN\\",\\"codex\\",\\"attention\\"]" "$@"
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+            "$YGBX_CLI_HOOK_BIN" codex running 2>/dev/null
+            "$real" -c "notify=[\\"$YGBX_CLI_HOOK_BIN\\",\\"codex\\",\\"attention\\"]" "$@"
         else
             "$real" "$@"
         fi
         status=$?
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-            "$YGBX_HOOK_BIN" codex ended 2>/dev/null
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+            "$YGBX_CLI_HOOK_BIN" codex ended 2>/dev/null
         fi
         \(agentMarkerCommand(slug: "codex", event: .ended))
         exit $status
@@ -1674,7 +1698,7 @@ enum YgbxShellIntegration {
         return """
         \(wrapperPreamble(binary: "ssh"))
 
-        if [[ -n "${YGBX_DISABLE_SSH_AGENT_MARKERS:-}" || ! -t 0 || ! -t 1 ]]; then
+        if [[ -n "${YGBX_CLI_DISABLE_SSH_AGENT_MARKERS:-}" || ! -t 0 || ! -t 1 ]]; then
             exec "$real" "$@"
         fi
 
@@ -1733,12 +1757,12 @@ enum YgbxShellIntegration {
                 destination_seen=1
                 continue
             fi
-            # ygbx-ssh only: `ygbx-ssh <dest> -- <agent argv…>` asks the
+            # ygbx-cli-ssh only: `ygbx-cli-ssh <dest> -- <agent argv…>` asks the
             # remote bootstrap to launch that agent after rc replay. Gated on
             # the invoked filename so the public `ssh` shim (same script,
             # user-setting gated install) never hijacks a manually typed
             # `ssh host -- cmd` — that stays a plain remote command.
-            if [[ "${0##*/}" == "ygbx-ssh" && "$arg" == "--" ]]; then
+            if [[ "${0##*/}" == "ygbx-cli-ssh" && "$arg" == "--" ]]; then
                 remote_agent_args=("${args[@]:$((i + 1))}")
                 args=("${args[@]:0:$i}")
                 break
@@ -1763,10 +1787,10 @@ enum YgbxShellIntegration {
             # replay, so PATH managers like nvm are already loaded.
             printf -v _ygbx_remote_agent '%q ' "${remote_agent_args[@]}"
             printf -v _ygbx_remote_agent_q '%q' "${_ygbx_remote_agent% }"
-            remote_command="env YGBX_REMOTE_AGENT=$_ygbx_remote_agent_q $remote_command"
+            remote_command="env YGBX_CLI_REMOTE_AGENT=$_ygbx_remote_agent_q $remote_command"
         fi
         _ygbx_mux_opts=()
-        if [[ "${0##*/}" == "ygbx-ssh" ]]; then
+        if [[ "${0##*/}" == "ygbx-cli-ssh" ]]; then
             # ygbx-owned connections multiplex (ControlPath shared with the
             # paste upload's ssh/scp — `sshMultiplexOptions`): this
             # interactively authenticated connection is the master the
@@ -1793,8 +1817,8 @@ enum YgbxShellIntegration {
     /// binaries into a temp dir on the remote, then starts the user's shell
     /// with that dir prepended after normal rc replay. The temp dir is removed
     /// when the remote shell exits, so this does not persist files on servers.
-    /// Consume-once eval of the agent command the ygbx-ssh wrapper passed
-    /// via the `YGBX_REMOTE_AGENT` env prefix — interpolated into all three
+    /// Consume-once eval of the agent command the ygbx-cli-ssh wrapper passed
+    /// via the `YGBX_CLI_REMOTE_AGENT` env prefix — interpolated into all three
     /// bootstrap shell branches (same single-source shape as the local
     /// `agentLaunchBlock`). `heredocEscaped: true` renders the `\$` form the
     /// zsh/bash rc heredocs need (the OUTER bootstrap shell must leave
@@ -1804,9 +1828,9 @@ enum YgbxShellIntegration {
     private static func remoteAgentEvalBlock(heredocEscaped: Bool) -> String {
         let d = heredocEscaped ? #"\$"# : "$"
         return """
-        if [ -n "\(d){YGBX_REMOTE_AGENT:-}" ]; then
-            _ygbx_remote_agent="\(d)YGBX_REMOTE_AGENT"
-            unset YGBX_REMOTE_AGENT
+        if [ -n "\(d){YGBX_CLI_REMOTE_AGENT:-}" ]; then
+            _ygbx_remote_agent="\(d)YGBX_CLI_REMOTE_AGENT"
+            unset YGBX_CLI_REMOTE_AGENT
             eval "\(d)_ygbx_remote_agent"
         fi
         """
@@ -1864,9 +1888,9 @@ enum YgbxShellIntegration {
 
         _ygbx_write_agent_wrapper() {
             _ygbx_slug="$1"
-            cat > "$_ygbx_bin/$_ygbx_slug" <<'YGBX_AGENT_WRAPPER'
+            cat > "$_ygbx_bin/$_ygbx_slug" <<'YGBX_CLI_AGENT_WRAPPER'
         \#(remoteAgentShimScript)
-        YGBX_AGENT_WRAPPER
+        YGBX_CLI_AGENT_WRAPPER
             chmod +x "$_ygbx_bin/$_ygbx_slug"
         }
 
@@ -1878,10 +1902,10 @@ enum YgbxShellIntegration {
         case "${SHELL:-}" in
             */zsh)
                 mkdir -p "$_ygbx_root/zsh"
-                cat > "$_ygbx_root/zsh/.zshrc" <<YGBX_ZSHRC
-        if [[ -n "\${YGBX_ORIGINAL_ZDOTDIR:-}" ]]; then
-            export ZDOTDIR="\$YGBX_ORIGINAL_ZDOTDIR"
-            unset YGBX_ORIGINAL_ZDOTDIR
+                cat > "$_ygbx_root/zsh/.zshrc" <<YGBX_CLI_ZSHRC
+        if [[ -n "\${YGBX_CLI_ORIGINAL_ZDOTDIR:-}" ]]; then
+            export ZDOTDIR="\$YGBX_CLI_ORIGINAL_ZDOTDIR"
+            unset YGBX_CLI_ORIGINAL_ZDOTDIR
         else
             unset ZDOTDIR
         fi
@@ -1892,14 +1916,14 @@ enum YgbxShellIntegration {
         [[ -r "\${ZDOTDIR:-\$HOME}/.zshenv" ]] && source "\${ZDOTDIR:-\$HOME}/.zshenv"
         [[ -r "\${ZDOTDIR:-\$HOME}/.zprofile" ]] && source "\${ZDOTDIR:-\$HOME}/.zprofile"
         [[ -r "\${ZDOTDIR:-\$HOME}/.zshrc" ]] && source "\${ZDOTDIR:-\$HOME}/.zshrc"
-        export YGBX_AGENT_MARKERS=1
+        export YGBX_CLI_AGENT_MARKERS=1
         export PATH="$_ygbx_bin:\$PATH"
         \#(remoteAgentEvalBlock(heredocEscaped: true))
-        YGBX_ZSHRC
-                YGBX_ORIGINAL_ZDOTDIR="${ZDOTDIR:-}" ZDOTDIR="$_ygbx_root/zsh" zsh -l
+        YGBX_CLI_ZSHRC
+                YGBX_CLI_ORIGINAL_ZDOTDIR="${ZDOTDIR:-}" ZDOTDIR="$_ygbx_root/zsh" zsh -l
                 ;;
             */bash)
-                cat > "$_ygbx_root/bashrc" <<YGBX_BASHRC
+                cat > "$_ygbx_root/bashrc" <<YGBX_CLI_BASHRC
         _ygbx_login_rc_loaded=
         for _ygbx_rc in "\$HOME/.bash_profile" "\$HOME/.bash_login" "\$HOME/.profile"; do
             if [[ -r "\$_ygbx_rc" ]]; then
@@ -1913,14 +1937,14 @@ enum YgbxShellIntegration {
             source "\$HOME/.bashrc"
         fi
         unset _ygbx_login_rc_loaded
-        export YGBX_AGENT_MARKERS=1
+        export YGBX_CLI_AGENT_MARKERS=1
         export PATH="$_ygbx_bin:\$PATH"
         \#(remoteAgentEvalBlock(heredocEscaped: true))
-        YGBX_BASHRC
+        YGBX_CLI_BASHRC
                 bash --rcfile "$_ygbx_root/bashrc" -i
                 ;;
             *)
-                export YGBX_AGENT_MARKERS=1
+                export YGBX_CLI_AGENT_MARKERS=1
                 export PATH="$_ygbx_bin:$PATH"
                 # Non-zsh/bash login shells (fish, csh, …): run the agent in
                 # THIS POSIX bootstrap before handing over. It won't see the
@@ -1952,11 +1976,11 @@ enum YgbxShellIntegration {
             printf '\\n  \\033[33mThe `agy` on PATH is the Antigravity IDE launcher, not the CLI.\\033[0m\\n' >&2
             printf '  Install the CLI:\\n' >&2
             printf '    \\033[36mcurl -fsSL https://antigravity.google/cli/install.sh | bash\\033[0m\\n\\n' >&2
-            if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+            if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
                 \(agentMarkerCommand(slug: "agy", event: .ended))
             fi
-            if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-                "$YGBX_HOOK_BIN" agy ended 2>/dev/null
+            if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+                "$YGBX_CLI_HOOK_BIN" agy ended 2>/dev/null
             fi
             exit 127
             ;;
@@ -1974,19 +1998,19 @@ enum YgbxShellIntegration {
 
     \(agentEntryGuards)
 
-    if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+    if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
         \(agentMarkerCommand(slug: "kiro-cli", event: .running))
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-            "$YGBX_HOOK_BIN" kiro-cli running 2>/dev/null
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+            "$YGBX_CLI_HOOK_BIN" kiro-cli running 2>/dev/null
         fi
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_KIRO_ACP_RECORD_PATH" ]]; then
-            KIRO_ACP_RECORD_PATH="$YGBX_KIRO_ACP_RECORD_PATH" "$real" "$@"
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_KIRO_ACP_RECORD_PATH" ]]; then
+            KIRO_ACP_RECORD_PATH="$YGBX_CLI_KIRO_ACP_RECORD_PATH" "$real" "$@"
         else
             "$real" "$@"
         fi
         status=$?
-        if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-            "$YGBX_HOOK_BIN" kiro-cli ended 2>/dev/null
+        if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+            "$YGBX_CLI_HOOK_BIN" kiro-cli ended 2>/dev/null
         fi
         \(agentMarkerCommand(slug: "kiro-cli", event: .ended))
         exit $status
@@ -2009,22 +2033,22 @@ enum YgbxShellIntegration {
 
     /// The `running` → exec → `ended` body shared by `bracketWrapperScript`
     /// and `antigravityWrapperScript`. Outside a ygbx session (and without
-    /// `YGBX_AGENT_MARKERS`) the bracket is a no-op — `exec "$real"` is the
+    /// `YGBX_CLI_AGENT_MARKERS`) the bracket is a no-op — `exec "$real"` is the
     /// only line that runs so the wrapper is transparent when the user invokes
     /// the binary from a plain Terminal.app shell.
     private static func bracketBody(slug: String) -> String {
         """
         \(agentEntryGuards)
 
-        if [[ -n "$YGBX_SURFACE_ID" || -n "$YGBX_AGENT_MARKERS" ]]; then
+        if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
             \(agentMarkerCommand(slug: slug, event: .running))
-            if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-                "$YGBX_HOOK_BIN" \(slug) running 2>/dev/null
+            if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+                "$YGBX_CLI_HOOK_BIN" \(slug) running 2>/dev/null
             fi
             "$real" "$@"
             status=$?
-            if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-                "$YGBX_HOOK_BIN" \(slug) ended 2>/dev/null
+            if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+                "$YGBX_CLI_HOOK_BIN" \(slug) ended 2>/dev/null
             fi
             \(agentMarkerCommand(slug: slug, event: .ended))
             exit $status
@@ -2043,8 +2067,8 @@ enum YgbxShellIntegration {
     import type { PluginAPI } from "@ampcode/plugin"
 
     export default function (amp: PluginAPI) {
-      const surface = process.env.YGBX_SURFACE_ID
-      const hookBin = process.env.YGBX_HOOK_BIN
+      const surface = process.env.YGBX_CLI_SURFACE_ID
+      const hookBin = process.env.YGBX_CLI_HOOK_BIN
       if (!surface || !hookBin) return
 
       const send = (args: string[]) => {
@@ -2066,7 +2090,7 @@ enum YgbxShellIntegration {
     /// OpenCode auto-loads any `.ts`/`.js` file in
     /// `$XDG_CONFIG_HOME/opencode/plugin/` (or `~/.config/opencode/plugin/`)
     /// at startup. The plugin runs in opencode's own Bun runtime, inherits
-    /// YGBX_SURFACE_ID + YGBX_HOOK_BIN from the shell, and shells out to
+    /// YGBX_CLI_SURFACE_ID + YGBX_CLI_HOOK_BIN from the shell, and shells out to
     /// YgbxHook on each lifecycle event. The first-line marker
     /// (`managedFileMarker`) lets `writeManagedFile` recognise the file as
     /// ygbx-generated on upgrade — a user's own `ygbx.ts` plugin would
@@ -2076,8 +2100,8 @@ enum YgbxShellIntegration {
     // the sidebar agent dot tracks per-session activity. Safe to delete; will
     // be regenerated next time ygbx launches.
     export const YgbxPlugin = async ({ $, client, directory }) => {
-      const surface = process.env.YGBX_SURFACE_ID
-      const hookBin = process.env.YGBX_HOOK_BIN
+      const surface = process.env.YGBX_CLI_SURFACE_ID
+      const hookBin = process.env.YGBX_CLI_HOOK_BIN
       if (!surface || !hookBin) return {}
 
       const ping = async (state) => {
@@ -2172,7 +2196,7 @@ enum YgbxShellIntegration {
 
         # User rc may rewrite PATH; re-prepend the ygbx wrapper directory so
         # `claude` etc. resolve to our shims first.
-        [[ -n "$YGBX_BIN_DIR" ]] && export PATH="$YGBX_BIN_DIR:$PATH"
+        [[ -n "$YGBX_CLI_BIN_DIR" ]] && export PATH="$YGBX_CLI_BIN_DIR:$PATH"
 
         _ygbx_osc7_pwd() { printf '\\e]7;file://%s%s\\e\\\\' "$HOSTNAME" "$PWD"; }
         # Re-assert the cwd as the OSC title each prompt (see zsh wrapper) —
@@ -2246,9 +2270,9 @@ enum YgbxShellIntegration {
         # overrides) resolves to real `$HOME` instead of our ephemeral
         # ygbx-zsh-<pid> dir. Also stops `curl | bash`-style installers
         # (opencode, rustup) from writing PATH exports to our ephemeral rc.
-        if [[ -n "$YGBX_ORIGINAL_ZDOTDIR" ]]; then
-            export ZDOTDIR="$YGBX_ORIGINAL_ZDOTDIR"
-            unset YGBX_ORIGINAL_ZDOTDIR
+        if [[ -n "$YGBX_CLI_ORIGINAL_ZDOTDIR" ]]; then
+            export ZDOTDIR="$YGBX_CLI_ORIGINAL_ZDOTDIR"
+            unset YGBX_CLI_ORIGINAL_ZDOTDIR
         else
             unset ZDOTDIR
         fi
@@ -2280,7 +2304,7 @@ enum YgbxShellIntegration {
 
         # User rc may rewrite PATH; re-prepend the ygbx wrapper directory so
         # `claude` etc. resolve to our shims first.
-        [[ -n "$YGBX_BIN_DIR" ]] && export PATH="$YGBX_BIN_DIR:$PATH"
+        [[ -n "$YGBX_CLI_BIN_DIR" ]] && export PATH="$YGBX_CLI_BIN_DIR:$PATH"
 
         _ygbx_osc7_pwd() { printf '\\e]7;file://%s%s\\e\\\\' "$HOST" "$PWD" }
         add-zsh-hook chpwd _ygbx_osc7_pwd
@@ -2371,14 +2395,14 @@ enum YgbxShellIntegration {
     # the prompt hook and the agent launcher so PATH is ready regardless of which
     # fires first. This is what makes a manually-typed `claude` light the dot.
     function __ygbx_prepend_path
-        test -n "$YGBX_BIN_DIR"; or return
+        test -n "$YGBX_CLI_BIN_DIR"; or return
         # Force the wrapper dir to the FRONT, even when it's already present
         # somewhere — config.fish / fish_add_path / kiro routinely leave it
         # mid-PATH (e.g. behind ~/.local/bin), and the shim only wins when it's
         # first. Skip when already first (avoids per-prompt PATH churn); else
         # drop any existing copy and prepend (no duplicates).
-        test "$PATH[1]" = "$YGBX_BIN_DIR"; and return
-        set -gx PATH "$YGBX_BIN_DIR" (string match -v -- "$YGBX_BIN_DIR" $PATH)
+        test "$PATH[1]" = "$YGBX_CLI_BIN_DIR"; and return
+        set -gx PATH "$YGBX_CLI_BIN_DIR" (string match -v -- "$YGBX_CLI_BIN_DIR" $PATH)
     end
 
     # PATH re-prepend + OSC 7 cwd, each prompt (fires after config.fish, so we
@@ -2392,7 +2416,7 @@ enum YgbxShellIntegration {
     # Two-layer dedup mirrors the zsh wrapper: cache `node --version` against the
     # resolved node path, and skip the IPC fork entirely when no key changed.
     function __ygbx_env_status --on-event fish_prompt
-        if test -z "$YGBX_SURFACE_ID"; or test -z "$YGBX_HOOK_BIN"; or not test -x "$YGBX_HOOK_BIN"
+        if test -z "$YGBX_CLI_SURFACE_ID"; or test -z "$YGBX_CLI_HOOK_BIN"; or not test -x "$YGBX_CLI_HOOK_BIN"
             return
         end
         set -l node_path ""
@@ -2416,7 +2440,7 @@ enum YgbxShellIntegration {
         end
         # Only advance the dedup cache when the IPC actually succeeded, so a
         # transient socket gap retries next prompt instead of freezing.
-        if "$YGBX_HOOK_BIN" env "$VIRTUAL_ENV" "$CONDA_DEFAULT_ENV" "$NVM_BIN" "$NVM_DIR" "$__ygbx_node_version_last" "$https_v" "$http_v" "$all_v" 2>/dev/null
+        if "$YGBX_CLI_HOOK_BIN" env "$VIRTUAL_ENV" "$CONDA_DEFAULT_ENV" "$NVM_BIN" "$NVM_DIR" "$__ygbx_node_version_last" "$https_v" "$http_v" "$all_v" 2>/dev/null
             set -g __ygbx_env_last "$env_now"
         end
     end
@@ -2454,21 +2478,21 @@ enum YgbxShellIntegration {
     # guard blocks re-entry from any subshell the agent spawns.
     function __ygbx_agent_launch --on-event fish_prompt
         functions -e __ygbx_agent_launch
-        test -n "$YGBX_AGENT"; and test -z "$YGBX_AGENT_LAUNCHED"; or return
-        set -gx YGBX_AGENT_LAUNCHED 1
+        test -n "$YGBX_CLI_AGENT"; and test -z "$YGBX_CLI_AGENT_LAUNCHED"; or return
+        set -gx YGBX_CLI_AGENT_LAUNCHED 1
         __ygbx_prepend_path
-        set -l _ygbx_cmd $YGBX_AGENT
-        set -e YGBX_AGENT
+        set -l _ygbx_cmd $YGBX_CLI_AGENT
+        set -e YGBX_CLI_AGENT
         set -l _ygbx_bin (string split -m1 ' ' -- $_ygbx_cmd)[1]
-        # `eval` lets YGBX_AGENT carry multi-word commands (resume flag, prompt,
+        # `eval` lets YGBX_CLI_AGENT carry multi-word commands (resume flag, prompt,
         # extra options); a single-word `claude` behaves identically.
         eval $_ygbx_cmd
         # The agent ran foreground, so reaching here means it exited (or a user
         # alias shadowed the PATH wrapper before its `ended` ping). Revert the
         # eagerly-promoted tab icon to a plain shell; idempotent if the wrapper
         # already pinged ended.
-        if test -n "$YGBX_SURFACE_ID"; and test -n "$YGBX_HOOK_BIN"
-            "$YGBX_HOOK_BIN" $_ygbx_bin ended 2>/dev/null
+        if test -n "$YGBX_CLI_SURFACE_ID"; and test -n "$YGBX_CLI_HOOK_BIN"
+            "$YGBX_CLI_HOOK_BIN" $_ygbx_bin ended 2>/dev/null
         end
     end
     """
@@ -2516,16 +2540,16 @@ enum YgbxShellIntegration {
 
     // MARK: - Internals
 
-    /// Inline agent launch — invoked by both wrapper rcs to start YGBX_AGENT
-    /// before the first prompt prints. YGBX_AGENT_LAUNCHED guards against
+    /// Inline agent launch — invoked by both wrapper rcs to start YGBX_CLI_AGENT
+    /// before the first prompt prints. YGBX_CLI_AGENT_LAUNCHED guards against
     /// re-entry from subshells the agent itself may spawn.
     static let agentLaunchBlock = """
-        if [[ -n "$YGBX_AGENT" && -z "$YGBX_AGENT_LAUNCHED" ]]; then
-            export YGBX_AGENT_LAUNCHED=1
-            _ygbx_cmd="$YGBX_AGENT"
+        if [[ -n "$YGBX_CLI_AGENT" && -z "$YGBX_CLI_AGENT_LAUNCHED" ]]; then
+            export YGBX_CLI_AGENT_LAUNCHED=1
+            _ygbx_cmd="$YGBX_CLI_AGENT"
             _ygbx_agent_bin="${_ygbx_cmd%% *}"
-            unset YGBX_AGENT
-            # `eval` lets YGBX_AGENT carry multi-word commands (e.g. an
+            unset YGBX_CLI_AGENT
+            # `eval` lets YGBX_CLI_AGENT carry multi-word commands (e.g. an
             # editor + file path); single-word agent commands like `claude`
             # behave identically.
             eval "$_ygbx_cmd"
@@ -2536,8 +2560,8 @@ enum YgbxShellIntegration {
             # the eagerly-promoted tab icon on the agent. Revert to a plain
             # shell. Idempotent — a wrapper that already pinged `ended` makes
             # this a no-op (`applyHookEvent` dedups same-value writes).
-            if [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" ]]; then
-                "$YGBX_HOOK_BIN" "$_ygbx_agent_bin" ended 2>/dev/null
+            if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
+                "$YGBX_CLI_HOOK_BIN" "$_ygbx_agent_bin" ended 2>/dev/null
             fi
             # Restore the agent's exit code — the revert ping clobbered `$?`,
             # but the first prompt (and theme hooks / `_ygbx_title_pwd` that
@@ -2556,7 +2580,7 @@ enum YgbxShellIntegration {
     ///     this turns the hook into a no-op the vast majority of the time.
     static let envStatusBlock = """
         _ygbx_env_status() {
-            [[ -n "$YGBX_SURFACE_ID" && -n "$YGBX_HOOK_BIN" && -x "$YGBX_HOOK_BIN" ]] || return 0
+            [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" && -x "$YGBX_CLI_HOOK_BIN" ]] || return 0
             local _ygbx_node_path=""
             command -v node >/dev/null 2>&1 && _ygbx_node_path="$(command -v node)"
             local _ygbx_node_key="${_ygbx_node_path}|${NVM_BIN:-}"
@@ -2577,7 +2601,7 @@ enum YgbxShellIntegration {
             # if ygbx-hook returns non-zero (ygbx restarting, socket gone
             # before the hook server bound), the next prompt will retry
             # instead of staying frozen at the unsent value.
-            "$YGBX_HOOK_BIN" env "${VIRTUAL_ENV:-}" "${CONDA_DEFAULT_ENV:-}" "${NVM_BIN:-}" "${NVM_DIR:-}" "$_YGBX_NODE_VERSION_LAST" "$_ygbx_https_proxy" "$_ygbx_http_proxy" "$_ygbx_all_proxy" 2>/dev/null \
+            "$YGBX_CLI_HOOK_BIN" env "${VIRTUAL_ENV:-}" "${CONDA_DEFAULT_ENV:-}" "${NVM_BIN:-}" "${NVM_DIR:-}" "$_YGBX_NODE_VERSION_LAST" "$_ygbx_https_proxy" "$_ygbx_http_proxy" "$_ygbx_all_proxy" 2>/dev/null \
                 && _YGBX_ENV_LAST="$_ygbx_env_now"
             # Mask our internal IPC status so user precmd hooks downstream in
             # zsh's precmd_functions chain don't see `$?=1` and bleed it into
@@ -2669,11 +2693,11 @@ enum YgbxShellIntegration {
         let existed = FileManager.default.fileExists(atPath: path)
         writeFile(at: path, contents: contents, executable: executable)
         guard FileManager.default.fileExists(atPath: path) else {
-            NSLog("ygbx: could not write \(label) at \(path) — spawning without shell integration")
+            NSLog("ygbx-cli: could not write \(label) at \(path) — spawning without shell integration")
             return false
         }
         if !existed {
-            NSLog("ygbx: \(label) was absent — wrote \(path) (first launch, or rebuilt after TMPDIR cleanup)")
+            NSLog("ygbx-cli: \(label) was absent — wrote \(path) (first launch, or rebuilt after TMPDIR cleanup)")
         }
         return true
     }

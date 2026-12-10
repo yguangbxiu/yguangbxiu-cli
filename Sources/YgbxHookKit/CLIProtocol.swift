@@ -80,7 +80,7 @@ public struct YgbxCLIRequest: Codable, Equatable, Sendable {
     /// `open` / `resume`: absolute directory path.
     public var cwd: String?
     /// `open -e`: a shell command line, evaluated verbatim by the spawned
-    /// shell's YGBX_AGENT hook. Local-process trust boundary — never
+    /// shell's YGBX_CLI_AGENT hook. Local-process trust boundary — never
     /// reachable from URLs (deep links stay command-free by design).
     public var command: String?
     /// `open --agent`: an AgentTemplate id. `resume --agent`: a roster id.

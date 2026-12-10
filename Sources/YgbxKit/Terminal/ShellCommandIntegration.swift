@@ -24,7 +24,7 @@ enum ShellCommandIntegration {
     _ygbx_shell_control() {
         local _ygbx_control_text _ygbx_control_hook _ygbx_control_status
         local _ygbx_control_buffer=$BUFFER _ygbx_control_cursor=$CURSOR
-        if _ygbx_control_text=$("$YGBX_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
+        if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
             zle -I
             eval "$_ygbx_control_text"
             _ygbx_control_status=$?
@@ -59,7 +59,7 @@ enum ShellCommandIntegration {
     _ygbx_shell_control_available() { printf '\e]2;ygbx-shell-control:available:%s\a' "$$"; }
     _ygbx_shell_control() {
         local _ygbx_control_text
-        if _ygbx_control_text=$("$YGBX_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
+        if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
             printf '\n'
             eval "$_ygbx_control_text"
             _ygbx_env_status
@@ -88,7 +88,7 @@ enum ShellCommandIntegration {
         end
     end
     function __ygbx_shell_control
-        set -l _ygbx_control_text ("$YGBX_HOOK_BIN" shell-command $fish_pid </dev/null)
+        set -l _ygbx_control_text ("$YGBX_CLI_HOOK_BIN" shell-command $fish_pid </dev/null)
         if test -n "$_ygbx_control_text"
             printf '\n'
             eval $_ygbx_control_text

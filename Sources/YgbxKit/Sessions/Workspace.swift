@@ -70,7 +70,7 @@ final class Workspace: Identifiable {
     /// SSH destination this workspace connects to (`user@host` or bare
     /// `host`). Non-nil marks an SSH workspace: every new plain-terminal tab
     /// auto-connects there, and agent tabs launch their agent on the remote
-    /// through the ygbx-ssh wrapper. Set at creation, persisted, and never
+    /// through the ygbx-cli-ssh wrapper. Set at creation, persisted, and never
     /// mutated afterwards — a remote project stays one cohesive workspace
     /// instead of each new tab dropping back to the local machine.
     var sshRemoteHost: String? = nil
