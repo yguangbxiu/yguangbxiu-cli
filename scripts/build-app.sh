@@ -10,19 +10,23 @@
 #   4. Generate Info.plist with CFBundleShortVersionString sourced from
 #      Sources/YgbxKit/App/AppInfo.swift's displayVersion — single source
 #      of truth, no manual sync
-#   5. Adhoc codesign so Gatekeeper doesn't kill it on first launch
+#   5. Codesign with the shared local dev certificate (see the block near
+#      the end) so TCC keeps its identity across rebuilds
 #   6. Install the bundle into /Applications so the system treats it as a
 #      real app: Spotlight, Launchpad, Dock, `open -b`, and third-party
 #      launchers all resolve apps by application directory, not by "some
 #      folder someone remembers". A bundle left in dist/ is a build
 #      artifact — nothing outside this repo knows how to find it.
+#      Installing also removes stale bundles (interrupted staging dirs and
+#      the previous installed copy) so only one current version remains.
 #
 # Output: dist/yguangbxiu-cli.app (build) + /Applications/yguangbxiu-cli.app
 # (install). `--no-install` keeps it build-only (CI, DMG packaging);
 # `--install-only` re-installs the existing dist bundle without rebuilding;
 # INSTALL_DIR=~/Applications overrides the destination.
-# This is local-distribution-only. Codesigning + notarization for public
-# release is a separate step (requires Apple Developer ID).
+# This is local-distribution-only. The self-signed certificate lets macOS
+# remember privacy grants across rebuilds; public release still needs an
+# Apple Developer ID + notarytool.
 
 set -euo pipefail
 
@@ -84,11 +88,18 @@ install_bundle() {
     fi
 
     echo "==> 安装到 ${INSTALLED_APP}"
+    # 上次部署被打断可能留下 .staging.* 残留，直接删掉。
+    local stale
+    for stale in "${INSTALL_DIR}"/."${APP_NAME}".app.staging.*; do
+        [ -e "$stale" ] || continue
+        rm -rf "$stale"
+    done
     # 先 ditto 到同目录的临时路径再整体换入：中途失败不会留下半个 .app
     # （ditto 保留签名、资源分叉、权限，cp -R 不保证）。
     STAGING="${INSTALL_DIR}/.${APP_NAME}.app.staging.$$"
     rm -rf "$STAGING"
     ditto "$APP" "$STAGING"
+    # 旧包直接删掉，保证 /Applications 里永远只有一份最新包。
     rm -rf "$INSTALLED_APP"
     mv "$STAGING" "$INSTALLED_APP"
 
@@ -286,7 +297,7 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
     <string>${VERSION}</string>
     <key>CFBundleSignature</key>
     <string>????</string>
-    <!-- ygbx:// deep links (resume an agent conversation from outside the
+    <!-- ygbx-cli:// deep links (resume an agent conversation from outside the
          app). Grammar + handler: Sources/YgbxKit/App/DeepLink.swift. -->
     <key>CFBundleURLTypes</key>
     <array>
@@ -297,7 +308,7 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
             <string>${BUNDLE_ID}</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>ygbx</string>
+                <string>ygbx-cli</string>
             </array>
         </dict>
     </array>
@@ -380,17 +391,40 @@ ${APPLE_ICON_PLIST_KEYS}
 </plist>
 PLIST
 
-echo "==> Adhoc codesign (skips Gatekeeper kill on first launch)"
-# Adhoc signature ('-') is enough for personal-machine launches without a
-# Developer ID. Public distribution still needs a real cert + notarytool.
+# ── Codesign ─────────────────────────────────────────────────────────────────
+# Shares YguangbxiuTool's local development certificate instead of signing
+# ad-hoc. TCC identifies an app by bundle id + signing certificate; an ad-hoc
+# signature has no certificate, so the identity is its cdhash — which changes
+# on every rebuild, making macOS treat each build as a brand new app and ask
+# for「访问其他 App 的数据」again. A real (even self-signed) certificate keeps
+# the designated requirement stable across rebuilds, so one "允许" survives
+# future deploys.
+#
+# The name matches several keychain copies of the same certificate
+# (identical SHA-256), and `codesign --sign <name>` refuses ambiguous
+# matches — hence resolving to its SHA-1 first. `YGBX_SIGN_IDENTITY`
+# overrides (accepts a name or a hash); when nothing resolves we fall back to
+# ad-hoc, which still launches locally.
+SIGN_IDENTITY="${YGBX_SIGN_IDENTITY:-}"
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+        | awk -F'"' '/YguangbxiuTool Local Development/ {print $1; exit}' \
+        | awk '{print $NF}')"
+fi
+if [ -z "$SIGN_IDENTITY" ]; then
+    SIGN_IDENTITY="-"
+    echo "    (未找到 YguangbxiuTool Local Development 证书，退回 ad-hoc 签名)"
+fi
+
+echo "==> Codesign (${SIGN_IDENTITY})"
 # Sign inside-out: inner resource bundle first, then binaries, then the
 # .app — each layer wants its descendants already signed before signing
 # itself.
-codesign --force --sign - "${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
-codesign --force --sign - "${APP}/Contents/MacOS/${APP_NAME}"
-codesign --force --sign - "${APP}/Contents/MacOS/YgbxHook"
-codesign --force --sign - "${APP}/Contents/MacOS/ygbx-cli"
-codesign --force --sign - "${APP}" 2>&1 | tail -3
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/${APP_NAME}"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/YgbxHook"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/ygbx-cli"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}" 2>&1 | tail -3
 
 echo ""
 echo "✓ Built ${APP} (v${VERSION})"

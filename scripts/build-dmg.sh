@@ -27,6 +27,16 @@ VERSION="$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.
 DMG="dist/${APP_NAME}-v${VERSION}.dmg"
 STAGING="dist/dmg-staging"
 
+# dist/ 是构建产物目录，不是发布归档：旧版本 dmg 留在这里只会被当成多余副本
+# （构建产物、废纸篓、/Applications 混在一起时更难分辨哪份是最新的）。
+# 生成新包前清掉所有旧版本 dmg，只保留本次这一份。
+for old in dist/"${APP_NAME}"-v*.dmg; do
+    [ -e "$old" ] || continue
+    [ "$old" = "$DMG" ] && continue
+    echo "==> 删除旧版本 dmg：${old}"
+    rm -f "$old"
+done
+
 echo "==> Staging ${APP} for DMG (v${VERSION})"
 rm -rf "$STAGING" "$DMG"
 mkdir -p "$STAGING"

@@ -1,0 +1,200 @@
+name: Package
+
+# 一条流水线覆盖两种推法：
+#   - main 推送：跑测试、打 DMG，作为 workflow artifact 留下（可下载，但不是 Release）。
+#   - vX.Y.Z 标签推送 / 手动指定已有标签：做同样的事，并把 DMG + sha256 发到 GitHub Release。
+#
+# 复用本地脚本（scripts/build-app.sh、scripts/build-dmg.sh），CI 与本机出包走完全
+# 同一条路径；区别只在 CI 传 --no-install，绝不覆盖 runner 上的 /Applications。
+#
+# 计费提醒：macOS runner 按 10 倍系数扣分钟，显式设超时；main 上连续推送取消旧运行，
+# 标签运行不取消，避免发布中途被同分支的提交挤掉。
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    # 纯文档提交不需要重新出一个安装包。路径过滤只作用于分支推送，标签不受影响。
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "*.md"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to package, for example v0.52.1"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: package-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/') }}
+
+env:
+  TZ: Asia/Shanghai
+  APP_NAME: yguangbxiu-cli
+
+jobs:
+  package:
+    name: Build DMG and publish
+    # Swift 工具链是 6.2，Xcode 26.6 与本机一致；GhosttyKit 只提供 macos-arm64 切片。
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - name: Select Xcode 26.6
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "26.6"
+
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 1
+
+      - name: Resolve tag and version
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          PUSHED_REF: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" || "$REF_TYPE" == "tag" ]]; then
+            tag="${INPUT_TAG:-$PUSHED_REF}"
+            if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Release tag must look like v1.2.3: ${tag}" >&2
+              exit 1
+            fi
+            version="${tag#v}"
+          else
+            # 分支推送还没有标签：版本只从 AppInfo.swift 取，只出 artifact 不发 Release。
+            tag=""
+            version="$(grep -E 'static let displayVersion' Sources/YgbxKit/App/AppInfo.swift \
+                | sed -E 's/.*= "([^"]+)".*/\1/')"
+            [[ -n "$version" ]] || { echo "Cannot read displayVersion from AppInfo.swift" >&2; exit 1; }
+          fi
+          {
+            echo "tag=${tag}"
+            echo "version=${version}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Packaging ${APP_NAME} v${version} (tag: ${tag:-none})"
+
+      - name: Check release notes
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          ./scripts/release-notes.sh "$VERSION" > release-notes.md
+          cat release-notes.md
+
+      - name: Fetch GhosttyKit
+        run: ./scripts/setup-libghostty.sh
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build app bundle
+        env:
+          SWIFTPM_DISABLE_SANDBOX: "1"
+        run: ./scripts/build-app.sh --no-install
+
+      - name: Verify bundle
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          APP="dist/${APP_NAME}.app"
+          test -d "$APP" || { echo "missing ${APP}" >&2; exit 1; }
+          for rel in "Contents/MacOS/${APP_NAME}" Contents/MacOS/YgbxHook Contents/MacOS/ygbx-cli; do
+            test -x "${APP}/${rel}" || { echo "missing executable: ${rel}" >&2; exit 1; }
+          done
+          for rel in Contents/Resources/LICENSE Contents/Resources/NOTICE.md; do
+            test -f "${APP}/${rel}" || { echo "missing license file: ${rel}" >&2; exit 1; }
+          done
+          bundle_version="$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.plist")"
+          [[ "$bundle_version" == "$VERSION" ]] || {
+            echo "Info.plist version ${bundle_version} != ${VERSION}" >&2
+            exit 1
+          }
+          codesign --verify --deep --strict "$APP" >/dev/null
+          signature_details="$(codesign -dvv "$APP" 2>&1)"
+          [[ "$signature_details" == *"Identifier=com.yguangbxiu.cli"* ]] || {
+            echo "Unexpected bundle identifier in signature" >&2
+            exit 1
+          }
+          echo "Bundle verified: ${APP} (v${bundle_version})"
+
+      - name: Build DMG and checksum
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          # 不传 --build：复用上一步已经校验过的 app，避免签名后又被重建覆盖。
+          ./scripts/build-dmg.sh
+          DMG="dist/${APP_NAME}-v${VERSION}.dmg"
+          test -f "$DMG" || { echo "missing ${DMG}" >&2; exit 1; }
+          shasum -a 256 "$DMG" > "${DMG}.sha256"
+          cat "${DMG}.sha256"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: yguangbxiu-cli-v${{ steps.release.outputs.version }}
+          path: |
+            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
+            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Prepare release body
+        if: ${{ steps.release.outputs.tag != '' }}
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          {
+            echo "# yguangbxiu-cli ${TAG}"
+            echo
+            cat release-notes.md
+            echo
+            echo "---"
+            echo
+            echo "Installation and Gatekeeper notes: [README](https://github.com/yguangbxiu/yguangbxiu-cli#install) · [中文说明](https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/README_CN.md#安装)"
+          } > release-body.md
+
+      - name: Publish GitHub Release
+        if: ${{ steps.release.outputs.tag != '' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: yguangbxiu-cli ${{ steps.release.outputs.tag }}
+          body_path: release-body.md
+          make_latest: true
+          files: |
+            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
+            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+
+      - name: Verify published asset is downloadable
+        if: ${{ steps.release.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --repo yguangbxiu/yguangbxiu-cli \
+            --json assets --jq '.assets[].name'
+          # GitHub 的 Release CDN 偶尔比发布接口慢几秒，给几次重试。
+          for attempt in $(seq 1 10); do
+            if curl -fsSLI "https://github.com/yguangbxiu/yguangbxiu-cli/releases/download/${TAG}/${APP_NAME}-v${VERSION}.dmg" >/dev/null; then
+              echo "Published DMG is downloadable."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Published DMG did not become downloadable in time" >&2
+          exit 1

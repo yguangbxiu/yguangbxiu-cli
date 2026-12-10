@@ -53,17 +53,20 @@ if [ "$INSTALL" = "1" ]; then
 else
     TARGET_APP="$DIST_APP"
 fi
-TARGET_EXE="$TARGET_APP/Contents/MacOS/${APP_NAME}"
 
 # Both copies carry the same bundle id, so leaving one running while opening
 # the other means two processes fighting over one LaunchServices identity.
-STOP_EXES=("$TARGET_EXE")
-if [ "$INSTALL" = "1" ]; then
-    STOP_EXES+=("$DIST_APP/Contents/MacOS/${APP_NAME}")
-fi
+# Stop by PROCESS NAME, never by path. `pgrep -f <path>` also matches any
+# process whose command line merely mentions that path — an editor, a `tail`,
+# this script's own arguments — and killing one of those is much worse than
+# missing an instance. Every bundle runs as `yguangbxiu-cli`; `swift run` runs
+# the SwiftPM product, whose process name is the target name `Ygbx`. Restricting
+# to those two names also catches both /Applications and dist copies at once,
+# which is what "no old copy survives the deploy" means.
+STOP_NAMES=("$APP_NAME" "Ygbx")
 
 running_pids() {
-    pgrep -f "$1" 2>/dev/null | tr '\n' ' ' || true
+    pgrep -x "$1" 2>/dev/null | tr '\n' ' ' || true
 }
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -72,12 +75,12 @@ say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 if [ "$DRY_RUN" = "1" ]; then
     say "dry run：只报告，不改动"
     saw_running=0
-    for exe in "${STOP_EXES[@]}"; do
-        pids="$(running_pids "$exe")"
+    for name in "${STOP_NAMES[@]}"; do
+        pids="$(running_pids "$name")"
         [ -n "$pids" ] || continue
         saw_running=1
         echo "    将停止：$pids"
-        echo "            （${exe}）"
+        echo "            （进程名 ${name}）"
         echo "            其中的终端与 agent 会话会一起结束"
     done
     [ "$saw_running" = "1" ] || echo "    没有正在运行的实例"
@@ -88,6 +91,7 @@ if [ "$DRY_RUN" = "1" ]; then
     fi
     if [ "$INSTALL" = "1" ]; then
         echo "    将安装：$INSTALLED_APP"
+        echo "    旧包与残留 staging 将直接删除"
     else
         echo "    不安装（未指定 --install），只产出 dist"
     fi
@@ -103,30 +107,35 @@ if [ "$BUILD" = "1" ]; then
     # user watch progress and lets us grep the failure afterwards.
     if ! "$ROOT/scripts/build-app.sh" --no-install 2>&1 | tee "$LOG"; then
         if grep -q "sandbox_apply" "$LOG"; then
-            cat >&2 <<'HINT'
-
-Hint: SwiftPM couldn't apply its own sandbox (containers / some CI runners
-forbid sandbox_apply outright). Re-run with:
-
-    SWIFTPM_DISABLE_SANDBOX=1 ./scripts/run.sh
-
-HINT
+            # SwiftPM sandboxes its own manifest build, which containers and
+            # this machine's policy forbid. Retry once here instead of making
+            # the caller copy a hint by hand — restart.command already did,
+            # deploy.sh (the one we actually use) did not.
+            say "SwiftPM 沙箱不可用，自动改用 --disable-sandbox 重试"
+            if ! SWIFTPM_DISABLE_SANDBOX=1 "$ROOT/scripts/build-app.sh" --no-install 2>&1 | tee -a "$LOG"; then
+                [ -d "$TARGET_APP" ] && echo "    旧包未改动，仍可运行：open \"$TARGET_APP\"" >&2
+                exit 1
+            fi
+        else
+            # Nothing has been stopped yet, so the old copy is still there —
+            # say so instead of leaving the user staring at a failed script.
+            [ -d "$TARGET_APP" ] && echo "    旧包未改动，仍可运行：open \"$TARGET_APP\"" >&2
+            exit 1
         fi
-        # Nothing has been stopped yet, so the old copy is still there — say so
-        # instead of leaving the user staring at a failed script.
-        [ -d "$TARGET_APP" ] && echo "    旧包未改动，仍可运行：open \"$TARGET_APP\"" >&2
-        exit 1
     fi
 fi
 
 [ -d "$DIST_APP" ] || { echo "run.sh: $DIST_APP is missing — build it first" >&2; exit 1; }
 
 # ── 2. Stop the previous instance ────────────────────────────────────────────
-# SIGTERM, not SIGKILL: the app flushes state.json and tears its PTYs down on
-# the way out. A kill -9 here would leave a stale state and orphaned shells.
+# SIGTERM first, SIGKILL as the backstop. The app flushes state.json from its
+# SIGTERM handler (AppDelegate.installTerminationSignalHandlers), so the normal
+# path loses nothing; the 3s grace period is only there to let that flush finish
+# before a wedged instance gets killed. Without the backstop the script used to
+# bail out and leave the user with an old copy on screen.
 STOPPED=0
-for exe in "${STOP_EXES[@]}"; do
-    pids="$(running_pids "$exe")"
+for name in "${STOP_NAMES[@]}"; do
+    pids="$(running_pids "$name")"
     [ -n "$pids" ] || continue
     if [ "$STOPPED" = "0" ]; then
         say "停止正在运行的实例（其中的终端/agent 会话会结束）"
@@ -138,14 +147,23 @@ for exe in "${STOP_EXES[@]}"; do
         fi
     fi
     STOPPED=1
-    pkill -f "$exe" 2>/dev/null || true
+    pkill -x "$name" 2>/dev/null || true
     for _ in $(seq 1 30); do
-        pgrep -f "$exe" >/dev/null 2>&1 || break
+        pgrep -x "$name" >/dev/null 2>&1 || break
         sleep 0.1
     done
-    if pgrep -f "$exe" >/dev/null 2>&1; then
-        echo "run.sh: the old instance didn't quit after 3s — quit it manually" >&2
-        exit 1
+    # Forced stop: the deploy must never be blocked by an instance that
+    # ignored SIGTERM (wedged drain, agent that won't let go, a SIGTERM
+    # handler that predates the one AppDelegate installs). Losing the last
+    # debounce tick is the accepted cost of "the old copy is gone".
+    if pgrep -x "$name" >/dev/null 2>&1; then
+        echo "    3 秒内没退出，强制结束（SIGKILL）" >&2
+        pkill -9 -x "$name" 2>/dev/null || true
+        sleep 0.5
+        if pgrep -x "$name" >/dev/null 2>&1; then
+            echo "run.sh: 无法结束 ${name}" >&2
+            exit 1
+        fi
     fi
 done
 

@@ -12,7 +12,10 @@
 # /Applications、打开那份」这一个选择。理由：dist 与 /Applications 两份包共用一个
 # bundle id，只 open dist 的话，你从启动台/Spotlight 点开的可能还是旧代码。
 #
-# 会在重启时结束旧窗口里的终端与 agent 会话（SIGTERM，应用先落盘再退）。
+# 无论软件当前是否开着，都会先停掉旧实例再打开新包：SIGTERM 让它把
+# state.json 落盘（应用装了信号处理），3 秒内没退就 SIGKILL 兜底——部署
+# 不会被一个卡住的实例挡住。代价是强杀那一刻最多丢 1 秒的终端输出。
+# 停实例会结束旧窗口里的终端与 agent 会话。
 #
 set -euo pipefail
 
