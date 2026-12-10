@@ -366,6 +366,17 @@ struct PersistedTab: Codable, Equatable {
     /// Restoring it is intentional: a result that landed just before a relaunch
     /// is still unread — a relaunch is not a read.
     var unseenResultCount: Int?
+    /// The agent the row was SHOWING when the tab was saved, written only when
+    /// it differs from `agentId`. A hand-typed `claude` in a plain terminal
+    /// lives in `transientAgent`, which is deliberately runtime-only — so a
+    /// relaunch turned that task back into an anonymous "Terminal N" with no
+    /// icon. Restoring it as the transient agent keeps the identity without
+    /// changing how the tab spawns (still a shell, not an auto-resumed agent).
+    var displayAgentId: String?
+    /// The OSC title the running program set (Claude names the tab after the
+    /// conversation). Runtime-only until now, which is why the conversation's
+    /// name vanished on relaunch even though the tab itself survived.
+    var terminalTitle: String?
 
     @MainActor
     init(_ session: Session) {
@@ -385,6 +396,17 @@ struct PersistedTab: Codable, Equatable {
         self.lastTurnEndedAt = session.lastTurnEndedAt
         self.hasMeaningfulActivity = session.hasMeaningfulActivity ? true : nil
         self.unseenResultCount = session.unseenResultCount > 0 ? session.unseenResultCount : nil
+        // `transientAgent` is already cleared by the time most saves happen
+        // (the agent exited), so fall back to the last id the tab ever had:
+        // the row then keeps its icon and name instead of reading "Terminal N".
+        if session.displayAgent.id != session.agent.id {
+            self.displayAgentId = session.displayAgent.id
+        } else if let last = session.lastAgentId, last != session.agent.id {
+            self.displayAgentId = last
+        } else {
+            self.displayAgentId = nil
+        }
+        self.terminalTitle = session.terminalTitle
     }
 
     init(
@@ -403,7 +425,9 @@ struct PersistedTab: Codable, Equatable {
         lastActivityAt: Date? = nil,
         lastTurnEndedAt: Date? = nil,
         hasMeaningfulActivity: Bool? = nil,
-        unseenResultCount: Int? = nil
+        unseenResultCount: Int? = nil,
+        displayAgentId: String? = nil,
+        terminalTitle: String? = nil
     ) {
         self.id = id
         self.agentId = agentId
@@ -421,6 +445,8 @@ struct PersistedTab: Codable, Equatable {
         self.lastTurnEndedAt = lastTurnEndedAt
         self.hasMeaningfulActivity = hasMeaningfulActivity
         self.unseenResultCount = unseenResultCount
+        self.displayAgentId = displayAgentId
+        self.terminalTitle = terminalTitle
     }
 }
 
@@ -482,29 +508,141 @@ final class AppPersistence {
 
     func removeWindow(_ id: UUID) {
         windows.removeAll { $0.id == id }
+        removedWindowIds.insert(id)
         writeToDisk()
     }
 
+    /// Windows this process closed on purpose. `writeToDisk` merges whatever
+    /// another copy of the app left on disk back in; without this set a window
+    /// closed here would be resurrected by the next save.
+    private var removedWindowIds: Set<UUID> = []
+
+    /// Read-modify-write: two copies of the app can point at one support
+    /// directory (the `/Applications` bundle and `dist`, or a `swift run`
+    /// binary), and each holds only the windows it loaded at launch. Writing
+    /// the in-memory array verbatim erased every window the other process had
+    /// added since — the "my other window's folders and tasks vanished" case.
+    /// Merging keeps this process authoritative for its own slots while
+    /// preserving the ones it never knew about.
     private func writeToDisk() {
+        var merged = windows
+        let mine = Set(merged.map(\.id))
+        if let onDiskData = try? Data(contentsOf: fileURL),
+           let onDisk = Self.decodeWindows(onDiskData) {
+            merged.append(contentsOf: onDisk.filter {
+                !mine.contains($0.id) && !removedWindowIds.contains($0.id)
+            })
+            windows = merged
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(PersistedApp(windows: windows)) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        guard let data = try? encoder.encode(PersistedApp(windows: merged)) else { return }
+        rotateBackup()
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            return
+        }
     }
+
+    /// Keeps the previous `state.json` as `state.json.bak` before it is
+    /// replaced. The write path is whole-file, so without this a single bad
+    /// load (or a decode regression) turns the user's last good state into
+    /// the file that gets overwritten on the very next save — which is how a
+    /// relaunch can lose every workspace at once with nothing left to recover
+    /// from.
+    ///
+    /// The file is validated on every rotation rather than trusted because it
+    /// was ours a moment ago: a second copy of the app, a sync client or a
+    /// crash can all replace it between two saves, and rotating garbage would
+    /// trade a good backup for a bad one. A decode of the file being replaced
+    /// is one read of ≤100 KB against a debounced write, which is noise.
+    private func rotateBackup() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        guard let data = try? Data(contentsOf: fileURL),
+              Self.decodeWindows(data) != nil
+        else {
+            Self.quarantineUnreadableFile(at: fileURL)
+            return
+        }
+        let backup = Self.backupURL(for: fileURL)
+        try? fm.removeItem(at: backup)
+        try? fm.copyItem(at: fileURL, to: backup)
+    }
+
+    /// `state.json` → `state.json.bak`, in the same directory (a rename inside
+    /// one volume is atomic and the file is what the recovery path looks for).
+    static func backupURL(for fileURL: URL) -> URL {
+        fileURL.appendingPathExtension("bak")
+    }
+
+    /// Moves an unreadable `state.json` aside instead of letting the next save
+    /// overwrite it. Timestamped so repeated launches can never clobber the
+    /// evidence of an earlier failure.
+    static func quarantineUnreadableFile(at fileURL: URL) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: fileURL.path) else { return }
+        let stamp = quarantineStampFormatter.string(from: Date())
+        var target = fileURL.appendingPathExtension("corrupt-\(stamp)")
+        var attempt = 2
+        while fm.fileExists(atPath: target.path) {
+            target = fileURL.appendingPathExtension("corrupt-\(stamp)-\(attempt)")
+            attempt += 1
+        }
+        try? fm.moveItem(at: fileURL, to: target)
+    }
+
+    private static let quarantineStampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
+    }()
 
     /// Reads `state.json`, accepting both the current `{windows:[…]}` shape
     /// and the legacy bare `PersistedState` (pre-multi-window) — a legacy
-    /// file migrates to one window. Returns `[]` for a missing / corrupt file.
+    /// file migrates to one window. An unreadable file is quarantined and the
+    /// sibling `state.json.bak` (the last state that was written successfully)
+    /// is tried before giving up, so a single corrupt write is recoverable.
     static func loadFromDisk(from url: URL) -> [PersistedWindow] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
+        if let data = try? Data(contentsOf: url) {
+            if let windows = decodeWindows(data) {
+                return windows
+            }
+            // Unreadable: move it aside so the next save can't overwrite the
+            // only copy, then fall through to the backup.
+            quarantineUnreadableFile(at: url)
+        }
+        let backup = backupURL(for: url)
+        guard let data = try? Data(contentsOf: backup),
+              let windows = decodeWindows(data)
+        else { return [] }
+        // Promote the copy we recovered from. Without this every launch reads
+        // `.bak` (the next save finds no `state.json` to rotate and starts the
+        // cycle over), so a single bad write stays load-bearing forever.
+        try? data.write(to: url, options: .atomic)
+        return windows
+    }
+
+    /// Id given to the single window of a pre-multi-window `state.json`. A
+    /// constant rather than a fresh `UUID()` per decode: `writeToDisk` re-reads
+    /// the file to merge the windows another copy of the app added, so a new id
+    /// on every decode would look like a second window and be written back —
+    /// the next launch would restore the same state twice.
+    static let legacyWindowId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+
+    /// Both accepted on-disk shapes, or nil when neither parses. Shared by the
+    /// load path and the backup-rotation guard so "decodes" has one meaning.
+    static func decodeWindows(_ data: Data) -> [PersistedWindow]? {
         let decoder = JSONDecoder()
         if let app = try? decoder.decode(PersistedApp.self, from: data) {
             return app.windows
         }
         if let legacy = try? decoder.decode(PersistedState.self, from: data) {
-            return [PersistedWindow(id: UUID(), state: legacy)]
+            return [PersistedWindow(id: legacyWindowId, state: legacy)]
         }
-        return []
+        return nil
     }
 }
 

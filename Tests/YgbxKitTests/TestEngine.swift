@@ -26,6 +26,9 @@ final class TestEngine: TerminalEngine {
     var onDesktopNotification: ((String, String) -> Void)?
     var needsConfirmQuit = false
     var onLinkHover: ((String?) -> Void)?
+    var onSelectionPoint: ((CGPoint?) -> Void)?
+    var nextRecentOutput: String?
+    private(set) var clearSelectionCount = 0
     var onSearchStart: ((String) -> Void)?
     var onSearchEnd: (() -> Void)?
     var onSearchTotal: ((Int) -> Void)?
@@ -80,6 +83,14 @@ final class TestEngine: TerminalEngine {
     var nextSelection: String?
     func readSelection() -> String? {
         nextSelection
+    }
+
+    func readRecentOutput(maxRows: Int) -> String? {
+        nextRecentOutput
+    }
+
+    func clearSelection() {
+        clearSelectionCount += 1
     }
 
     func emitPwd(_ path: String) {

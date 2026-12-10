@@ -106,6 +106,18 @@ struct ArchivedTask: Identifiable, Equatable, Codable {
     }
 }
 
+@MainActor
+extension ArchivedTask {
+    /// The agent this record resumes as. `restoreArchivedTask` uses the same
+    /// lookup, so the glyph shown on an archive row cannot disagree with the
+    /// conversation that actually comes back. An unknown id (a custom agent
+    /// since removed from Settings) falls back to Terminal — the same rule
+    /// restore already uses.
+    var agent: AgentTemplate {
+        AgentTemplate.all.first { $0.id == agentId } ?? .terminal
+    }
+}
+
 extension Workspace {
     /// Every live (non-archived) session in the split tree, in the order the
     /// blocks appear on screen. DFS order is display order: `splitPane` keeps

@@ -11,7 +11,7 @@ struct TerminalSessionConfig {
         return TerminalSessionConfig(command: shell, arguments: ["--login"], workingDirectory: nil, environment: [:])
     }
 
-    /// Pinned zsh — pairs with the ZDOTDIR wrapper for YGBX_AGENT + OSC 7.
+    /// Pinned zsh — pairs with the ZDOTDIR wrapper for YGBX_CLI_AGENT + OSC 7.
     static func zshShell() -> TerminalSessionConfig {
         TerminalSessionConfig(command: YgbxShellIntegration.zshPath, arguments: ["--login"], workingDirectory: nil, environment: [:])
     }
@@ -133,6 +133,11 @@ protocol TerminalEngine: AnyObject {
     /// ⌘-hover entered (url) / left (nil) a link — drives the URL preview
     /// badge. Emission is gated core-side by `link-previews`.
     var onLinkHover: ((String?) -> Void)? { get set }
+    /// A mouse-up finished a drag selection (point in unit coordinates of the
+    /// surface, origin top-left), or nil when the selection went away.
+    /// Anchors the floating Quote / Copy bar without asking the core for
+    /// cell geometry: the pointer IS at the selection end on mouse-up.
+    var onSelectionPoint: ((CGPoint?) -> Void)? { get set }
     func start(config: TerminalSessionConfig)
     func terminate()
     /// True while ANY owner holds a size-propagation suspension. While set, AppKit
@@ -190,8 +195,16 @@ protocol TerminalEngine: AnyObject {
     /// selection is active. Powers the right-click "Ask agent" path and
     /// the menu-bar Copy item — same surface, two callers.
     func readSelection() -> String?
+    /// Last ~`maxRows` rows above the cursor, trimmed like a clipboard copy.
+    /// Used by "quote recent output"; it is deliberately approximate — the
+    /// tray preview is where the user confirms the exact range.
+    func readRecentOutput(maxRows: Int) -> String?
+    /// Drops the visual selection after it has been captured into the tray.
+    func clearSelection()
 }
 
 extension TerminalEngine {
     func setOnScreen(_ onScreen: Bool) {}
+    func readRecentOutput(maxRows: Int) -> String? { nil }
+    func clearSelection() {}
 }

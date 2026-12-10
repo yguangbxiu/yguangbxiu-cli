@@ -2,3 +2,49 @@
 "Restart yguangbxiu-cli" = "Restart yguangbxiu-cli";
 "Follow System" = "System";
 "Clear Glass" = "Clear";
+/* Quote tray */
+"Quotes" = "Quotes";
+"Recent" = "Recent";
+"Quote the last ~30 rows above the cursor" = "Quote the last ~30 rows above the cursor";
+"Preview exactly what will be sent" = "Preview exactly what will be sent";
+"Prompt preview" = "Prompt preview";
+"%d quotes" = "%d quotes";
+"%d files" = "%d files";
+"%d rows · %@" = "%d rows · %@";
+"Note for this block" = "Note for this block";
+"Inline" = "Inline";
+"File (@path)" = "File (@path)";
+"SSH session: file delivery is disabled — the remote agent cannot read a local path." = "SSH session: file delivery is disabled — the remote agent cannot read a local path.";
+"Preview" = "Preview";
+"Remove" = "Remove";
+"Quote" = "Quote";
+"Done" = "Done";
+"Last quoted message" = "Last quoted message";
+"Write failed: %@ — %@. Fell back to inline." = "Write failed: %@ — %@. Fell back to inline.";
+"(cleaned up — this path no longer exists)" = "(cleaned up — this path no longer exists)";
+"Files have been cleaned up. The @path in the prompt above only existed at send time." = "Files have been cleaned up. The @path in the prompt above only existed at send time.";
+"Copy prompt" = "Copy prompt";
+"Clean up files" = "Clean up files";
+"Delete the files behind this prompt?" = "Delete the files behind this prompt?";
+"Delete files" = "Delete files";
+"Cancel" = "Cancel";
+"The prompt keeps its @path text, but the agent can no longer open those files." = "The prompt keeps its @path text, but the agent can no longer open those files.";
+"cleaned up" = "cleaned up";
+"That selection is already in the quote tray." = "That selection is already in the quote tray.";
+"No recent output to quote." = "No recent output to quote.";
+"Recent output" = "Recent output";
+"Could not write %@ (%@). The block is %d bytes — over the 8 KB inline fallback — so sending was cancelled." = "Could not write %@ (%@). The block is %d bytes — over the 8 KB inline fallback — so sending was cancelled.";
+"Quote Selection" = "Quote Selection";
+"Quote Recent Output" = "Quote Recent Output";
+"Quotes waiting to send — open the composer" = "Quotes waiting to send — open the composer";
+"Last quoted message — view the exact prompt and its files" = "Last quoted message — view the exact prompt and its files";
+/* Quote capture labels */
+"Selected text" = "Selected text";
+"Recent 30 rows" = "Recent 30 rows";
+"%@ · %d rows · %@" = "%@ · %d rows · %@";
+"No selection found — quoted the ~30 rows above the cursor. Drag-select again to quote exactly what you highlight." = "No selection found — quoted the ~30 rows above the cursor. Drag-select again to quote exactly what you highlight.";
+/* Quote context menu */
+"Ask in a new tab" = "Ask in a new tab";
+/* Quote notes */
+"note per quote" = "note per quote";
+"e.g. the timestamp on line 3 is wrong" = "e.g. the timestamp on line 3 is wrong";

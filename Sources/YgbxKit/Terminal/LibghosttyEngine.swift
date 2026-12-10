@@ -19,7 +19,7 @@ final class LibghosttyApp {
             ghostty_init(0, $0.baseAddress)
         }
         guard initResult == 0 else {
-            NSLog("ygbx: ghostty_init failed (\(initResult))")
+            NSLog("ygbx-cli: ghostty_init failed (\(initResult))")
             return
         }
 
@@ -36,12 +36,12 @@ final class LibghosttyApp {
         )
 
         guard let config = YgbxSettings.makeGhosttyConfig() else {
-            NSLog("ygbx: ghostty_config_new failed")
+            NSLog("ygbx-cli: ghostty_config_new failed")
             return
         }
         self.app = ghostty_app_new(&runtime, config)
         if self.app == nil {
-            NSLog("ygbx: ghostty_app_new failed")
+            NSLog("ygbx-cli: ghostty_app_new failed")
         }
         currentConfig = config
         refreshHostConfig()
@@ -54,7 +54,7 @@ final class LibghosttyApp {
         // first tab — detects the mismatch and REBUILDS its per-surface
         // config from the original parse. That rebuild drops everything
         // ygbx injected via the surface-config env_vars (ZDOTDIR,
-        // YGBX_SURFACE_ID, …): the first tab's shell spawns with no ygbx
+        // YGBX_CLI_SURFACE_ID, …): the first tab's shell spawns with no ygbx
         // integration at all — no shell hooks, no OSC 7/133, dead
         // red-dot/title/cwd tracking (the "restored tab is silent" bug). The
         // core's own corrective RELOAD_CONFIG action is coalesced onto the
@@ -103,7 +103,7 @@ final class LibghosttyApp {
     func reloadConfig() {
         guard let app else { return }
         guard let config = YgbxSettings.makeGhosttyConfig() else {
-            NSLog("ygbx: ghostty_config_new failed during reload")
+            NSLog("ygbx-cli: ghostty_config_new failed during reload")
             return
         }
         // One app-level update IS the whole reload: upstream App.updateConfig
@@ -432,7 +432,7 @@ private let ygbxActionCb: ghostty_runtime_action_cb = { _, target, action in
         // Metal state that would otherwise be silent — the blind spot to check
         // first if any visual corruption survives the render-loop fix.
         if action.action.renderer_health == GHOSTTY_RENDERER_HEALTH_UNHEALTHY {
-            NSLog("ygbx: ghostty renderer reported UNHEALTHY")
+            NSLog("ygbx-cli: ghostty renderer reported UNHEALTHY")
         }
         return true
     case GHOSTTY_ACTION_SECURE_INPUT:
@@ -607,6 +607,10 @@ final class LibghosttyEngine: TerminalEngine {
         get { surfaceView.onLinkHover }
         set { surfaceView.onLinkHover = newValue }
     }
+    var onSelectionPoint: ((CGPoint?) -> Void)? {
+        get { surfaceView.onSelectionPoint }
+        set { surfaceView.onSelectionPoint = newValue }
+    }
     var onProcessExitedCleanly: (() -> Void)? {
         get { surfaceView.onProcessExitedCleanly }
         set { surfaceView.onProcessExitedCleanly = newValue }
@@ -682,6 +686,14 @@ final class LibghosttyEngine: TerminalEngine {
 
     func readSelection() -> String? {
         surfaceView.readSelection()
+    }
+
+    func readRecentOutput(maxRows: Int) -> String? {
+        surfaceView.readRecentOutput(maxRows: maxRows)
+    }
+
+    func clearSelection() {
+        surfaceView.clearSelection()
     }
 
     func paste(_ text: String) {
@@ -767,6 +779,14 @@ final class GhosttySurfaceView: NSView {
     var onProcessExitedCleanly: (() -> Void)?
     var onDesktopNotification: ((String, String) -> Void)?
     var onLinkHover: ((String?) -> Void)?
+    /// Unit point of the mouse-up that finished a selection; nil clears.
+    var onSelectionPoint: ((CGPoint?) -> Void)?
+    /// A left press inside a mouse-captured pane, held back until we know
+    /// whether it is a click (replay it to the program) or a text drag (select
+    /// locally). Without this, TUIs like Claude Code swallow every drag and
+    /// the terminal never has a selection to quote.
+    private var pendingClick: (point: NSPoint, mods: ghostty_input_mods_e)?
+    private var manualSelecting = false
     var onSearchStart: ((String) -> Void)?
     var onSearchEnd: (() -> Void)?
     var onSearchTotal: ((Int) -> Void)?
@@ -1133,7 +1153,7 @@ final class GhosttySurfaceView: NSView {
         // cleanup). Rewrite every shell's bridge so the cached paths are live.
         YgbxShellIntegration.ensureSpawnBridges()
         // Merge our wrapper ZDOTDIR into the caller's env dict. AgentTemplate
-        // populates YGBX_AGENT here so the wrapper .zshrc auto-launches the
+        // populates YGBX_CLI_AGENT here so the wrapper .zshrc auto-launches the
         // selected CLI before the user ever sees a shell prompt. nil = the
         // bridge rc couldn't be (re)written; skip the injection so zsh loads
         // the user's real rc chain instead of a dead ZDOTDIR (issue #45).
@@ -1200,7 +1220,7 @@ final class GhosttySurfaceView: NSView {
         }
 
         guard let new else {
-            NSLog("ygbx: ghostty_surface_new failed")
+            NSLog("ygbx-cli: ghostty_surface_new failed")
             return
         }
         surface = new
@@ -1797,6 +1817,11 @@ final class GhosttySurfaceView: NSView {
     private static let scrollLinePoints: Double = 20.0
 
     override func scrollWheel(with event: NSEvent) {
+        // A selection scrolled out of view must not leave a floating bar
+        // pinned to a stale screen position.
+        onSelectionPoint?(nil)
+        // A wheel between press and release is no longer a plain click.
+        pendingClick = nil
         guard let surface else {
             super.scrollWheel(with: event)
             return
@@ -1827,11 +1852,10 @@ final class GhosttySurfaceView: NSView {
         forwardMouseEvent(event)
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        forwardMouseEvent(event)
-    }
-
     override func mouseDown(with event: NSEvent) {
+        // A new click invalidates the floating selection bar before the core
+        // decides whether this is a fresh selection or a plain click.
+        onSelectionPoint?(nil)
         // Clicking an unfocused pane must focus it. AppKit does NOT move
         // first responder to a plain NSView on click — only controls do
         // that themselves (ghostty.app's SurfaceView does the same) — so
@@ -1842,11 +1866,144 @@ final class GhosttySurfaceView: NSView {
         if window?.firstResponder !== self {
             window?.makeFirstResponder(self)
         }
+
+        guard let surface else { return }
+        pendingClick = nil
+        let point = convert(event.locationInWindow, from: nil)
+        let captured = ghostty_surface_mouse_captured(surface)
+        let modifiers = event.modifierFlags.intersection([.shift, .option, .command, .control])
+
+        // Captured pane + bare left press: defer. On drag we select text
+        // ourselves; on release with no movement we replay a click so the
+        // program still gets every click it used to.
+        if captured, modifiers.isEmpty {
+            pendingClick = (point, Self.mapModifiers(event.modifierFlags))
+            return
+        }
+        // ⌥-drag is the explicit escape hatch, captured or not. The press part
+        // is only the anchor: `manualSelecting` is what makes the following
+        // drags extend the range instead of being forwarded to a program that
+        // never received a press.
+        if event.modifierFlags.contains(.option), beginManualSelection(at: point) {
+            manualSelecting = true
+            return
+        }
         forwardMouseEvent(event, button: (.PRESS, .LEFT))
     }
 
+    override func mouseDragged(with event: NSEvent) {
+        if manualSelecting {
+            extendManualSelection(to: event)
+            return
+        }
+        if let pending = pendingClick {
+            let local = convert(event.locationInWindow, from: nil)
+            // Still a click: the press was withheld from the program, so a
+            // drag under the threshold must not be forwarded on its own — a
+            // captured TUI would see a drag with no button held.
+            guard hypot(local.x - pending.point.x, local.y - pending.point.y) > 3 else { return }
+            pendingClick = nil
+            if beginManualSelection(at: pending.point) {
+                manualSelecting = true
+                extendManualSelection(to: event)
+                return
+            }
+            // Couldn't map the point to a cell — degrade to a normal drag so
+            // the program at least receives the gesture, press included.
+            forwardMouseEvent(event, button: (.PRESS, .LEFT))
+        }
+        forwardMouseEvent(event)
+    }
+
     override func mouseUp(with event: NSEvent) {
+        if manualSelecting {
+            extendManualSelection(to: event)
+            manualSelecting = false
+            publishSelectionPoint(for: event)
+            return
+        }
+        if let pending = pendingClick {
+            pendingClick = nil
+            if let surface {
+                // Replay the click at the ORIGINAL point: the program never
+                // saw the press, and acting at the release point would move
+                // the click (a drag-free click still lands where it started).
+                ghostty_surface_mouse_pos(
+                    surface,
+                    pending.point.x,
+                    bounds.height - pending.point.y,
+                    pending.mods
+                )
+                _ = ghostty_surface_mouse_button(surface, .PRESS, .LEFT, pending.mods)
+                _ = ghostty_surface_mouse_button(surface, .RELEASE, .LEFT, pending.mods)
+                // A plain click means "leave the selection behind"; otherwise
+                // a stale range survives into the next drag and gets merged.
+                _ = ghostty_surface_clear_selection(surface)
+            }
+            publishSelectionPoint(for: event)
+            return
+        }
         forwardMouseEvent(event, button: (.RELEASE, .LEFT))
+        publishSelectionPoint(for: event)
+    }
+
+    /// Selection driven by us instead of the core's mouse path. The cmux fork
+    /// exposes viewport-cell selection precisely so an embedder can select
+    /// while the program owns the mouse.
+    private func beginManualSelection(at point: NSPoint) -> Bool {
+        guard let surface, let cell = viewportCell(at: point) else { return false }
+        // Start from zero every drag. Without this, the new anchor inherits
+        // the previous selection's endpoint, so the second quote swallows the
+        // first one — "multi-quote" arrives at the agent as one merged block.
+        _ = ghostty_surface_clear_selection(surface)
+        guard ghostty_surface_select_viewport_cell(surface, cell.col, cell.row) else { return false }
+        return true
+    }
+
+    private func extendManualSelection(to event: NSEvent) {
+        guard let surface else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard let cell = viewportCell(at: point) else { return }
+        _ = ghostty_surface_set_selection_endpoint_viewport(surface, cell.col, cell.row, false)
+    }
+
+    private func viewportCell(at point: NSPoint) -> (col: UInt16, row: UInt16)? {
+        guard let surface else { return nil }
+        var metrics = ghostty_surface_grid_metrics_s()
+        guard ghostty_surface_grid_metrics(surface, &metrics),
+              metrics.columns > 0, metrics.rows > 0,
+              metrics.cell_width > 0, metrics.cell_height > 0 else { return nil }
+        let x = point.x - CGFloat(metrics.padding_left)
+        let y = (bounds.height - point.y) - CGFloat(metrics.padding_top)
+        let col = Int((x / CGFloat(metrics.cell_width)).rounded(.down))
+        let row = Int((y / CGFloat(metrics.cell_height)).rounded(.down))
+        return (
+            UInt16(max(0, min(col, Int(metrics.columns) - 1))),
+            UInt16(max(0, min(row, Int(metrics.rows) - 1)))
+        )
+    }
+
+    /// The pointer is at the selection end on mouse-up, so a unit point is
+    /// all the overlay needs — no cell→view math, no dependency on the
+    /// selection endpoint APIs.
+    private func publishSelectionPoint(for event: NSEvent) {
+        let point = unitPoint(for: event)
+        // Async so the core has applied the release before we ask.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let surface = self.surface else { return }
+            self.onSelectionPoint?(ghostty_surface_has_selection(surface) ? point : nil)
+        }
+    }
+
+    private func unitPoint(for event: NSEvent) -> CGPoint {
+        let local = convert(event.locationInWindow, from: nil)
+        let width = max(bounds.width, 1)
+        let height = max(bounds.height, 1)
+        return CGPoint(
+            x: min(max(local.x / width, 0), 1),
+            // AppKit origin is bottom-left; the overlay is top-left.
+            y: min(max(1 - local.y / height, 0), 1)
+        )
     }
 
     // Middle button (buttonNumber 2): the core owns the behavior —
@@ -1891,6 +2048,56 @@ final class GhosttySurfaceView: NSView {
         let data = Data(bytes: textPtr, count: Int(text.text_len))
         guard let str = String(data: data, encoding: .utf8), !str.isEmpty else { return nil }
         return str
+    }
+
+    func clearSelection() {
+        guard let surface else { return }
+        _ = ghostty_surface_clear_selection(surface)
+    }
+
+    /// "Quote recent output" without tracking prompt rows: select the cursor
+    /// line to learn the cursor's absolute row, extend `maxRows` upward, read
+    /// clipboard-formatted text, then put the user's previous selection back.
+    /// Approximate by design — the tray preview shows exactly what was taken.
+    func readRecentOutput(maxRows: Int) -> String? {
+        guard let surface else { return nil }
+        var saved: (UInt32, UInt32)?
+        if ghostty_surface_has_selection(surface) {
+            var start: UInt32 = 0
+            var end: UInt32 = 0
+            if ghostty_surface_selection_screen_rows(surface, &start, &end) {
+                saved = (start, end)
+            }
+        }
+        defer { restoreSelection(saved) }
+
+        guard ghostty_surface_select_cursor_line(surface) else { return nil }
+        var start: UInt32 = 0
+        var end: UInt32 = 0
+        guard ghostty_surface_selection_screen_rows(surface, &start, &end) else { return nil }
+        let span = UInt32(max(1, maxRows))
+        let from = end >= span ? end - span + 1 : 0
+        guard ghostty_surface_select_screen_rows(surface, from, end) else { return nil }
+
+        var text = ghostty_text_s()
+        // 1 MiB cap: one screenful of text is far below this; the bound exists
+        // so a pathological scrollback can't materialize unbounded memory.
+        guard ghostty_surface_read_selection_clipboard_text(surface, UInt(1 << 20), &text) else { return nil }
+        defer { ghostty_surface_free_text(surface, &text) }
+        guard let ptr = text.text, text.text_len > 0 else { return nil }
+        let data = Data(bytes: ptr, count: Int(text.text_len))
+        guard let raw = String(data: data, encoding: .utf8) else { return nil }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func restoreSelection(_ saved: (UInt32, UInt32)?) {
+        guard let surface else { return }
+        if let saved {
+            _ = ghostty_surface_select_screen_rows(surface, saved.0, saved.1)
+        } else {
+            _ = ghostty_surface_clear_selection(surface)
+        }
     }
 
     func paste(_ text: String) {

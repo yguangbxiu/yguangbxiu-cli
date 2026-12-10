@@ -83,8 +83,30 @@ private struct PaneView: View {
         window.makeFirstResponder(view)
     }
 
+    /// Capture the live selection into the session's quote tray. The engine
+    /// clears the visual selection right after so the floating bar doesn't
+    /// hover over already-quoted text.
+    private func quoteSelection(_ session: Session) {
+        guard let text = session.engine.readSelection() else { return }
+        QuoteService.shared.addQuote(session: session, text: text)
+        session.engine.clearSelection()
+        session.selectionAnchor = nil
+    }
+
+    private func copySelection(_ session: Session) {
+        guard let text = session.engine.readSelection() else { return }
+        writeToGeneralPasteboard(text)
+        session.engine.clearSelection()
+        session.selectionAnchor = nil
+    }
+
     @State private var contextMenuOpen = false
     @State private var contextMenuAnchor: UnitPoint = .center
+    /// Selection read BEFORE the popover opens. Opening it moves first
+    /// responder off the surface, and on some paths the terminal reports no
+    /// selection by the time the menu body renders — the menu then drew
+    /// Copy/Quote disabled over visibly selected text.
+    @State private var contextSelection = ""
 
     var body: some View {
         let paneOpacity = isFocused ? 1.0 : Self.inactivePaneOpacity
@@ -115,6 +137,10 @@ private struct PaneView: View {
                         // fires. Without this, the menu would dismiss but
                         // keystrokes + new-agent-tab spawns would still go
                         // to whichever pane had focus before.
+                        // Snapshot the selection first: activating the tab /
+                        // presenting the popover can move first responder, and
+                        // the menu must still see what was selected.
+                        contextSelection = active.engine.readSelection() ?? ""
                         store.activateTab(active, in: workspace)
                         contextMenuAnchor = unit
                         contextMenuOpen = true
@@ -129,8 +155,28 @@ private struct PaneView: View {
                             pane: pane,
                             workspace: workspace,
                             store: store,
+                            selectionSnapshot: contextSelection,
                             isPresented: $contextMenuOpen
                         )
+                    }
+                    .overlay {
+                        // Floating Quote / Copy bar where the drag selection
+                        // ended. Stays visible while composing: multi-quote
+                        // means selecting the next range with the note editor
+                        // still open. The overlay NSView is hit-test-transparent
+                        // outside the bar, so the next drag still reaches the
+                        // terminal surface.
+                        if let anchor = active.selectionAnchor {
+                            SelectionBarOverlay(
+                                anchor: anchor,
+                                onQuote: { quoteSelection(active) },
+                                onCopy: { copySelection(active) }
+                            )
+                            // The represented NSView needs the pane's full
+                            // bounds to place (and clamp) the bar; hits
+                            // outside the bar still pass through to terminal.
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
                     .overlay(alignment: .topTrailing) {
                         // Per-pane: multiple panes can search simultaneously,
@@ -351,7 +397,7 @@ func paneStatusBarHasData(session: Session) -> Bool {
 /// `hiddenAgents` defaults to the live Settings value, so UI call sites stay
 /// one-argument. It is a parameter rather than a read inside the function
 /// because the default would otherwise be the developer's own
-/// `~/.ygbx/settings.json`: anyone who hid the pill for Pi would fail the
+/// `~/.ygbx-cli/settings.json`: anyone who hid the pill for Pi would fail the
 /// visibility unit tests through no fault of the code. Passing the set in
 /// makes the predicate a pure function of (session, hide-list).
 @MainActor
@@ -451,6 +497,8 @@ private struct PaneStatusBar: View {
     /// access without needing `@Bindable`.
     private let model = YgbxSettingsModel.shared
 
+    @State private var quoteSheet = false
+
     var body: some View {
         HStack(spacing: 8) {
             // Zoom + compose: bracket-pill icon buttons. Zoom shows only when
@@ -476,6 +524,59 @@ private struct PaneStatusBar: View {
                 help: "Compose (⌘L)"
             ) {
                 session.composerActive.toggle()
+            }
+            if !session.quotes.isEmpty {
+                Button {
+                    session.composerActive = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "quote.opening")
+                            .font(.system(size: 8.5, weight: .semibold))
+                        Text("\(session.quotes.count)")
+                            .font(Theme.mono(9))
+                    }
+                    .foregroundStyle(Theme.taskSelection)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(Theme.taskSelection.opacity(0.12))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .stroke(Theme.taskSelection.opacity(0.4), lineWidth: 1)
+                            )
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(QuoteL10n.text("Quotes waiting to send — open the composer"))
+            }
+            if let record = session.lastQuoteSend {
+                Button {
+                    quoteSheet = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "quote.opening")
+                            .font(.system(size: 8.5, weight: .semibold))
+                        Text("\(record.quotes.count)")
+                            .font(Theme.mono(9))
+                        if !record.files.isEmpty {
+                            Text("@\(record.files.count)")
+                                .font(Theme.mono(9))
+                        }
+                    }
+                    .foregroundStyle(Theme.chromeMuted)
+                    .padding(.horizontal, 5)
+                    .frame(height: 18)
+                    .background(
+                        RoundedRectangle(cornerRadius: 4)
+                            .stroke(Theme.chromeHairline, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .help(QuoteL10n.text("Last quoted message — view the exact prompt and its files"))
+                .sheet(isPresented: $quoteSheet) {
+                    QuoteSentSheet(session: session, record: record)
+                }
             }
             // Tool-call activity pill — Claude-only, shows the latest
             // tool call + click-to-popover for history. Sits on the left
@@ -1218,17 +1319,61 @@ private struct PaneContextMenu: View {
     @Bindable var pane: Pane
     @Bindable var workspace: Workspace
     @Bindable var store: WorkspaceStore
+    /// Selection captured at right-click time (see PaneView.contextSelection).
+    let selectionSnapshot: String
     @Binding var isPresented: Bool
 
     private let model = YgbxSettingsModel.shared
 
     var body: some View {
-        let selection = session.engine.readSelection() ?? ""
+        let selection = selectionSnapshot
         let hasSelection = !selection.isEmpty
         let pasteAvailable = YgbxShellIntegration.pasteboardHasTerminalPasteContent(.general)
         let askRows = hasSelection ? buildAskRows() : []
         YgbxMenuList(width: 240, maxHeight: 480) {
+            YgbxMenuRow(
+                title: hasSelection ? "Quote Selection" : "Quote Recent Output",
+                shortcut: "⌘⇧C"
+            ) {
+                isPresented = false
+                if hasSelection {
+                    QuoteService.shared.addQuote(session: session, text: selection)
+                    session.engine.clearSelection()
+                } else {
+                    // TUIs that capture the mouse (Claude Code, vim, htop)
+                    // never give libghostty a selection, so the row would
+                    // otherwise be dead in exactly the panes people quote
+                    // from. Fall back to the recent screenful.
+                    QuoteService.shared.addRecentOutput(session: session, fromFallback: true)
+                }
+            }
+            YgbxMenuRow(title: "Copy", shortcut: "⌘C", isDisabled: !hasSelection) {
+                isPresented = false
+                writeToGeneralPasteboard(selection)
+            }
+            YgbxMenuRow(title: "Paste", shortcut: "⌘V", isDisabled: !pasteAvailable) {
+                isPresented = false
+                // Same tier ladder as ⌘V in the surface — one shared entry,
+                // incl. the protected plain-text path.
+                let engine = session.engine
+                _ = YgbxShellIntegration.paste(
+                    from: .general,
+                    host: session.sshWorkspaceHost,
+                    plainText: .viaCore({ engine.pasteFromClipboardViaCore() }),
+                    deliver: { engine.paste($0) }
+                )
+            }
+            Divider()
+            // Ask spawns a NEW TAB, so it sits below the in-place actions and
+            // says so — burying Quote under five agent rows read as "the menu
+            // only opens new tabs".
             if !askRows.isEmpty {
+                Text(verbatim: QuoteL10n.text("Ask in a new tab"))
+                    .font(Theme.mono(9))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .padding(.horizontal, 8)
+                    .padding(.top, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 ForEach(askRows, id: \.template.id) { row in
                     YgbxMenuRow(
                         title: String.localizedStringWithFormat(
@@ -1250,23 +1395,6 @@ private struct PaneContextMenu: View {
                 }
                 Divider()
             }
-            YgbxMenuRow(title: "Copy", shortcut: "⌘C", isDisabled: !hasSelection) {
-                isPresented = false
-                writeToGeneralPasteboard(selection)
-            }
-            YgbxMenuRow(title: "Paste", shortcut: "⌘V", isDisabled: !pasteAvailable) {
-                isPresented = false
-                // Same tier ladder as ⌘V in the surface — one shared entry,
-                // incl. the protected plain-text path.
-                let engine = session.engine
-                _ = YgbxShellIntegration.paste(
-                    from: .general,
-                    host: session.sshWorkspaceHost,
-                    plainText: .viaCore({ engine.pasteFromClipboardViaCore() }),
-                    deliver: { engine.paste($0) }
-                )
-            }
-            Divider()
             YgbxMenuRow(title: "Select All", shortcut: "⌘A") {
                 isPresented = false
                 session.engine.performAction("select_all")
@@ -1518,6 +1646,9 @@ private struct PaneComposerBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !session.quotes.isEmpty {
+                QuoteTrayView(session: session)
+            }
             ComposerTextView(
                 text: $session.composerDraft,
                 remotePasteHost: session.sshWorkspaceHost,
@@ -1546,7 +1677,17 @@ private struct PaneComposerBar: View {
                         .allowsHitTesting(false)
                 }
             }
+            if let notice = session.composerNotice {
+                Text(notice)
+                    .font(Theme.mono(9.5))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 2)
+            }
             HStack(spacing: 12) {
+                if !session.quotes.isEmpty {
+                    hint("✎", QuoteL10n.text("note per quote"))
+                }
                 Spacer(minLength: 0)
                 hint("⏎", "send")
                 hint("⇧⏎", "newline")
@@ -1571,6 +1712,11 @@ private struct PaneComposerBar: View {
         .onChange(of: store.activeWorkspaceId) { _, active in
             if active == workspace.id { workspaceRefocus = UUID() }
         }
+        .onChange(of: session.composerDraft) { _, _ in
+            // A failed-send notice belongs to the payload the user just tried;
+            // the next keystroke starts a new attempt.
+            if session.composerNotice != nil { session.composerNotice = nil }
+        }
     }
 
     private func hint(_ key: String, _ label: String) -> some View {
@@ -1586,14 +1732,22 @@ private struct PaneComposerBar: View {
 
     private func send() {
         let trimmed = session.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { close(); return }
-        // Paste the raw draft (newlines intact, bracketed-paste wrapped) then a
-        // carriage return to submit — the same two-step the shell / agent
-        // readline expects from a real ⌘V followed by Enter.
-        session.engine.paste(session.composerDraft)
-        session.engine.sendInput("\r")
-        session.composerDraft = ""
-        close()
+        guard !trimmed.isEmpty || !session.quotes.isEmpty else { close(); return }
+        // Quotes (if any) are serialized first; a write failure that can't
+        // fall back inline aborts the send and leaves the tray intact.
+        switch QuoteService.shared.compose(session: session, draft: session.composerDraft) {
+        case let .failure(error):
+            session.composerNotice = error.message
+        case let .success(payload):
+            // Paste the raw payload (newlines intact, bracketed-paste wrapped)
+            // then a carriage return to submit — the same two-step the shell /
+            // agent readline expects from a real ⌘V followed by Enter.
+            session.engine.paste(payload)
+            session.engine.sendInput("\r")
+            session.composerDraft = ""
+            session.composerNotice = nil
+            close()
+        }
     }
 
     private func close() {
@@ -1992,5 +2146,88 @@ struct DividerHandle: View {
             .fill(Color.white.opacity(0.001))
             .contentShape(Rectangle())
             .hoverCursor(orientation == .horizontal ? .resizeLeftRight : .resizeUpDown)
+    }
+}
+
+/// Pure placement math for the floating selection bar. Kept out of the NSView
+/// so a unit test can pin down the top-left → AppKit bottom-left conversion and
+/// both edge clamps.
+enum SelectionBarGeometry {
+    static let width: CGFloat = 104
+    static let height: CGFloat = 30
+
+    static func frame(for anchor: CGPoint, in bounds: CGRect) -> CGRect {
+        let half = width / 2 + 6
+        let x = min(max(anchor.x * bounds.width, half), max(bounds.width - half, half))
+        // `anchor` is a SwiftUI UnitPoint (top-left origin). The old code
+        // positioned the bar with .position(x:y:) in that space; AppKit needs
+        // the same center flipped into a bottom-left frame origin.
+        let top = min(max(anchor.y * bounds.height + 20, 18),
+                      max(bounds.height - 18, 18))
+        return CGRect(
+            x: x - width / 2,
+            y: bounds.height - top - height / 2,
+            width: width,
+            height: height
+        )
+    }
+}
+
+/// The bar's SwiftUI host used to be a full-size overlay. Once it appeared it
+/// became the hit target for the whole pane, so the SECOND drag never reached
+/// GhosttySurfaceView and no new bar was published. This host is transparent
+/// to hits except inside the bar's own frame.
+private struct SelectionBarOverlay: NSViewRepresentable {
+    let anchor: CGPoint
+    let onQuote: () -> Void
+    let onCopy: () -> Void
+
+    func makeNSView(context: Context) -> SelectionBarOverlayView {
+        let view = SelectionBarOverlayView()
+        view.update(anchor: anchor, onQuote: onQuote, onCopy: onCopy)
+        return view
+    }
+
+    func updateNSView(_ nsView: SelectionBarOverlayView, context: Context) {
+        nsView.update(anchor: anchor, onQuote: onQuote, onCopy: onCopy)
+    }
+}
+
+@MainActor
+private final class SelectionBarOverlayView: NSView {
+    private var anchor: CGPoint = .zero
+    private var onQuote: (() -> Void)?
+    private var onCopy: (() -> Void)?
+    private var barFrame: CGRect = .zero
+    private var hosting: NSHostingView<AnyView>?
+
+    func update(anchor: CGPoint, onQuote: @escaping () -> Void, onCopy: @escaping () -> Void) {
+        self.anchor = anchor
+        self.onQuote = onQuote
+        self.onCopy = onCopy
+        if hosting == nil {
+            let view = NSHostingView(rootView: AnyView(
+                SelectionQuoteBar(
+                    onQuote: { [weak self] in self?.onQuote?() },
+                    onCopy: { [weak self] in self?.onCopy?() }
+                )
+            ))
+            addSubview(view)
+            hosting = view
+        }
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        guard let hosting else { return }
+        let frame = SelectionBarGeometry.frame(for: anchor, in: bounds)
+        hosting.frame = frame
+        barFrame = frame
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard barFrame.contains(point) else { return nil }
+        return super.hitTest(point)
     }
 }

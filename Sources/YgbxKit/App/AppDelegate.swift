@@ -84,6 +84,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var terminationReplyPending = false
     private var terminationFallback: Task<Void, Never>?
     private var terminatingApplication: NSApplication?
+    /// SIGTERM / SIGINT sources. Kept alive for the process lifetime: a
+    /// collected source silently stops delivering, and the whole point is to
+    /// still be listening at the moment a restart script fires `pkill`.
+    private var terminationSignalSources: [DispatchSourceSignal] = []
     /// The ygbx window that was key most recently. `activeStore` routes
     /// here (not an arbitrary array slot) when a Settings / Update panel is
     /// the key window. Weak so a closed window doesn't pin its store.
@@ -152,7 +156,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 600])
         // First-launch onboarding (blocking NSAlert if a ghostty config exists)
         // — must run before any window is created and before any libghostty
-        // surface is spawned, since `LibghosttyApp` reads `~/.ygbx/settings.json`
+        // surface is spawned, since `LibghosttyApp` reads `~/.ygbx-cli/settings.json`
         // at process init when the first surface is created.
         YgbxOnboarding.runIfNeeded()
         let settings = YgbxSettingsModel.shared
@@ -160,6 +164,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // writes settings.json. Reload so first-launch imports are reflected
         // in the windows created below.
         settings.load()
+        // Disposable quote files: sweep anything a crash left behind before
+        // the first pane can reference a stale path.
+        QuoteService.shared.collectGarbage()
         // Keep the observable settings model independent of NSApplication.
         // These are the only two imperative app-wide effects a save needs;
         // wiring narrow callbacks here leaves AppDelegate as the owner of
@@ -189,6 +196,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         AgentIconStore.prune(keeping: settings.customAgents)
 
         restoreWindows()
+        installTerminationSignalHandlers()
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -200,7 +208,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // (the second persistence flush would write the phantom tab).
         hookServer.onCLIRequest = { [weak self] request, isCallerWaiting, completion in
             guard let self, !self.isTerminating else {
-                completion(.failure("ygbx is shutting down"))
+                completion(.failure("yguangbxiu-cli is shutting down"))
                 return
             }
             self.cliController.handle(
@@ -518,7 +526,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
     // MARK: - Deep links
 
-    /// `ygbx://` URL entry point (registered via `CFBundleURLTypes` in the
+    /// `ygbx-cli://` URL entry point (registered via `CFBundleURLTypes` in the
     /// generated Info.plist, so it only fires in the packaged .app — Launch
     /// Services never routes URLs to a bundle-less `swift run` binary).
     /// Unparseable URLs are dropped silently: the scheme is public surface,
@@ -557,7 +565,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             case .failed(let reason):
                 self?.presentDeepLinkFailure(reason)
             case .dropped(let reason):
-                NSLog("ygbx: resume request dropped — %@", reason)
+                NSLog("ygbx-cli: resume request dropped — %@", reason)
             }
         }
     }
@@ -572,7 +580,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// the record's dead cwd (`resolvedSpawnCwd` falls back to `$HOME`, the
     /// History row's behavior).
     ///
-    /// Shared core for BOTH front doors (ygbx://resume, `ygbx-cli
+    /// Shared core for BOTH front doors (ygbx-cli://resume, `ygbx-cli
     /// resume`): every path lands in `completion` exactly once, and the
     /// wrapper decides the feedback channel — sheet for links, response
     /// line for the CLI. The `dropped` tiers were always silent for links;
@@ -665,7 +673,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 spawnCwd = ((await callerProbe.value) ?? nil) ?? record?.cwd
             }
             guard let self, !self.isTerminating else {
-                completion(.dropped("ygbx is shutting down"))
+                completion(.dropped("yguangbxiu-cli is shutting down"))
                 return
             }
             // Before ANY side effect below — the reveal fronts a window, and
@@ -707,7 +715,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 return
             }
             guard let landing = self.deepLinkController() else {
-                completion(.dropped("ygbx is shutting down"))
+                completion(.dropped("yguangbxiu-cli is shutting down"))
                 return
             }
             let controller = landing.controller
@@ -767,7 +775,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     private func presentDeepLinkFailure(_ reason: String) {
-        NSLog("ygbx: deep link rejected — %@", reason)
+        NSLog("ygbx-cli: deep link rejected — %@", reason)
         // Defensive cap besides the parse-level limits: the sheet has no
         // scroll view, so an oversized reason must never reach layout.
         let display = reason.count > 500 ? String(reason.prefix(500)) + "…" : reason
@@ -837,7 +845,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // the same synchronous tick, and resumeSession re-checks after
             // its async hop (the load-bearing one).
             guard let self else {
-                completion(.dropped("ygbx is shutting down"))
+                completion(.dropped("yguangbxiu-cli is shutting down"))
                 return
             }
             self.resumeSession(
@@ -1149,6 +1157,40 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         YgbxShellIntegration.cleanup()
     }
 
+    /// `pkill`(SIGTERM) and Ctrl-C(SIGINT) never reach AppKit's termination
+    /// handshake: the process dies before `applicationShouldTerminate` runs, so
+    /// the store's 1s `scheduleSave` debounce never reaches disk and whatever
+    /// the user did in that final second is lost. `scripts/run.sh` and
+    /// `restart.command` restart the app exactly this way — their comments
+    /// promise SIGTERM flushes, which was never true until here.
+    private func installTerminationSignalHandlers() {
+        for sig in [SIGTERM, SIGINT] {
+            // Ignore the default action first so only the dispatch source
+            // reacts; otherwise the signal can kill the process mid-flush.
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler { [weak self] in
+                self?.flushAndExitAfterSignal()
+            }
+            source.resume()
+            terminationSignalSources.append(source)
+        }
+    }
+
+    /// Reaching disk is the part that must not be skipped. No drain wait here:
+    /// a restart script gives up after a few seconds, and the engines die with
+    /// the process exactly as they did under a bare SIGTERM before.
+    private func flushAndExitAfterSignal() {
+        guard !isTerminating else { return }
+        isTerminating = true
+        for controller in windowControllers {
+            controller.store.flushPersistence()
+        }
+        NSLog("yguangbxiu-cli: flushed %ld window(s) on SIGTERM/SIGINT, exiting",
+              windowControllers.count)
+        exit(0)
+    }
+
     /// Returning to the foreground counts as seeing the active tab — clear its
     /// unread so a notification that landed while ygbx was backgrounded doesn't
     /// strand the bell's red dot (the tab didn't change, so `activateTab`
@@ -1233,6 +1275,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Find Previous", #selector(handleFindPrevious), "g", modifiers: [.command, .shift]),
             .separator,
             selfRow("Compose Prompt…", #selector(handleComposePrompt), "l", modifiers: [.command, .shift]),
+            selfRow("Quote Selection", #selector(handleQuoteSelection), "c", modifiers: [.command, .shift]),
         ])))
 
         let tabSwitchRows: [MenuEntry] = MenuTag.tabRange.map { n in
@@ -1936,6 +1979,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         session.composerActive.toggle()
     }
 
+    /// ⌘⇧C — capture the terminal's current selection into the quote tray and
+    /// open the composer so the note has somewhere to go. When the focused
+    /// program captures the mouse (Claude Code, vim, htop) there is no
+    /// selection to read; quote the recent screenful instead of beeping.
+    @objc private func handleQuoteSelection() {
+        guard let session = activeStore?.active?.activeSession else { return }
+        if let text = session.engine.readSelection(), !text.isEmpty {
+            QuoteService.shared.addQuote(session: session, text: text)
+            session.engine.clearSelection()
+        } else {
+            QuoteService.shared.addRecentOutput(session: session, fromFallback: true)
+        }
+        session.selectionAnchor = nil
+    }
+
     @objc private func handleFindNext() {
         activeStore?.active?.activeSession?.engine.performAction("navigate_search:next")
     }
@@ -1968,10 +2026,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         let originalTitle = sender.title
         sender.title = String(localized: "Checking for Updates…", bundle: .ygbxResources)
         sender.isEnabled = false
-        // YGBX_FAKE_VERSION lets us preview the "newer release" prompt without
+        // YGBX_CLI_FAKE_VERSION lets us preview the "newer release" prompt without
         // mutating YgbxApp.displayVersion. Launch via:
-        //   open --env YGBX_FAKE_VERSION=0.11.0 /Applications/yguangbxiu-cli.app
-        let currentVersion = ProcessInfo.processInfo.environment["YGBX_FAKE_VERSION"]
+        //   open --env YGBX_CLI_FAKE_VERSION=0.11.0 /Applications/yguangbxiu-cli.app
+        let currentVersion = ProcessInfo.processInfo.environment["YGBX_CLI_FAKE_VERSION"]
             ?? YgbxApp.displayVersion
         Task { @MainActor in
             let outcome = await UpdateChecker.check(currentVersion: currentVersion)

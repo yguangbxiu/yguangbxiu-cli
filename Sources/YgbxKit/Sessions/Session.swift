@@ -55,6 +55,13 @@ final class Session: Identifiable {
     /// while the persisted launch template remains `terminal`.
     var transientAgent: AgentTemplate?
     var displayAgent: AgentTemplate { transientAgent ?? agent }
+    /// The last agent this tab ever identified as — including one that has
+    /// since exited. `transientAgent` is cleared the moment the agent ends, so
+    /// a Claude conversation typed into a plain terminal turned back into an
+    /// anonymous "Terminal N" after a relaunch. This one is display-only (the
+    /// tab still spawns as `agent`) and survives the exit, so the row keeps
+    /// its icon and name.
+    var lastAgentId: String?
     /// Runtime-only SSH destination (`user@host` or bare `host`) reported by
     /// the ssh wrapper via an OSC title marker, shown in the pane status bar.
     /// Not persisted (like `transientAgent`); cleared on command-finished.
@@ -196,9 +203,21 @@ final class Session: Identifiable {
     /// Remote tabs are excluded too: the foreground process there is the `ssh`
     /// itself, which would hold the tab at "running" for the whole connection.
     /// A remote agent still reports through its OSC marker.
+    /// Whether this tab's agent reports its own lifecycle over hooks. True for
+    /// every builtin (and every custom agent based on one); false for a bare
+    /// custom agent such as `dsh-tui`, which posts no events at all — its
+    /// launch wrapper sends one `running` and nothing ever answers it.
+    var usesHookLifecycle: Bool {
+        AgentTemplate.builtin.contains { $0.id == displayAgent.rosterId }
+    }
+
     var displayActivityState: SessionActivityState {
-        if activityState != .idle { return activityState }
-        guard displayAgent.isShell, effectiveRemoteHost == nil else { return .idle }
+        // No hooks means no `Stop`: trusting the wrapper's `running` leaves a
+        // TUI spinning forever. Those tabs are judged by their own OSC
+        // declarations and the CPU probe instead.
+        let hookBacked = usesHookLifecycle
+        if hookBacked, activityState != .idle { return activityState }
+        guard displayAgent.isShell || !hookBacked, effectiveRemoteHost == nil else { return .idle }
         // A live OSC 7501 declaration outranks the private 21337 one and CPU
         // observation: it is a public, richer protocol that dsh-tui emits by
         // default. `blocked` carries the "needs your input" state (question /
@@ -270,7 +289,33 @@ final class Session: Identifiable {
                 // foreground for its whole life and goes quiet between
                 // replies — CPU movement is what separates "streaming an
                 // answer" from "waiting for the next prompt".
-                let reading = self.displayAgent.isShell
+                // A wrapper only answers to the name ygbx installed it under.
+                // A shell alias, a symlink, the agent's own second entry point
+                // (`dst` beside `dsh-tui`) or an absolute path all bypass it,
+                // leaving the tab an anonymous "Terminal N". The PTY's
+                // foreground process is the one thing that cannot be aliased
+                // away, so read its argv and identity the tab from that.
+                if self.agent.isShell,
+                   let detected = AgentProcessSniffer.identify(
+                       pid: self.engine.foregroundPid,
+                       templates: AgentTemplate.all
+                   ),
+                   self.transientAgent?.id != detected.id {
+                    // Promote the tab itself, not just its badge — the same
+                    // thing a hook-backed agent's `running` does. Without the
+                    // promotion `agentId` stays `terminal` and the next launch
+                    // spawns a bare shell instead of resuming the agent.
+                    self.agent = detected
+                    self.transientAgent = detected
+                    self.lastAgentId = detected.id
+                    self.onPersistableChange?()
+                }
+                // `agent.isShell || !usesHookLifecycle`, not `displayAgent.isShell`:
+                // a tab sniffed into a hook-less agent keeps its CPU-based
+                // liveness probe — that agent has no hooks to report
+                // running/quiet for it, and without the probe it would sit at
+                // whatever state the launch left behind.
+                let reading = (self.agent.isShell || !self.usesHookLifecycle)
                     ? ForegroundActivityProbe.readWorking(foregroundPid: self.engine.foregroundPid)
                     : .quiet
                 switch reading {
@@ -352,6 +397,12 @@ final class Session: Identifiable {
     /// bar + sidebar row + agent panel, so the write path must stay throttled.
     var terminalTitle: String?
 
+    /// Fired when a field the state file carries changed from inside the
+    /// probe (the sniffed agent identity). `WorkspaceStore` wires this to
+    /// `scheduleSave`; without it the change lives and dies in memory, and a
+    /// relaunch has nothing to restore.
+    @ObservationIgnored var onPersistableChange: (() -> Void)?
+
     /// Throttle window for `applyTerminalTitle` (#51). A program can re-emit
     /// OSC 0/2 at output speed (a TUI ticking a token counter into the title
     /// every chunk); unthrottled, each write re-lays-out every observing
@@ -407,7 +458,7 @@ final class Session: Identifiable {
     /// Last resumable conversation id this tab's agent reported. Persisted
     /// via `PersistedTab.conversationId` so the next ygbx launch can resume
     /// where the user left off. Per-Session because each tab owns its own
-    /// conversation and `YGBX_SURFACE_ID` routes hook payloads precisely.
+    /// conversation and `YGBX_CLI_SURFACE_ID` routes hook payloads precisely.
     var conversationId: String?
     /// The conversation id this spawn ACTUALLY resumed with, nil for a fresh
     /// launch. Distinct from `conversationId` (which persists even while the
@@ -512,6 +563,24 @@ final class Session: Identifiable {
     /// re-seeds the `TextEditor` on re-appear). Runtime-only, not persisted.
     var composerActive = false
     var composerDraft = ""
+
+    /// Quotes waiting to be sent with the next composer message (⌘⇧C).
+    /// Per-session so a quote captured in one pane can't leak into another
+    /// pane's prompt. Runtime-only: a relaunch starts with an empty tray.
+    var quotes: [QuoteItem] = []
+    /// Which chip's editor popover is open, if any.
+    var openQuoteID: UUID?
+    /// The last quote message injected into this session. Kept so the status
+    /// bar can offer "view prompt / files / clean up" after the composer
+    /// closes. Runtime-only; `prompt` may reference files that GC removes,
+    /// which is why `purged` exists.
+    var lastQuoteSend: QuoteSendRecord?
+    /// Inline error under the composer (e.g. an aborted send). Cleared on the
+    /// next keystroke.
+    var composerNotice: String?
+    /// Unit point (0…1) of the mouse-up that finished a terminal selection —
+    /// anchors the floating Quote/Copy bar. Nil means no bar.
+    var selectionAnchor: CGPoint?
 
     /// URL under a ⌘-hover (`link-previews`) — drives the preview badge in
     /// the pane's bottom-left corner. Runtime-only, not persisted.

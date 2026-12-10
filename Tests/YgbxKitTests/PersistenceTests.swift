@@ -34,6 +34,26 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(app.state(for: app.windowIds[0]), legacy)
     }
 
+    /// The legacy file's single window must keep ONE identity across reads:
+    /// `writeToDisk` merges whatever is on disk back in, so an id generated per
+    /// decode would look like a second window, get written back, and the next
+    /// launch would restore the same state twice.
+    func testLegacyWindowIsNotDuplicatedByTheFirstSave() throws {
+        let url = tempURL()
+        try write(makeState(), to: url)
+        let app = AppPersistence(fileURL: url)
+        XCTAssertEqual(app.windowIds, [AppPersistence.legacyWindowId])
+
+        let fresh = UUID()
+        app.setWindow(fresh, state: makeState(dir: "/fresh"))
+
+        let onDisk = try XCTUnwrap(
+            AppPersistence.decodeWindows(try Data(contentsOf: url))
+        )
+        XCTAssertEqual(onDisk.map(\.id), [AppPersistence.legacyWindowId, fresh])
+        XCTAssertEqual(AppPersistence(fileURL: url).windowIds.count, 2)
+    }
+
     func testLoadsNewMultiWindowFormatInOrder() throws {
         let url = tempURL()
         let w1 = PersistedWindow(id: UUID(), state: makeState(dir: "/tmp/one"))
@@ -258,5 +278,177 @@ final class PersistenceTests: XCTestCase {
         XCTAssertNil(decoded.worktreeParentId)
         XCTAssertNil(decoded.worktreeBranch)
         XCTAssertNil(decoded.worktreePath)
+    }
+
+    // MARK: - Durability
+
+    /// A file that doesn't parse must not be left in place to be silently
+    /// overwritten by the next save: it is the only copy of the user's
+    /// workspaces, and 10 KB of JSON is not worth guessing about.
+    func testUnreadableStateIsQuarantinedNotOverwritten() throws {
+        let url = tempURL()
+        try "not json".write(to: url, atomically: true, encoding: .utf8)
+
+        let app = AppPersistence(fileURL: url)
+
+        XCTAssertTrue(app.windowIds.isEmpty)
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: url.path),
+            "the unreadable file is moved aside instead of being overwritten"
+        )
+        let quarantined = try FileManager.default
+            .contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+            .filter { $0.hasPrefix(url.lastPathComponent + ".corrupt-") }
+        XCTAssertGreaterThanOrEqual(quarantined.count, 1)
+    }
+
+    /// Every save rotates the file it replaces into `state.json.bak`, so the
+    /// last good state always survives one bad load.
+    func testSaveKeepsThePreviousStateAsBackup() throws {
+        let url = tempURL()
+        let app = AppPersistence(fileURL: url)
+        let first = UUID(), second = UUID()
+        app.setWindow(first, state: makeState(dir: "/first"))
+        app.setWindow(second, state: makeState(dir: "/second"))
+
+        let backup = AppPersistence.backupURL(for: url)
+        let windows = try XCTUnwrap(
+            AppPersistence.decodeWindows(try Data(contentsOf: backup))
+        )
+        XCTAssertEqual(windows.map(\.id), [first], "the backup holds the state before this write")
+    }
+
+    func testUnreadableStateRecoversFromTheBackup() throws {
+        let url = tempURL()
+        let kept = UUID()
+        let keptState = makeState(dir: "/kept")
+        let app = AppPersistence(fileURL: url)
+        app.setWindow(kept, state: keptState)
+        app.setWindow(UUID(), state: makeState(dir: "/second"))  // rotates `kept` into .bak
+        try "garbage".write(to: url, atomically: true, encoding: .utf8)
+
+        let recovered = AppPersistence(fileURL: url)
+
+        XCTAssertEqual(recovered.windowIds, [kept])
+        XCTAssertEqual(recovered.state(for: kept), keptState)
+    }
+
+    /// A save that runs while the on-disk file is unreadable must not rotate
+    /// that garbage over the good backup — it quarantines it instead.
+    func testBadOnDiskFileNeverReplacesAGoodBackup() throws {
+        let url = tempURL()
+        let app = AppPersistence(fileURL: url)
+        let kept = UUID()
+        app.setWindow(kept, state: makeState(dir: "/kept"))
+        app.setWindow(UUID(), state: makeState(dir: "/second"))
+
+        // Something else corrupts the file behind the store's back.
+        try "garbage".write(to: url, atomically: true, encoding: .utf8)
+        app.setWindow(UUID(), state: makeState(dir: "/third"))
+
+        let windows = try XCTUnwrap(
+            AppPersistence.decodeWindows(try Data(contentsOf: AppPersistence.backupURL(for: url)))
+        )
+        XCTAssertEqual(windows.map(\.id), [kept])
+        XCTAssertTrue(
+            AppPersistence.decodeWindows(try Data(contentsOf: url)) != nil,
+            "the new state still gets written"
+        )
+    }
+
+    /// A second copy of the app sharing one support directory (the
+    /// `/Applications` bundle vs `dist`, or a `swift run` binary) loads its own
+    /// snapshot at launch. Saving must not erase the windows it never saw.
+    func testAnotherCopyOfTheAppKeepsItsWindows() throws {
+        let url = tempURL()
+        let first = AppPersistence(fileURL: url)
+        let mine = UUID()
+        first.setWindow(mine, state: makeState(dir: "/mine"))
+
+        let second = AppPersistence(fileURL: url)
+        let theirs = UUID()
+        second.setWindow(theirs, state: makeState(dir: "/theirs"))
+
+        // The first copy writes again with its launch-time array, which has
+        // no knowledge of `theirs`.
+        first.setWindow(mine, state: makeState(dir: "/mine-updated"))
+
+        XCTAssertEqual(first.windowIds, [mine, theirs], "merge keeps the other copy's slot")
+        XCTAssertEqual(second.windowIds, [mine, theirs])
+        let onDisk = try XCTUnwrap(
+            AppPersistence.decodeWindows(try Data(contentsOf: url))
+        )
+        XCTAssertEqual(onDisk.map(\.id), [mine, theirs])
+    }
+
+    /// A missing `state.json` (first launch, or after quarantine moved the bad
+    /// one aside) must still recover from `.bak` — and promote it, so the next
+    /// launch doesn't depend on the backup again.
+    func testMissingStateFileRecoversFromTheBackup() throws {
+        let url = tempURL()
+        let kept = UUID()
+        let keptState = makeState(dir: "/kept")
+        let app = AppPersistence(fileURL: url)
+        app.setWindow(kept, state: keptState)
+        app.setWindow(UUID(), state: makeState(dir: "/second"))  // rotates `kept` into .bak
+
+        try FileManager.default.removeItem(at: url)
+
+        let recovered = AppPersistence(fileURL: url)
+
+        XCTAssertEqual(recovered.windowIds, [kept])
+        XCTAssertEqual(recovered.state(for: kept), keptState)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: url.path),
+            "the backup is promoted back to state.json"
+        )
+    }
+
+    /// Closing one of several windows deletes its slot on purpose. The merge
+    /// must not read that slot back out of the file on the next save.
+    func testWindowClosedByThisProcessDoesNotComeBackFromDisk() throws {
+        let url = tempURL()
+        let app = AppPersistence(fileURL: url)
+        let closed = UUID(), kept = UUID()
+        app.setWindow(closed, state: makeState(dir: "/closed"))
+        app.setWindow(kept, state: makeState(dir: "/kept"))
+
+        app.removeWindow(closed)
+        app.setWindow(kept, state: makeState(dir: "/kept-updated"))
+
+        XCTAssertEqual(app.windowIds, [kept])
+        let onDisk = try XCTUnwrap(
+            AppPersistence.decodeWindows(try Data(contentsOf: url))
+        )
+        XCTAssertEqual(onDisk.map(\.id), [kept])
+    }
+
+    /// A hand-typed agent and the OSC title are runtime identity, but they are
+    /// what makes a task recognizable after a relaunch — without them a Claude
+    /// conversation came back as an anonymous "Terminal N".
+    func testDisplayAgentAndTerminalTitleRoundtrip() throws {
+        let tab = PersistedTab(
+            id: UUID(),
+            agentId: "terminal",
+            currentDirectoryPath: "/tmp",
+            displayAgentId: "claude",
+            terminalTitle: "与 AI 助手对话"
+        )
+        let decoded = try JSONDecoder().decode(
+            PersistedTab.self, from: try JSONEncoder().encode(tab)
+        )
+        XCTAssertEqual(decoded.displayAgentId, "claude")
+        XCTAssertEqual(decoded.terminalTitle, "与 AI 助手对话")
+    }
+
+    /// Older state files have neither key; they must decode as nil rather than
+    /// failing the whole window.
+    func testPreIdentityStateDecodesWithNilIdentityFields() throws {
+        let json = """
+        {"id":"\(UUID().uuidString)","agentId":"terminal","currentDirectoryPath":"/tmp"}
+        """
+        let tab = try JSONDecoder().decode(PersistedTab.self, from: Data(json.utf8))
+        XCTAssertNil(tab.displayAgentId)
+        XCTAssertNil(tab.terminalTitle)
     }
 }

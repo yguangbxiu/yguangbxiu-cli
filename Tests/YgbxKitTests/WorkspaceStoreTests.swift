@@ -882,7 +882,7 @@ final class WorkspaceStoreTests: XCTestCase {
             "CONDA_DEFAULT_ENV": "",
             "NVM_BIN": "/Users/corey/.nvm/versions/node/v22.3.0/bin",
             "NVM_DIR": "/Users/corey/.nvm",
-            "YGBX_NODE_VERSION": "v22.3.0",
+            "YGBX_CLI_NODE_VERSION": "v22.3.0",
         ], sessionId: session.id)
 
         XCTAssertEqual(session.environment.pythonVenv, ".venv")
@@ -1004,7 +1004,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let ws = store.workspaces[0]
         let session = store.addTab(in: ws, template: .claudeCode)
         XCTAssertEqual(session.agent.id, "claude-code")
-        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_AGENT"], "claude")
+        XCTAssertEqual(engine(session).startedConfigs.first?.environment["YGBX_CLI_AGENT"], "claude")
     }
 
     func testReopenLastClosedTabRestoresAgentAndCwd() {
@@ -1452,11 +1452,30 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(store.sidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
 
-        // Already full + files: a no-op, not a mode bounce.
+        // Already full + files: a no-op, not a mode bounce. No-arg reveal
+        // drops the override, so the root is the project's pinned folder.
         store.revealFileTree()
         XCTAssertEqual(store.sidebarMode, .full)
         XCTAssertEqual(store.sidebarContent, .files)
-        XCTAssertEqual(store.fileTreeRoot?.path, store.active?.diskPath.path)
+        XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
+    }
+
+    /// The footer's files segment calls `revealFileTree()` with no root: it
+    /// means "show THIS project's folder", so it must also drop the temporary
+    /// repo root a diff-pill reveal parked on the store. Before, that override
+    /// survived a re-entry into files mode, so clicking the one obvious way
+    /// back read as a no-op while the tree stayed rooted at the repo.
+    func testFooterFilesEntryDropsTheTemporaryRepoRoot() {
+        let store = makeStore()
+        store.addWorkspace(workingDirectory: projectA)
+
+        store.revealFileTree(root: projectB)
+        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
+
+        store.revealFileTree()
+        XCTAssertEqual(store.sidebarContent, .files)
+        XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
+        XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
     }
 
     /// The sidebar toggle has exactly two states: one click opens, the next
@@ -1500,8 +1519,13 @@ final class WorkspaceStoreTests: XCTestCase {
         store.revealFileTree(root: projectA)
         XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
 
+        // A tab switch clears the reveal override, and the root falls back to
+        // the PROJECT's pinned folder — not the newly active tab's cwd. The
+        // second tab spawned in `projectB`, which must not drag the tree after
+        // it: a task does not own a directory, the project does.
         store.activateTab(second, in: workspace)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
+        XCTAssertEqual(store.fileTreeRoot?.path, workspace.rootDirectory.path)
+        XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
     }
 
     func testApplyDiffSnapshotFoldsTotalsBehindCwdAndRepoGuards() throws {
@@ -1552,7 +1576,8 @@ final class WorkspaceStoreTests: XCTestCase {
 
         _ = store.addTab(in: workspace, template: .terminal)
         store.activateTab(revealed, in: workspace)
-        XCTAssertEqual(store.fileTreeRoot?.path, workspace.diskPath.path)
+        // Falls back to the project's pinned folder — never a tab's cwd.
+        XCTAssertEqual(store.fileTreeRoot?.path, workspace.rootDirectory.path)
     }
 
     func testTerminateCancelsFileTreeWatchers() {
@@ -1567,7 +1592,7 @@ final class WorkspaceStoreTests: XCTestCase {
     func testApplyConversationIdWritesToCorrectSessionOnly() {
         // Two Claude tabs running in parallel — each gets its own conversation
         // id via separate `applyConversationId` calls, neither stomps the
-        // other. Same isolation we get in prod via YGBX_SURFACE_ID routing.
+        // other. Same isolation we get in prod via YGBX_CLI_SURFACE_ID routing.
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: projectA)
         let pane = firstPane(ws)
@@ -1727,6 +1752,47 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(ws.taskTitles[tabId], "把构建脚本改成 release")
     }
 
+    /// The mirror case of the test above: a title that came from a real prompt
+    /// on a tab whose agent never reported a conversation id (a hook that
+    /// missed the launch, an agent that exposes no id). `hasMeaningfulActivity`
+    /// is written by this build, so the title is content, not a stray command —
+    /// it must survive the relaunch instead of collapsing to "Terminal N".
+    func testPromptDerivedTitleSurvivesRestoreWithoutConversationId() throws {
+        let wsId = UUID()
+        let paneId = UUID()
+        let tabId = UUID()
+        let initial = PersistedState(
+            workspaces: [
+                PersistedWorkspace(
+                    id: wsId,
+                    workingDirectoryPath: "/tmp/projectA",
+                    root: PersistedPaneNode(
+                        id: paneId,
+                        kind: .pane(PersistedPane(
+                            id: paneId,
+                            tabs: [PersistedTab(
+                                id: tabId,
+                                agentId: "terminal",
+                                currentDirectoryPath: "/tmp/projectA",
+                                autoTitle: "把构建脚本改成 release",
+                                hasMeaningfulActivity: true
+                            )],
+                            activeTabId: tabId
+                        ))
+                    ),
+                    activePaneId: paneId
+                )
+            ],
+            activeWorkspaceId: wsId
+        )
+        let store = makeStore(initial: initial)
+        let ws = try XCTUnwrap(store.workspaces.first)
+        let tab = try XCTUnwrap(firstPane(ws).tabs.first)
+
+        XCTAssertEqual(tab.autoTitle, "把构建脚本改成 release")
+        XCTAssertEqual(ws.taskTitles[tabId], "把构建脚本改成 release")
+    }
+
     /// The pairing of text with exit code depends on this: the keystroke that
     /// starts the next command clears the previous pair, and the marker for the
     /// new command arrives afterwards on the same stream.
@@ -1864,7 +1930,7 @@ final class WorkspaceStoreTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            engine(tab).startedConfigs.last?.environment["YGBX_AGENT"],
+            engine(tab).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
             "claude --print --no-session-persistence"
         )
         XCTAssertNil(tab.conversationId)
@@ -1885,7 +1951,7 @@ final class WorkspaceStoreTests: XCTestCase {
 
         XCTAssertEqual(tab.conversationId, canonical)
         XCTAssertEqual(
-            engine(tab).startedConfigs.last?.environment["YGBX_AGENT"],
+            engine(tab).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
             "pi --session \(canonical)"
         )
     }
@@ -1898,7 +1964,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let id = try XCTUnwrap(tab.conversationId)
         XCTAssertNotNil(UUID(uuidString: id))
         XCTAssertEqual(
-            engine(tab).startedConfigs.last?.environment["YGBX_AGENT"],
+            engine(tab).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
             "grok --session-id \(id)"
         )
     }
@@ -1910,7 +1976,7 @@ final class WorkspaceStoreTests: XCTestCase {
 
         XCTAssertEqual(tab.conversationId, "grok-existing")
         XCTAssertEqual(
-            engine(tab).startedConfigs.last?.environment["YGBX_AGENT"],
+            engine(tab).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
             "grok --resume grok-existing"
         )
     }
@@ -1929,7 +1995,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNotEqual(id, "old-id")
         XCTAssertNotNil(UUID(uuidString: id))
         XCTAssertEqual(
-            engine(tab).startedConfigs.last?.environment["YGBX_AGENT"],
+            engine(tab).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
             "grok --session-id \(id)"
         )
     }
@@ -1950,7 +2016,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let ws = store.addWorkspace(workingDirectory: projectA)
         let tab = store.addTab(in: ws, template: .claudeCode, initialPrompt: "explain this")
         let cfg = engine(tab).startedConfigs.last
-        XCTAssertEqual(cfg?.environment["YGBX_AGENT"], "claude -- 'explain this'")
+        XCTAssertEqual(cfg?.environment["YGBX_CLI_AGENT"], "claude -- 'explain this'")
     }
 
     // MARK: - Multi-window teardown
@@ -2579,8 +2645,8 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(session.sshWorkspaceHost, "deploy@example.com")
         XCTAssertEqual(engine(session).isRemoteSessionProvider?(), true)
         XCTAssertEqual(
-            engine(session).startedConfigs.last?.environment["YGBX_AGENT"],
-            "ygbx-ssh 'deploy@example.com'"
+            engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
+            "ygbx-cli-ssh 'deploy@example.com'"
         )
         XCTAssertEqual(session.activityState, .idle, "a plain shell over ssh is not agent activity")
     }
@@ -2593,7 +2659,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNil(ws.sshRemoteHost)
         guard let session = ws.activeSession else { return XCTFail("expected initial session") }
         XCTAssertNil(session.sshWorkspaceHost)
-        XCTAssertNil(engine(session).startedConfigs.last?.environment["YGBX_AGENT"])
+        XCTAssertNil(engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"])
     }
 
     func testSSHWorkspaceAgentTabLaunchesAgentBehindDoubleDash() {
@@ -2603,8 +2669,8 @@ final class WorkspaceStoreTests: XCTestCase {
         let session = store.addTab(in: ws, template: .claudeCode)
 
         XCTAssertEqual(
-            engine(session).startedConfigs.last?.environment["YGBX_AGENT"],
-            "ygbx-ssh 'deploy@example.com' -- claude"
+            engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
+            "ygbx-cli-ssh 'deploy@example.com' -- claude"
         )
         XCTAssertEqual(session.sshWorkspaceHost, "deploy@example.com")
         XCTAssertEqual(session.agent.id, AgentTemplate.claudeCodeID)
@@ -2619,7 +2685,7 @@ final class WorkspaceStoreTests: XCTestCase {
         // id would become `--resume <id>`. The remote has no such session.
         let session = store.addTab(in: ws, template: .claudeCode, conversationId: "abc-123")
 
-        let launch = engine(session).startedConfigs.last?.environment["YGBX_AGENT"] ?? ""
+        let launch = engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"] ?? ""
         XCTAssertFalse(launch.contains("--resume"), "local conversation ids must not ride to the remote: \(launch)")
         XCTAssertFalse(launch.contains("abc-123"))
     }
@@ -2634,8 +2700,8 @@ final class WorkspaceStoreTests: XCTestCase {
         else { return XCTFail("expected split pane") }
 
         XCTAssertEqual(
-            engine(session).startedConfigs.last?.environment["YGBX_AGENT"],
-            "ygbx-ssh 'deploy@example.com'"
+            engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
+            "ygbx-cli-ssh 'deploy@example.com'"
         )
         XCTAssertEqual(session.sshWorkspaceHost, "deploy@example.com")
     }
@@ -2672,8 +2738,8 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(ws.sshRemoteHost, "deploy@example.com")
         XCTAssertEqual(session.sshWorkspaceHost, "deploy@example.com")
         XCTAssertEqual(
-            engine(session).startedConfigs.last?.environment["YGBX_AGENT"],
-            "ygbx-ssh 'deploy@example.com'"
+            engine(session).startedConfigs.last?.environment["YGBX_CLI_AGENT"],
+            "ygbx-cli-ssh 'deploy@example.com'"
         )
     }
 
@@ -2737,7 +2803,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(engine(session).isRemoteSessionProvider?(), true,
                        "manual SSH still owns remote file paths even though paste routing stays local")
         let next = store.addTab(in: ws, template: .terminal)
-        XCTAssertNil(engine(next).startedConfigs.last?.environment["YGBX_AGENT"])
+        XCTAssertNil(engine(next).startedConfigs.last?.environment["YGBX_CLI_AGENT"])
     }
 
     func testRemoteHostSurvivesRemoteCommandsAndClearsOnLogoutMarker() {
@@ -3368,7 +3434,7 @@ extension WorkspaceStoreTests {
 
     // MARK: seed tab of a window built to serve one request
 
-    /// A window created for a single `ygbx-cli open` / `ygbx://resume` is
+    /// A window created for a single `ygbx-cli open` / `ygbx-cli://resume` is
     /// born with a tab; the request then lands its own beside it. The seed
     /// is a byproduct the caller never hears about, so it goes.
     func testDiscardSeedTabDropsTheBornWithTabAndKeepsTheRequestedOne() throws {
@@ -3520,5 +3586,124 @@ extension WorkspaceStoreTests {
 
         store.discardSeedTab(keeping: wanted)
         XCTAssertEqual(store.canReopenClosedTab, reopenableBefore)
+    }
+
+    // MARK: - Teardown must not be read as "the user closed it"
+
+    /// ⌘Q kills every engine; a shell that exits cleanly on the way down lands
+    /// in `onProcessExitedCleanly`. Treating that as a user close emptied the
+    /// sidebar while the window was still on screen, and the flush that follows
+    /// `terminate()` persisted the emptied state — the "tasks and folders
+    /// disappear on quit, and the next launch has nothing" report.
+    func testCleanEngineExitDuringTerminateKeepsItsTabAndFolder() {
+        let store = makeStore()
+        let workspace = store.workspaces[0]
+        let session = firstPane(workspace).tabs[0]
+
+        store.terminate()
+        // The engine's callback lands after terminate() set the flag.
+        engine(session).onProcessExitedCleanly?()
+
+        XCTAssertEqual(firstPane(workspace).tabs.count, 1, "teardown is not a user close")
+        XCTAssertEqual(store.workspaces.count, 1, "and must not cascade into closing the folder")
+        XCTAssertEqual(store.workspaces.first?.id, workspace.id)
+    }
+
+    /// The same callback while the store is live IS a real close — the gate
+    /// above must not swallow a shell that exits on its own.
+    func testCleanEngineExitOutsideTerminateStillClosesTheTab() {
+        let store = makeStore()
+        let workspace = store.workspaces[0]
+        let session = firstPane(workspace).tabs[0]
+
+        engine(session).onProcessExitedCleanly?()
+
+        XCTAssertTrue(
+            workspace.root.allPanes.flatMap(\.tabs).isEmpty,
+            "a shell exiting on its own still closes its tab"
+        )
+    }
+
+    /// Teardown leaves the visible frame still: every engine notification is
+    /// detached before the kill, so a shell exiting on the way down can neither
+    /// repaint the sidebar nor reach `closeTab`.
+    func testTerminateDetachesEveryEngineCallback() {
+        let store = makeStore()
+        let session = firstPane(store.workspaces[0]).tabs[0]
+        let eng = engine(session)
+        XCTAssertNotNil(eng.onProcessExitedCleanly, "sanity: wired while alive")
+        XCTAssertNotNil(eng.onTabStatus)
+
+        store.terminate()
+
+        XCTAssertNil(eng.onProcessExitedCleanly)
+        XCTAssertNil(eng.onTabStatus)
+        XCTAssertNil(eng.onProgramStatus)
+        XCTAssertNil(eng.onPwdChange)
+        XCTAssertNil(eng.onTitleChange)
+        XCTAssertNil(eng.onCommandFinished)
+        XCTAssertNil(eng.onPTYOutput)
+        XCTAssertNil(eng.onDesktopNotification)
+        XCTAssertNil(eng.onLinkHover)
+        XCTAssertEqual(eng.terminateCount, 1, "the engine itself is still torn down")
+    }
+
+    /// A hand-typed `claude` in a plain terminal only lives in `transientAgent`
+    /// at runtime; the OSC title only lives in `terminalTitle`. Neither was
+    /// persisted, so a relaunch turned the task into an anonymous "Terminal N".
+    /// Restoring both keeps the row recognizable without changing how the tab
+    /// spawns.
+    func testRestoreKeepsHandTypedAgentIdentityAndOSCTitle() {
+        let tab = PersistedTab(
+            id: UUID(),
+            agentId: "terminal",
+            currentDirectoryPath: "/tmp/projectA",
+            displayAgentId: AgentTemplate.claudeCodeID,
+            terminalTitle: "与 AI 助手对话"
+        )
+        let pane = PersistedPane(id: UUID(), tabs: [tab], activeTabId: tab.id)
+        let ws = PersistedWorkspace(
+            id: UUID(),
+            workingDirectoryPath: "/tmp/projectA",
+            root: PersistedPaneNode(id: pane.id, kind: .pane(pane))
+        )
+        let state = PersistedState(workspaces: [ws], activeWorkspaceId: ws.id, sidebarMode: .full)
+
+        let store = makeStore(initial: state)
+        let session = firstPane(store.workspaces[0]).tabs[0]
+
+        XCTAssertEqual(session.agent.id, "terminal", "still spawns as the shell it was")
+        XCTAssertEqual(session.displayAgent.id, AgentTemplate.claudeCodeID, "but the row keeps its agent identity")
+        XCTAssertEqual(session.lastAgentId, AgentTemplate.claudeCodeID)
+        XCTAssertEqual(session.terminalTitle, "与 AI 助手对话")
+        XCTAssertEqual(TaskTitles.displayName(for: session), "与 AI 助手对话")
+    }
+
+    /// The agent usually exits before the save that matters, which clears
+    /// `transientAgent`. The persisted identity must fall back to the last
+    /// agent the tab ever ran, or a finished Claude conversation comes back as
+    /// "Terminal N".
+    func testPersistFallsBackToLastAgentAfterExit() {
+        let store = makeStore()
+        let session = firstPane(store.workspaces[0]).tabs[0]
+        session.lastAgentId = AgentTemplate.claudeCodeID
+
+        let tab = PersistedTab(session)
+
+        XCTAssertEqual(tab.agentId, "terminal", "spawn identity is untouched")
+        XCTAssertEqual(tab.displayAgentId, AgentTemplate.claudeCodeID)
+    }
+
+    /// The folder row may not leave the model while the store tears down,
+    /// whichever path asks for it.
+    func testCloseWorkspaceDuringTeardownKeepsTheFolder() {
+        let store = makeStore()
+        let workspace = store.workspaces[0]
+
+        store.terminate()
+        store.closeWorkspace(workspace)
+
+        XCTAssertEqual(store.workspaces.count, 1)
+        XCTAssertEqual(store.workspaces.first?.id, workspace.id)
     }
 }

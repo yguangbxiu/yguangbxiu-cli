@@ -23,6 +23,7 @@
 "Menu Bar" = "菜单栏";
 "System" = "系统";
 "Terminal" = "终端";
+"Sidebar" = "侧边栏";
 "Window Chrome" = "窗口界面";
 "Presets" = "预设";
 "Open With" = "链接打开方式";
@@ -73,6 +74,7 @@
 "Window translucency — takes effect with liquid-glass or a numeric background-blur; opaque otherwise." = "窗口透明度仅在启用液态玻璃或设置数值型背景模糊时生效；否则保持不透明。";
 "Auto: stay awake while agents or SSH work even lid closed.\nAlways: always stay awake." = "自动：智能体或 SSH 工作时保持唤醒，合盖也不休眠。\n始终：始终保持唤醒。";
 "Theme reloads existing panes. Font and cursor changes may need restart." = "主题会在现有窗格中立即更新；字体和光标变更可能需要重启。";
+"Scales text in the left sidebar only — terminal font has its own setting above." = "仅缩放左侧侧边栏中的文字；终端字号请在上方「终端」区域单独设置。";
 "restart yguangbxiu-cli" = "重启 yguangbxiu-cli";
 "open in new tab" = "在新标签页中打开";
 "Edit the raw JSON for any key not exposed above. Comments (`//`, `/* */`) are accepted." = "可直接编辑原始 JSON 来配置上方未提供的选项；支持注释（`//`、`/* */`）。";
@@ -447,3 +449,49 @@
 "close folder" = "关闭文件夹";
 "This is the last task in “%@”; closing it will close the whole folder and remove it from the sidebar." = "这是“%@”的最后一个任务；关闭后整个文件夹也会被关闭，并从侧栏移除。";
 "This is the last task in the pinned folder “%@”; closing it will close the whole folder and remove it from the sidebar." = "这是已置顶文件夹“%@”的最后一个任务；关闭后整个文件夹也会被关闭，并从侧栏移除。";
+/* Quote tray */
+"Quotes" = "引用";
+"Recent" = "最近输出";
+"Quote the last ~30 rows above the cursor" = "引用光标以上最近约 30 行";
+"Preview exactly what will be sent" = "预览真正会发送的内容";
+"Prompt preview" = "发送预览";
+"%d quotes" = "%d 段引用";
+"%d files" = "%d 个文件";
+"%d rows · %@" = "%d 行 · %@";
+"Note for this block" = "针对这段的补充";
+"Inline" = "内联";
+"File (@path)" = "文件（@路径）";
+"SSH session: file delivery is disabled — the remote agent cannot read a local path." = "SSH 会话不支持文件引用：远端 agent 读不到本地路径。";
+"Preview" = "预览";
+"Remove" = "移除";
+"Quote" = "引用";
+"Done" = "完成";
+"Last quoted message" = "上次发送的引用";
+"Write failed: %@ — %@. Fell back to inline." = "写入失败：%@ — %@。已回退为内联。";
+"(cleaned up — this path no longer exists)" = "（已清理：这个路径不存在了）";
+"Files have been cleaned up. The @path in the prompt above only existed at send time." = "文件已清理。上面 prompt 里的 @path 只在发送那一刻存在过。";
+"Copy prompt" = "复制原文";
+"Clean up files" = "清理文件";
+"Delete the files behind this prompt?" = "删除这条 prompt 背后的文件？";
+"Delete files" = "删除文件";
+"Cancel" = "取消";
+"The prompt keeps its @path text, but the agent can no longer open those files." = "prompt 里仍保留 @path 文本，但 agent 已经打不开这些文件了。";
+"cleaned up" = "已清理";
+"That selection is already in the quote tray." = "这段内容已经在引用栏里了。";
+"No recent output to quote." = "没有可引用的最近输出。";
+"Recent output" = "最近输出";
+"Could not write %@ (%@). The block is %d bytes — over the 8 KB inline fallback — so sending was cancelled." = "无法写入 %@（%@）。这段内容有 %d 字节，超过 8 KB 的内联回退上限，已取消发送。";
+"Quote Selection" = "引用选中内容";
+"Quote Recent Output" = "引用最近输出";
+"Quotes waiting to send — open the composer" = "有引用等待发送：打开输入框";
+"Last quoted message — view the exact prompt and its files" = "上次发送的引用：查看原文与文件";
+/* Quote capture labels */
+"Selected text" = "选中内容";
+"Recent 30 rows" = "最近 30 行";
+"%@ · %d rows · %@" = "%@ · %d 行 · %@";
+"No selection found — quoted the ~30 rows above the cursor. Drag-select again to quote exactly what you highlight." = "没有检测到选区，已引用光标以上最近约 30 行。重新拖选一次即可精确引用你高亮的内容。";
+/* Quote context menu */
+"Ask in a new tab" = "在新标签中询问";
+/* Quote notes */
+"note per quote" = "补充写在每段的 chip 里";
+"e.g. the timestamp on line 3 is wrong" = "例如：第 3 行的时间戳不对";

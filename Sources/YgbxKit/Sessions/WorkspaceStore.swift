@@ -177,6 +177,243 @@ final class WorkspaceStore {
     var sidebarSort: SidebarSort {
         SidebarSort(key: sidebarSortKey, ascending: sidebarSortAscending)
     }
+
+    // MARK: - 批量选择 (bulk selection)
+
+    /// True while the sidebar is gathering tasks for a batch archive / delete.
+    /// Runtime-only, like the filter and the query: a relaunch never comes back
+    /// in a mode where a stray click changes what a toolbar button will do.
+    /// Owned by the store rather than `SidebarView` because three surfaces read
+    /// it — header bar, project tree, conversation list.
+    private(set) var isBulkSelecting = false
+    /// Task ids gathered so far. Ids only: the same set spans projects, and a
+    /// folded project must not lose its rows' membership when it folds.
+    private(set) var bulkSelection: Set<UUID> = []
+    /// Where a ⇧-click range starts.
+    private var bulkAnchorId: UUID?
+    /// Folders with no tasks at all, gathered so they can be closed. They have
+    /// no task ids to carry, and "select this folder, then delete" is the only
+    /// thing such a row can mean.
+    private(set) var bulkEmptyFolders: Set<UUID> = []
+
+    /// Every task the current filter + query would put in the list, in tree
+    /// order. 全选 / 反选 work off this rather than off what's on screen: a
+    /// folded project's tasks are still "in the list", and a user who filtered
+    /// to 已完成 then hit 全选 means the whole filtered set, not just the rows
+    /// that happen to be unfolded.
+    var bulkSelectableIds: [UUID] {
+        var out: [UUID] = []
+        for workspace in workspaces {
+            for row in workspace.taskRows where rowMatchesSidebar(row, in: workspace) {
+                out.append(row.id)
+            }
+        }
+        return out
+    }
+
+    /// What the header bar's 已选 shows: gathered tasks plus gathered empty
+    /// folders.
+    var bulkSelectionCount: Int { bulkSelection.count + bulkEmptyFolders.count }
+
+    private func rowMatchesSidebar(_ row: TaskRow, in workspace: Workspace) -> Bool {
+        let title = workspace.taskTitles[row.id] ?? row.session.title
+        return SidebarListRules.matchesRow(
+            filter: sidebarFilter,
+            query: sidebarQuery,
+            title: title,
+            session: row.session
+        )
+    }
+
+    /// The (session, workspace) pair behind a row id, for acting on a selection
+    /// that spans folders.
+    private func bulkTarget(for id: UUID) -> (session: Session, workspace: Workspace)? {
+        for workspace in workspaces {
+            if let row = workspace.taskRows.first(where: { $0.id == id }) {
+                return (row.session, workspace)
+            }
+        }
+        return nil
+    }
+
+    func beginBulkSelection(with id: UUID? = nil) {
+        guard !isBulkSelecting else { return }
+        isBulkSelecting = true
+        bulkSelection = id.map { [$0] } ?? []
+        bulkEmptyFolders = []
+        bulkAnchorId = id
+    }
+
+    func endBulkSelection() {
+        guard isBulkSelecting else { return }
+        isBulkSelecting = false
+        bulkSelection = []
+        bulkEmptyFolders = []
+        bulkAnchorId = nil
+    }
+
+    /// Row click / tick click while in the mode. `extending` is the ⇧-click
+    /// range: everything between the anchor and this row joins the set, which
+    /// is what makes "archive this whole run of finished tasks" two clicks.
+    func toggleBulkSelection(_ id: UUID, extending: Bool = false) {
+        guard isBulkSelecting else {
+            beginBulkSelection(with: id)
+            return
+        }
+        if extending, let anchor = bulkAnchorId {
+            let ids = bulkSelectableIds
+            if let a = ids.firstIndex(of: anchor), let b = ids.firstIndex(of: id) {
+                for index in min(a, b)...max(a, b) { bulkSelection.insert(ids[index]) }
+                return
+            }
+        }
+        if bulkSelection.contains(id) {
+            bulkSelection.remove(id)
+        } else {
+            bulkSelection.insert(id)
+        }
+        bulkAnchorId = id
+    }
+
+    func selectAllBulk() {
+        guard isBulkSelecting else { return }
+        bulkSelection = Set(bulkSelectableIds)
+    }
+
+    /// 反选 — of the visible set, so ids filtered out are dropped rather than
+    /// silently kept.
+    func invertBulkSelection() {
+        guard isBulkSelecting else { return }
+        let ids = bulkSelectableIds
+        bulkSelection = Set(ids.filter { !bulkSelection.contains($0) })
+    }
+
+    /// The marquee's write path: every drag tick replaces the set with
+    /// "baseline ∪ covered rows", so dragging back off a row un-gathers it
+    /// without losing what was already ticked before the drag began.
+    func setBulkSelection(_ ids: Set<UUID>) {
+        guard isBulkSelecting, bulkSelection != ids else { return }
+        bulkSelection = ids
+    }
+
+    /// How many of `workspace`'s rows are gathered — the project head's badge.
+    func bulkCount(for workspace: Workspace) -> Int {
+        guard isBulkSelecting else { return 0 }
+        return workspace.taskRows.reduce(0) { $0 + (bulkSelection.contains($1.id) ? 1 : 0) }
+    }
+
+    /// Clicking a project / worktree head gathers that whole folder (or clears
+    /// it when every row is already in). The prototype's "clicking a folder
+    /// does nothing" was the first thing anyone hit: with no per-row checkbox,
+    /// the head is the obvious thing to click, so it has to answer.
+    func toggleBulkSelection(forWorkspace workspace: Workspace) {
+        guard isBulkSelecting else { return }
+        let ids = workspace.taskRows.map(\.id)
+        // A folder with nothing in it has no task ids to gather, but its row is
+        // still a thing the user may want to close — so it joins the set by its
+        // own id instead of being silently un-clickable.
+        guard !ids.isEmpty else {
+            if bulkEmptyFolders.contains(workspace.id) {
+                bulkEmptyFolders.remove(workspace.id)
+            } else {
+                bulkEmptyFolders.insert(workspace.id)
+            }
+            return
+        }
+        if ids.allSatisfy({ bulkSelection.contains($0) }) {
+            for id in ids { bulkSelection.remove(id) }
+            bulkEmptyFolders.remove(workspace.id)
+        } else {
+            for id in ids { bulkSelection.insert(id) }
+            bulkEmptyFolders.remove(workspace.id)
+        }
+        bulkAnchorId = ids.first
+    }
+
+    /// Whether an empty folder is gathered — the only state its head box has.
+    func isBulkSelected(emptyFolder workspace: Workspace) -> Bool {
+        bulkEmptyFolders.contains(workspace.id)
+    }
+
+    /// 批量归档. Returns how many records were kept. Tasks with no meaningful
+    /// activity are closed without a record, exactly like a single archive.
+    ///
+    /// Deliberately does not ask "close this folder too?" per emptied project:
+    /// a batch that clears three projects would stack three sheets, and the
+    /// empty folders are still there for the user to close deliberately.
+    @discardableResult
+    func bulkArchiveSelection() -> Int {
+        let ids = Array(bulkSelection)
+        var done = 0
+        for id in ids {
+            guard let target = bulkTarget(for: id) else { continue }
+            if archiveTask(
+                target.session,
+                in: target.workspace,
+                parksEmptyFolder: false
+            ) {
+                done += 1
+            }
+        }
+        endBulkSelection()
+        return done
+    }
+
+    /// 批量删除. Same one-sheet rule as `bulkArchiveSelection`; the caller has
+    /// already confirmed that nothing here can be restored.
+    @discardableResult
+    func bulkDeleteSelection() -> Int {
+        let ids = Array(bulkSelection)
+        var done = 0
+        for id in ids {
+            guard let target = bulkTarget(for: id) else { continue }
+            if deleteTaskRecord(target.session, in: target.workspace, parksEmptyFolder: false) {
+                done += 1
+            }
+        }
+        // Empty folders gathered before anything was deleted: closing them is
+        // the whole point of letting an empty row be selectable.
+        for folderId in Array(bulkEmptyFolders) {
+            guard let workspace = workspaces.first(where: { $0.id == folderId }) else { continue }
+            closeWorkspace(workspace)
+            done += 1
+        }
+        endBulkSelection()
+        return done
+    }
+
+    /// What a bulk request is about to touch, for the confirmation copy.
+    /// Counted before anything is torn down: after the first delete the live
+    /// rows are gone and the numbers would drift.
+    struct BulkDeletionSummary {
+        var total = 0
+        var running = 0
+        var sideTasks = 0
+        /// Folders that hold no tasks and will be closed rather than "emptied".
+        var emptyFolders = 0
+    }
+
+    func bulkDeletionSummary() -> BulkDeletionSummary {
+        var summary = BulkDeletionSummary()
+        for id in bulkSelection {
+            guard let target = bulkTarget(for: id) else { continue }
+            summary.total += 1
+            let session = target.session
+            let activity = SessionActivityReadout(session: session)
+            if activity.isRunning || session.engine.needsConfirmQuit {
+                summary.running += 1
+            }
+            // Only children that are NOT gathered themselves stay behind (they
+            // move up one level). Counting a gathered child here would tell the
+            // user it survives a delete that is about to remove it.
+            summary.sideTasks += target.workspace.taskRows.filter {
+                $0.session.parentId == id && !bulkSelection.contains($0.id)
+            }.count
+        }
+        summary.emptyFolders = workspaces.filter { bulkEmptyFolders.contains($0.id) }.count
+        return summary
+    }
+
     /// Right sidebar's full-mode content — live agents, history, or active
     /// session information.
     /// Persisted like `sidebarContent`; the panel's own footer toggle flips it.
@@ -296,10 +533,10 @@ final class WorkspaceStore {
     /// window-close backstop, `FileTreeView` pauses it via on(Dis)appear.
     let fileTree = FileTreeModel()
     /// A diff-pill reveal temporarily roots the tree at that session's repo
-    /// instead of its cwd, so every repo-wide diff row is representable. Tied
-    /// to workspace + session identity; switching the sidebar away from files
-    /// or moving focus to another workspace/tab clears it and restores the
-    /// usual `Workspace.diskPath` behavior.
+    /// so every repo-wide diff row is representable — the one case where the
+    /// root is NOT the project folder. Tied to workspace + session identity;
+    /// switching the sidebar away from files or moving focus to another
+    /// workspace/tab clears it and restores the project-folder root.
     private struct FileTreeRootOverride {
         let workspaceId: UUID
         let sessionId: UUID
@@ -321,11 +558,23 @@ final class WorkspaceStore {
         }
     }
 
+    /// The folder the files page roots at: the PROJECT's folder, never the
+    /// active task's cwd.
+    ///
+    /// `rootDirectory` is pinned when the project was opened and
+    /// `worktreePath` when the worktree was created; `workingDirectory`
+    /// follows the active tab's `cd` / OSC 7 reports (`diskPath` prefers the
+    /// pinned worktree path but still falls through to it). Rooting at the
+    /// drifting value made the tree jump to whatever directory the last
+    /// clicked task had wandered into — including another project — so a row
+    /// click followed by the footer's files segment showed the wrong folder.
+    /// A task does not own a directory; the project does.
     var fileTreeRoot: URL? {
         guard let override = fileTreeRootOverride,
               override.workspaceId == active?.id,
               override.sessionId == active?.activeSession?.id else {
-            return active?.diskPath
+            guard let active else { return nil }
+            return active.worktreePath ?? active.rootDirectory
         }
         return override.root
     }
@@ -368,6 +617,9 @@ final class WorkspaceStore {
         // observers on each no-op content set.
         if content != .files, fileTreeRootOverride != nil { fileTreeRootOverride = nil }
         guard sidebarContent != content else { return }
+        // The file tree owns the whole column and draws no header, so the
+        // batch bar has nowhere to live — leave the mode with the list.
+        if content == .files { endBulkSelection() }
         sidebarContent = content
         scheduleSave()
     }
@@ -425,9 +677,14 @@ final class WorkspaceStore {
         pendingRenameWorkspace = active
     }
 
-    /// Diff pill popover's "Show in File Tree": switch the sidebar to files
-    /// mode, first revealing a hidden sidebar — the tree only mounts while
-    /// the sidebar is open (`SidebarView.fileTreeIsMounted`).
+    /// Switch the sidebar to files mode, first revealing a hidden sidebar —
+    /// the tree only mounts while the sidebar is open
+    /// (`SidebarView.fileTreeIsMounted`).
+    ///
+    /// Two callers, one per meaning of the root: the diff pill's "Show in File
+    /// Tree" passes the repo it just listed (a temporary override), while the
+    /// footer's files segment passes nothing — "show THIS project's folder",
+    /// which also drops any override the diff pill left behind.
     func revealFileTree(root: URL? = nil) {
         if let root, let workspace = active, let session = workspace.activeSession {
             fileTreeRootOverride = FileTreeRootOverride(
@@ -446,7 +703,7 @@ final class WorkspaceStore {
     /// Resolves per-agent launch options at spawn time. Production wires this
     /// to `YgbxSettingsModel.shared.agentOptions[id]`; tests pass a closure
     /// that returns nil so unit tests stay independent of the developer's
-    /// real `~/.ygbx/settings.json`.
+    /// real `~/.ygbx-cli/settings.json`.
     private let optionsProvider: @MainActor (String) -> String?
     /// Reads `YgbxSettingsModel.shared.resumeConversations` at spawn time;
     /// tests inject a static value (typically `true`) for the same reason
@@ -1110,6 +1367,14 @@ final class WorkspaceStore {
     }
 
     func closeWorkspace(_ workspace: Workspace) {
+        // Same rule as `detachSession`: a folder may never leave the model
+        // while the store is being torn down. Logged so a recurrence names the
+        // culprit instead of dropping a project row in silence.
+        guard !isTerminated else {
+            NSLog("ygbx-cli: closeWorkspace blocked during teardown — %@ kept",
+                  workspace.workingDirectory.path)
+            return
+        }
         guard let idx = workspaces.firstIndex(where: { $0.id == workspace.id }) else { return }
         if pendingLastTaskFolderClose?.id == workspace.id { pendingLastTaskFolderClose = nil }
         // 已归档 records outlive the folder row: move them to the window-level
@@ -1442,7 +1707,7 @@ final class WorkspaceStore {
 
     // MARK: - Tabs
 
-    /// `rawLaunchCommand` (the CLI's `open -e`) rides YGBX_AGENT verbatim —
+    /// `rawLaunchCommand` (the CLI's `open -e`) rides YGBX_CLI_AGENT verbatim —
     /// see `makeSessionConfig(rawLaunchCommand:)`. Only meaningful with the
     /// plain `.terminal` template; the CLI controller is its one caller.
     /// `activate` and `spawnInBackground` travel as an inverse PAIR from the
@@ -1602,7 +1867,7 @@ final class WorkspaceStore {
     }
 
     /// The workspace a LOCAL spawn may land in. An SSH workspace would wrap
-    /// the launch in ygbx-ssh (`makeSessionConfig(sshHost:)`) — for resume
+    /// the launch in ygbx-cli-ssh (`makeSessionConfig(sshHost:)`) — for resume
     /// that also drops the local-only resume id — so: the active workspace
     /// if it's local, else the first local one, else a fresh workspace at
     /// `fallbackCwd` so the request can never silently no-op. One policy for
@@ -1801,7 +2066,12 @@ final class WorkspaceStore {
     /// 已归档 section, and a ⌘⇧T entry pointing at the same conversation would
     /// restore it twice.
     @discardableResult
-    func archiveTask(_ session: Session, in workspace: Workspace, now: Date = Date()) -> Bool {
+    func archiveTask(
+        _ session: Session,
+        in workspace: Workspace,
+        now: Date = Date(),
+        parksEmptyFolder: Bool = true
+    ) -> Bool {
         guard canArchiveTask(session, in: workspace) else { return false }
         let displayTitle = workspace.taskTitles[session.id] ?? session.customTitle ?? session.title
         let lastTask = isLastLiveTask(session, in: workspace)
@@ -1819,7 +2089,9 @@ final class WorkspaceStore {
         if lastTask { retainingEmptyWorkspaceId = workspace.id }
         discardTab(session, in: workspace)
         retainingEmptyWorkspaceId = nil
-        if lastTask {
+        // A batch clears whole projects in one go; asking per emptied folder
+        // would stack one sheet per project.
+        if lastTask, parksEmptyFolder {
             parkFolderCloseAfterLastTask(workspace, action: .archived, taskTitle: displayTitle)
         }
         scheduleSave()
@@ -1832,7 +2104,7 @@ final class WorkspaceStore {
     @discardableResult
     func restoreArchivedTask(_ task: ArchivedTask, in workspace: Workspace) -> Session? {
         guard let index = workspace.archivedTasks.firstIndex(where: { $0.id == task.id }) else { return nil }
-        let template = AgentTemplate.all.first { $0.id == task.agentId } ?? .terminal
+        let template = task.agent
         // Land in the parent's page when the parent survived, else wherever
         // the project is pointed now.
         let pane = task.parentId
@@ -1876,7 +2148,11 @@ final class WorkspaceStore {
     /// routes through `requestCloseWorkspace` (worktrees keep their own
     /// removal sheet).
     @discardableResult
-    func deleteTaskRecord(_ session: Session, in workspace: Workspace) -> Bool {
+    func deleteTaskRecord(
+        _ session: Session,
+        in workspace: Workspace,
+        parksEmptyFolder: Bool = true
+    ) -> Bool {
         guard pane(containing: session, in: workspace) != nil else { return false }
         let displayTitle = workspace.taskTitles[session.id] ?? session.customTitle ?? session.title
         let lastTask = isLastLiveTask(session, in: workspace)
@@ -1884,7 +2160,7 @@ final class WorkspaceStore {
         if lastTask { retainingEmptyWorkspaceId = workspace.id }
         discardTab(session, in: workspace)
         retainingEmptyWorkspaceId = nil
-        if lastTask {
+        if lastTask, parksEmptyFolder {
             parkFolderCloseAfterLastTask(workspace, action: .deleted, taskTitle: displayTitle)
         }
         scheduleSave()
@@ -1961,6 +2237,17 @@ final class WorkspaceStore {
     /// this serves both `closeTab` (which terminates first) and a tab move
     /// (which re-homes the live session elsewhere).
     private func detachSession(_ session: Session, from pane: Pane, at idx: Int, in workspace: Workspace) {
+        // Last line of defence for the whole teardown class of bugs: this is
+        // the one call that actually removes a tab from the model, and every
+        // "the task vanished on quit" report ends here. A store that is
+        // tearing down has already persisted what it wants; nothing may mutate
+        // the model after that point. Logged so a recurrence names the caller
+        // instead of leaving another silent disappearance.
+        guard !isTerminated else {
+            NSLog("ygbx-cli: detachSession blocked during teardown — tab %@ kept",
+                  session.id.uuidString)
+            return
+        }
         pane.tabs.remove(at: idx)
         if pane.tabs.isEmpty {
             closePane(pane, in: workspace)
@@ -2208,7 +2495,7 @@ final class WorkspaceStore {
 
     /// Drops the tab this store was born with, once the caller that caused
     /// the WINDOW to exist has landed the tab it actually wanted. A window
-    /// built to serve one request (`ygbx-cli open`, a `ygbx://resume`
+    /// built to serve one request (`ygbx-cli open`, a `ygbx-cli://resume`
     /// arriving with zero terminal windows open) comes up with a seed tab of
     /// its own; leaving it behind means one request produced two tabs and
     /// two PTYs, and the caller — which is told about exactly one id — can
@@ -2229,6 +2516,15 @@ final class WorkspaceStore {
     }
 
     private func closeTab(_ session: Session, in workspace: Workspace, recordHistory: Bool) {
+        // A store that is tearing down kills its own engines; a shell that
+        // exits cleanly on the way down must not be read as "the user closed
+        // this tab". Without this gate ⌘Q turned every SIGHUP'd shell into a
+        // closeTab — `onProcessExitedCleanly` lands here — the sidebar emptied
+        // while the window was still on screen, and the flush that follows
+        // `terminate()` persisted the emptied state. That is the "tasks and
+        // folders disappear on quit, and the next launch has nothing" report:
+        // a race between the engine's exit callback and the last write.
+        guard !isTerminated else { return }
         guard let pane = pane(containing: session, in: workspace),
               let idx = pane.tabs.firstIndex(where: { $0.id == session.id }) else { return }
         // Closing the last tab of a worktree workspace cascades through
@@ -2597,6 +2893,7 @@ final class WorkspaceStore {
             // user starting Claude inside a preset terminal should get
             // the same icon-upgrade the default Terminal does.
             session.agent = agent
+            session.lastAgentId = agent.id
         }
         // SessionStart → UserPromptSubmit on Claude (and BeforeAgent on Gemini)
         // re-fires `.running` per turn; the @Observable setter notifies every
@@ -2780,6 +3077,14 @@ final class WorkspaceStore {
         for workspace in workspaces {
             for pane in workspace.root.allPanes {
                 for tab in pane.tabs {
+                    // Detach the callbacks BEFORE the kill. ⌘Q's drain runs
+                    // while the window is still on screen, so an engine that
+                    // reports its exit repaints the sidebar — rows flicker to
+                    // "finished", a tab can look like it closed — for a
+                    // teardown the user never asked for. The state is already
+                    // on disk (`flushPersistence` ran first); silencing the
+                    // engine keeps the last visible frame still.
+                    silence(tab.engine)
                     tab.engine.terminate()
                 }
             }
@@ -2793,6 +3098,29 @@ final class WorkspaceStore {
         codexUsageMonitor.stopAll()
         kiroConversationMonitor.stopAll(removeRecords: true)
         fileTree.cancel()
+    }
+
+    /// Drops every notification a live engine can send. Used only on the way
+    /// down: a terminating store has already persisted what it wants, and any
+    /// callback that lands after that point can only repaint a screen that is
+    /// about to disappear (or, before the `closeTab` gate, delete the tab).
+    private func silence(_ engine: any TerminalEngine) {
+        engine.onPwdChange = nil
+        engine.onTitleChange = nil
+        engine.onFocus = nil
+        engine.onCommandFinished = nil
+        engine.onTabStatus = nil
+        engine.onProgramStatus = nil
+        engine.onPTYOutput = nil
+        engine.onUserInput = nil
+        engine.onSearchStart = nil
+        engine.onSearchEnd = nil
+        engine.onSearchTotal = nil
+        engine.onSearchSelected = nil
+        engine.onProcessExitedCleanly = nil
+        engine.onDesktopNotification = nil
+        engine.onLinkHover = nil
+        engine.onSelectionPoint = nil
     }
 
     // MARK: - Duplicate merge
@@ -2955,12 +3283,16 @@ final class WorkspaceStore {
                 session.autoTitle = tab.autoTitle
                 // Commands must never name a task. State files written by
                 // builds that did keep the first command in `autoTitle` get it
-                // dropped here: with no conversation on record that value can
-                // only have come from a command, so the row falls back to its
-                // stable birth name ("Terminal N") instead of relabelling
-                // itself `ls` forever. A real conversation title carries a
-                // `conversationId` and survives untouched.
-                if session.conversationId == nil {
+                // dropped here. The old rule keyed this on "no conversation
+                // id", which also threw away titles that came from a real
+                // prompt on agents that never reported an id (a hook that
+                // missed the launch, an agent with no id of its own) — those
+                // tabs came back as bare "Terminal N" with their conversation
+                // unreachable. `applyUserPrompt` is the only writer that sets a
+                // prompt title today, so `hasMeaningfulActivity` is the honest
+                // marker of "this build wrote it": nil means a legacy file,
+                // whose `autoTitle` can only have come from a command.
+                if session.conversationId == nil, tab.hasMeaningfulActivity == nil {
                     session.autoTitle = nil
                 }
                 session.parentId = tab.parentId
@@ -2986,6 +3318,20 @@ final class WorkspaceStore {
                 // Unread results survive a relaunch — a result that landed just
                 // before quitting is still unread; only reading clears it.
                 session.unseenResultCount = tab.unseenResultCount ?? 0
+                // The agent the row was showing when it was saved. A hand-typed
+                // `claude` only ever lived in `transientAgent`, so without this
+                // the task came back as an anonymous "Terminal N" with no icon
+                // even though the tab itself survived. Transient on purpose:
+                // the tab still spawns as the shell `agentId` says.
+                if let displayId = tab.displayAgentId,
+                   let shown = AgentTemplate.all.first(where: { $0.id == displayId }) {
+                    session.transientAgent = shown
+                    session.lastAgentId = shown.id
+                }
+                // The OSC title the running program set — what named the
+                // conversation in the sidebar. Runtime-only before this, so the
+                // name vanished on every relaunch.
+                session.terminalTitle = tab.terminalTitle
                 pane.tabs.append(session)
             }
             pane.activeTabId = pane.tabs.contains(where: { $0.id == p.activeTabId })
@@ -3042,7 +3388,7 @@ final class WorkspaceStore {
         } else {
             newSessionId = nil
         }
-        // The template owns SSH composition (ygbx-ssh wrapping, dropping the
+        // The template owns SSH composition (ygbx-cli-ssh wrapping, dropping the
         // local-only resume id, forcing a wrapped shell) — see
         // `makeSessionConfig(sshHost:)`.
         let sshHost = Self.normalizedSSHHost(sshRemoteHost)
@@ -3058,12 +3404,20 @@ final class WorkspaceStore {
         // A Claude-Code-based custom agent with an env block hands `claude`
         // its endpoint / key via a per-agent Claude settings file (written by
         // `refreshClaudeCustomSettings`); `ygbxEnvironment` routes this
-        // session's YGBX_HOOKS_PATH there.
+        // session's YGBX_CLI_HOOKS_PATH there.
         let claudeCustomId = template.baseAgentId == AgentTemplate.claudeCodeID && !template.extraEnv.isEmpty
             ? template.id : nil
         config.environment.merge(
             YgbxShellIntegration.ygbxEnvironment(for: sessionId, claudeCustomSettingsAgentId: claudeCustomId)
         ) { _, new in new }
+        // A DSH TUI resumes by `--continue`, and the CLI refuses a session its
+        // mount ledger still credits to a live pid. macOS recycles pids, so a
+        // crashed TUI's record can be kept alive by an unrelated process and
+        // the resume fails for good ("mounted by another TUI terminal (pid N)").
+        // Heal the provably stale records before the launch, not after it.
+        if template.launchesDshTui {
+            DshMountLedger.repairProvablyStaleOwners()
+        }
         engine.start(config: config)
         let session = Session(
             id: sessionId,
@@ -3125,6 +3479,10 @@ final class WorkspaceStore {
         // matters for shell tabs whose program posts no hooks (dsh-tui) — see
         // `Session.displayActivityState`.
         session.startForegroundActivityProbe()
+        // The probe can identify an agent from the foreground process (alias /
+        // symlink / absolute path — names a wrapper can't cover). That is a
+        // persisted field, so the store has to hear about it.
+        session.onPersistableChange = { [weak self] in self?.scheduleSave() }
         // Initial refresh — without these, the status bar stays empty until
         // the user `cd`s or runs a command. Both fetchers silently hide
         // results for non-applicable cwds, so the calls are harmless.
@@ -3252,6 +3610,10 @@ final class WorkspaceStore {
                 ($0.hasPrefix("/") || $0.hasPrefix("~")) ? nil : $0
             }
             session.applyTerminalTitle(next)
+            // The tab's name is what makes it recognizable after a relaunch;
+            // without this the title only ever lived in memory (`scheduleSave`
+            // is debounced, so a per-prompt title change costs one write).
+            self?.scheduleSave()
         }
         engine.onFocus = { [weak self, weak session, weak workspace] in
             guard let self, let session, let workspace else { return }
@@ -3340,8 +3702,11 @@ final class WorkspaceStore {
         // is untrusted, so ProgramStatusMarker yields only a bounded phase plus
         // a sanitized one-line hint — never arbitrary text as a state.
         engine.onProgramStatus = { [weak self, weak session] update in
+            // `usesHookLifecycle` rather than `isShell`: a bare custom agent
+            // (dsh-tui) has no hooks, so its OSC declarations are the only
+            // liveness signal it will ever send.
             guard let session,
-                  session.displayAgent.isShell,
+                  session.displayAgent.isShell || !session.usesHookLifecycle,
                   session.effectiveRemoteHost == nil
             else { return }
             let before = session.displayActivityState
@@ -3387,7 +3752,7 @@ final class WorkspaceStore {
         // bounded known value — never arbitrary text into the UI.
         engine.onTabStatus = { [weak self, weak session] update in
             guard let session,
-                  session.displayAgent.isShell,
+                  session.displayAgent.isShell || !session.usesHookLifecycle,
                   session.effectiveRemoteHost == nil
             else { return }
             let before = session.displayActivityState
@@ -3435,6 +3800,10 @@ final class WorkspaceStore {
         engine.onLinkHover = { [weak session] url in
             session?.hoveredLinkURL = url
         }
+        engine.onSelectionPoint = { [weak session] point in
+            guard let session, session.selectionAnchor != point else { return }
+            session.selectionAnchor = point
+        }
         engine.onSearchStart = { [weak session] needle in
             guard let session else { return }
             session.searchActive = true
@@ -3460,6 +3829,12 @@ final class WorkspaceStore {
     }
 
     private func applyAgentStatusMarker(agent: AgentTemplate, event: HookEvent, session: Session) {
+        // Same rule as `hookSession`: once the store is tearing down, an
+        // agent's `ended` marker is a teardown echo, not a liveness change.
+        // Applied, it reverted the tab to `.terminal` and the next save
+        // persisted a plain terminal — one of the ways a ⌘Q turned an agent
+        // task into an anonymous "Terminal N".
+        guard !isTerminated else { return }
         let agentBefore = session.agent.id
         if event == .ended {
             if session.transientAgent?.id == agent.id || session.transientAgent?.baseAgentId == agent.id {
@@ -3473,6 +3848,7 @@ final class WorkspaceStore {
             }
         } else if session.agent.isShell {
             session.transientAgent = agent
+            session.lastAgentId = agent.id
         }
 
         // `done` is a report about the turn, not a liveness change: stamp it

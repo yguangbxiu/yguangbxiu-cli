@@ -291,6 +291,51 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertEqual(store.archivedTaskEntries.count, 1)
     }
 
+    // MARK: - Archive row identity (glyph + time)
+
+    /// The archive row shows the agent glyph straight off `ArchivedTask.agent`.
+    /// That lookup must match the one restore uses, or the row would show one
+    /// agent and bring back another. Terminal is the honest fallback for an
+    /// id no longer in Settings.
+    func testArchivedTaskResolvesItsAgentAndFallsBackToTerminal() {
+        let known = AgentTemplate.builtin.first { !$0.isShell }!
+        let at = Date(timeIntervalSince1970: 1000)
+        let knownTask = ArchivedTask(
+            id: UUID(),
+            agentId: known.id,
+            currentDirectoryPath: "/tmp",
+            archivedAt: at
+        )
+        XCTAssertEqual(knownTask.agent.id, known.id)
+        XCTAssertEqual(knownTask.agent.iconAsset, known.iconAsset)
+        XCTAssertEqual(knownTask.archivedAt, at)
+
+        let orphan = ArchivedTask(
+            id: UUID(),
+            agentId: "agent-removed-from-settings",
+            currentDirectoryPath: "/tmp",
+            archivedAt: at
+        )
+        XCTAssertEqual(orphan.agent.id, AgentTemplate.terminal.id)
+    }
+
+    /// Archiving stamps the time the row displays; a restored task must carry
+    /// the record's agent, not the folder's current default.
+    func testArchiveKeepsTheAgentAndTimeTheRowDisplays() throws {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        let task = firstPane(ws).activeTab!
+        task.hasMeaningfulActivity = true
+        let agentId = task.agent.id
+        let at = Date(timeIntervalSince1970: 2000)
+
+        XCTAssertTrue(store.archiveTask(task, in: ws, now: at))
+        let entry = try XCTUnwrap(store.archivedTaskEntries.first)
+        XCTAssertEqual(entry.task.agentId, agentId)
+        XCTAssertEqual(entry.task.agent.id, agentId)
+        XCTAssertEqual(entry.task.archivedAt, at)
+    }
+
     func testDeletingTheLastTaskAlsoAsksWhetherToCloseTheFolder() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: project)
