@@ -502,6 +502,18 @@ struct SidebarView: View {
         .onChange(of: store.pendingLocateRequest) { _, _ in
             performLocate(using: proxy)
         }
+        // ↑↓ walks the results; the list has to follow, or the cursor moves
+        // off screen and the gesture reads as "nothing happened".
+        .onChange(of: store.sidebarSearchSelectionId) { _, id in
+            guard let id else { return }
+            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+        }
+        // A new needle resolves to the first result; bring it into view too.
+        .onChange(of: store.sidebarQuery) { _, _ in
+            guard store.isSidebarNarrowing,
+                  let id = store.resolvedSidebarSearchSelectionId else { return }
+            DispatchQueue.main.async { proxy.scrollTo(id, anchor: .center) }
+        }
         .onAppear {
             revealWorkspaceForRename(using: proxy)
             performLocate(using: proxy)
@@ -521,55 +533,51 @@ struct SidebarView: View {
     /// each group so pinning stays the one thing that crosses the boundary.
     @ViewBuilder
     private var projectRows: some View {
-        // A workspace is "top-level" either because it has no parent, or
-        // because its parent is gone — defensive fallback so a bug that
-        // strands a worktree (parent closed while child kept) still surfaces
-        // the row in the sidebar instead of vanishing it entirely.
-        let parentIds = Set(store.workspaces.map(\.id))
-        let topLevel = store.workspaces.enumerated().filter { _, ws in
-            guard let parentId = ws.worktreeParentId else { return true }
-            return !parentIds.contains(parentId)
-        }
-        let visible = topLevel.filter { _, workspace in
-            !isNarrowing || SidebarListRules.projectMatches(
-                workspace: workspace,
-                filter: store.sidebarFilter,
-                query: store.sidebarQuery
-            )
-        }
         // `.group-label` — pinned projects (and their worktrees) in 已置顶,
         // the rest in 全部项目. Manual order is preserved inside a group;
-        // 创建顺序 / 最近结束 re-sort it.
-        let pinned = sortedProjects(visible.filter { $0.element.isPinned })
-        let others = sortedProjects(visible.filter { !$0.element.isPinned })
+        // 创建顺序 / 最近结束 re-sort it. The grouping lives in
+        // `SidebarListRules` because `⌥⌘N` counts the same rows: one order,
+        // two readers.
+        let groups = SidebarListRules.folderGroups(
+            workspaces: store.workspaces,
+            sort: store.sidebarSort,
+            filter: store.sidebarFilter,
+            query: store.sidebarQuery,
+            scope: store.sidebarSearchScope
+        )
+        // ⌘-hold chips. Folders count top to bottom across both groups, so
+        // `⌥⌘3` is the third row on screen whatever the grouping did.
+        let folderLabels = SidebarKeyHints.labels(for: groups.ordered.map(\.id), folder: true)
+        // Resolved once per render: narrowing hands the selected chrome to this
+        // id, and every folder's tree receives the same answer.
+        let searchPick = store.resolvedSidebarSearchSelectionId
 
-        if visible.isEmpty && (isNarrowing || topLevel.isEmpty) {
+        if groups.visibleIsEmpty && (groups.isNarrowing || groups.topLevelCount == 0) {
             SidebarEmptyLabel(text: "没有匹配的任务")
         } else {
-            if !pinned.isEmpty {
+            if !groups.pinned.isEmpty {
                 SidebarGroupLabel(title: "已置顶")
-                ForEach(pinned, id: \.workspace.id) { entry in
-                    workspaceTree(parent: entry.workspace, parentIndex: entry.index)
+                ForEach(groups.pinned, id: \.workspace.id) { entry in
+                    workspaceTree(
+                        parent: entry.workspace,
+                        parentIndex: entry.index,
+                        keyLabel: folderLabels[entry.workspace.id],
+                        searchPick: searchPick
+                    )
                 }
             }
-            if !others.isEmpty {
+            if !groups.others.isEmpty {
                 SidebarGroupLabel(title: "全部项目")
-                ForEach(others, id: \.workspace.id) { entry in
-                    workspaceTree(parent: entry.workspace, parentIndex: entry.index)
+                ForEach(groups.others, id: \.workspace.id) { entry in
+                    workspaceTree(
+                        parent: entry.workspace,
+                        parentIndex: entry.index,
+                        keyLabel: folderLabels[entry.workspace.id],
+                        searchPick: searchPick
+                    )
                 }
             }
         }
-    }
-
-    /// Sort one group but keep each workspace's index in `store.workspaces`
-    /// so a drag still reorders the real array.
-    private func sortedProjects(
-        _ entries: [(offset: Int, element: Workspace)]
-    ) -> [(index: Int, workspace: Workspace)] {
-        let sorted = SidebarListRules.sortProjects(entries.map(\.element), sort: store.sidebarSort)
-        var indexById: [UUID: Int] = [:]
-        for entry in entries { indexById[entry.element.id] = entry.offset }
-        return sorted.map { (indexById[$0.id] ?? 0, $0) }
     }
 
     // MARK: - 批量选择
@@ -649,7 +657,12 @@ struct SidebarView: View {
     }
 
     @ViewBuilder
-    private func workspaceTree(parent: Workspace, parentIndex: Int) -> some View {
+    private func workspaceTree(
+        parent: Workspace,
+        parentIndex: Int,
+        keyLabel: String?,
+        searchPick: UUID?
+    ) -> some View {
         let worktrees = store.workspaces.filter { $0.worktreeParentId == parent.id }
         let hasWorktrees = !worktrees.isEmpty
         // Search / filter force the project open (`openByQuery`), and the
@@ -682,13 +695,19 @@ struct SidebarView: View {
                     )
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
-                onTogglePin: { store.setPinned(!parent.isPinned, for: parent) }
+                onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
+                keyLabel: keyLabel
             )
 
             if !isCollapsed {
                 // 项目 → 任务 → 侧边任务, then the archive fold: the middle area
                 // renders one block per row in this exact order.
-                TaskTreeView(workspace: parent, store: store, flashingId: flashTaskId)
+                TaskTreeView(
+                    workspace: parent,
+                    store: store,
+                    flashingId: flashTaskId,
+                    searchSelectionId: searchPick
+                )
 
                 if hasWorktrees && !isNarrowing {
                     ForEach(worktrees) { worktree in
@@ -831,6 +850,9 @@ private struct DraggableWorkspaceRow: View {
     var onCreateWorktree: (() -> Void)? = nil
     var onTogglePin: (() -> Void)? = nil
     var onGoToSource: (() -> Void)? = nil
+    /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
+    /// rather than entries in the folder list the keys count.
+    var keyLabel: String? = nil
 
     @State private var isTargeted = false
 
@@ -893,7 +915,8 @@ private struct DraggableWorkspaceRow: View {
             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
             bulkCount: store.bulkCount(for: workspace),
             bulkSelecting: store.isBulkSelecting,
-            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace)
+            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace),
+            keyLabel: keyLabel
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }

@@ -1,8 +1,9 @@
 # 早期原型稿（已归档）
 
 侧栏方案在 `prototype-gui-v3.html` 收敛之前的迭代稿，只作历史参考，不再维护。
-当前设计以仓库根目录的 `prototype-gui-v3.html`（侧栏）与
-`prototype-gui-v3-quote.html` / `prototype-gui-v3-quote-breathe.html`（引用面板）为准。
+当前唯一维护的原型是仓库根目录的 `prototype-gui-v3-quote-breathe.html`（侧栏 + 引用面板）。
+仓库根目录的 `prototype-gui-v3.html` 与 `prototype-gui-v3-quote.html` 已标注 `已过时 / OUTDATED`，
+只作历史参考，不要继续修改。
 
 | 文件 | 说明 |
 |---|---|

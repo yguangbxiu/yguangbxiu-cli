@@ -106,7 +106,11 @@ struct SidebarHeader: View {
     /// the two actionable counts are known, a total and a remainder are noise.
     private var filterCounts: [SidebarTaskFilter: Int] {
         var counts: [SidebarTaskFilter: Int] = [:]
+        // 当前文件夹范围下，chips 报的也必须是这个文件夹的数——否则筛选
+        // 一按就空，而芯片上的数字还在说别处有活。
+        let scopedId = store.sidebarSearchScope.folderId
         for workspace in store.workspaces {
+            if let scopedId, workspace.id != scopedId { continue }
             for row in workspace.taskRows {
                 counts[SidebarListRules.filterState(of: row.session), default: 0] += 1
             }
@@ -242,12 +246,39 @@ private struct SidebarSegmentButton: View {
 }
 
 /// `.side-search` — 30pt field, 7pt radius, violet focus ring.
+///
+/// Three ways in, one field: `⌘F` (this folder), `⌘⇧F` (all folders) and bare
+/// typing after the sidebar was clicked. All three go through the store's
+/// `sidebarSearchFocusRequest`, so the field never has to know which gesture
+/// asked for the keyboard — only that a new request arrived.
 private struct SidebarSearchField: View {
     @Bindable var store: WorkspaceStore
     @FocusState private var isFocused: Bool
+    /// The last focus request this field acted on; requests are a counter so
+    /// pressing ⌘F twice with no typing in between still re-focuses.
+    @State private var handledFocusRequest = 0
+
+    /// The folder a scoped search is pinned to, or nil for 全部.
+    private var scopedFolderTitle: String? {
+        guard let id = store.sidebarSearchScope.folderId else { return nil }
+        return store.workspaces.first { $0.id == id }?.title
+    }
+
+    private var placeholder: String {
+        scopedFolderTitle == nil ? "搜索项目 / 任务 / Agent…" : "在当前文件夹搜索…"
+    }
 
     var body: some View {
-        TextField("搜索项目 / 任务 / Agent…", text: $store.sidebarQuery)
+        VStack(alignment: .leading, spacing: 5) {
+            field
+            if let scopedFolderTitle {
+                scopeChip(scopedFolderTitle)
+            }
+        }
+    }
+
+    private var field: some View {
+        TextField(placeholder, text: $store.sidebarQuery)
             .textFieldStyle(.plain)
             .font(Theme.sidebarDisplay(11.5))
             .foregroundStyle(Theme.chromeForeground)
@@ -287,14 +318,80 @@ private struct SidebarSearchField: View {
                     .padding(.trailing, 5)
                 }
             }
-            .onExitCommand { isFocused = false }
+            .onExitCommand { escape() }
+            .onSubmit { jumpToFirstHit() }
+            .onChange(of: store.sidebarSearchFocusRequest) { _, request in
+                requestFocus(request)
+            }
+            .onAppear { requestFocus(store.sidebarSearchFocusRequest) }
             // PaneView keeps the keyboard in text controls by default; this
             // flag is how it tells the sidebar's field apart from the
             // terminal's own search bar, so clicking the pane can leave it.
             .onChange(of: isFocused) { _, focused in
                 store.sidebarSearchFocused = focused
+                if focused { SidebarFocus.shared.sidebarTookFocus() }
             }
             .onDisappear { store.sidebarSearchFocused = false }
+    }
+
+    /// 「仅：<文件夹> · 搜索全部」— without this the user has no way of telling
+    /// a folder-scoped search from a global one, and would read the smaller
+    /// result set as a bug.
+    private func scopeChip(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "folder")
+                .font(Theme.sidebarSystem(size: 8.5, weight: .medium))
+            Text(title)
+                .font(Theme.sidebarDisplay(10.5))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 2)
+            Button {
+                store.sidebarSearchScope = .all
+            } label: {
+                Text("搜索全部")
+                    .font(Theme.sidebarDisplay(10.5))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverCursor(.pointingHand)
+            .help("改搜所有文件夹（⌘⇧F）")
+        }
+        .foregroundStyle(Theme.taskSelection)
+        .padding(.horizontal, 7)
+        .frame(height: 20)
+        .background(Capsule().fill(Theme.taskSelection.opacity(0.12)))
+        .overlay(Capsule().strokeBorder(Theme.taskSelection.opacity(0.28), lineWidth: 1))
+    }
+
+    private func requestFocus(_ request: Int) {
+        guard request > handledFocusRequest else { return }
+        handledFocusRequest = request
+        isFocused = true
+    }
+
+    /// Esc: first press clears the needle, second leaves the field — the same
+    /// two-step every macOS search field has. Leaving also drops the scope so
+    /// the next ⌘F starts from "this folder" again.
+    private func escape() {
+        if !store.sidebarQuery.isEmpty {
+            store.sidebarQuery = ""
+            return
+        }
+        isFocused = false
+        store.sidebarSearchScope = .all
+        SidebarFocus.shared.releaseFocus()
+    }
+
+    /// Enter: open the row under the search cursor (↑↓ moved it), then leave
+    /// search mode so the tree is readable again around the task that just
+    /// came up. Without a row to land on — a folder-name-only hit — the first
+    /// match decides.
+    private func jumpToFirstHit() {
+        guard store.focusSidebarSearchSelection() else { return }
+        store.clearSidebarSearch()
+        isFocused = false
+        store.requestLocateActiveTask()
     }
 }
 

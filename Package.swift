@@ -53,6 +53,9 @@ let package = Package(
             name: "YgbxKit",
             dependencies: [
                 "GhosttyKit",
+                // Auto-update engine. Vendored as a local binary target so the
+                // build is reproducible offline; fetch via scripts/setup-sparkle.sh.
+                "Sparkle",
                 // CLI wire types (YgbxCLIRequest/Response) — compiled into
                 // both ends so the protocol can't drift. One-way dependency;
                 // YgbxHookKit stays Foundation/Darwin-only.
@@ -83,6 +86,11 @@ let package = Package(
             name: "GhosttyKit",
             // Run scripts/setup-libghostty.sh to populate this; not committed.
             path: "Vendor/GhosttyKit.xcframework"
+        ),
+        .binaryTarget(
+            name: "Sparkle",
+            // Run scripts/setup-sparkle.sh to populate this; not committed.
+            path: "Vendor/Sparkle.xcframework"
         ),
         .testTarget(
             name: "YgbxKitTests",

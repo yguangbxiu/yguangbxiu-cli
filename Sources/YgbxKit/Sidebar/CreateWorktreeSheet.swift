@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Brutalist sheet for creating a git worktree from a source workspace.
-/// Same visual language as `UpdatePromptView` / Settings — `Theme.chrome*`
+/// Same visual language as Settings — `Theme.chrome*`
 /// tokens, mono kebab-case labels, sharp corners, 1pt hairlines, bracket
 /// buttons. Form-only: the parent owns the actual git + workspace
 /// materialization via the `create` closure and dismisses on success.

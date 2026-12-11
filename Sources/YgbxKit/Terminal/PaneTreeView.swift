@@ -66,6 +66,9 @@ private struct PaneView: View {
     /// a plain NSView, never matched.
     private func focusThisPane() {
         guard let active = pane.activeTab else { return }
+        // 键盘回到终端：侧栏的"裸打字即搜"就此失去资格，否则下一个字符会被
+        // 吞进搜索框而不是 shell。
+        SidebarFocus.shared.releaseFocus()
         let view = active.engine.view
         store.activateTab(active, in: workspace)
         guard let window = view.window else { return }

@@ -20,6 +20,9 @@ struct TaskTreeView: View {
     let store: WorkspaceStore
     /// Task row the sidebar's 回到当前任务 is pulsing; nil the rest of the time.
     var flashingId: UUID? = nil
+    /// The search cursor (see `WorkspaceStore.resolvedSidebarSearchSelectionId`).
+    /// Passed down instead of read per row so one render resolves it once.
+    var searchSelectionId: UUID? = nil
 
     /// Which main tasks have their side tasks folded away. Ephemeral by
     /// design (like `SidebarView.collapsedParents`).
@@ -51,10 +54,21 @@ struct TaskTreeView: View {
             showsAll: showsAllTasks
         )
         let visibleFamilies = Array(families.prefix(fold.familyCount))
+        // Display order, flattened: a family is its main row followed by the
+        // side rows actually drawn under it. This is the list `⌘1…⌘9` counts,
+        // and the one published to `SidebarKeyHints`, so a folded row is not
+        // just unnumbered — it is unreachable, which is the point.
+        let visibleIds = visibleFamilies.flatMap { [$0.row.id] + $0.kids.map(\.id) }
+        // Only the active folder wears chips: numbering restarts in every
+        // folder, so painting `⌘2` on a folder whose `⌘2` would not fire there
+        // would be a lie. `⌘N` always means "the Nth row of where I am".
+        let keyLabels = workspace.id == store.activeWorkspaceId
+            ? SidebarKeyHints.labels(for: visibleIds, folder: false)
+            : [:]
 
         VStack(alignment: .leading, spacing: 2) {
             ForEach(visibleFamilies, id: \.row.id) { family in
-                mainTask(family.row, kids: family.kids)
+                mainTask(family.row, kids: family.kids, keyLabels: keyLabels)
             }
             if fold.hiddenTasks > 0 {
                 SidebarShowMoreRow(
@@ -101,6 +115,18 @@ struct TaskTreeView: View {
             // Only unread rows report, and a row that just became read stops
             // reporting, so the dictionary is already the wire's target list.
             if frames != unreadRowFrames { unreadRowFrames = frames }
+        }
+        // Keep the `⌘N` registry in step with what is actually drawn: this runs
+        // whenever the visible set changes (更多 N, a folded side task, a new
+        // task), and the menu command resolves digits against the same list.
+        .task(id: visibleIds) {
+            SidebarKeyHints.shared.setTaskOrder(visibleIds, for: workspace.id)
+        }
+        // A folded folder stops drawing its tree, so its list of visible rows is
+        // no longer the truth: drop it, or ⌘N keeps reaching into a folder the
+        // sidebar is hiding (and the chips stay claimable for rows that are gone).
+        .onDisappear {
+            SidebarKeyHints.shared.clearTaskOrder(for: workspace.id)
         }
         // `.flow-wire` — trunk down the rail, a rounded branch into each unread
         // row. Drawn last so it sits above the rows and the scan veil, and it
@@ -248,7 +274,7 @@ struct TaskTreeView: View {
     }
 
     @ViewBuilder
-    private func mainTask(_ row: TaskRow, kids: [TaskRow]) -> some View {
+    private func mainTask(_ row: TaskRow, kids: [TaskRow], keyLabels: [UUID: String]) -> some View {
         let collapsed = collapsedKids.contains(row.id) && !isNarrowing
         TaskRowView(
             row: row,
@@ -260,7 +286,9 @@ struct TaskTreeView: View {
             workspace: workspace,
             store: store,
             isFlashing: flashingId == row.id,
-            isContext: isContextRow(row)
+            isContext: isContextRow(row),
+            keyLabel: keyLabels[row.id],
+            searchSelectionId: searchSelectionId
         )
         .id(row.id)
         if !kids.isEmpty && !collapsed {
@@ -276,7 +304,9 @@ struct TaskTreeView: View {
                         workspace: workspace,
                         store: store,
                         isFlashing: flashingId == kid.id,
-                        isContext: false
+                        isContext: false,
+                        keyLabel: keyLabels[kid.id],
+                        searchSelectionId: searchSelectionId
                     )
                     .id(kid.id)
                 }
@@ -391,6 +421,12 @@ private struct TaskRowView: View {
     /// `.task-row.ctx` — shown only because a side task matched the search,
     /// so the parent reads as context rather than as a hit.
     var isContext = false
+    /// `⌘N` chip while ⌘ is held — nil when this row is not one of the active
+    /// folder's numbered rows.
+    var keyLabel: String? = nil
+    /// The search cursor, when the list is narrowed. Same id as the row means
+    /// this row wears the selected chrome instead of the live current task.
+    var searchSelectionId: UUID? = nil
 
     @State private var isHovered = false
     /// A click on a trailing action must not also select + fold the row.
@@ -410,11 +446,26 @@ private struct TaskRowView: View {
             || store.sidebarFilter != .all
     }
 
+    /// The live current task. Deliberately silent while the list is narrowing:
+    /// the search cursor is the selected state then, and two violet bars in one
+    /// list would make both unreadable.
     private var isSelected: Bool {
+        guard !isNarrowing else { return false }
         guard store.activeWorkspaceId == workspace.id else { return false }
         guard workspace.activePaneId == row.paneId else { return false }
         return workspace.root.pane(id: row.paneId)?.activeTabId == row.id
     }
+
+    /// The search cursor — same chrome as "current", but owned by the keyboard
+    /// (↑↓) and by a click while the list is narrowed.
+    private var isSearchPick: Bool {
+        isNarrowing && searchSelectionId == row.id
+    }
+
+    /// One rule for the fill, the bar, the ring, the title weight and the
+    /// unread marks: whoever is selected wins, and during a search that is the
+    /// pick, not the background current task.
+    private var showsSelection: Bool { isSelected || isSearchPick }
 
     /// 批量选择 — the row's membership, read straight off the store so the
     /// tree, the conversation list and the header bar can never disagree.
@@ -454,7 +505,7 @@ private struct TaskRowView: View {
     /// a branch into it would cross the violet selection bar. One rule for the
     /// wash, the chip, the bar and the wire — otherwise the row would claim to
     /// be both "current" and "waiting for you".
-    private var showsUnreadMarks: Bool { hasUnread && !isSelected }
+    private var showsUnreadMarks: Bool { hasUnread && !showsSelection }
 
     /// Blocked on the user: the row is asking a question (a choice prompt), or
     /// a tool is waiting for approval. Outranks running in the mark, so the
@@ -466,11 +517,11 @@ private struct TaskRowView: View {
     /// an unread result *or* a task blocked on an answer — except the row they
     /// are sitting on. Selection is where the wire started, not a destination,
     /// and a branch into the selected row would cross the violet selection bar.
-    private var reportsWireFrame: Bool { (hasUnread || isAttentionRow) && !isSelected }
+    private var reportsWireFrame: Bool { (hasUnread || isAttentionRow) && !showsSelection }
 
     /// The row's fill — also the colour the hover controls fade in over.
     private var fill: Color {
-        if isSelected { return Theme.taskSelection.opacity(0.16) }
+        if showsSelection { return Theme.taskSelection.opacity(0.16) }
         if isRunningRow { return Theme.activityRunning.opacity(0.14) }
         if isHovered { return Theme.chromeForeground.opacity(0.045) }
         return .clear
@@ -500,18 +551,19 @@ private struct TaskRowView: View {
         }
     }
 
-    /// `.flow-sweep is-loop` — the passing band. Drawn as an *overlay*, above
-    /// the title, because that is what the prototype does (`.flow-sweep` is
-    /// appended last with `z-index: 3`): light travelling across the words is
-    /// unmistakable, while the same alpha under the words only brightens the
-    /// background and is easy to miss at 27pt. It is inert (no hit testing) and
-    /// clipped by the row's own rounded shape.
+    /// The row's state voice: short dashes travel around the *border* and the
+    /// outline breathes. Replaces the old fill sweep, which blurred into one
+    /// continuous wash when several need-attention rows sat together.
+    /// Attention and failure are not settled by clicking, so they keep flowing
+    /// even on the current row; an unread debt is settled, so it does not.
     @ViewBuilder
-    private var rowSweep: some View {
+    private var rowFlow: some View {
         if isAttentionRow {
-            AttentionRowSweep()
+            StatusFlowBorder(kind: .attention)
+        } else if activity.hasFailure {
+            StatusFlowBorder(kind: .failure)
         } else if showsUnreadMarks {
-            UnreadRowSweep()
+            StatusFlowBorder(kind: .unread)
         }
     }
 
@@ -528,6 +580,13 @@ private struct TaskRowView: View {
         )
     }
 
+    /// ⌘-hold: the row trades its clock / unread pip / action cluster for the
+    /// chip that jumps here (`.show-keys` in the prototype). Read from one
+    /// place so the four slots cannot disagree.
+    private var showsKeyHint: Bool {
+        keyLabel != nil && SidebarKeyHints.shared.isShowing && !isBulkSelecting
+    }
+
     var body: some View {
         HStack(spacing: 7) {
             statusMark
@@ -536,25 +595,35 @@ private struct TaskRowView: View {
             // time column rides the trailing edge instead of hugging the text.
             // A running row lifts its title to the foreground tier so "this
             // one is alive" survives even before the clock is read.
-            Text(title)
-                .font(Theme.sidebarDisplay(13, weight: isSelected || isRunningRow || hasUnread ? .medium : .regular))
-                .foregroundStyle(
-                    isSelected || isRunningRow || hasUnread
-                        ? Theme.chromeForeground
-                        : Theme.chromeForeground.opacity(0.74)
-                )
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(Theme.sidebarDisplay(13, weight: showsSelection || isRunningRow || hasUnread ? .medium : .regular))
+                    .foregroundStyle(
+                        showsSelection || isRunningRow || hasUnread
+                            ? Theme.chromeForeground
+                            : Theme.chromeForeground.opacity(0.74)
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-            // `.unread-pip` — this task finished a turn you have not looked at.
-            // A solid numeral in the head badge's own language, so the folder's
-            // "1" can be traced to the row it belongs to. It sits *inside* the
-            // time column: the debt appears and clears, the clock must not
-            // slide sideways when it does.
-            if showsUnreadMarks {
+                // `.task-pin` — follows the title instead of sitting at a fixed
+                // leading offset. A pinned row must not push its title out of
+                // the shared column, and the pin belongs to the words it marks.
+                if row.session.isPinned && !isBulkSelecting {
+                    Image(systemName: "pin")
+                        .font(Theme.sidebarSystem(size: 9, weight: .medium))
+                        .foregroundStyle(Theme.taskSelection)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // The row's flowing border already says "this one". The numeral is
+            // only worth its space when more than one result is waiting; the
+            // folder badge keeps the count either way.
+            if showsUnreadMarks, SidebarUnreadGuide.showsRowCount(session.unseenResultCount) {
                 UnreadCountChip(count: session.unseenResultCount)
-                    .opacity(isHovered ? 0 : 1)
+                    .opacity(isHovered || showsKeyHint ? 0 : 1)
                     .animation(.easeOut(duration: 0.12), value: isHovered)
             }
 
@@ -564,10 +633,13 @@ private struct TaskRowView: View {
             // the leading 2pt bar and the fill already say "you are here", and
             // the row you are sitting on is exactly the one you want a time for.
             timeSlot
-                .opacity(isHovered && !isBulkSelecting ? 0 : 1)
+                .opacity((isHovered && !isBulkSelecting) || showsKeyHint ? 0 : 1)
                 .animation(.easeOut(duration: 0.12), value: isHovered)
         }
-        .padding(.leading, 4 + CGFloat(depth) * Theme.sidebarIndentStep)
+        // `.task-row` — the chevron owns its own lane at the leading edge, and
+        // the mark starts after it. Before this the chevron was painted on top
+        // of the agent glyph, which read as "two things in 24pt".
+        .padding(.leading, Theme.sidebarChevronLane + CGFloat(depth) * Theme.sidebarIndentStep)
         .padding(.trailing, 5)
         .padding(.vertical, 5)
         .frame(minHeight: Theme.sidebarRowHeight)
@@ -587,7 +659,7 @@ private struct TaskRowView: View {
         // The band, above the content and clipped to the row's rounded shape.
         // Selection does not silence it: unlike a debt, being blocked on an
         // answer is not settled by clicking the row.
-        .overlay { rowSweep }
+        .overlay { rowFlow }
         // Report this row's rect while it needs the user, so the folder's wire
         // has a real landing point. A background GeometryReader, not an
         // `anchorPreference`: it reports the row's own box in the tree's space,
@@ -602,7 +674,7 @@ private struct TaskRowView: View {
         .overlay(alignment: .leading) {
             if isBulkChecked {
                 BulkRowBar()
-            } else if isSelected {
+            } else if showsSelection {
                 Rectangle()
                     .fill(Theme.taskSelection)
                     .frame(width: Theme.sidebarSelectionBarWidth)
@@ -615,11 +687,19 @@ private struct TaskRowView: View {
         // still reads as the current task at a glance.
         .overlay {
             RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Theme.taskSelection.opacity(isSelected ? 0.5 : 0), lineWidth: 1)
+                .strokeBorder(Theme.taskSelection.opacity(showsSelection ? 0.5 : 0), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .overlay(alignment: .trailing) {
-            hoverActions.revealed(isHovered && !isBulkSelecting)
+            hoverActions.revealed(isHovered && !isBulkSelecting && !showsKeyHint)
+        }
+        // `.key-hint` — where the clock was, 5pt in from the trailing edge, so
+        // the chip is the only thing on the row's right side while ⌘ is held.
+        .overlay(alignment: .trailing) {
+            if showsKeyHint, let keyLabel {
+                SidebarKeyHintChip(text: keyLabel)
+                    .padding(.trailing, 5)
+            }
         }
         // Chevron and pin are painted into the rail, not laid out before the
         // title: a pinned row must not push its title out of the shared column.
@@ -630,18 +710,8 @@ private struct TaskRowView: View {
                     .rotationEffect(.degrees(isKidsCollapsed ? 0 : 90))
                     .foregroundStyle(Theme.chromeMuted)
                     .frame(width: 12, height: 12)
-                    .padding(.leading, 2 + CGFloat(depth) * Theme.sidebarIndentStep)
+                    .padding(.leading, CGFloat(depth) * Theme.sidebarIndentStep)
                     .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .leading) {
-            if row.session.isPinned && !isBulkSelecting {
-                Image(systemName: "pin")
-                    .font(Theme.sidebarSystem(size: 9, weight: .medium))
-                    .foregroundStyle(Theme.taskSelection)
-                    .frame(width: 10, height: 10)
-                    .padding(.leading, 28 + CGFloat(depth) * Theme.sidebarIndentStep)
-                    .accessibilityHidden(true)
             }
         }
         // `.selbox` — sits exactly where the chevron was, so entering the mode
@@ -657,7 +727,7 @@ private struct TaskRowView: View {
                         store.toggleBulkSelection(row.id)
                     }
                 )
-                .padding(.leading, CGFloat(depth) * Theme.sidebarIndentStep + 2)
+                .padding(.leading, CGFloat(depth) * Theme.sidebarIndentStep)
             }
         }
         // `.task-row.flash` — a green inset ring that fades out after the
@@ -681,6 +751,11 @@ private struct TaskRowView: View {
         // tasks. Filtering forces children open, so leave the fold alone then.
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
+            // 点过侧栏就算侧栏拿到了键盘：之后直接打字就是搜索（见
+            // `AppDelegate.installSidebarTypeAhead`）。终端一点就把这个标记收回去。
+            SidebarFocus.shared.sidebarTookFocus()
+            // 收窄期间点哪一行，光标就到哪一行：选中态归搜索，不归"当前任务"。
+            store.selectSidebarSearchRow(row.id)
             // While gathering, a click gathers — that is the mode. The row's
             // own "open this task" remains one ⇧-free way out: the tick's
             // neighbour in the header (取消) or Esc-free cancel button.

@@ -137,6 +137,8 @@
 "Paste" = "粘贴";
 "Select All" = "全选";
 "Find…" = "查找…";
+"Find in This Folder" = "在当前文件夹搜索";
+"Search All Folders" = "搜索全部文件夹";
 "Find Next" = "查找下一个";
 "Find Previous" = "查找上一个";
 "Compose Prompt…" = "编写提示词…";
@@ -179,6 +181,10 @@
 "View on GitHub" = "在 GitHub 上查看";
 "Tab %d" = "标签页 %d";
 "Workspace %d" = "工作区 %d";
+"Task %d" = "任务 %d";
+"Folder %d" = "文件夹 %d";
+"Go to Task" = "跳到任务";
+"Go to Folder" = "跳到文件夹";
 "Checking for Updates…" = "正在检查更新…";
 "Open Folder" = "打开文件夹";
 "Choose a folder to open as a workspace." = "选择要作为工作区打开的文件夹。";

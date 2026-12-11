@@ -211,16 +211,18 @@ private struct SidebarConversationRow: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 6))
         }
-        // `.flow-sweep is-loop` — above the title, clipped to the card, inert.
+        // Same border rhythm as the tree rows: short dashes around the card,
+        // breathing tint instead of a fill sweep that merged neighbouring rows.
         .overlay {
             Group {
                 if isAttention {
-                    AttentionRowSweep()
+                    StatusFlowBorder(kind: .attention)
+                } else if activity.hasFailure {
+                    StatusFlowBorder(kind: .failure)
                 } else if hasUnread, !isSelected {
-                    UnreadRowSweep()
+                    StatusFlowBorder(kind: .unread)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
             .allowsHitTesting(false)
         }
         .overlay(
@@ -313,10 +315,9 @@ private struct SidebarConversationRow: View {
 
             Spacer(minLength: 4)
 
-            // Same unread statement as the project tree's task rows. It sits
-            // *inside* the time — the debt comes and goes, the column must not
-            // slide sideways when it does.
-            if hasUnread {
+            // The flowing border identifies the row; the numeral only appears
+            // when more than one result is waiting. The column stays put.
+            if hasUnread, SidebarUnreadGuide.showsRowCount(session.unseenResultCount) {
                 UnreadCountChip(count: session.unseenResultCount)
             }
             // One slot, two states: 结束多久 for a quiet row, the 已运行

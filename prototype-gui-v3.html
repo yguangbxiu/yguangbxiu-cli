@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>方向 A · GUI 原生工作台原型</title>
+<!-- OUTDATED (2026-12-10): 本文件已被 prototype-gui-v3-quote-breathe.html 取代。
+     仅作历史参考，请勿在此文件上继续修改。 -->
+<title>【已过时】方向 A · GUI 原生工作台原型</title>
 <style>
   :root {
     color-scheme: dark;
@@ -368,7 +370,7 @@
   .project { position: relative; margin-bottom: 5px; border-radius: 8px; }
   .project-head {
     position: relative;
-    display: grid; grid-template-columns: 17px minmax(0,1fr) auto auto;
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto auto;
     align-items: center; gap: 8px;
     min-height: 38px; padding: 5px 7px;
     border-radius: 8px; color: var(--ink);
@@ -383,16 +385,27 @@
     box-shadow: inset 2px 0 0 rgba(167,139,250,.7), inset 0 1px 0 rgba(255,255,255,.04);
   }
   .project.pinned .project-head:hover { background: linear-gradient(180deg, rgba(167,139,250,.21), rgba(167,139,250,.07)); }
+  /* 折叠 v 和文件夹图标是两个标记，各自占位：
+     v 在左（12px 槽），文件夹 tile 在右（22px）。不再把 v 塞进 tile 角落。 */
+  .project-mark { display: flex; align-items: center; gap: 4px; }
   .chev-btn {
     display: grid; place-items: center;
-    width: 19px; height: 19px; padding: 0;
-    border: 0; border-radius: 4px;
+    width: 12px; height: 12px; padding: 0;
+    border: 0; border-radius: 3px;
     background: transparent; color: #7d8598;
     transition: transform .18s var(--ease), color .14s;
   }
   .chev-btn:hover { color: var(--ink); }
-  .chev-btn svg { width: 11px; height: 11px; }
+  .chev-btn svg { width: 9px; height: 9px; }
   .project.collapsed .chev-btn { transform: rotate(-90deg); }
+  .proj-folder {
+    display: grid; place-items: center;
+    width: 22px; height: 22px; border-radius: 7px;
+    background: rgba(167,139,250,.18);
+    border: 1px solid rgba(167,139,250,.32);
+    color: var(--violet);
+  }
+  .proj-folder svg { width: 12px; height: 12px; }
   .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; color: #e9edf8; letter-spacing: .01em; }
   .project-count {
     padding: 1px 5px; border-radius: 999px;
@@ -1880,10 +1893,25 @@
     .composer-row .right { display: none; }
     .target-chip { max-width: 120px; }
   }
+  /* OUTDATED 标记：本文件已被 prototype-gui-v3-quote-breathe.html 取代。 */
+  .outdated-banner {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    margin: 0 0 12px; padding: 9px 14px;
+    border: 1px solid #b45309; border-radius: 8px;
+    background: #451a03; color: #fde68a;
+    font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: 1.5;
+    text-align: center;
+  }
+  .outdated-banner strong { color: #fff; letter-spacing: .08em; white-space: nowrap; }
+  .outdated-banner code { font-family: var(--mono); color: #fff; }
 </style>
 </head>
 <body>
 <div class="stage">
+<div class="outdated-banner" role="alert">
+  <strong>已过时 · OUTDATED</strong>
+  <span>仅作历史参考，请勿再修改。最新原型：<code>prototype-gui-v3-quote-breathe.html</code></span>
+</div>
   <div class="note">
     <strong>方向 A · GUI 原生工作台</strong>
     <span class="tag">鼠标优先 · 拖拽 · 富预览</span>
@@ -2624,7 +2652,10 @@
     const archiveHTML = archiveBlock(project);
     return '<section class="project' + (project.pinned ? ' pinned' : '') + (expanded ? '' : ' collapsed') + isActive + '" data-project="' + esc(project.id) + '">' +
       '<div class="project-head" data-project-head="' + esc(project.id) + '">' +
-        '<button class="chev-btn" data-toggle-project="' + esc(project.id) + '" aria-label="收起/展开项目" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
+        '<span class="project-mark">' +
+          '<button class="chev-btn" data-toggle-project="' + esc(project.id) + '" aria-label="收起/展开项目" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
+          '<span class="proj-folder" aria-hidden="true">' + ICO.folder + '</span>' +
+        '</span>' +
         '<button class="selbox" data-sel-project="' + esc(project.id) + '" style="left:6px" title="选择此项目的全部任务" aria-label="选择此项目的全部任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
         '<span class="project-name">' + esc(project.name) + '</span>' +
         '<span class="project-badges">' +

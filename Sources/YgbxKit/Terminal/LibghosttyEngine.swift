@@ -1853,6 +1853,8 @@ final class GhosttySurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // 点进终端 = 键盘归终端：侧栏那套"裸打字即搜"必须立刻失效。
+        SidebarFocus.shared.terminalTookFocus()
         // A new click invalidates the floating selection bar before the core
         // decides whether this is a fresh selection or a plain click.
         onSelectionPoint?(nil)

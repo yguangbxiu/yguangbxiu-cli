@@ -73,12 +73,20 @@ private struct SidebarArchivedRow: View {
     var body: some View {
         let agent = entry.task.agent
         HStack(spacing: 7) {
-            AgentIconView(
-                asset: agent.iconAsset,
-                fallbackSymbol: agent.symbol,
-                size: Theme.sidebarPrimaryMarkSize
-            )
-            .frame(width: Theme.sidebarPrimaryMarkSize, height: Theme.sidebarPrimaryMarkSize)
+            // An archived task has no live state to report (the record only
+            // keeps its agent, title and timestamps), so the mark is the glyph
+            // in a neutral ring — the same silhouette as a live row, resized
+            // to this shorter line and dimmed so the section stays quiet.
+            ZStack {
+                Circle().strokeBorder(Theme.chromeHairline, lineWidth: 1)
+                AgentIconView(
+                    asset: agent.iconAsset,
+                    fallbackSymbol: agent.symbol,
+                    size: Theme.sidebarArchiveMarkSize * 0.58
+                )
+            }
+            .frame(width: Theme.sidebarArchiveMarkSize, height: Theme.sidebarArchiveMarkSize)
+            .opacity(0.68)
 
             Text(title)
                 .font(Theme.sidebarDisplay(12.5))

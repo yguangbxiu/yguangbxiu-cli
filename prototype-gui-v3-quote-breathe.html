@@ -208,6 +208,19 @@
     color: var(--ink-faint); font-size: 11px;
   }
   .side-search.has-value .search-clear { display: grid; }
+  /* 搜索范围：与 App 的「仅：<文件夹> · 搜索全部」同一件事 */
+  .search-scope {
+    display: flex; align-items: center; gap: 5px; margin-top: 5px;
+    height: 20px; padding: 0 7px; border-radius: 999px;
+    border: 1px solid rgba(167,139,250,.28); background: rgba(167,139,250,.12);
+    color: #cfc3ff; font-size: 10.5px;
+  }
+  .search-scope[hidden] { display: none; }
+  .search-scope .ss-name { max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .search-scope .ss-all {
+    margin-left: auto; padding: 0 3px; border: 0; background: transparent;
+    color: #cfc3ff; font-size: 10.5px; text-decoration: underline; cursor: pointer;
+  }
   .search-clear:hover { background: rgba(255,255,255,.08); color: var(--ink); }
   .filter-chips { display: flex; gap: 4px; padding: 0 10px 8px; flex-wrap: wrap; }
   #filterChips[hidden] { display: none; }
@@ -375,7 +388,7 @@
   .project { position: relative; margin-bottom: 5px; border-radius: 8px; }
   .project-head {
     position: relative;
-    display: grid; grid-template-columns: 22px minmax(0,1fr) auto auto;
+    display: grid; grid-template-columns: auto minmax(0,1fr) auto auto;
     align-items: center; gap: 7px;
     min-height: var(--side-folder-h); padding: 6px 8px;
     border: 1px solid rgba(167,139,250,.14);
@@ -391,26 +404,27 @@
     box-shadow: inset 3px 0 0 rgba(167,139,250,.85), inset 0 1px 0 rgba(255,255,255,.08), 0 1px 0 rgba(0,0,0,.22);
   }
   .project.pinned .project-head:hover { background: linear-gradient(180deg, rgba(167,139,250,.27), rgba(167,139,250,.1)); }
-  /* Folder tile: a solid violet container mark, deliberately different from
-     the agent glyphs on task rows. The little triangle stays in the corner
-     as the fold affordance, so the tile never has to rotate with the folder. */
+  /* Folder tile and fold chevron are two marks, not one glyph stack: the
+     chevron owns a 12px slot on the left, the folder stays alone in its
+     22px tile. Same leading geometry as the app's project row. */
+  .project-mark { display: flex; align-items: center; gap: 4px; }
   .chev-btn {
-    position: relative;
     display: grid; place-items: center;
-    width: 22px; height: 22px; padding: 0;
-    border: 1px solid rgba(167,139,250,.32); border-radius: 7px;
+    width: 12px; height: 12px; padding: 0;
+    border: 0; border-radius: 3px;
+    background: transparent; color: #7d8598;
+    transition: transform .18s var(--ease), color .14s;
+  }
+  .chev-btn:hover { color: var(--ink); }
+  .chev-btn svg { width: 9px; height: 9px; }
+  .project.collapsed .chev-btn { transform: rotate(-90deg); }
+  .proj-folder {
+    display: grid; place-items: center;
+    width: 22px; height: 22px; border-radius: 7px;
+    border: 1px solid rgba(167,139,250,.32);
     background: rgba(167,139,250,.18); color: #c9bbff;
-    transition: background .14s, border-color .14s;
   }
-  .chev-btn:hover { background: rgba(167,139,250,.26); border-color: rgba(167,139,250,.5); }
-  .chev-btn svg { width: 13px; height: 13px; }
-  .chev-btn::after {
-    content: ""; position: absolute; right: 2px; bottom: 3px;
-    border-left: 3px solid transparent; border-right: 3px solid transparent;
-    border-top: 4px solid currentColor;
-    transition: transform .18s var(--ease);
-  }
-  .project.collapsed .chev-btn::after { transform: rotate(-90deg); }
+  .proj-folder svg { width: 13px; height: 13px; }
   .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; color: #eef1fa; letter-spacing: .01em; }
   .project-count {
     padding: 1px 5px; border-radius: 999px;
@@ -484,6 +498,13 @@
   .task-row.ctx { opacity: .62; }
   .task-row:hover { background: rgba(255,255,255,.045); color: var(--ink); }
   .task-row.selected { background: rgba(255,255,255,.065); color: var(--ink); box-shadow: inset 2px 0 0 rgba(167,139,250,.85); }
+  /* 搜索收窄期间，选中态归搜索结果光标（.pick）：当前任务的 .selected 让位，
+     否则一屏两条紫条，谁也读不出"键盘现在在哪一行" */
+  #tree.is-narrowing .task-row.selected:not(.pick) {
+    background: transparent; box-shadow: none; color: var(--ink-dim);
+  }
+  .task-row.pick { background: rgba(255,255,255,.065); color: var(--ink); box-shadow: inset 2px 0 0 rgba(167,139,250,.85); }
+  .task-row.pick:hover { background: rgba(255,255,255,.075); }
   .task-row.peer { background: rgba(110,168,254,.09); color: var(--ink); box-shadow: inset 2px 0 0 rgba(110,168,254,.5); }
   .task-row.dragging { opacity: .35; }
   .task-row.drop-before::before {
@@ -502,8 +523,10 @@
     70% { box-shadow: inset 0 0 0 2px rgba(91,214,162,.18); }
     100% { box-shadow: inset 0 0 0 2px rgba(91,214,162,0); }
   }
+  /* 展开三角：进到行内最左一格（状态节点已经搬到行外，这里只归它）
+     以前 absolute left:2 直接压在智能体图标左边，25px 里塞两件东西。 */
   .task-tw {
-    position: absolute; left: 2px; top: 50%;
+    position: absolute; left: 0; top: 50%;
     display: grid; place-items: center;
     width: 12px; height: 12px; padding: 0;
     border: 0; border-radius: 3px; background: transparent;
@@ -638,7 +661,7 @@
   @keyframes st-flash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
 
   /* ===== 未读结果：正交于状态机的「欠账」层 ===== */
-  /* 静止态：行尾一枚浅琥珀点（1 条）或计数（多条），不呼吸、不常驻动效 */
+  /* 静止态：单条未读靠整行流边，不写数字；多条才在行尾显示计数 */
   .unread-pip {
     position: relative; flex: 0 0 auto;
     display: inline-flex; align-items: center; justify-content: center;
@@ -670,8 +693,7 @@
      所以行改成三件静态的东西，合力回答「哪一个」：
        ① 整行暖底（比文件夹头弱一档，头的份量更重，行只需活过一眼扫过）
        ② 行首 2×16 琥珀竖条（和选中条同一个槽位，几何相同、颜色分工）
-       ③ 行尾实心数字胶囊（和文件夹徽标同一套语言：同一琥珀、同一 9.5 号等宽粗体、
-          同一深色字 —— 让"文件夹的 1"和"这一行的 1"连起来）
+       ③ 多条未读才显示行尾数字胶囊（单条只靠流边，不写 1）
      全部静态：不看动效、关掉动效、随便拍在哪个相位，都能读出这一行欠你结果。
      运行中的行保留冷底（一个行不能同时扛两种状态底），靠 ② ③ 定位。 */
   .task-row.unread-row {
@@ -691,6 +713,9 @@
     box-shadow: 0 0 6px rgba(255,204,122,.45);
     pointer-events: none;
   }
+  /* 有连线穿进来时这根竖条就是第四道琥珀信号（底色 / 标题 / 行尾胶囊 / 连线），
+     而且它正好横在分支路径上，读起来像「线断在这里」。让位给状态节点。 */
+  .task-row.unread-row.flow-loop::after { display: none; }
   /* 会话行同一套：淡底 + 行首竖条 + 行尾同一枚计数胶囊 */
   .conv-item.unread-row {
     background: linear-gradient(90deg, rgba(255,204,122,.11), rgba(255,204,122,.05) 62%, rgba(255,204,122,.015) 82%);
@@ -990,11 +1015,7 @@
   .wire-trunk.wire-track { stroke: rgba(255,204,122,.22); }
   .wire-branch.wire-track { stroke: rgba(255,204,122,.46); }
   .wire-flow.wire-branch { stroke-width: 1.8; }
-  /* 连接点：小亮珠落在导轨上，和 agent 图标留 2px 空隙，避免压住图标 */
-  .wire-dot {
-    fill: #ffe6b8;
-    filter: drop-shadow(0 0 5px rgba(255,204,122,.9));
-  }
+  /* 分支末端不再画独立亮点：它现在停在任务卡片的左边缘（标记在行内，线进不去） */
   /* 顺着连线走的那颗光珠：每 4.2s 从文件夹出口出发走一趟、走到就熄。
      和虚线流动分工——虚线说「管线一直有流」，这颗说「这一次传递」 */
   .wire-spark {
@@ -1080,7 +1101,7 @@
     color: var(--unread); border-color: var(--unread-line); background: var(--unread-bg);
   }
   .demo-btn.primary:hover { background: rgba(255,204,122,.22); }
-  .demo-bar .demo-hint { margin-left: auto; color: var(--ink-faint); font-size: 11px; }
+  .demo-bar .demo-hint { flex-basis: 100%; margin-left: 0; color: var(--ink-dim); font-size: 11px; }
   /* 项目头：折叠状态下也能看到「里面有 N 个在跑」 */
   .project-badges { display: inline-flex; align-items: center; gap: 5px; }
   .proj-live {
@@ -1095,14 +1116,18 @@
     border: 1.2px solid rgba(110,168,254,.28); border-top-color: var(--blue);
     animation: st-spin .9s linear infinite;
   }
+  /* 置顶针：原先 absolute left:20 压在图标右上角；现在退到标题右边一个独立小槽，
+     只在置顶时占位，不抢行首那块地 */
   .task-pin-mark {
-    position: absolute; left: 20px; top: 50%;
-    display: none; place-items: center; color: var(--violet);
-    transform: translateY(-50%);
+    flex: 0 0 auto; display: none; place-items: center;
+    width: 10px; color: var(--violet);
   }
   .task-pin-mark svg { width: 9px; height: 9px; }
   .task-row.pinned .task-pin-mark { display: grid; }
-  .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+  /* 标题与位钉包成一格：图钉紧贴文字末尾，而不是被 flex 推到行中间孤零零地飘着。
+     标题仍是会省略的那一个，只是改成「按内容取宽、超出才缩」。 */
+  .task-label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
+  .task-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
   .wt-badge {
     flex: 0 0 auto;
     display: grid; place-items: center;
@@ -1190,6 +1215,65 @@
     animation: st-spin .85s linear infinite;
   }
   .conv-item > .agent-status { margin-top: 0; }
+  /* ===== 任务行行首：一枚标记 = 智能体 + 它的状态 =====
+     字形回答「谁在跑」，外圈回答「它此刻在什么状态」。
+     不做角标：状态不再挤在字形右下角那 13px 里，而是长成一圈完整轮廓：
+       运行 = 蓝色弧（转）
+       等你批 = 琥珀虚线环（呼吸）
+       等你输入 = 紫色点线环（呼吸）
+       完成 = 绿色实线环
+       失败 = 红色实线环 + 淡红底
+       排队 = 极淡虚线环
+     颜色之外还有线型与动效兜底，所以不只靠颜色区分。
+     代价：26px 占掉标题前 33px（含间距），长标题会多截一个字。 */
+  .agent-mark {
+    position: relative; flex: 0 0 26px; width: 26px; height: 26px;
+    border-radius: 50%; display: grid; place-items: center;
+    border: 1px solid rgba(255,255,255,.09);
+    background: rgba(255,255,255,.035);
+    color: #98a1b6;
+  }
+  .agent-mark svg { width: 15px; height: 15px; }
+  .agent-mark.claude { color: #d9ab85; }
+  .agent-mark.gpt { color: #8fd6b0; }
+  .agent-mark.gemini { color: #90b9f5; }
+  /* 没有智能体的 shell 任务：字形换成命令行本身，不冒充任何 agent */
+  .agent-mark.is-shell { color: #6f7a90; background: none; }
+  /* 状态全画在这一圈上；字形永远是字形，不参与状态表达 */
+  .agent-mark::before {
+    content: ""; position: absolute; inset: -1px; border-radius: 50%;
+    border: 1.6px solid transparent; pointer-events: none;
+  }
+  /* 运行：底环淡蓝 + 亮弧在转。只画弧的话，静止帧像"坏了一半的圈" */
+  .agent-mark.running { border-color: rgba(110,168,254,.24); }
+  .agent-mark.running::before {
+    border-top-color: var(--blue); border-right-color: rgba(110,168,254,.55);
+    animation: st-spin .85s linear infinite;
+  }
+  .agent-mark.approval { border-color: rgba(240,163,94,.2); }
+  .agent-mark.approval::before {
+    border: 1.6px dashed var(--orange);
+    animation: st-breathe 2.4s var(--ease) infinite;
+  }
+  .agent-mark.input { border-color: rgba(167,139,250,.2); }
+  .agent-mark.input::before {
+    border: 1.6px dotted var(--violet);
+    animation: st-breathe 2.6s var(--ease) infinite;
+  }
+  .agent-mark.done { border-color: rgba(91,214,162,.24); }
+  .agent-mark.done::before { border-color: var(--green); opacity: .9; border-style: solid; }
+  .agent-mark.failed {
+    border-color: rgba(255,107,129,.28); background: rgba(255,107,129,.09);
+  }
+  .agent-mark.failed::before { border: 1.6px solid var(--red); }
+  .agent-mark.queued::before { border: 1.2px dashed rgba(255,255,255,.16); }
+  /* 归档行没有状态可报：一圈中性实线，只表示「这里本来是枚标记」 */
+  .agent-mark.neutral::before { border: 1px solid rgba(255,255,255,.12); }
+  .agent-mark.neutral { opacity: .68; }
+  .conv-item > .agent-mark { margin-top: -1px; }
+  /* 归档行矮，标记收一档；并且压低对比 —— 归档区不该抢注意力 */
+  .arch-row .agent-mark { flex-basis: 22px; width: 22px; height: 22px; opacity: .68; }
+  .arch-row .agent-mark svg { width: 13px; height: 13px; }
   /* shell 行没有 agent 图形，但状态点也坐进同一 24px 槽位，标题左边缘才不动 */
   .mark-slot {
     flex: 0 0 var(--side-mark); width: var(--side-mark); height: var(--side-mark);
@@ -2257,6 +2341,83 @@
     box-shadow: inset 3px 0 0 rgba(167,139,250,.9), inset 0 1px 0 rgba(255,255,255,.05), inset 0 0 0 1px rgba(167,139,250,.35);
   }
   #tree.sel-mode .task-row.checked.selected { box-shadow: inset 3px 0 0 rgba(110,168,254,.9); }
+  /* ===== 精简版：单条未读不写数字，状态用「流动短线 + 呼吸」表达 ===== */
+  /* 不用 conic-gradient 转角度：部分预览环境不推进自定义属性动画，
+     这里改成 background-position 位移动画 + opacity 呼吸，肉眼一定能看到在走。 */
+  .flow-frame {
+    --frame-color: var(--unread);
+    --frame-cycle: 3.6s;
+    --breathe-cycle: 2.8s;
+    --frame-delay: 0s;
+    --seg-w: 34%;
+    position: absolute; inset: 0; z-index: 5; pointer-events: none;
+    border-radius: inherit; overflow: hidden;
+  }
+  .flow-frame::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit;
+    border: 1px solid color-mix(in srgb, var(--frame-color) 62%, transparent);
+    animation: frame-breathe var(--breathe-cycle) ease-in-out var(--frame-delay) infinite;
+  }
+  .flow-frame::after {
+    content: ""; position: absolute; inset: -1px; border-radius: inherit;
+    background:
+      linear-gradient(90deg, var(--frame-color), var(--frame-color)) left top / var(--seg-w) 3px no-repeat,
+      linear-gradient(90deg, var(--frame-color), var(--frame-color)) right bottom / var(--seg-w) 3px no-repeat,
+      linear-gradient(180deg, var(--frame-color), var(--frame-color)) left top / 3px 42% no-repeat,
+      linear-gradient(180deg, var(--frame-color), var(--frame-color)) right bottom / 3px 42% no-repeat;
+    animation: edge-flow var(--frame-cycle) linear var(--frame-delay) infinite,
+               frame-breathe var(--breathe-cycle) ease-in-out var(--frame-delay) infinite;
+  }
+  @keyframes edge-flow {
+    0%   { background-position: -40% 0, 140% 100%, 0 -40%, 100% 140%; }
+    100% { background-position: 140% 0, -40% 100%, 0 140%, 100% -40%; }
+  }
+  @keyframes frame-breathe {
+    0%, 100% {
+      opacity: .68;
+      box-shadow: inset 0 0 0 0 color-mix(in srgb, var(--frame-color) 8%, transparent);
+    }
+    50% {
+      opacity: 1;
+      box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--frame-color) 14%, transparent);
+    }
+  }
+  .flow-frame.frame-unread {
+    --frame-color: var(--unread); --frame-cycle: 3.6s; --breathe-cycle: 2.8s;
+    --frame-delay: 0s; --seg-w: 34%;
+  }
+  .flow-frame.frame-approval {
+    --frame-color: var(--orange); --frame-cycle: 2.5s; --breathe-cycle: 2.1s;
+    --frame-delay: -.7s; --seg-w: 22%;
+  }
+  .flow-frame.frame-input {
+    --frame-color: var(--violet); --frame-cycle: 3s; --breathe-cycle: 2.5s;
+    --frame-delay: -1.4s; --seg-w: 28%;
+  }
+  .flow-frame.frame-failed {
+    --frame-color: var(--red); --frame-cycle: 2.2s; --breathe-cycle: 1.8s;
+    --frame-delay: -2.1s; --seg-w: 18%;
+  }
+  /* 旧的三层引导收起：状态只由流边 + 静态底子说话 */
+  .flow-sweep, .flow-rail, .head-scan, .proj-scan, .head-pulse, .flow-wire { display: none !important; }
+  .task-row.flow-loop, .conv-item.flow-loop,
+  .project-head.flow-loop, .project-head.flow-loop .head-glow,
+  .project-head.flow-loop .proj-unread,
+  .task-row.flow-loop .unread-pip .pip-halo,
+  .conv-item.flow-loop .unread-pip .pip-halo { animation: none !important; }
+  .task-row.frame-flow::after, .conv-item.frame-flow::after { display: none !important; }
+  body.flow-off .flow-frame { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .flow-frame::before { animation: none !important; opacity: .8; }
+    .flow-frame::after { animation: none !important; opacity: .5; }
+  }
+  body.force-motion .flow-frame::before {
+    animation: frame-breathe var(--breathe-cycle) ease-in-out var(--frame-delay) infinite !important;
+  }
+  body.force-motion .flow-frame::after {
+    animation: edge-flow var(--frame-cycle) linear var(--frame-delay) infinite,
+               frame-breathe var(--breathe-cycle) ease-in-out var(--frame-delay) infinite !important;
+  }
 </style>
 </head>
 <body>
@@ -2264,7 +2425,7 @@
   <div class="note">
     <strong>方向 A · GUI 原生工作台</strong>
     <span class="tag">鼠标优先 · 拖拽 · 富预览</span>
-    <span class="tag">新增：拖选输出 → 引用</span>
+    <span class="tag">项目保留数量 · 任务去掉单个 1 · 状态流边</span>
     <span class="tag">右键菜单：引用 / 询问分区</span>
     <span>左侧栏负责多任务管理与层级收拢；中间是真实 CLI 会话；⌘K 唤出命令面板；额度暂不做。</span>
   </div>
@@ -2278,7 +2439,7 @@
     <button class="demo-btn" id="demoClear">全部销账</button>
     <button class="demo-btn on" id="flowToggle">引导 · 常驻</button>
     <button class="demo-btn" id="forceMotion" hidden>强制动效</button>
-    <span class="demo-hint">没销账就一直扫：文件夹整行左→右扫描 → 出口溢出一粒光 → 顺线落到任务 → 任务扫光</span>
+    <span class="demo-hint">本次改动：项目角标保留数量；单条未读不写 1（看「梳理命令参数与帮助信息」）；边框是「流动短线 + 呼吸」，琥珀未读 / 橙待审批 / 紫待输入 / 红失败，相邻行错相位。</span>
     <span class="demo-warn" id="reduceNotice" hidden>系统开了「减弱动态效果」，动画被浏览器关掉了 —— 点右侧「强制动效」</span>
   </div>
 
@@ -2296,7 +2457,7 @@
         <button class="icon-btn" id="openPalette" title="命令面板（⌘K）" aria-label="命令面板">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M2.6 4.6l3 3-3 3"></path><path d="M8 10.6h5.2"></path></svg>
         </button>
-        <button class="icon-btn" id="toggleFile" title="显示/隐藏文件面板（⌘⇧F）" aria-label="显示/隐藏文件面板">
+        <button class="icon-btn" id="toggleFile" title="显示/隐藏文件面板" aria-label="显示/隐藏文件面板">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2.5" width="12" height="11" rx="2"></rect><path d="M10 2.5v11"></path></svg>
         </button>
         <button class="icon-btn" id="notifyBtn" title="通知中心" aria-label="通知中心">
@@ -2341,6 +2502,10 @@
         <div class="side-search" id="searchWrap">
           <input id="searchInput" type="text" placeholder="搜索项目 / 任务 / Agent…" autocomplete="off" aria-label="搜索项目或任务">
           <button class="search-clear" id="searchClear" title="清空搜索" aria-label="清空搜索">✕</button>
+          <div class="search-scope" id="searchScope" hidden>
+            <span>仅</span><span class="ss-name" id="searchScopeName"></span>
+            <button class="ss-all" id="searchScopeAll" title="改搜所有文件夹（⌘⇧F）">搜索全部</button>
+          </div>
         </div>
         <div class="filter-slot">
         <div class="filter-chips" id="filterChips">
@@ -2395,7 +2560,7 @@
             <span class="ctx-meter" title="当前会话上下文占用"><span class="ctx-bar"><i></i></span>上下文 68%</span>
             <span class="sep">|</span>
             <span>opus-4.5 · xhigh</span>
-            <span class="right" id="composerHint">⌘K 命令 · ⌘L 定位 · ⌘B 侧栏 · ⌘⇧F 文件</span>
+            <span class="right" id="composerHint">⌘K 命令 · ⌘L 定位 · ⌘B 侧栏 · ⌘F 搜索 · ⌘⇧F 搜全部</span>
           </div>
         </section>
 
@@ -2570,6 +2735,8 @@
     agentGpt: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M22.28 9.82a5.98 5.98 0 0 0-5.07-2.9 5.97 5.97 0 0 0-10.66-3.9 5.98 5.98 0 0 0-3.99 2.9 5.97 5.97 0 0 0 .74 7.01 5.98 5.98 0 0 0 5.07 2.9 5.97 5.97 0 0 0 10.66 3.9 5.98 5.98 0 0 0 3.99-2.9 5.97 5.97 0 0 0-.74-7.01zM12.78 20.5a4.48 4.48 0 0 1-2.89-1.05c.08-.04.21-.11.3-.17l4.79-2.77a.8.8 0 0 0 .4-.69V9.09l2.02 1.17a.07.07 0 0 1 .04.06v5.59a4.48 4.48 0 0 1-4.66 4.59zM5.07 16.22a4.48 4.48 0 0 1-.54-3 .07.07 0 0 1 .07 0l.23.13 4.79 2.76a.8.8 0 0 0 .8 0l5.84-3.37v2.34a.07.07 0 0 1-.03.06l-4.83 2.79a4.48 4.48 0 0 1-6.11-1.64zm-1.17-4.86a4.48 4.48 0 0 1 2.36-2.48v5.68a.8.8 0 0 0 .4.7l5.85 3.37-2.03 1.17a.07.07 0 0 1-.06 0L5.23 14.24a4.48 4.48 0 0 1-1.33-5.83zm15.92 3.7a4.48 4.48 0 0 1-.61 1.96 4.48 4.48 0 0 1-1.46 1.39V9.28a.8.8 0 0 0-.4-.69L12.56 5.83l2.02-1.17a.07.07 0 0 1 .07 0l4.83 2.79a4.48 4.48 0 0 1 .34 4.76zm-7.28-9.02a4.48 4.48 0 0 1 2.88 1.05c-.08.04-.21.11-.3.17l-4.79 2.77a.8.8 0 0 0-.4.69v6.74l-2.02-1.17a.07.07 0 0 1-.04-.06V9.55a4.48 4.48 0 0 1 4.67-4.59zM8.32 10.3l2.61-1.5a.07.07 0 0 1 .06 0l2.61 1.5v3.01l-2.61 1.5a.07.07 0 0 1-.06 0l-2.61-1.5z"></path></svg>',
     agentGemini: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l1.65 5.05L14.7 8l-5.05 1.65L8 14.7l-1.65-5.05L1.3 8l5.05-1.65z"></path></svg>',
     agentRobot: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.2" width="10" height="7.2" rx="2.2"></rect><path d="M8 2.4v2.8"></path><path d="M6.2 8.6v.4M9.8 8.6v.4"></path></svg>',
+    /* 没有智能体的任务：这不是「某个 agent」，只是命令行本身 */
+    shell: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2.4" y="3.2" width="11.2" height="9.6" rx="2.2"></rect><path d="M5.4 7l1.7 1.5-1.7 1.5"></path><path d="M8.8 10h2.2"></path></svg>',
     worktree: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="4.7" cy="3.9" r="1.5"></circle><circle cx="11.3" cy="3.9" r="1.5"></circle><circle cx="4.7" cy="12.1" r="1.5"></circle><path d="M4.7 5.4v5.2"></path><path d="M11.3 5.4c0 3-6.6 2.4-6.6 5.2"></path></svg>',
     selBox: '<svg class="box" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.9" y="2.9" width="10.2" height="10.2" rx="3"></rect></svg>',
     selTick: '<svg class="tick" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2.9" y="2.9" width="10.2" height="10.2" rx="3"></rect><path d="M5.7 8.2l1.7 1.7 3.1-3.5"></path></svg>',
@@ -2681,6 +2848,11 @@
     view: 'project',
     filter: 'all',
     query: '',
+    /* 搜索结果光标：收窄期间唯一的选中态，输入即落第一行，↑↓ 移动，Enter 打开 */
+    searchPickId: '',
+    /* 搜索范围：'all' 全部文件夹；'project' 只搜当前文件夹（⌘F）。
+       与 App 的 SidebarSearchScope 同义，收窄时才真正过滤。 */
+    searchScope: 'all',
     archiveOpen: false,
     /* 默认「最近结束 ↓」：最上面那条就是最后一次结束的。
        手动排序仍然可选，但不再默认 —— 插入顺序没有语义，是「分不清最早/最后」的根源。 */
@@ -2753,10 +2925,10 @@
     return '独立工作树 · 分支 ' + wt.branch + (wt.path ? ' · ' + wt.path : '');
   }
 
-  /* 未读落点：行尾实心数字胶囊，1 条也写数字 —— 点不计数，教不会"文件夹的 1 = 这一行" */
+  /* 精简规则：单条未读不写数字，整行流边已经说明"这一行欠你结果"；2 条以上才显示计数 */
   function unreadPip(task) {
     const n = task.unseen || 0;
-    if (!n || task.id === state.selectedTaskId) return '';
+    if (n < 2 || task.id === state.selectedTaskId) return '';
     const label = n + ' 条结果未查看 · 点击打开';
     return '<span class="unread-pip has-n" data-unread="' + esc(task.id) +
       '" role="img" title="' + label + '" aria-label="' + label + '">' +
@@ -2780,21 +2952,27 @@
     return '<span class="agent-badge ' + primary.cls + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' + primary.svg + '</span>' + more;
   }
 
-  /* 一行只留一枚标记：有 agent 就把状态画在它身上，shell 行退回纯状态点 */
+  /* 一行只留一枚标记：会话视图里状态仍画在头像角上（那边有 14px 内边距，不挤）；
+     任务行拆成「状态节点 + 身份头像」，节点正好接住文件夹连线的落点 */
   function agentStatusMark(task, st, kind) {
     const names = taskAgentNames(task);
-    if (!names.length) {
-      if (kind === 'conv') return '<span class="mark-slot"><span class="conv-dot ' + st.dot + '"></span></span>';
-      return '<span class="mark-slot"><span class="status-dot ' + st.dot + '" title="运行时状态：' + st.label + '"></span></span>';
-    }
-    const primary = agentInfo(names[0]) || { cls: 'generic', label: names[0], svg: ICO.agentRobot };
-    const tip = '由 ' + (names.length > 1 ? names.join(' → ') : primary.label) + ' 执行 · ' + st.label;
-    const pip = st.dot === 'approval' ? '!' : st.dot === 'input' ? '•' : st.dot === 'failed' ? '✕' : st.dot === 'done' ? '✓' : '';
-    const showPip = st.dot === 'running' || !!pip;
-    return '<span class="agent-status ' + st.dot + (primary.cls === 'generic' ? ' custom' : '') + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
-      '<span class="agent-badge ' + primary.cls + '">' + primary.svg + '</span>' +
-      (showPip ? '<span class="as-pip' + (st.dot === 'running' ? ' spin' : '') + '">' + pip + '</span>' : '') +
-    '</span>';
+    const primary = names.length
+      ? (agentInfo(names[0]) || { cls: 'generic', label: names[0], svg: ICO.agentRobot })
+      : null;
+    const tip = primary
+      ? '由 ' + (names.length > 1 ? names.join(' → ') : primary.label) + ' 执行 · ' + st.label
+      : st.label + ' · 无智能体，仅命令行';
+
+    // 会话视图与任务行同一枚标记（App 里两边就是同一个 AgentStatusMark）
+
+    /* 任务行 / 归档行：一枚 26px 标记。字形 = 谁在跑，外圈 = 它此刻的状态。
+       状态不再是一个叠在角上的小 pip，也就没有"挤在 24px 里"这回事了。 */
+    const face = primary ? primary.svg : ICO.shell;
+    /* 归档行例外：归档记录里没有状态，只画一圈中性环 */
+    const ring = kind === 'arch' ? 'neutral' : st.dot;
+    const cls = 'agent-mark ' + ring + (primary ? ' ' + primary.cls : ' is-shell');
+    return '<span class="' + cls + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
+      face + '</span>';
   }
 
   const DEFAULT_DIR = { created: 'asc', updated: 'desc', manual: 'asc' };
@@ -2963,6 +3141,11 @@
     const flash = state.statusFlash && state.statusFlash.id === task.id
       ? ' st-flash st-' + state.statusFlash.status
       : '';
+    const needsAction = ['approval', 'input', 'failed'].indexOf(task.status) !== -1;
+    const flowKind = !selected ? (needsAction ? task.status : (task.unseen ? 'unread' : '')) : '';
+    const flowFrame = flowKind
+      ? '<span class="flow-frame frame-' + flowKind + '" aria-hidden="true"></span>'
+      : '';
     const kids = (task.children || []).filter((k) => !k.archived);
     const showKids = kids.length > 0;
     const kidsVisible = kids.some((k) => visibleTask(k));
@@ -2975,14 +3158,14 @@
         '</div></div>'
       : '';
     return '<div class="task-wrap' + (kidsOpen ? '' : ' kids-collapsed') + '" data-task="' + esc(task.id) + '">' +
-      '<div class="task-row' + (selected ? ' selected' : '') + (task.pinned ? ' pinned' : '') + runCls + ctx + flash + (!selected && task.unseen ? ' unread-row' : '') + (state.flashId === task.id ? ' flash' : '') + '"' +
+      '<div class="task-row' + (selected ? ' selected' : '') + (task.pinned ? ' pinned' : '') + runCls + ctx + flash + (!selected && task.unseen ? ' unread-row' : '') + (flowFrame ? ' frame-flow' : '') + (state.flashId === task.id ? ' flash' : '') + '"' +
         ' data-task-id="' + esc(task.id) + '" draggable="' + (state.selMode ? 'false' : 'true') + '" title="' + esc(task.title + (taskWorktree(task) ? ' · ⎇ ' + taskWorktree(task).branch : '') + (taskAgentNames(task).length ? ' · ' + taskAgentNames(task).join(' / ') : '') + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(task)) : ' · 结束于 ' + fullTime(endTimeOf(task))) + (task.unseen ? ' · ' + task.unseen + ' 条结果未查看' : '') + ' · 拖动调整同级顺序') + '"' +
-        ' style="padding-left:' + (4 + depth * 8) + 'px">' +
-        '<button class="selbox" data-sel-toggle="' + esc(task.id) + '" style="left:' + (2 + depth * 8) + 'px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
-        '<button class="task-tw' + (showKids ? '' : ' no-kids') + '" data-toggle-kids="' + esc(task.id) + '" aria-label="展开/收起子任务" aria-expanded="' + (kidsOpen ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
-        agentStatusMark(task, st, 'task') +
-        '<span class="task-pin-mark" aria-hidden="true">' + ICO.pin + '</span>' +
-        '<span class="task-title">' + esc(task.title) + '</span>' +
+        ' style="padding-left:' + (14 + depth * 8) + 'px">' +
+        '<button class="selbox" data-sel-toggle="' + esc(task.id) + '" style="left:' + (depth * 8) + 'px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
+        '<button class="task-tw' + (showKids ? '' : ' no-kids') + '" data-toggle-kids="' + esc(task.id) + '" style="left:' + (depth * 8) + 'px" aria-label="展开/收起子任务" aria-expanded="' + (kidsOpen ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
+        agentStatusMark(task, st, 'task') + flowFrame +
+        '<span class="task-label"><span class="task-title">' + esc(task.title) + '</span>' +
+        '<span class="task-pin-mark" aria-hidden="true">' + ICO.pin + '</span></span>' +
         worktreeBadge(task) +
         unreadPip(task) +
         (running
@@ -3011,7 +3194,7 @@
         list.map((e) => {
           const st = STATUS[e.task.status] || STATUS.queued;
           return '<div class="arch-row" data-task-id="' + esc(e.task.id) + '">' +
-            agentStatusMark(e.task, st, 'task') +
+            agentStatusMark(e.task, st, 'arch') +
             '<span class="arch-title">' + esc(e.task.title) + '</span>' +
             '<span class="arch-project">' + esc(e.project.name) + '</span>' +
             '<span class="arch-time" data-ts="' + (e.task.updated || 0) + '">' + shortTime(e.task.updated || 0) + '</span>' +
@@ -3028,7 +3211,8 @@
     const nameHit = !!state.query && project.name.toLowerCase().indexOf(state.query.trim().toLowerCase()) !== -1;
     const tasks = sortTasks(project.tasks.filter((t) => !t.archived));
     const empty = tasks.length === 0;
-    const hasHit = nameHit || tasks.some((t) => visibleTask(t)) || (empty && !state.query);
+    const hasHit = nameHit || tasks.some((t) => visibleTask(t)) || (empty && !state.query)
+      || searchScopedId() === project.id;
     if (!hasHit) return '';
     const isActive = !state.selectedTaskId && project.id === state.activeProjectId ? ' is-active' : '';
     /* 折叠项目里也可能有任务在跑，项目头单独给一个「N 个在跑」的指示 */
@@ -3043,7 +3227,7 @@
     const signalBadge = badgeKind === 'attention'
       ? '<span class="proj-attention" title="' + attentionN + ' 个任务需要你处理">' + attentionN + '</span>'
       : badgeKind === 'unread'
-        ? '<button class="proj-unread" data-jump-unread="' + esc(project.id) + '" title="' + unreadN + ' 条结果未查看 · 点此打开"><i></i>' + unreadN + '</button>'
+        ? '<button class="proj-unread" data-jump-unread="' + esc(project.id) + '" title="' + unreadN + ' 条结果未查看 · 点此打开" aria-label="' + unreadN + ' 条结果未查看"><i></i><span class="pip-n">' + unreadN + '</span></button>'
         : badgeKind === 'running'
           ? '<span class="proj-live" title="' + runningCount + ' 个任务正在运行"><i></i>' + runningCount + '</span>'
           : '';
@@ -3052,7 +3236,10 @@
     const expanded = !project.collapsed || openByQuery;
     return '<section class="project' + (project.pinned ? ' pinned' : '') + (expanded ? '' : ' collapsed') + isActive + '" data-project="' + esc(project.id) + '">' +
       '<div class="project-head" data-project-head="' + esc(project.id) + '">' +
-        '<button class="chev-btn" data-toggle-project="' + esc(project.id) + '" aria-label="收起/展开项目" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + ICO.folder + '</button>' +
+        '<span class="project-mark">' +
+          '<button class="chev-btn" data-toggle-project="' + esc(project.id) + '" aria-label="收起/展开项目" aria-expanded="' + (expanded ? 'true' : 'false') + '">' + ICO.chev + '</button>' +
+          '<span class="proj-folder" aria-hidden="true">' + ICO.folder + '</span>' +
+        '</span>' +
         '<button class="selbox" data-sel-project="' + esc(project.id) + '" style="left:6px" title="选择此项目的全部任务" aria-label="选择此项目的全部任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
         '<span class="project-name">' + esc(project.name) + '</span>' +
         '<span class="project-badges">' +
@@ -3074,8 +3261,11 @@
   }
 
   function projectedTreeHTML() {
-    const pinned = sortProjects(DATA.projects.filter((p) => p.pinned));
-    const others = sortProjects(DATA.projects.filter((p) => !p.pinned));
+    /* 范围=当前文件夹：只渲染那一个项目（与 App folderGroups(scope:) 一致） */
+    const scoped = searchScopedId();
+    const source = scoped ? DATA.projects.filter((p) => p.id === scoped) : DATA.projects;
+    const pinned = sortProjects(source.filter((p) => p.pinned));
+    const others = sortProjects(source.filter((p) => !p.pinned));
     let html = '';
     if (pinned.length) html += '<div class="group-label">已置顶</div>' + pinned.map(projectBlock).join('');
     if (others.length) html += '<div class="group-label">全部项目</div>' + others.map(projectBlock).join('');
@@ -3135,11 +3325,17 @@
         const sel = e.task.id === state.selectedTaskId ? ' selected' : '';
         const st = STATUS[e.task.status] || STATUS.queued;
         const running = e.task.status === 'running';
+        const needsAction = ['approval', 'input', 'failed'].indexOf(e.task.status) !== -1;
+        const frameKind = !sel ? (needsAction ? e.task.status : (e.task.unseen ? 'unread' : '')) : '';
+        const frameHTML = frameKind
+          ? '<span class="flow-frame frame-' + frameKind + '" aria-hidden="true"></span>'
+          : '';
         const ended = endTimeOf(e.task);
         const liveTime = running
           ? '<span class="conv-time run-clock" data-since="' + (e.task.startedAt || e.task.updated) + '">' + clockText(elapsedSec(e.task)) + '</span>'
           : '<span class="conv-time" data-ts="' + ended + '">' + shortTime(ended) + '</span>';
-        return '<div class="conv-item' + sel + (running ? ' run' : '') + (!sel && e.task.unseen ? ' unread-row' : '') + '" data-conv-id="' + esc(e.task.id) + '" tabindex="0" role="button" title="' + esc(e.task.title + ' · ' + e.project.name + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(e.task)) : ' · 结束于 ' + fullTime(ended))) + '">' +
+        return '<div class="conv-item' + sel + (running ? ' run' : '') + (!sel && e.task.unseen ? ' unread-row' : '') + (frameHTML ? ' frame-flow' : '') + '" data-conv-id="' + esc(e.task.id) + '" tabindex="0" role="button" title="' + esc(e.task.title + ' · ' + e.project.name + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(e.task)) : ' · 结束于 ' + fullTime(ended))) + '">' +
+          frameHTML +
           '<button class="selbox" data-sel-toggle="' + esc(e.task.id) + '" style="left:5px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
           agentStatusMark(e.task, st, 'conv') +
           '<span class="conv-body">' +
@@ -4192,8 +4388,55 @@
     $('#tree').innerHTML = state.view === 'conversation' ? conversationHTML() : projectedTreeHTML();
     syncChrome();
     paintKeyHints();
+    paintSearchPick();
+    syncSearchScope();
     syncFlowGuides();
     syncSelectionUI();
+  }
+
+  /* 搜索结果光标。收窄时列表里只留命中行（父任务作为 .ctx 上下文保留），
+     DOM 顺序就是结果顺序，因此光标直接按 DOM 走，不需要另一套排序。
+     与 App 的 WorkspaceStore.resolvedSidebarSearchSelectionId 同义。 */
+  function searchResultRows() {
+    if (state.view !== 'project') return [];
+    /* 上下文父行（.ctx，只因下级命中才画出来）是脚手架：看得见，但 ↑↓ 与
+       Enter 都不该停在它上面——那不是用户搜出来的结果。 */
+    return $$('#tree .task-row[data-task-id]').filter((r) => !r.classList.contains('ctx'));
+  }
+  function paintSearchPick(scroll) {
+    const narrowing = state.view === 'project' && (!!state.query || state.filter !== 'all');
+    $('#tree').classList.toggle('is-narrowing', narrowing);
+    $$('#tree .task-row.pick').forEach((r) => r.classList.remove('pick'));
+    if (!narrowing) { state.searchPickId = ''; return; }
+    const rows = searchResultRows();
+    if (!rows.length) { state.searchPickId = ''; return; }
+    let row = rows.filter((r) => r.dataset.taskId === state.searchPickId)[0];
+    if (!row) { row = rows[0]; state.searchPickId = row.dataset.taskId; }
+    row.classList.add('pick');
+    if (scroll && row.scrollIntoView) row.scrollIntoView({ block: 'nearest' });
+  }
+  function moveSearchPick(step) {
+    const rows = searchResultRows();
+    if (!rows.length) return;
+    let i = rows.findIndex((r) => r.dataset.taskId === state.searchPickId);
+    if (i < 0) i = 0;
+    i = Math.min(Math.max(i + step, 0), rows.length - 1);
+    state.searchPickId = rows[i].dataset.taskId;
+    paintSearchPick(true);
+  }
+
+  /* 任务行在侧栏里的真实顺序：主任务 + 它的子任务（折叠起来的子任务不占编号）。
+     与 App 的 SidebarKeyHints / TaskTreeView.visibleIds 一致——子任务也参与编号。 */
+  function taskRowsInOrder(sec) {
+    const out = [];
+    $$('.project-tasks > .task-wrap', sec).forEach((wrap) => {
+      const row = wrap.querySelector(':scope > .task-row[data-task-id]');
+      if (row) out.push(row);
+      if (!wrap.classList.contains('kids-collapsed')) {
+        $$('.task-children .task-row[data-task-id]', wrap).forEach((k) => out.push(k));
+      }
+    });
+    return out;
   }
 
   function paintKeyHints() {
@@ -4208,23 +4451,25 @@
       const chip = document.createElement('span');
       chip.className = 'key-hint';
       chip.setAttribute('aria-hidden', 'true');
-      chip.textContent = '⌘' + (i + 1);
+      /* 文件夹用 ⌥⌘数字：⌘A / ⌘C 是全选与复制，⌘⇧3/4/5 是系统截屏键 */
+      chip.textContent = '⌥⌘' + (i + 1);
       head.appendChild(chip);
-      head.title = '⌘' + (i + 1) + ' 切换到该项目 · 点击展开/折叠';
+      head.title = '⌥⌘' + (i + 1) + ' 切换到该项目 · 点击展开/折叠';
     });
 
     const sec = document.querySelector('.project[data-project="' + state.activeProjectId + '"]');
     if (!sec) return;
-    const roots = Array.prototype.slice.call(sec.querySelectorAll('.project-tasks > .task-wrap > .task-row'));
+    /* 任务用 ⌘数字：每个文件夹各自从 1 开始，只给当前文件夹的可见行编号 */
+    const roots = taskRowsInOrder(sec);
     roots.forEach((row, i) => {
       if (i >= 9) return;
       const chip = document.createElement('span');
       chip.className = 'key-hint';
       chip.setAttribute('aria-hidden', 'true');
-      chip.textContent = '⌘⇧' + (i + 1);
+      chip.textContent = '⌘' + (i + 1);
       row.appendChild(chip);
       if (!row.dataset.baseTitle) row.dataset.baseTitle = row.title;
-      row.title = row.dataset.baseTitle + ' · ⌘⇧' + (i + 1);
+      row.title = row.dataset.baseTitle + ' · ⌘' + (i + 1);
     });
   }
 
@@ -4806,8 +5051,29 @@
 
   function currentEntry() { return findEntry(state.selectedTaskId); }
 
-  function focusSearch() {
+  /* 收窄 = 有词或选了筛选 chip；只有这时"当前文件夹"范围才真正过滤，
+     否则按一下 ⌘F 还没打字就把整棵树收掉，用户会以为坏了（App 同规则）。 */
+  function searchNarrowing() {
+    return !!state.query.trim() || state.filter !== 'all';
+  }
+  function searchScopedId() {
+    return state.searchScope === 'project' && searchNarrowing() ? state.activeProjectId : '';
+  }
+  function syncSearchScope() {
+    const box = $('#searchScope');
+    const on = state.searchScope === 'project';
+    box.hidden = !on;
+    const input = $('#searchInput');
+    if (!on) { input.placeholder = '搜索项目 / 任务 / Agent…'; return; }
+    const p = findProject(state.activeProjectId);
+    $('#searchScopeName').textContent = p ? p.name : '';
+    input.placeholder = '在当前文件夹搜索…';
+  }
+  /* scope：'project' = ⌘F / 裸打字；'all' = ⌘⇧F / 「搜索全部」 */
+  function focusSearch(scope) {
     if ($('#appRoot').classList.contains('no-sidebar')) toggleSidebar();
+    if (scope === 'project' || scope === 'all') state.searchScope = scope;
+    renderTree();
     const input = $('#searchInput');
     input.focus();
     input.select();
@@ -4911,11 +5177,17 @@
     const wellX = list ? Math.round(list.getBoundingClientRect().left - hr.left) : 18;
     const items = rows.map(function (row) {
       const rr = row.getBoundingClientRect();
+      /* 落点 = 这一行状态节点的左缘再退 2px（留出描边）。
+         以前固定取列表左边缘 wellX+2，线就停在行外的空白里，离图标 13px，
+         嵌套行缩进后更远到 30px —— 看起来像根断线。 */
+      /* 一枚标记在行内，线进不去卡片，只能停在卡片左边缘。
+         这是"一枚标记"方案 swap 出去的代价：落点从"标记上"退成"卡片边"。 */
       return {
         y: Math.round(rr.top + rr.height / 2 - hr.bottom),
-        xEnd: wellX + 2
+        h: rr.height,
+        xEnd: Math.round(rr.left - hr.left) - 1
       };
-    }).filter(function (it) { return it.y > 8; })
+    }).filter(function (it) { return it.y > 8 && it.h > 0; })
       .sort(function (a, b) { return a.y - b.y; });
     if (!items.length) return;
 
@@ -4955,15 +5227,8 @@
     flow.setAttribute('d', d);
     svg.appendChild(flow);
 
-    /* 每条分支末端一颗亮点，压在行左边缘上 */
-    items2.forEach(function (it) {
-      const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('class', 'wire-dot');
-      dot.setAttribute('cx', it.xEnd);
-      dot.setAttribute('cy', it.y);
-      dot.setAttribute('r', 2);
-      svg.appendChild(dot);
-    });
+    /* 分支末端不再另外画一颗亮点：落点上坐着的就是那一行的状态节点，
+       线走到它左缘即止 —— 状态点本身就是这条路与这一行的交点。 */
 
     /* 顺着这条路径走一趟的光珠：每 4.2s 一颗，从文件夹出口出发、走到末端熄灭。
        用 SMIL 的 animateMotion（keyPoints 让它走完就停住，不是来回跑）；
@@ -5046,7 +5311,9 @@
       sec.appendChild(projScan);
       const pulse = document.createElement('span');
       pulse.className = 'head-pulse';
-      pulse.style.left = Math.round(head.getBoundingClientRect().left - sec.getBoundingClientRect().left + 17) + 'px';
+      /* 光源必须坐在主干上：commitWires 的主干 xLine = 9，
+         原来偏到 17，光晕是从主干右边 8px 冒出来的，不在线上 */
+      pulse.style.left = Math.round(head.getBoundingClientRect().left - sec.getBoundingClientRect().left + 9) + 'px';
       pulse.style.top = Math.round(head.getBoundingClientRect().bottom - sec.getBoundingClientRect().top) + 'px';
       sec.appendChild(pulse);
       /* 先把每一条未读行标出来（扫光 + 常驻导轨），再画连线：
@@ -5141,6 +5408,7 @@
     state.flowLoop = !state.flowLoop;
     this.textContent = state.flowLoop ? '引导 · 常驻' : '引导 · 已关';
     this.classList.toggle('on', state.flowLoop);
+    document.body.classList.toggle('flow-off', !state.flowLoop);
     renderTree();
   });
   /* 系统开启「减弱动态效果」时，浏览器会强杀所有动画。
@@ -5157,7 +5425,7 @@
       const on = document.body.classList.toggle('force-motion');
       this.textContent = on ? '强制动效 · 开' : '强制动效';
       this.classList.toggle('on', on);
-      if (state.flowLoop === false) { state.flowLoop = true; renderTree(); }
+      if (state.flowLoop === false) { state.flowLoop = true; document.body.classList.remove('flow-off'); renderTree(); }
     });
   })();
   $('#globalUnread').addEventListener('click', () => setFilter('unread'));
@@ -5382,7 +5650,9 @@
     { id: 'archive-task', label: '归档当前任务', hint: '', run: () => { const e = currentEntry(); if (e) archiveTask(e.task.id); } },
     { id: 'stop-task', label: '停止 / 继续当前任务', hint: '', run: () => stopOrResume() },
     { id: 'toggle-sidebar', label: '显示 / 隐藏侧栏', hint: '⌘B', run: () => toggleSidebar() },
-    { id: 'toggle-file', label: '显示 / 隐藏文件面板', hint: '⌘⇧F', run: () => toggleFilePanel() },
+    { id: 'search-this', label: '在当前文件夹搜索', hint: '⌘F', run: () => focusSearch('project') },
+    { id: 'search-all', label: '搜索全部文件夹', hint: '⌘⇧F', run: () => focusSearch('all') },
+    { id: 'toggle-file', label: '显示 / 隐藏文件面板', hint: '', run: () => toggleFilePanel() },
     { id: 'changes', label: '查看工作区变更', hint: '', run: () => { state.fileTab = 'changes'; renderFiles(); } },
     { id: 'term-raw', label: '终端视图：原始输出', hint: '', run: () => { state.termView = 'raw'; renderMain(); } },
     { id: 'term-timeline', label: '终端视图：时间线', hint: '', run: () => { state.termView = 'timeline'; renderMain(); } }
@@ -5685,7 +5955,13 @@
     const conv = t.closest('[data-conv-id]');
     if (conv) { selectTask(conv.dataset.convId, { reveal: false }); return; }
     const row = t.closest('.task-row[data-task-id]');
-    if (row) { selectTask(row.dataset.taskId); return; }
+    if (row) {
+      /* 收窄期间点哪一行，光标就到哪一行 */
+      if (state.query || state.filter !== 'all') state.searchPickId = row.dataset.taskId;
+      selectTask(row.dataset.taskId);
+      paintSearchPick();
+      return;
+    }
     const archRow = t.closest('.arch-row[data-task-id]');
     if (archRow) { if (state.selMode) return; selectTask(archRow.dataset.taskId); return; }
   });
@@ -5713,12 +5989,50 @@
 
   $('#searchInput').addEventListener('input', (e) => {
     state.query = e.target.value;
+    /* 换了词就把光标放回第一行：与 App 一致，输入即选中第一项 */
+    state.searchPickId = '';
     renderTree();
     renderMain();
+  });
+  $('#searchInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (state.query) {
+        state.query = ''; e.target.value = ''; state.searchPickId = '';
+        renderTree(); renderMain();
+      } else {
+        state.searchScope = 'all'; renderTree(); e.target.blur();
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveSearchPick(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    const pick = state.searchPickId;
+    if (!pick) return;
+    e.preventDefault();
+    selectTask(pick, { reveal: true });
+    /* 打开即结束搜索：列表回到正常态，当前任务重新成为选中态 */
+    state.query = '';
+    state.searchPickId = '';
+    state.searchScope = 'all';
+    $('#searchInput').value = '';
+    renderTree();
+    renderMain();
+    $('#searchInput').blur();
   });
   $('#searchClear').addEventListener('click', () => {
     $('#searchInput').value = '';
     state.query = '';
+    state.searchPickId = '';
+    renderTree();
+    $('#searchInput').focus();
+  });
+  $('#searchScopeAll').addEventListener('click', () => {
+    state.searchScope = 'all';
     renderTree();
     $('#searchInput').focus();
   });
@@ -6303,27 +6617,29 @@
 
     const digit = /^Digit[1-9]$/.test(e.code || '') ? Number(e.code.slice(-1)) : 0;
     if (meta && digit && !state.paletteOpen && state.view === 'project') {
-      if (e.shiftKey) {
-        const sec = document.querySelector('.project[data-project="' + state.activeProjectId + '"]');
-        const rows = sec ? Array.prototype.slice.call(sec.querySelectorAll('.project-tasks > .task-wrap > .task-row')) : [];
-        const row = rows[digit - 1];
-        if (row) { e.preventDefault(); selectTask(row.dataset.taskId, { reveal: true }); return; }
-      } else {
+      if (e.altKey) {
+        /* ⌥⌘数字 = 文件夹 */
         const sec = $$('#tree .project[data-project]')[digit - 1];
         if (sec) { e.preventDefault(); selectProject(sec.dataset.project); return; }
+      } else {
+        /* ⌘数字 = 当前文件夹里第 N 个可见任务 */
+        const sec = document.querySelector('.project[data-project="' + state.activeProjectId + '"]');
+        const rows = sec ? taskRowsInOrder(sec) : [];
+        const row = rows[digit - 1];
+        if (row) { e.preventDefault(); selectTask(row.dataset.taskId, { reveal: true }); return; }
       }
     }
 
     if (meta && key === 'k') { e.preventDefault(); if (state.paletteOpen) closePalette(); else openPalette(); return; }
     if (meta && e.shiftKey && key === 'p') { e.preventDefault(); openPalette(); return; }
     if (meta && e.shiftKey && key === 'o') { e.preventDefault(); openPicker(); return; }
-    if (meta && e.shiftKey && key === 'f') { e.preventDefault(); toggleFilePanel(); return; }
     if (meta && key === 'a' && state.selMode && !typing) {
       e.preventDefault();
       if (e.shiftKey) invertSelection(); else selectAllVisible();
       return;
     }
-    if (meta && key === 'f') { e.preventDefault(); focusSearch(); return; }
+    if (meta && e.shiftKey && key === 'f') { e.preventDefault(); focusSearch('all'); return; }
+    if (meta && key === 'f') { e.preventDefault(); focusSearch('project'); return; }
     if (meta && key === 'b') { e.preventDefault(); toggleSidebar(); return; }
     if (meta && key === 'n') { e.preventDefault(); addTask(selectedProjectId()); return; }
     if (meta && key === 'd') {

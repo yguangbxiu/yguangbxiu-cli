@@ -555,7 +555,15 @@ enum Theme {
     static let sidebarRowHeight: CGFloat = 40
     static let sidebarFolderRowHeight: CGFloat = 48
     static let sidebarArchiveRowHeight: CGFloat = 36
-    static let sidebarPrimaryMarkSize: CGFloat = 24
+    /// The row's one leading mark: agent glyph inside a circle whose ring is
+    /// the state. 26 rather than 24 because the ring needs a little air around
+    /// the glyph to read as a ring instead of a frame.
+    static let sidebarPrimaryMarkSize: CGFloat = 26
+    /// Archive rows are shorter and quieter; the mark shrinks with them.
+    static let sidebarArchiveMarkSize: CGFloat = 22
+    /// The chevron's own lane at the row's leading edge. The mark starts after
+    /// it, so a nesting arrow never sits on top of the agent glyph.
+    static let sidebarChevronLane: CGFloat = 14
     static let sidebarMetaColumnWidth: CGFloat = 44
     static let sidebarIndentStep: CGFloat = 8
     /// The folder owns a card; its tasks live in a well 18pt inside it.

@@ -26,15 +26,71 @@ final class AgentStatusMarkTests: XCTestCase {
         )
     }
 
-    func testPipMappingIncludesRunningSpinnerAndIdleNone() {
-        XCTAssertEqual(AgentStatusPresentation.pip(for: .attention), "!")
-        XCTAssertEqual(AgentStatusPresentation.pip(for: .failure), "✕")
-        XCTAssertEqual(AgentStatusPresentation.pip(for: .done), "✓")
-        XCTAssertEqual(AgentStatusPresentation.pip(for: .running), "")
-        XCTAssertNil(AgentStatusPresentation.pip(for: .idle))
+    /// The ring is the only thing that draws state now, so every state needs a
+    /// stroke of its own — colour alone must not be the distinction.
+    func testStrokeVocabularySeparatesEveryState() {
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .running, attention: .unspecified), .arc
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .failure, attention: .unspecified), .solid
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .done, attention: .unspecified), .solid
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .idle, attention: .unspecified), .faintDashed
+        )
+        // Waiting on you is a dashed ring; *what* it waits for picks dash vs dot.
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .attention, attention: .approval), .dashed
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .attention, attention: .question), .dotted
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.stroke(for: .attention, attention: .unspecified), .dashed
+        )
     }
 
-    func testCustomAgentGetsTileBuiltinAndShellDoNot() {
+    func testFailureAndDoneStayDistinguishableByShape() {
+        // Both solid; the view thickens failure one notch so "broke" survives
+        // a colour-blind read. Guard the vocabulary that decision depends on.
+        XCTAssertNotEqual(
+            AgentStatusPresentation.stroke(for: .failure, attention: .unspecified),
+            AgentStatusPresentation.stroke(for: .running, attention: .unspecified)
+        )
+        XCTAssertNotEqual(
+            AgentStatusPresentation.stroke(for: .done, attention: .unspecified),
+            AgentStatusPresentation.stroke(for: .running, attention: .unspecified)
+        )
+        XCTAssertNotEqual(
+            AgentStatusPresentation.stroke(for: .done, attention: .unspecified),
+            AgentStatusPresentation.stroke(for: .idle, attention: .unspecified)
+        )
+    }
+
+    func testAttentionKindComesFromProgramDeclaration() {
+        XCTAssertEqual(
+            AgentStatusPresentation.attentionKind(from: .blocked(kind: .permission)), .approval
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.attentionKind(from: .blocked(kind: .auth)), .approval
+        )
+        XCTAssertEqual(
+            AgentStatusPresentation.attentionKind(from: .blocked(kind: .question)), .question
+        )
+        // "blocked" with no reason still reads as waiting — fall back to approval.
+        XCTAssertEqual(
+            AgentStatusPresentation.attentionKind(from: .blocked(kind: nil)), .unspecified
+        )
+        XCTAssertEqual(AgentStatusPresentation.attentionKind(from: nil), .unspecified)
+        XCTAssertEqual(AgentStatusPresentation.attentionKind(from: .working), .unspecified)
+        XCTAssertEqual(AgentStatusPresentation.attentionKind(from: .done), .unspecified)
+        XCTAssertEqual(AgentStatusPresentation.attentionKind(from: .error), .unspecified)
+    }
+
+    func testCustomAgentGetsDiscBuiltinAndShellDoNot() {
         let custom = AgentTemplate.fromCustom(
             CustomAgentData(id: "custom-1", title: "My agent", command: "my-agent", baseAgentId: "claude")
         )
@@ -58,7 +114,29 @@ final class AgentStatusMarkTests: XCTestCase {
             hasAgent: true,
             isCustom: true,
             ring: .done,
-            pip: "✓"
+            stroke: .solid
         ))
+    }
+
+    func testAttentionPresentationCarriesTheAskIntoTheStroke() {
+        let approval = AgentStatusPresentation(
+            hasAgent: true,
+            template: .claudeCode,
+            state: .attention,
+            hasFailure: false,
+            isDone: false,
+            attention: .approval
+        )
+        let question = AgentStatusPresentation(
+            hasAgent: true,
+            template: .claudeCode,
+            state: .attention,
+            hasFailure: false,
+            isDone: false,
+            attention: .question
+        )
+        XCTAssertEqual(approval.ring, .attention)
+        XCTAssertEqual(approval.stroke, .dashed)
+        XCTAssertEqual(question.stroke, .dotted)
     }
 }

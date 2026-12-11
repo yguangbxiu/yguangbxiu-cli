@@ -36,6 +36,13 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   APP_NAME: yguangbxiu-cli
+  # Fixed self-signed identity + pinned leaf. Sparkle requires the new and old
+  # builds to share a designated requirement; changing either breaks upgrades
+  # for every installed user (and re-triggers all TCC grants).
+  # CLI uses its own certificate (CN `yguangbxiu-cli Release`), kept in the
+  # YGUANGBXIU_CERTIFICATE_* secrets; do NOT switch to the tool project's cert.
+  SIGNING_IDENTITY: yguangbxiu-cli Release
+  SIGNING_LEAF: C7555541B4F74407129B1E5C1730608EB0BDDB89
 
 jobs:
   package:
@@ -95,12 +102,61 @@ jobs:
       - name: Fetch GhosttyKit
         run: ./scripts/setup-libghostty.sh
 
+      - name: Fetch Sparkle
+        # Package.swift declares Vendor/Sparkle.xcframework as a binaryTarget, so
+        # it must exist before `swift test` resolves the manifest — not just
+        # before `build-app.sh` (which re-runs this script and no-ops).
+        run: ./scripts/setup-sparkle.sh
+
+      - name: Restore fixed signing certificate
+        env:
+          CERTIFICATE_BASE64: ${{ secrets.YGUANGBXIU_CERTIFICATE_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.YGUANGBXIU_CERTIFICATE_PASSWORD }}
+          IS_RELEASE: ${{ steps.release.outputs.tag != '' }}
+        run: |
+          set -euo pipefail
+          # Without the fixed certificate the build falls back to ad-hoc. That
+          # is fine for main-branch artifacts but MUST NOT be published: Sparkle
+          # requires signature continuity across updates. Fail closed on a tag.
+          if [[ -z "$CERTIFICATE_BASE64" || -z "$CERTIFICATE_PASSWORD" ]]; then
+            if [[ "$IS_RELEASE" == "true" ]]; then
+              echo "Refusing to publish without the fixed signing certificate. Configure YGUANGBXIU_CERTIFICATE_BASE64 / YGUANGBXIU_CERTIFICATE_PASSWORD." >&2
+              exit 1
+            fi
+            echo "::warning::Signing secrets absent; building ad-hoc artifact (not publishable)."
+            echo "SIGNING_CONFIGURED=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "SIGNING_CONFIGURED=1" >> "$GITHUB_ENV"
+          keychain="$RUNNER_TEMP/ygbx-signing.keychain-db"
+          certificate="$RUNNER_TEMP/ygbx-signing.p12"
+          keychain_password="$(uuidgen)"
+          printf '%s' "$CERTIFICATE_BASE64" | base64 -D -o "$certificate"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          cert_pem="$RUNNER_TEMP/ygbx-signing.pem"
+          /usr/bin/openssl pkcs12 -in "$certificate" -clcerts -nokeys \
+            -passin "pass:$CERTIFICATE_PASSWORD" -out "$cert_pem"
+          security import "$certificate" -k "$keychain" \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          # Self-signed certs must be explicitly trusted for code signing, or
+          # codesign treats the identity as invalid (CSSMERR_TP_NOT_TRUSTED).
+          security add-trusted-cert -p codeSign -k "$keychain" "$cert_pem" || true
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$keychain_password" "$keychain"
+          security list-keychains -d user -s "$keychain"
+          security default-keychain -s "$keychain"
+          echo "REMOVE_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "Restored signing certificate."
+
       - name: Run tests
         run: swift test
 
       - name: Build app bundle
         env:
           SWIFTPM_DISABLE_SANDBOX: "1"
+          YGBX_SIGN_IDENTITY: ${{ env.SIGNING_IDENTITY }}
         run: ./scripts/build-app.sh --no-install
 
       - name: Verify bundle
@@ -127,7 +183,19 @@ jobs:
             echo "Unexpected bundle identifier in signature" >&2
             exit 1
           }
-          echo "Bundle verified: ${APP} (v${bundle_version})"
+          if [[ "${SIGNING_CONFIGURED:-0}" == "1" ]]; then
+            # Name match is not enough: several same-CN certs can exist. Pin the
+            # exact leaf so a wrong identity can't silently ship and break Sparkle.
+            requirement="$(codesign -d -r- "$APP" 2>&1 || true)"
+            [[ "$requirement" == *"certificate leaf = H\"$SIGNING_LEAF\""* ]] || {
+              echo "Signed with wrong certificate (expected leaf $SIGNING_LEAF)" >&2
+              echo "$requirement" >&2
+              exit 1
+            }
+            echo "Bundle verified: ${APP} (v${bundle_version}, leaf ${SIGNING_LEAF})"
+          else
+            echo "Bundle verified (ad-hoc, artifact only): ${APP} (v${bundle_version})"
+          fi
 
       - name: Build DMG and checksum
         env:
@@ -141,6 +209,37 @@ jobs:
           shasum -a 256 "$DMG" > "${DMG}.sha256"
           cat "${DMG}.sha256"
 
+      - name: Generate Sparkle appcast
+        # appcast is only meaningful for a fixed-signed, publishable build.
+        if: ${{ env.SIGNING_CONFIGURED == '1' }}
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          APP: dist/${{ env.APP_NAME }}.app
+        run: |
+          set -euo pipefail
+          if [[ -z "$SPARKLE_ED_PRIVATE_KEY" ]]; then
+            echo "Missing secret SPARKLE_ED_PRIVATE_KEY" >&2
+            exit 1
+          fi
+          DMG="dist/${APP_NAME}-v${RELEASE_VERSION}.dmg"
+          ./scripts/sparkle-appcast.sh \
+            "$RELEASE_VERSION" \
+            "$RELEASE_TAG" \
+            "$DMG" \
+            release-notes.md \
+            appcast.xml
+          build="$(plutil -extract CFBundleVersion raw "${APP}/Contents/Info.plist")"
+          min_system="$(plutil -extract LSMinimumSystemVersion raw "${APP}/Contents/Info.plist")"
+          ./scripts/check-appcast.py \
+            --appcast appcast.xml \
+            --version "$RELEASE_VERSION" \
+            --build "$build" \
+            --dmg "$DMG" \
+            --download-prefix "https://github.com/yguangbxiu/yguangbxiu-cli/releases/download/${RELEASE_TAG}/" \
+            --min-system "$min_system"
+
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -148,6 +247,7 @@ jobs:
           path: |
             dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
             dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+            appcast.xml
           if-no-files-found: error
           retention-days: 90
 
@@ -177,6 +277,7 @@ jobs:
           files: |
             dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
             dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+            appcast.xml
 
       - name: Verify published asset is downloadable
         if: ${{ steps.release.outputs.tag != '' }}
@@ -198,3 +299,30 @@ jobs:
           done
           echo "Published DMG did not become downloadable in time" >&2
           exit 1
+
+      - name: Verify published appcast feed
+        if: ${{ steps.release.outputs.tag != '' }}
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          # GitHub's latest-release redirect lags a few seconds after publish.
+          for attempt in $(seq 1 10); do
+            if curl -fsSL "https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest/download/appcast.xml" -o published-appcast.xml \
+               && grep -q "<sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>" published-appcast.xml \
+               && grep -q "sparkle:edSignature=" published-appcast.xml; then
+              echo "Published appcast matches ${VERSION}."
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "error: published appcast did not become ready in time" >&2
+          cat published-appcast.xml 2>/dev/null || true
+          exit 1
+
+      - name: Remove temporary signing keychain
+        if: ${{ always() }}
+        run: |
+          if [ -n "${REMOVE_KEYCHAIN:-}" ]; then
+            security delete-keychain "$REMOVE_KEYCHAIN" 2>/dev/null || true
+          fi

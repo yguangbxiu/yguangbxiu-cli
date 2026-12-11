@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>行首三方案 · 动效对照</title>
+<style>
+  :root {
+    --page: #07080c; --sidebar: #0c0f16; --panel: #11151e; --line: #222838;
+    --ink: #d8dce8; --ink-dim: #8b92a6; --ink-faint: #5f6679;
+    --violet: #a78bfa; --blue: #6ea8fe; --green: #5bd6a2; --orange: #f0a35e; --red: #ff6b81;
+    --unread: #ffcc7a; --unread-line: rgba(255,204,122,.5);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --cycle: 4.2s;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); }
+  body {
+    width: 920px; padding: 22px 26px 20px;
+    color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased;
+  }
+  .hd { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+  .hd h1 { margin: 0 0 4px; font-size: 15px; font-weight: 650; letter-spacing: .01em; }
+  .hd p { margin: 0; color: var(--ink-dim); font-size: 11px; line-height: 1.6; max-width: 660px; }
+  .hd p b { color: var(--ink); font-weight: 600; }
+  .replay {
+    margin-left: auto; flex: 0 0 auto; height: 24px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid rgba(255,204,122,.45); background: rgba(255,204,122,.12);
+    color: var(--unread); font-size: 10.5px; cursor: pointer;
+  }
+  .replay:hover { background: rgba(255,204,122,.2); }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 279px); column-gap: 26px; }
+
+  .opt-head { display: flex; align-items: center; gap: 6px; height: 18px; margin-bottom: 5px; }
+  .tag {
+    height: 16px; padding: 0 6px; border-radius: 4px; display: inline-grid; place-items: center;
+    font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: .03em;
+    color: #9aa3b8; background: rgba(255,255,255,.06); border: 1px solid var(--line);
+  }
+  .tag.on { color: #2a1c06; background: #ffd18a; border-color: rgba(255,240,205,.9); }
+  .tag.dead { color: #6b7488; background: transparent; border-style: dashed; }
+  .opt-name { font-size: 10px; color: var(--ink-faint); white-space: nowrap; }
+
+  .panel {
+    position: relative; width: 279px; padding: 7px 0 8px;
+    border: 1px solid #1b2130; border-radius: 9px; background: var(--sidebar);
+    overflow: hidden;
+  }
+  .well {
+    position: absolute; left: 18px; top: 0; bottom: 0; width: 1px;
+    background: rgba(167,139,250,.16);
+  }
+
+  /* 文件夹头：线的源头 */
+  .folder {
+    position: relative; display: flex; align-items: center; gap: 7px;
+    height: 34px; margin: 0 7px 7px; padding: 0 8px;
+    border: 1px solid rgba(167,139,250,.16); border-radius: 8px;
+    background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.04));
+    overflow: hidden;
+  }
+  .folder .ico {
+    flex: 0 0 20px; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+    border: 1px solid rgba(167,139,250,.3); background: rgba(167,139,250,.16); color: #c9bbff;
+  }
+  .folder .ico svg { width: 12px; height: 12px; }
+  .folder .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                  font-size: 11.5px; font-weight: 600; color: #e8ecf6; }
+  .folder .badge {
+    flex: 0 0 auto; height: 14px; min-width: 15px; padding: 0 4px; display: grid; place-items: center;
+    border: 1px solid rgba(255,240,205,.9); border-radius: 999px; background: #ffd18a;
+    color: #2a1c06; font-family: var(--mono); font-size: 9px; font-weight: 700;
+    animation: beat var(--cycle) ease-out infinite;
+  }
+  .folder .glow {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgba(255,204,122,.16), rgba(255,204,122,0) 62%);
+    animation: glow var(--cycle) ease-in-out infinite;
+  }
+  /* 出口脉冲：光从这里出发 */
+  .exit {
+    position: absolute; left: 9px; top: 41px; width: 8px; height: 8px; margin: -4px 0 0 -4px;
+    pointer-events: none; z-index: 5;
+  }
+  .exit::before, .exit::after { content: ""; position: absolute; inset: 0; border-radius: 50%; }
+  .exit::before {
+    background: radial-gradient(circle, rgba(255,228,176,.6) 0%, rgba(255,204,122,.28) 38%, rgba(255,204,122,0) 70%);
+    animation: bloom var(--cycle) ease-out infinite;
+  }
+  .exit::after {
+    inset: 2px; background: #ffe6b8; box-shadow: 0 0 7px rgba(255,204,122,.9);
+    animation: core var(--cycle) ease-out infinite;
+  }
+
+  .rows { position: relative; z-index: 2; }
+
+  .row {
+    position: relative; margin-left: 29px; width: 244px; height: 40px;
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 5px 5px 14px; border-radius: 6px;
+    background: rgba(255,255,255,.012);
+  }
+  .row + .row { margin-top: 2px; }
+  .row.run { background: linear-gradient(90deg, rgba(110,168,254,.10), rgba(110,168,254,0) 72%); }
+  .row.live { animation: wash var(--cycle) linear infinite; }
+
+  .tw { position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 12px; height: 12px;
+        display: grid; place-items: center; color: var(--ink-faint); }
+  .tw svg { width: 9px; height: 9px; }
+
+  .title {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-size: 12.5px; color: #cfd6e4;
+  }
+  .row.run .title { color: #e4eaf7; }
+  .row.live .title { color: #f7e8d4; }
+
+  .pip1 {
+    position: relative; flex: 0 0 auto; min-width: 15px; height: 14px; padding: 0 4px;
+    display: inline-grid; place-items: center;
+    border: 1px solid rgba(255,240,205,.92); border-radius: 999px;
+    background: #ffd18a; color: #2a1c06;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 700; line-height: 1;
+  }
+  .time {
+    flex: 0 0 44px; text-align: right; white-space: nowrap;
+    color: #7b8396; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  }
+
+  /* ---- 行首构件 ---- */
+  .node {
+    position: absolute; left: -11px; top: 50%; transform: translateY(-50%);
+    width: 11px; height: 11px; border-radius: 50%; z-index: 3;
+  }
+  .node::before { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 1.4px solid currentColor; opacity: .26; }
+  .node::after { content: ""; position: absolute; inset: 1px; border-radius: 50%; border: 1.4px solid transparent; }
+  .node.running { color: var(--blue); animation: halo 2s ease-out infinite; }
+  .node.running::after { border-top-color: var(--blue); border-right-color: rgba(110,168,254,.7); animation: spin .85s linear infinite; }
+  .node.attention { color: var(--orange); }
+  .node.attention::before { animation: breathe 2.4s ease-in-out infinite; }
+  .node.attention::after { content: "!"; border: 0; display: grid; place-items: center; color: var(--orange);
+                           font-size: 9px; font-weight: 800; line-height: 1; }
+  .node.done { color: var(--green); }
+  .node.done::after { content: "✓"; border: 0; display: grid; place-items: center; color: var(--green);
+                      font-size: 9px; font-weight: 700; line-height: 1; }
+  /* 光斑落到节点上的那一下 */
+  .node.landed::before { animation: land var(--cycle) ease-out infinite; }
+
+  .ava {
+    flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%;
+    display: grid; place-items: center;
+    border: 1px solid rgba(217,171,133,.24); background: rgba(217,171,133,.10); color: #d9ab85;
+  }
+  .ava svg { width: 11px; height: 11px; }
+  .ava.g { border-color: rgba(143,214,176,.24); background: rgba(143,214,176,.10); color: #8fd6b0; }
+  .ava.b { border-color: rgba(144,185,245,.24); background: rgba(144,185,245,.10); color: #90b9f5; }
+
+  /* B：一枚 26px，状态全在外圈 */
+  .markB {
+    position: relative; flex: 0 0 26px; width: 26px; height: 26px; border-radius: 50%;
+    display: grid; place-items: center; border: 1px solid rgba(217,171,133,.16);
+    background: rgba(255,255,255,.03); color: #d9ab85;
+  }
+  .markB svg { width: 15px; height: 15px; }
+  .markB::before { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1.6px solid transparent; }
+  .markB.running::before { border-top-color: var(--blue); border-right-color: rgba(110,168,254,.55); animation: spin .85s linear infinite; }
+  .markB.attention { border-color: var(--orange); border-style: dashed; animation: breathe 2.4s ease-in-out infinite; }
+  .markB.attention svg { color: var(--orange); }
+  .markB.done { border: 1.6px solid var(--green); }
+  .markB.landed { animation: landbox var(--cycle) ease-out infinite; }
+
+  .chip { flex: 0 0 auto; display: grid; place-items: center; color: #d9ab85; }
+  .chip svg { width: 12px; height: 12px; }
+  .chip.g { color: #8fd6b0; }
+  .chip.b { color: #90b9f5; }
+
+  /* ---- 连线 ---- */
+  .wire { position: absolute; left: 0; top: 0; z-index: 4; overflow: visible; pointer-events: none; }
+  .track { fill: none; stroke: rgba(255,204,122,.5); stroke-width: 1.6; stroke-linecap: round; }
+  .flow {
+    fill: none; stroke: #ffe6b8; stroke-width: 1.8; stroke-linecap: round;
+    stroke-dasharray: 17 15; animation: dash .5s linear infinite;
+    filter: drop-shadow(0 0 3px rgba(255,204,122,.8));
+  }
+  .spark { fill: #fff4dc; filter: drop-shadow(0 0 6px rgba(255,204,122,.95)); }
+
+  .facts { margin-top: 7px; font-size: 10px; line-height: 1.65; color: var(--ink-faint); }
+  .facts b { color: var(--ink-dim); font-family: var(--mono); }
+  .facts .bad { color: #6b7488; }
+
+  .note {
+    margin-top: 16px; padding: 10px 12px; border-radius: 7px;
+    border: 1px solid #1d2331; background: rgba(255,255,255,.02);
+    color: var(--ink-dim); font-size: 10.5px; line-height: 1.8;
+  }
+  .note b { color: var(--ink); font-weight: 600; }
+  .note .li { display: flex; gap: 8px; }
+  .note .li b { flex: 0 0 84px; }
+  .note .li + .li { margin-top: 3px; }
+
+  @keyframes dash { to { stroke-dashoffset: -32; } }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @keyframes halo {
+    0% { box-shadow: 0 0 0 0 rgba(110,168,254,.34); }
+    70%, 100% { box-shadow: 0 0 0 5px rgba(110,168,254,0); }
+  }
+  @keyframes breathe { 0%,100% { opacity: .45; } 50% { opacity: .95; } }
+  @keyframes beat {
+    0%,100% { transform: scale(1); } 4% { transform: scale(1.12); } 12% { transform: scale(1); }
+  }
+  @keyframes glow { 0%,100% { opacity: .5; } 8% { opacity: .9; } 40% { opacity: .5; } }
+  @keyframes bloom { 0% { transform: scale(.5); opacity: 0; } 5% { transform: scale(.9); opacity: 1; } 26%,100% { transform: scale(3.1); opacity: 0; } }
+  @keyframes core { 0% { transform: scale(.25); opacity: 0; } 4% { transform: scale(1.1); opacity: 1; } 12% { transform: scale(.85); opacity: .85; } 20%,100% { transform: scale(.35); opacity: 0; } }
+  @keyframes wash {
+    0%, 52% { background-color: rgba(255,204,122,0); }
+    58% { background-color: rgba(255,204,122,.13); }
+    78% { background-color: rgba(255,204,122,.06); }
+    92%, 100% { background-color: rgba(255,204,122,0); }
+  }
+  @keyframes land {
+    0%, 40% { box-shadow: 0 0 0 0 rgba(255,204,122,0); }
+    46% { box-shadow: 0 0 0 2px rgba(255,204,122,.55), 0 0 10px rgba(255,204,122,.7); }
+    66%, 100% { box-shadow: 0 0 0 0 rgba(255,204,122,0); }
+  }
+  @keyframes landbox {
+    0%, 40% { box-shadow: 0 0 0 0 rgba(255,204,122,0); }
+    46% { box-shadow: 0 0 0 3px rgba(255,204,122,.4), 0 0 12px rgba(255,204,122,.55); }
+    66%, 100% { box-shadow: 0 0 0 0 rgba(255,204,122,0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flow, .spark, .badge, .glow, .exit::before, .exit::after,
+    .row.live, .node, .node::after, .node::before, .markB, .markB::before { animation: none !important; }
+    .spark { display: none; }
+  }
+</style>
+</head>
+<body>
+  <div class="hd">
+    <div>
+      <h1>行首三方案：光落在谁身上</h1>
+      <p>同尺寸、同内容，每 4.2s 走一轮：文件夹出口泵一颗光 → 沿主干下行 → 拐进这一行 → <b>落在行首的那个标记上</b> → 该行洗一遍、未读数跳一下。看的就是<b>落点</b>。</p>
+    </div>
+    <button class="replay" id="replay">重播一轮</button>
+  </div>
+
+  <div class="grid" id="grid">
+    <!-- 面板由脚本生成，保证三块几何完全一致 -->
+  </div>
+
+  <div class="note">
+    <div class="li"><b>看第一处</b><span>A 与 C 的光落在<b>行外的状态点上</b>，线和它是一件事；B 的光停在<b>卡片左边缘</b>，因为它那枚标记在行内，线和它之间隔着 14px 和一个三角。</span></div>
+    <div class="li"><b>看第二处</b><span>B 的「等你批准」没有符号，只有一圈虚线环 + 橙色字形；A 的「!」是实打实的符号。但<b>「有你的事」本来是由这条线在喊</b>——状态点只回答「agent 此刻在干嘛」，所以它不必喊。</span></div>
+    <div class="li"><b>我的判断</b><span>状态是 agent 的谓语 → 一枚标记最自洽（B）；C 把主语和谓语拆到行首行尾，排除。B 唯一的亏是线够不到标记，可选用 <b>B′</b>：让线穿进卡片 14px 直接接上它（代价是线要越过三角）。</span></div>
+  </div>
+  </div>
+
+<script>
+(function () {
+  var folderPath = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 5.2c0-.9.7-1.6 1.6-1.6h3l1.4 1.6h4.4c.9 0 1.6.7 1.6 1.6v4.4c0 .9-.7 1.6-1.6 1.6H3.4c-.9 0-1.6-.7-1.6-1.6z"></path></svg>';
+  var chev = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"></path></svg>';
+  var claude = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 2.4v11.2"></path><path d="M3.1 5.2l9.8 5.6"></path><path d="M12.9 5.2L3.1 10.8"></path></svg>';
+  var spark = '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.3l1.65 5.05L14.7 8l-5.05 1.65L8 14.7l-1.65-5.05L1.3 8l5.05-1.65z"></path></svg>';
+
+  var ROW_H = 40, GAP = 2, TOP = 7 + 34 + 7; // 面板内边距 + 文件夹头 + 间距
+  var rowsY = [TOP + ROW_H / 2, TOP + ROW_H + GAP + ROW_H / 2, TOP + 2 * (ROW_H + GAP) + ROW_H / 2];
+  var PANEL_H = TOP + 3 * ROW_H + 2 * GAP + 8;
+
+  var OPTS = [
+    { key: 'A', cls: 'on', name: '状态出界 + 头像在行内', end: 17,
+      facts: '行首 <b>39px</b>　标题 <b>126px</b>　两枚标记' },
+    { key: 'B', cls: '', name: '一枚 26px，状态靠外圈', end: 28,
+      facts: '行首 <b>47px</b>　标题 <b>118px</b>　一枚标记' },
+    { key: 'C', cls: 'dead', name: '状态独占行首，头像退到行尾', end: 17,
+      facts: '行首 <b>14px</b>　标题 <b>132px</b>　<span class="bad">主谓被拆开</span>' }
+  ];
+
+  function row(op, i) {
+    var run = i === 0, att = i === 1, unread = i === 2;
+    var cls = 'row' + (run ? ' run' : '') + (unread ? ' live' : '');
+    var state = run ? 'running' : att ? 'attention' : 'done';
+    var avaCls = run ? '' : att ? 'g' : 'b';
+    var glyph = run ? claude : att ? spark : claude;
+    var title = run ? '梳理命令参数与帮助信息的输出格式' : att ? '接入配置初始化流程' : '统一日志输出字段与命名规范';
+    var time = run ? '02:09' : att ? '昨天' : '12分前';
+
+    var lead = '';
+    if (op.key === 'B') {
+      lead = '<span class="markB ' + state + (unread ? ' landed' : '') + '">' + glyph + '</span>';
+    } else {
+      lead = '<span class="node ' + state + (unread ? ' landed' : '') + '"></span>';
+      if (op.key === 'A') lead += '<span class="ava ' + avaCls + '">' + glyph + '</span>';
+    }
+    var tail = '';
+    if (op.key === 'C') tail += '<span class="chip ' + avaCls + '">' + glyph + '</span>';
+    if (unread) tail += '<span class="pip1">1</span>';
+    tail += '<span class="time">' + time + '</span>';
+
+    return '<div class="' + cls + '">' +
+      '<span class="tw">' + chev + '</span>' + lead +
+      '<span class="title">' + title + '</span>' + tail +
+    '</div>';
+  }
+
+  function wire(op) {
+    var y = rowsY[2] - 3;       // 第三行中线（略上，留给圆角）
+    var x0 = 9, rx = 3, y0 = 41;   // 从文件夹卡下沿出发，不从卡片里面穿出来
+    var d = 'M' + x0 + ' ' + y0 + ' L' + x0 + ' ' + (y - rx) +
+            ' Q' + x0 + ' ' + y + ' ' + (x0 + rx) + ' ' + y +
+            ' L' + op.end + ' ' + y;
+    return '<svg class="wire" width="279" height="' + PANEL_H + '">' +
+      '<path class="track" d="' + d + '"></path>' +
+      '<path class="flow" d="' + d + '"></path>' +
+      '<circle class="spark" r="2.4">' +
+        '<animateMotion dur="4.2s" repeatCount="indefinite" path="' + d + '" keyPoints="0;1;1" keyTimes="0;0.42;1" calcMode="linear"></animateMotion>' +
+        '<animate attributeName="opacity" dur="4.2s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.03;0.4;0.46;1"></animate>' +
+      '</circle>' +
+    '</svg>';
+  }
+
+  function panel(op) {
+    return '<section>' +
+      '<div class="opt-head"><span class="tag ' + op.cls + '">' + op.key + '</span><span class="opt-name">' + op.name + '</span></div>' +
+      '<div class="panel">' +
+        wire(op) +
+        '<span class="well"></span>' +
+        '<div class="folder">' +
+          '<span class="glow"></span>' +
+          '<span class="ico">' + folderPath + '</span>' +
+          '<span class="name">yguangbxiu-web</span>' +
+          '<span class="badge">1</span>' +
+        '</div>' +
+        '<span class="exit"></span>' +
+        '<div class="rows">' + row(op, 0) + row(op, 1) + row(op, 2) + '</div>' +
+      '</div>' +
+      '<div class="facts">' + op.facts + '</div>' +
+    '</section>';
+  }
+
+  document.getElementById('grid').innerHTML = OPTS.map(panel).join('');
+
+  document.getElementById('replay').addEventListener('click', function () {
+    var g = document.getElementById('grid');
+    g.style.display = 'none';
+    void g.offsetWidth;
+    g.style.display = '';
+  });
+})();
+</script>
+</body>
+</html>

@@ -238,6 +238,9 @@ struct SidebarWorkspaceRow: View {
     /// A folder with no tasks gathers by its own id; its box is either off or
     /// fully on (there is no partial state to show).
     var bulkWorkspaceSelected: Bool = false
+    /// `⌥⌘N` chip, shown only while ⌘ is held. Nil on rows that are not
+    /// entries in the folder list the shortcut counts (worktrees).
+    var keyLabel: String? = nil
 
     @State private var isHovered = false
     /// A click that lands on a row action is not a request to fold the row.
@@ -302,6 +305,7 @@ struct SidebarWorkspaceRow: View {
         // disclosure, so it still activates on click.
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
+            SidebarFocus.shared.sidebarTookFocus()
             if let disclosure {
                 disclosure.toggle()
             } else {
@@ -423,8 +427,10 @@ struct SidebarWorkspaceRow: View {
     }
 
     /// `.project-head` from the prototype: a 48pt card of
-    /// [folder tile · name · count · actions] over a top-lit fill. The tile —
-    /// not a bare chevron — is what separates a folder from an agent glyph.
+    /// [fold chevron · folder tile · name · count · actions] over a top-lit
+    /// fill. The tile — not a bare chevron — is what separates a folder from
+    /// an agent glyph; the chevron keeps its own slot instead of sitting on
+    /// top of the folder.
     ///
     /// The avatar, the path subtitle and the activity dot are gone on purpose
     /// — the prototype puts all three on the TASK rows, where they distinguish
@@ -435,32 +441,43 @@ struct SidebarWorkspaceRow: View {
         // Breathing rule: one signal capsule + the tally, never four badges.
         // Priority follows urgency — blocked, then unread, then running.
         let signal = blocked > 0 ? 3 : (unread > 0 ? 2 : (runningCount > 0 ? 1 : 0))
+        // ⌘-hold: the head trades its action cluster for the chip that jumps
+        // here — `.show-keys .project-acts { opacity: 0 }`, but the buttons are
+        // also *taken out*, so the chip cannot be clicked through into a pin.
+        let showsKeyHint = keyLabel != nil && SidebarKeyHints.shared.isShowing && !bulkSelecting
         return HStack(spacing: Theme.space2) {
-            // `.chev-btn` — visual only now: the whole row is the hit target,
-            // so wrapping this in a Button would toggle twice per click.
-            // `.chev-btn` — a solid violet container mark with the fold
-            // triangle tucked into its corner. Worktree rows have no
-            // disclosure but still get the tile, so they read as folders too.
-            ZStack(alignment: .bottomTrailing) {
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(Theme.taskSelection.opacity(0.18))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(Theme.taskSelection.opacity(0.32), lineWidth: 1)
-                    )
-                Image(systemName: "folder")
-                    .font(Theme.sidebarSystem(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.taskSelection)
-                if let disclosure {
-                    Image(systemName: "chevron.down")
-                        .font(Theme.sidebarSystem(size: 7, weight: .bold))
-                        .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
-                        .foregroundStyle(Theme.taskSelection)
-                        .offset(x: 3, y: 3)
+            // Two marks, not one glyph stack: the chevron owns a 12pt slot on
+            // the left, the folder stays alone in its 22pt tile. Rows without
+            // children keep the slot empty so every name starts on the same
+            // column. Both are visual only — the whole row is the hit target.
+            HStack(spacing: Theme.space1) {
+                Group {
+                    if let disclosure {
+                        Image(systemName: "chevron.down")
+                            .font(Theme.sidebarSystem(size: 9, weight: .semibold))
+                            .foregroundStyle(Theme.chromeMuted)
+                            .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+                            .frame(width: 12, height: 12)
+                    } else {
+                        Color.clear.frame(width: 12, height: 12)
+                    }
                 }
+                .allowsHitTesting(false)
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Theme.taskSelection.opacity(0.18))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7)
+                                .strokeBorder(Theme.taskSelection.opacity(0.32), lineWidth: 1)
+                        )
+                    Image(systemName: "folder")
+                        .font(Theme.sidebarSystem(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.taskSelection)
+                }
+                .frame(width: 22, height: 22)
+                .allowsHitTesting(false)
             }
-            .frame(width: 22, height: 22)
-            .allowsHitTesting(false)
 
             Text(workspace.title)
                 .font(Theme.sidebarDisplay(14, weight: .semibold))
@@ -558,6 +575,7 @@ struct SidebarWorkspaceRow: View {
                     .opacity(isHovered ? 1 : 0.7)
                 }
             }
+            .revealed(!showsKeyHint)
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 6)
@@ -591,6 +609,15 @@ struct SidebarWorkspaceRow: View {
             Rectangle()
                 .fill(Theme.chromeForeground.opacity(0.05))
                 .frame(height: 1)
+        }
+        // The ⌘ chip lands exactly where the actions were (5pt off the trailing
+        // edge, vertically centred) — the prototype's `.key-hint` box, borrowed
+        // from whatever the row was already showing rather than growing it.
+        .overlay(alignment: .trailing) {
+            if showsKeyHint, let keyLabel {
+                SidebarKeyHintChip(text: keyLabel)
+                    .padding(.trailing, 5)
+            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))
         // `.project.pinned > .project-head` / `.project.is-active >

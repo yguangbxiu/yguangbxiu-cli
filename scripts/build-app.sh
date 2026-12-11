@@ -124,6 +124,7 @@ fi
 
 echo "==> Building release config"
 "$ROOT/scripts/setup-libghostty.sh"
+"$ROOT/scripts/setup-sparkle.sh"
 
 # SwiftPM sandboxes its own manifest compilation with sandbox-exec. Containers
 # and some CI runners forbid sandbox_apply outright, where the build dies with
@@ -167,6 +168,15 @@ cp .build/release/ygbx-cli "${APP}/Contents/MacOS/ygbx-cli"
 # (= Contents/Resources/), so the resource bundle has to live there or
 # the running .app will silently fall back to .build/release/ on disk.
 cp -R .build/release/Ygbx_YgbxKit.bundle "${APP}/Contents/Resources/"
+
+# Sparkle.framework — embedded in Contents/Frameworks, re-signed below with
+# the app's identity. The main executable needs an rpath to find it at launch;
+# SwiftPM's @loader_path rpath covers the build dir but not a shipped .app.
+mkdir -p "${APP}/Contents/Frameworks"
+cp -R "Vendor/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" \
+    "${APP}/Contents/Frameworks/Sparkle.framework"
+install_name_tool -add_rpath "@executable_path/../Frameworks" \
+    "${APP}/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
 
 # License text, inside the bundle. MIT requires the copyright notice AND the
 # permission text to travel with every copy of the software; shipping a .app
@@ -386,6 +396,26 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
     <string>A program running in ygbx wants to access files on a network volume.</string>
     <key>NSSystemAdministrationUsageDescription</key>
     <string>A program running in ygbx wants to administer this computer.</string>
+    <!-- Sparkle auto-update. Feed + public key live here (not in code) so
+         there's one source of truth; the check cadence is daily, install
+         always requires user confirmation, and packages are verified before
+         extraction (required for ad-hoc/self-signed distribution). -->
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAutomaticallyUpdate</key>
+    <false/>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
+    <key>SUShowReleaseNotes</key>
+    <true/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
+    <key>SUFeedURL</key>
+    <string>https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>S5Wy3VPmFlEN0bYU9/XzNY5lA4DjZMUkEfTCqku7Vdc=</string>
 ${APPLE_ICON_PLIST_KEYS}
 </dict>
 </plist>
@@ -417,9 +447,11 @@ if [ -z "$SIGN_IDENTITY" ]; then
 fi
 
 echo "==> Codesign (${SIGN_IDENTITY})"
-# Sign inside-out: inner resource bundle first, then binaries, then the
-# .app — each layer wants its descendants already signed before signing
-# itself.
+# Sign inside-out: embedded framework + inner resource bundle first, then
+# binaries, then the .app — each layer wants its descendants already signed.
+# Sparkle's own signature is replaced with the app's identity so the
+# designated requirement stays consistent across the whole bundle.
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/${APP_NAME}"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/YgbxHook"

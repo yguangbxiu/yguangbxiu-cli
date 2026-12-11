@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Brutalist confirm sheet for closing a worktree workspace. Same visual
-/// language as `CreateWorktreeSheet` / `UpdatePromptView`. Parent owns
+/// language as `CreateWorktreeSheet`. Parent owns
 /// the actual close (+ optional `git worktree remove`) via the `confirm`
 /// closure; this view stays a pure form.
 ///

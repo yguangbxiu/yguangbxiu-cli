@@ -171,6 +171,86 @@ enum SidebarUnreadGuide {
         let travelled = min(max(progress / travelFraction, 0), 1)
         return -bandWidth + CGFloat(travelled) * (rowWidth + bandWidth)
     }
+
+    /// A row stops writing the numeral when there is only one result waiting.
+    /// The flowing border already answers "which row"; the folder badge keeps
+    /// the count, so the information is not lost — just no longer duplicated.
+    static func showsRowCount(_ count: Int) -> Bool { count > 1 }
+}
+
+/// Which debt a row's flowing border is announcing. The tint, cycle and dash
+/// length differ so neighbouring rows do not merge into one continuous band.
+enum StatusFlowKind: Equatable {
+    case unread
+    case attention
+    case failure
+
+    @MainActor
+    var tint: Color {
+        switch self {
+        case .unread:   return Theme.taskUnread
+        case .attention: return Theme.activityAttentionInk
+        case .failure:   return Theme.activityFailureInk
+        }
+    }
+
+    var cycle: TimeInterval {
+        switch self {
+        case .unread:   return 3.6
+        case .attention: return 2.5
+        case .failure:   return 2.1
+        }
+    }
+
+    /// Fraction of the perimeter one travelling dash covers.
+    var segmentLength: Double {
+        switch self {
+        case .unread:   return 0.12
+        case .attention: return 0.08
+        case .failure:   return 0.06
+        }
+    }
+
+    /// Wall-clock offset, so adjacent states are never breathing on the same beat.
+    var phaseOffset: Double {
+        switch self {
+        case .unread:   return 0
+        case .attention: return 0.31
+        case .failure:   return 0.67
+        }
+    }
+
+    static func phase(at date: Date, cycle: TimeInterval, offset: Double = 0) -> Double {
+        let raw = date.timeIntervalSinceReferenceDate / cycle + offset
+        return raw - raw.rounded(.down)
+    }
+
+    /// 0 at the quiet end of the breath, 1 at the bright end.
+    static func breath(phase: Double) -> Double {
+        (1 - cos(phase * 2 * Double.pi)) / 2
+    }
+
+    static func trims(phase: Double, length: Double, count: Int = 4) -> [StatusFlowTrim] {
+        guard length > 0, count > 0 else { return [] }
+        var out: [StatusFlowTrim] = []
+        for index in 0..<count {
+            let shifted = phase + Double(index) / Double(count)
+            let start = shifted - shifted.rounded(.down)
+            let end = start + min(max(length, 0), 1)
+            if end <= 1 {
+                out.append(StatusFlowTrim(from: start, to: end))
+            } else {
+                out.append(StatusFlowTrim(from: start, to: 1))
+                out.append(StatusFlowTrim(from: 0, to: end - 1))
+            }
+        }
+        return out
+    }
+}
+
+struct StatusFlowTrim: Hashable {
+    let from: Double
+    let to: Double
 }
 
 // MARK: - Layers
@@ -311,53 +391,6 @@ struct ProjectUnreadVeil: View {
     }
 }
 
-/// `.flow-sweep is-loop` — the band a *single row* carries, drawn above the
-/// row's text (the head's `UnreadScanLayer` is its wide sibling).
-///
-/// The row's wash, bar and chip are all static, which is what makes the row
-/// findable at any instant. The band is the one part that has to *move*: a
-/// static amber row is legible but silent, and this is the layer that pulls the
-/// eye over from the editor.
-///
-/// It runs on its own 1.8s clock with two bands, so a row always has light
-/// crossing it. The prototype's single 0.94s pass per 3.6s read as "barely
-/// moving" at 27pt, which defeats the purpose — a reminder has to be seen
-/// without being waited for.
-///
-/// `tint` lets the same geometry serve two states: gold for "a result is
-/// waiting", orange for "this task is blocked on your answer". The shape of the
-/// pass is identical because the *meaning* is identical — someone has to look at
-/// this row — and only the hue says which kind of somebody.
-struct RowSweepLayer: View {
-    var tint: Color
-    var beam: Color
-
-    var body: some View {
-        UnreadScanLayer(
-            gradient: SidebarUnreadGuide.rowBandGradient(tint: tint, beam: beam),
-            bandWidthRatio: SidebarUnreadGuide.rowBandWidthRatio,
-            cycle: SidebarUnreadGuide.rowCycle,
-            travelFraction: SidebarUnreadGuide.rowTravelFraction
-        )
-    }
-}
-
-/// The unread variant of the row band, so call sites read as intent rather than
-/// as two colour arguments.
-struct UnreadRowSweep: View {
-    var body: some View {
-        RowSweepLayer(tint: Theme.taskUnread, beam: Theme.taskUnreadBeam)
-    }
-}
-
-/// The attention variant: the task is blocked on an answer, so it flows in the
-/// attention orange instead of the unread gold.
-struct AttentionRowSweep: View {
-    var body: some View {
-        RowSweepLayer(tint: Theme.activityAttention, beam: Theme.activityAttentionBeam)
-    }
-}
-
 /// The blocked-count badge: the attention counterpart of `UnreadBadge`.
 ///
 /// Deliberately an **outline** rather than a solid fill. Solid amber means
@@ -493,5 +526,49 @@ struct UnreadCountChip: View {
             )
             .help(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
             .accessibilityLabel(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
+    }
+}
+
+/// The row's new state voice: short dashes travel around the whole rounded
+/// border while the whole outline breathes. Static when the user asks for
+/// reduced motion — the tint and the folder badge still carry the state.
+struct StatusFlowBorder: View {
+    let kind: StatusFlowKind
+    var cornerRadius: CGFloat = 6
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let tint = kind.tint
+        Group {
+            if reduceMotion {
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .strokeBorder(tint.opacity(0.5), lineWidth: 1)
+            } else {
+                TimelineView(.animation(minimumInterval: SidebarUnreadGuide.frameInterval)) { context in
+                    let phase = StatusFlowKind.phase(
+                        at: context.date,
+                        cycle: kind.cycle,
+                        offset: kind.phaseOffset
+                    )
+                    let breath = StatusFlowKind.breath(phase: phase)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(tint.opacity(0.16 + 0.14 * breath), lineWidth: 1)
+                        ForEach(StatusFlowKind.trims(phase: phase, length: kind.segmentLength), id: \.self) { trim in
+                            RoundedRectangle(cornerRadius: cornerRadius)
+                                .trim(from: CGFloat(trim.from), to: CGFloat(trim.to))
+                                .stroke(
+                                    tint.opacity(0.55 + 0.45 * breath),
+                                    style: StrokeStyle(lineWidth: 2, lineCap: .round)
+                                )
+                        }
+                    }
+                }
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

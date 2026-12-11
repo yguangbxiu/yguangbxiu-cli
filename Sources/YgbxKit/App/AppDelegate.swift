@@ -1,28 +1,43 @@
 import AppKit
 import SwiftUI
 
-/// Namespace for the View menu's Tab/Workspace switch items. Tags share a
-/// single integer field on `NSMenuItem`, so we partition them: 1...9 for tabs
-/// (matching ⌘N), 101...109 for workspaces (⌥⌘N). The 100 offset keeps both
-/// sets identifiable from `menuNeedsUpdate`.
+/// Namespace for the View menu's Tab/Workspace/Task/Folder switch items. Tags
+/// share a single integer field on `NSMenuItem`, so we partition them: 1...9
+/// for tabs, 101...109 for workspaces (⌥⌘N), 201–219 is taken by pane
+/// directions, 401...409 for sidebar tasks (⌘N), 501...509 for folders
+/// (⌥⌘N) and 601 for the context-dependent ⌘F. Ranges never overlap, which is
+/// what keeps every action's tag readable from `menuNeedsUpdate` and
+/// `validateMenuItem`.
 private enum MenuTag {
     static let tabRange = 1...9
     /// ⌘9 jumps to the last tab, not the ninth — Ghostty, Warp and browsers.
+    /// Kept for the tag arithmetic only: the tabs' ⌘-digits were handed to the
+    /// sidebar's task rows, so 9 no longer means "last" on the keyboard.
     static let lastTab = 9
     static let workspaceRange = 101...109
+    static let taskRange = 401...409
+    static let folderRange = 501...509
     static func tab(_ n: Int) -> Int { n }
     static func workspace(_ n: Int) -> Int { 100 + n }
+    static func task(_ n: Int) -> Int { 400 + n }
+    static func folder(_ n: Int) -> Int { 500 + n }
     /// The tab a ⌘1–9 item targets, nil when the pane has no such tab.
     static func tabIndex(from tag: Int, tabCount: Int) -> Int? {
         let index = tag == lastTab ? tabCount - 1 : tag - 1
         return (0..<tabCount).contains(index) ? index : nil
     }
     static func workspaceIndex(from tag: Int) -> Int { tag - 101 }
+    /// Zero-based sidebar ordinals — the same index into the displayed rows.
+    static func taskIndex(from tag: Int) -> Int { tag - 401 }
+    static func folderIndex(from tag: Int) -> Int { tag - 501 }
     static func direction(_ direction: PaneDirection) -> Int { 201 + direction.rawValue }
     static func direction(from tag: Int) -> PaneDirection? { PaneDirection(rawValue: tag - 201) }
     /// ⌘N — the one File row whose meaning depends on whether a project is
     /// open, so `menuNeedsUpdate` retitles it.
     static let newInContext = 301
+    /// ⌘F — terminal find or sidebar find, depending on who owns the keyboard.
+    /// `menuNeedsUpdate` retitles it so the row never promises the wrong one.
+    static let findInContext = 601
 }
 
 /// Menu presentation for the ⌥⌘ / ⌃⌘ + arrow rows — exhaustive, so a new
@@ -63,6 +78,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// Aqua/Dark Aqua appearance for stable Liquid Glass rendering, so observe
     /// the application (which remains system-owned) rather than any window.
     private var systemAppearanceObservation: NSKeyValueObservation?
+    /// The bare-typing monitor for the sidebar (see `installSidebarTypeAhead`).
+    private var sidebarTypeAheadMonitor: Any?
     /// File → Open Recent. Items are rebuilt from `RecentFolders` on every
     /// open via the dedicated delegate — the menu itself is a stable shell.
     private let openRecentMenu = NSMenu(title: "Open Recent")
@@ -74,6 +91,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         didSet { AgentMonitor.shared.windowGeneration += 1 }
     }
     private let appPersistence = AppPersistence()
+    /// Auto-update engine. Sparkle owns check/download/verify/install; created
+    /// here (the composition root) so it outlives any window and starts after
+    /// launch. Replaces the old GitHub-API-only manual check.
+    private lazy var updateController = UpdateController()
     /// Set in `applicationShouldTerminate` so `windowWillClose` (fired for
     /// every window during ⌘Q) can tell "app quitting" from "user closed
     /// one window" — the former keeps each window's persisted slot.
@@ -197,6 +218,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
         restoreWindows()
         installTerminationSignalHandlers()
+        // The ⌘-hold sidebar hints listen from here: the monitor needs the app
+        // running, and the chips only make sense once a window exists.
+        SidebarKeyHints.shared.install()
+        // Who owns the keyboard (sidebar vs terminal), plus the bare-typing
+        // path that turns a printable key into a folder-scoped search.
+        SidebarFocus.shared.install()
+        installSidebarTypeAhead()
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -1073,7 +1101,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // window (main + the shared panels) carries glass on macOS 26.
         let auxiliary = [
             YgbxSettingsWindowController.shared.window,
-            UpdatePromptWindowController.shared.window,
             CommandPaletteWindowController.shared.window,
             InboxWindowController.shared.window,
             AboutWindowController.shared.window,
@@ -1270,7 +1297,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             responderRow("Paste", #selector(NSText.paste(_:)), "v"),
             responderRow("Select All", #selector(NSText.selectAll(_:)), "a"),
             .separator,
-            selfRow("Find…", #selector(handleFind), "f"),
+            selfRow("Find…", #selector(handleFind), "f", tag: MenuTag.findInContext),
+            selfRow("Search All Folders", #selector(handleSearchAllFolders), "f", modifiers: [.command, .shift]),
             selfRow("Find Next", #selector(handleFindNext), "g"),
             selfRow("Find Previous", #selector(handleFindPrevious), "g", modifiers: [.command, .shift]),
             .separator,
@@ -1279,25 +1307,53 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         ])))
 
         let tabSwitchRows: [MenuEntry] = MenuTag.tabRange.map { n in
+            // No key equivalent: ⌘1…⌘9 belongs to the sidebar's task rows
+            // (`handleSwitchSidebarTask`), which is the gesture the prototype
+            // advertises on screen. The rows stay for discovery and for a pane
+            // with more than one tab; ⌃⇥ / ⌃⇧⇥ still cycle.
             selfRow(
                 n == MenuTag.lastTab ? "Last Tab" : String.localizedStringWithFormat(
                     String(localized: "Tab %d", bundle: .ygbxResources),
                     n
                 ),
                 #selector(handleSwitchTab(_:)),
-                "\(n)",
+                "",
                 tag: MenuTag.tab(n)
             )
         }
+        let taskSwitchRows: [MenuEntry] = (1...9).map { n in
+            selfRow(
+                String.localizedStringWithFormat(
+                    String(localized: "Task %d", bundle: .ygbxResources),
+                    n
+                ),
+                #selector(handleSwitchSidebarTask(_:)),
+                "\(n)",
+                tag: MenuTag.task(n)
+            )
+        }
+        let folderSwitchRows: [MenuEntry] = (1...9).map { n in
+            selfRow(
+                String.localizedStringWithFormat(
+                    String(localized: "Folder %d", bundle: .ygbxResources),
+                    n
+                ),
+                #selector(handleSwitchSidebarFolder(_:)),
+                "\(n)",
+                modifiers: [.command, .option],
+                tag: MenuTag.folder(n)
+            )
+        }
         let workspaceSwitchRows: [MenuEntry] = (1...9).map { n in
+            // No key equivalent: ⌥⌘1…⌥⌘9 is now 跳到文件夹, the gesture the
+            // sidebar advertises on its own row. The entries stay clickable.
             selfRow(
                 String.localizedStringWithFormat(
                     String(localized: "Workspace %d", bundle: .ygbxResources),
                     n
                 ),
                 #selector(handleSwitchWorkspace(_:)),
-                "\(n)",
-                modifiers: [.command, .option],
+                "",
                 tag: MenuTag.workspace(n)
             )
         }
@@ -1316,6 +1372,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // Prototype's 回到当前任务（⌘L）. Compose Prompt moved to ⌘⇧L so
             // the two do not fight over the same key.
             selfRow("Locate Current Task", #selector(handleLocateCurrentTask), "l"),
+            // 侧栏跳转：按住 ⌘ 时行尾会亮出这些键（`SidebarKeyHints`）。任务按
+            // 当前文件夹内可见行编号，文件夹按列表顺序编号。
+            .sub(buildMenu(title: "Go to Task", entries: taskSwitchRows)),
+            .sub(buildMenu(title: "Go to Folder", entries: folderSwitchRows)),
             .separator,
             selfRow("Increase Font Size", #selector(handleIncreaseFontSize), "="),
             selfRow("Decrease Font Size", #selector(handleDecreaseFontSize), "-"),
@@ -1789,6 +1849,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 item.title = store?.active == nil
                     ? String(localized: "New Project…", bundle: .ygbxResources)
                     : String(localized: "New Task", bundle: .ygbxResources)
+            } else if item.tag == MenuTag.findInContext {
+                // ⌘F is 终端内查找 until the sidebar has the keyboard; then it
+                // searches the folder you are in. The row has to say which.
+                let sidebarHasKeyboard = store.map(sidebarOwnsKeyboard) ?? false
+                item.title = sidebarHasKeyboard
+                    ? String(localized: "Find in This Folder", bundle: .ygbxResources)
+                    : String(localized: "Find…", bundle: .ygbxResources)
             } else if item.tag == MenuTag.lastTab {
                 // Redundant with Tab 1 until there's a second tab.
                 item.isHidden = tabCount < 2
@@ -1819,9 +1886,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
 
         let terminalWindowIsKey = keyAuxiliaryWindow == nil
 
+        // ⌘F is enabled for either meaning: a terminal tab to search, or the
+        // sidebar holding the keyboard with a folder to search.
+        if menuItemMatches(menuItem, #selector(handleFind)) {
+            guard terminalWindowIsKey else { return false }
+            if let store = activeStore, sidebarOwnsKeyboard(store) { return true }
+            return activeStore?.active?.activeSession != nil
+        }
+
+        if menuItemMatches(menuItem, #selector(handleSearchAllFolders)) {
+            return terminalWindowIsKey && activeStore?.active != nil
+        }
+
         if menuItemMatches(
             menuItem,
-            #selector(handleFind),
             #selector(handleFindNext),
             #selector(handleFindPrevious),
             #selector(handleComposePrompt),
@@ -1893,6 +1971,30 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             return terminalWindowIsKey && index >= 0 && index < count
         }
 
+        // ⌘N is only "task N of the folder you are in" while that row exists;
+        // a digit with no row must do nothing rather than jump somewhere
+        // arbitrary.
+        if menuItemMatches(menuItem, #selector(handleSwitchSidebarTask(_:))) {
+            guard terminalWindowIsKey,
+                  let store = activeStore,
+                  let workspace = store.active else { return false }
+            let index = MenuTag.taskIndex(from: menuItem.tag)
+            return SidebarKeyHints.shared.sessionId(ordinal: index + 1, in: workspace.id) != nil
+        }
+
+        if menuItemMatches(menuItem, #selector(handleSwitchSidebarFolder(_:))) {
+            guard terminalWindowIsKey, let store = activeStore else { return false }
+            let index = MenuTag.folderIndex(from: menuItem.tag)
+            let count = SidebarListRules.folderGroups(
+                workspaces: store.workspaces,
+                sort: store.sidebarSort,
+                filter: store.sidebarFilter,
+                query: store.sidebarQuery,
+                scope: store.sidebarSearchScope
+            ).ordered.count
+            return index >= 0 && index < count
+        }
+
         if menuItemMatches(
             menuItem,
             #selector(handleToggleSidebar),
@@ -1961,7 +2063,23 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
+    /// ⌘F — context dependent, like ⌘N.
+    ///
+    /// With the sidebar holding the keyboard (a row or the field was just
+    /// clicked) it searches *this folder*: a source list's "find" means "in
+    /// here". Anywhere else it keeps its old meaning, the terminal's own
+    /// search bar, because a terminal without ⌘F find would be a regression.
     @objc private func handleFind() {
+        if let store = activeStore, sidebarOwnsKeyboard(store) {
+            // No folder open yet: nothing to scope to, so fall back to the
+            // whole-list search rather than doing nothing.
+            if store.currentSearchFolderId == nil {
+                store.beginGlobalSearch()
+            } else {
+                store.beginCurrentFolderSearch()
+            }
+            return
+        }
         guard let session = activeStore?.active?.activeSession else { return }
         // ⌘F is a toggle on the active tab. Search state is per-session, so
         // ⌘F in pane A doesn't affect pane B's open search bar — both can
@@ -1970,6 +2088,126 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             session.engine.performAction("end_search")
         } else {
             session.engine.performAction("start_search")
+        }
+    }
+
+    /// ⌘⇧F — search every folder. Free key before this feature: the
+    /// prototype's 文件面板 toggle was never wired in the app.
+    @objc private func handleSearchAllFolders() {
+        activeStore?.beginGlobalSearch()
+    }
+
+    /// Who owns the keyboard right now. `sidebarSearchFocused` covers the field
+    /// being edited; `SidebarFocus` covers a row click, which does not move
+    /// AppKit's first responder away from the terminal.
+    private func sidebarOwnsKeyboard(_ store: WorkspaceStore) -> Bool {
+        store.sidebarSearchFocused || SidebarFocus.shared.isFocused
+    }
+
+    // MARK: - 侧栏裸打字即搜
+
+    /// Typing with the sidebar focused starts a search — no ⌘F required.
+    ///
+    /// The trigger is the sidebar having been clicked (a row, the field), never
+    /// mere hover: the pointer rests over the sidebar most of the day, and a
+    /// hover trigger would quietly eat characters meant for the shell. The
+    /// key is swallowed here and replayed into the search field (see
+    /// `replayTypeAhead`) — letting it through unmodified would type it into
+    /// the terminal, which is exactly the failure mode this guards against.
+    private func installSidebarTypeAhead() {
+        guard sidebarTypeAheadMonitor == nil else { return }
+        sidebarTypeAheadMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleTypeAhead(event)
+        }
+    }
+
+    private func handleTypeAhead(_ event: NSEvent) -> NSEvent? {
+        guard SidebarFocus.shared.isFocused,
+              let window = NSApp.keyWindow,
+              controller(for: window) != nil,
+              let store = activeStore
+        else { return event }
+
+        // ↑↓ walks the results — whether the field is focused or the user just
+        // clicked a row, as long as the list is narrowed. Bare arrows only:
+        // ⌘↑ / ⌥↑ belong to the terminal and the panes. Not from inside another
+        // text control though (the composer, a sheet's field): there the arrows
+        // move a caret, and swallowing them would make that field feel broken.
+        let inOtherTextControl = window.firstResponder is NSTextView && !store.sidebarSearchFocused
+        if store.isSidebarNarrowing,
+           !inOtherTextControl,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           let step = Self.searchCursorStep(for: event.keyCode) {
+            store.moveSidebarSearchSelection(by: step)
+            return nil
+        }
+
+        guard store.sidebarContent == .workspaces,
+              store.currentSearchFolderId != nil,
+              !store.isBulkSelecting,
+              !store.sidebarSearchFocused,
+              !(window.firstResponder is NSTextView)
+        else { return event }
+
+        // A shortcut means the keyboard is somewhere else now (⌘L, ⌘J, arrows
+        // through the scrollback…), so the sidebar lets go. ⌘F / ⌘⇧F are the
+        // exception: they are the search itself.
+        let reserved: NSEvent.ModifierFlags = [.command, .control, .function]
+        if !event.modifierFlags.intersection(reserved).isEmpty {
+            let isFind = event.modifierFlags.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "f"
+            if !isFind { SidebarFocus.shared.releaseFocus() }
+            return event
+        }
+        guard !Self.isNavigationKey(event.keyCode) else { return event }
+        guard let characters = event.characters, !characters.isEmpty else { return event }
+        guard characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
+            return event
+        }
+
+        store.beginCurrentFolderSearch()
+        replayTypeAhead(event)
+        return nil
+    }
+
+    /// Return / enter / tab / delete / esc — the field or the window handles
+    /// these; they are not "start typing".
+    private static func isNavigationKey(_ keyCode: UInt16) -> Bool {
+        switch keyCode {
+        case 36, 48, 51, 53, 76, 117: return true
+        default: return false
+        }
+    }
+
+    /// ↑ = -1, ↓ = +1 — the search cursor's direction, matching the list's own
+    /// top-to-bottom order.
+    private static func searchCursorStep(for keyCode: UInt16) -> Int? {
+        switch keyCode {
+        case 126: return -1
+        case 125: return 1
+        default: return nil
+        }
+    }
+
+    /// Hand the swallowed key to the search field.
+    ///
+    /// Focus lands asynchronously (SwiftUI's `@FocusState` applies on the next
+    /// update), so this waits in short hops and delivers the event only once
+    /// the first responder really is a text editor. It never falls back to the
+    /// terminal: losing the first character is annoying, typing it into the
+    /// shell is not acceptable.
+    private func replayTypeAhead(_ event: NSEvent, attempt: Int = 0) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) { [weak self] in
+            guard let self,
+                  let window = NSApp.keyWindow,
+                  self.controller(for: window) != nil else { return }
+            if let editor = window.firstResponder as? NSTextView {
+                editor.keyDown(with: event)
+                return
+            }
+            guard attempt < 8 else { return }
+            self.replayTypeAhead(event, attempt: attempt + 1)
         }
     }
 
@@ -2023,20 +2261,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     @objc private func handleCheckForUpdates(_ sender: NSMenuItem) {
-        let originalTitle = sender.title
-        sender.title = String(localized: "Checking for Updates…", bundle: .ygbxResources)
-        sender.isEnabled = false
-        // YGBX_CLI_FAKE_VERSION lets us preview the "newer release" prompt without
-        // mutating YgbxApp.displayVersion. Launch via:
-        //   open --env YGBX_CLI_FAKE_VERSION=0.11.0 /Applications/yguangbxiu-cli.app
-        let currentVersion = ProcessInfo.processInfo.environment["YGBX_CLI_FAKE_VERSION"]
-            ?? YgbxApp.displayVersion
-        Task { @MainActor in
-            let outcome = await UpdateChecker.check(currentVersion: currentVersion)
-            sender.title = originalTitle
-            sender.isEnabled = true
-            UpdatePromptWindowController.present(outcome: outcome, currentVersion: currentVersion)
-        }
+        updateController.checkForUpdates()
     }
 
     @objc private func handleOpenSettings() {
@@ -2072,6 +2297,46 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         guard let store = activeStore,
               index >= 0, index < store.workspaces.count else { return }
         store.activateWorkspace(store.workspaces[index])
+    }
+
+    /// ⌘1…⌘9 — the Nth *visible* row of the folder you are in.
+    ///
+    /// The list comes from `SidebarKeyHints`, which `TaskTreeView` fills with
+    /// exactly what it draws: rows folded behind 更多 N or a collapsed parent
+    /// are absent, so a digit can never jump into something the sidebar is
+    /// hiding. The chip on the row and this lookup read the same array.
+    @objc private func handleSwitchSidebarTask(_ sender: NSMenuItem) {
+        let index = MenuTag.taskIndex(from: sender.tag)
+        guard index >= 0,
+              let store = activeStore,
+              let workspace = store.active,
+              let sessionId = SidebarKeyHints.shared.sessionId(ordinal: index + 1, in: workspace.id),
+              let row = workspace.taskRows.first(where: { $0.id == sessionId })
+        else { return }
+        store.focusTask(row.session, in: workspace)
+        SidebarKeyHints.shared.hide()
+    }
+
+    /// ⌥⌘1…⌥⌘9 — the Nth folder in the sidebar's own order (已置顶 first, then
+    /// 全部项目), which is the order `SidebarListRules.folderGroups` hands the
+    /// tree. Letters were the first idea and ⌘⇧ the second; ⌘A / ⌘C are 全选
+    /// and 复制, and ⌘⇧3/4/5 belong to macOS's screenshot shortcuts, so the
+    /// only combination left that is free and reaches the app is ⌥⌘`digit`.
+    @objc private func handleSwitchSidebarFolder(_ sender: NSMenuItem) {
+        let index = MenuTag.folderIndex(from: sender.tag)
+        guard index >= 0, let store = activeStore else { return }
+        // Same scope as the list: while a folder-scoped search is up, ⌥⌘1 is
+        // that folder (the only row on screen), not whatever global row 1 is.
+        let folders = SidebarListRules.folderGroups(
+            workspaces: store.workspaces,
+            sort: store.sidebarSort,
+            filter: store.sidebarFilter,
+            query: store.sidebarQuery,
+            scope: store.sidebarSearchScope
+        ).ordered
+        guard index < folders.count else { return }
+        store.activateWorkspace(folders[index])
+        SidebarKeyHints.shared.hide()
     }
 
     #if DEBUG

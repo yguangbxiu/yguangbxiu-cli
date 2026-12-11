@@ -1,5 +1,23 @@
 import Foundation
 
+/// Where a sidebar search is allowed to look.
+///
+/// `.all` is the header field's own behaviour — every folder, every task.
+/// `.folder(id)` is what `⌘F` and bare typing mean: only that folder and the
+/// tasks inside it, because "find" in a source list is scoped to what the user
+/// is looking at. The scope is stored as an id rather than "current" so the
+/// filter is a pure function of state; the store re-points it when the user
+/// picks another folder.
+enum SidebarSearchScope: Equatable {
+    case all
+    case folder(UUID)
+
+    var folderId: UUID? {
+        if case .folder(let id) = self { return id }
+        return nil
+    }
+}
+
 /// The sidebar's two dimensions — the prototype's 项目 / 会话 segmented
 /// control. `project` is the folder tree; `conversation` is one flat list of
 /// every task across every project.
@@ -112,7 +130,18 @@ enum SidebarListRules {
     /// and its agent name. Project-name matches are handled by
     /// `matchesProject` because they keep the project visible with no rows.
     static func matches(query: String, title: String, session: Session) -> Bool {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        matches(
+            needle: query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            title: title,
+            session: session
+        )
+    }
+
+    /// `matches(query:title:session:)` with the needle already trimmed and
+    /// lowercased. A narrowing scan compares thousands of times per keystroke;
+    /// normalising the needle there, once, is the difference between one
+    /// allocation and one per row.
+    private static func matches(needle: String, title: String, session: Session) -> Bool {
         guard !needle.isEmpty else { return true }
         if title.lowercased().contains(needle) { return true }
         return session.displayAgent.title.lowercased().contains(needle)
@@ -235,6 +264,234 @@ enum SidebarListRules {
                 ascending: sort.ascending
             )
         }
+    }
+
+    /// The folder list as the sidebar draws it: 已置顶 first, then 全部项目,
+    /// each group sorted on its own. `index` is the workspace's position in
+    /// `store.workspaces`, which is what a drag reorders.
+    ///
+    /// One function for both readers: the tree renders these groups, and the
+    /// `⌥⌘N` menu command counts them, so "folder 2" cannot mean one row on
+    /// screen and another to the keyboard.
+    struct FolderGroups {
+        var pinned: [(index: Int, workspace: Workspace)]
+        var others: [(index: Int, workspace: Workspace)]
+        var topLevelCount: Int
+        var isNarrowing: Bool
+
+        var visibleIsEmpty: Bool { pinned.isEmpty && others.isEmpty }
+
+        /// Display order, top to bottom — the order `⌥⌘1…⌥⌘9` counts in.
+        var ordered: [Workspace] { pinned.map(\.workspace) + others.map(\.workspace) }
+    }
+
+    static func folderGroups(
+        workspaces: [Workspace],
+        sort: SidebarSort,
+        filter: SidebarTaskFilter,
+        query: String,
+        scope: SidebarSearchScope = .all
+    ) -> FolderGroups {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A workspace is "top-level" either because it has no parent, or
+        // because its parent is gone — defensive fallback so a bug that
+        // strands a worktree still surfaces the row instead of vanishing it.
+        let parentIds = Set(workspaces.map(\.id))
+        let topLevel = workspaces.enumerated().filter { _, workspace in
+            guard let parentId = workspace.worktreeParentId else { return true }
+            return !parentIds.contains(parentId)
+        }
+        let narrowing = !needle.isEmpty || filter != .all
+        var visible = topLevel.filter { _, workspace in
+            !narrowing
+                || projectMatches(workspace: workspace, filter: filter, query: needle)
+        }
+
+        // Scoped search (⌘F / bare typing): the folder you are in stays on
+        // screen even when its own name misses — it is the frame of the
+        // search, and its tasks are what the query is narrowing. Only while
+        // narrowing: pressing ⌘F with nothing typed must not collapse the
+        // whole tree to one folder before the user has asked for anything.
+        if narrowing, let scopedId = scope.folderId {
+            visible = visible.filter { $0.element.id == scopedId }
+        }
+
+        func group(_ pinned: Bool) -> [(index: Int, workspace: Workspace)] {
+            let entries = visible.filter { $0.element.isPinned == pinned }
+            let sorted = sortProjects(entries.map(\.element), sort: sort)
+            var indexById: [UUID: Int] = [:]
+            for entry in entries { indexById[entry.element.id] = entry.offset }
+            return sorted.map { (indexById[$0.id] ?? 0, $0) }
+        }
+
+        return FolderGroups(
+            pinned: group(true),
+            others: group(false),
+            topLevelCount: topLevel.count,
+            isNarrowing: narrowing
+        )
+    }
+
+    /// A folder's rows split into the top-level ones and, once, the child list
+    /// hanging under each of them.
+    ///
+    /// A row is top-level either because it has no parent, or because its
+    /// parent is gone — defensive, so a stranded worktree still surfaces. Both
+    /// the unfolded order and the narrowing scan need this split, and rebuilding
+    /// it per parent was the search's hot loop (O(rows²) for every folder, on
+    /// every keystroke), so it is built once here.
+    private static func familySplit(
+        _ all: [TaskRow]
+    ) -> (topLevel: [TaskRow], kids: [UUID: [TaskRow]]) {
+        let liveMainIds = Set(all.compactMap { $0.session.parentId == nil ? $0.id : nil })
+        var kids: [UUID: [TaskRow]] = [:]
+        var topLevel: [TaskRow] = []
+        topLevel.reserveCapacity(all.count)
+        for row in all {
+            guard let parentId = row.session.parentId, liveMainIds.contains(parentId) else {
+                topLevel.append(row)
+                continue
+            }
+            kids[parentId, default: []].append(row)
+        }
+        return (topLevel, kids)
+    }
+
+    /// A folder's rows in the order the tree draws them, ignoring folds.
+    ///
+    /// `TaskTreeView` owns what is *visible* (it holds the fold state), so this
+    /// is deliberately the unfolded order: it exists for "Enter jumps to the
+    /// first hit", where the target may well be folded away and the jump opens
+    /// the fold anyway. Sort rules are the same `sortTasks` the tree uses.
+    static func displayRows(in workspace: Workspace, sort: SidebarSort) -> [TaskRow] {
+        let all = workspace.taskRows
+        let families = familySplit(all)
+        var rows: [TaskRow] = []
+        rows.reserveCapacity(all.count)
+        for main in sortTasks(families.topLevel, sort: sort) {
+            rows.append(main)
+            rows.append(contentsOf: sortTasks(families.kids[main.id] ?? [], sort: sort))
+        }
+        return rows
+    }
+
+    /// What one narrowing pass produces: the rows the tree draws, and the
+    /// subset of those the ↑↓ cursor may land on.
+    struct NarrowedRows {
+        /// Everything on screen, context parents included.
+        var drawn: [TaskRow] = []
+        /// Real hits only — the scaffolding a context parent provides is not a
+        /// result, so the cursor steps over it.
+        var hits: [TaskRow] = []
+    }
+
+    /// One pass over a folder's rows for a narrowing search.
+    ///
+    /// Narrowing forces every fold open (`TaskTreeView.isNarrowing`), which is
+    /// what makes this list the same order the keyboard walks: a top-level task
+    /// is drawn when it matches **or** one of its side tasks does (the
+    /// prototype's `.ctx` context row), and only matching side tasks are listed
+    /// under it. Keep this in step with `TaskTreeView.mainRows` / `sideRows` —
+    /// the search cursor's ↑↓ is only trustworthy while both agree.
+    ///
+    /// One pass, not three: the earlier shape re-walked the folder once per
+    /// parent *and* re-tested every drawn row to get the hits, with a string
+    /// lowercase inside the inner loop.
+    private static func scan(
+        in workspace: Workspace,
+        sort: SidebarSort,
+        filter: SidebarTaskFilter,
+        query: String
+    ) -> NarrowedRows {
+        // Normalised once per keystroke instead of once per comparison.
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let titles = workspace.taskTitles
+        func isHit(_ row: TaskRow) -> Bool {
+            matches(filter, session: row.session)
+                && matches(needle: needle, title: titles[row.id] ?? row.session.title, session: row.session)
+        }
+        let families = familySplit(workspace.taskRows)
+        var out = NarrowedRows()
+        for main in sortTasks(families.topLevel, sort: sort) {
+            let mainHit = isHit(main)
+            let sideHits = sortTasks((families.kids[main.id] ?? []).filter(isHit), sort: sort)
+            guard mainHit || !sideHits.isEmpty else { continue }
+            out.drawn.append(main)
+            out.drawn.append(contentsOf: sideHits)
+            if mainHit { out.hits.append(main) }
+            out.hits.append(contentsOf: sideHits)
+        }
+        return out
+    }
+
+    /// The rows a narrowing search actually draws, in order — context parents
+    /// included, which is why this is not the same list the cursor walks.
+    static func narrowedRows(
+        in workspace: Workspace,
+        sort: SidebarSort,
+        filter: SidebarTaskFilter,
+        query: String
+    ) -> [TaskRow] {
+        scan(in: workspace, sort: sort, filter: filter, query: query).drawn
+    }
+
+    /// The rows the ↑↓ cursor may land on: real hits only.
+    ///
+    /// `narrowedRows` is what the tree *draws*, and that includes the context
+    /// parent of a matching side task. A context row is scaffolding — it did
+    /// not match anything, so stopping on it (and letting Enter open it) would
+    /// hand the user a result they never searched for. The cursor walks hits;
+    /// the scaffolding stays visible behind it. Same pass as `narrowedRows`, so
+    /// the two can never disagree about order either.
+    static func searchHitRows(
+        in workspace: Workspace,
+        sort: SidebarSort,
+        filter: SidebarTaskFilter,
+        query: String
+    ) -> [TaskRow] {
+        scan(in: workspace, sort: sort, filter: filter, query: query).hits
+    }
+
+    /// The first thing Enter should open, in the same order the list shows it.
+    /// A task wins over a folder: when a folder's name matches but none of its
+    /// tasks do, the folder is still the right destination.
+    static func firstSearchHit(
+        workspaces: [Workspace],
+        sort: SidebarSort,
+        filter: SidebarTaskFilter,
+        query: String,
+        scope: SidebarSearchScope
+    ) -> (workspace: Workspace, row: TaskRow?)? {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return nil }
+        let folders = folderGroups(
+            workspaces: workspaces,
+            sort: sort,
+            filter: filter,
+            query: query,
+            scope: scope
+        ).ordered
+        for folder in folders {
+            let titles = folder.taskTitles
+            if let row = displayRows(in: folder, sort: sort).first(where: { row in
+                matchesRow(
+                    filter: filter,
+                    query: needle,
+                    title: titles[row.id] ?? row.session.title,
+                    session: row.session
+                )
+            }) {
+                return (folder, row)
+            }
+        }
+        // 文件夹名 itself matched: the tree keeps that row with an empty task
+        // list, so Enter means "go there".
+        for folder in folders where filter == .all {
+            if folder.title.lowercased().contains(needle.lowercased()) {
+                return (folder, nil)
+            }
+        }
+        return nil
     }
 
     static func sortConversation(_ entries: [SidebarConversationEntry], sort: SidebarSort) -> [SidebarConversationEntry] {

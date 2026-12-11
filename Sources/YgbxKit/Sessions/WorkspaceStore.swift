@@ -162,6 +162,19 @@ final class WorkspaceStore {
     /// sidebar, while the terminal's own find bar / composer keeps its
     /// existing "don't steal my caret" behaviour.
     var sidebarSearchFocused = false
+    /// What this search is allowed to look at. `⌘F` and bare typing narrow it
+    /// to the folder you are in, `⌘⇧F` opens it to every folder. Runtime-only,
+    /// like the query it belongs to.
+    var sidebarSearchScope: SidebarSearchScope = .all
+    /// Focus request for the header's field. Every `⌘F` / `⌘⇧F` / bare-typed
+    /// character bumps this by one, so repeated presses re-focus even though
+    /// the field itself never changed.
+    private(set) var sidebarSearchFocusRequest = 0
+    /// The search cursor (↑↓). While the list is narrowing this is the *only*
+    /// selected state — the live current task steps back into the background
+    /// until the search ends. Id rather than row index so a re-filter cannot
+    /// silently slide the cursor onto a different row.
+    var sidebarSearchSelectionId: UUID?
     /// Sort selection for the current dimension, plus one remembered pair per
     /// dimension — the prototype's `sortMemory`. Both dimensions start on
     /// 最近结束 ↓: an insertion order carries no meaning, and "which one ended
@@ -630,6 +643,8 @@ final class WorkspaceStore {
         guard sidebarViewDimension != view else { return }
         sidebarSortMemory[sidebarViewDimension] = sidebarSort
         sidebarViewDimension = view
+        // 会话列表是跨文件夹的一条平铺列表，"当前文件夹"在这儿没有定义。
+        if view == .conversation, sidebarSearchScope != .all { sidebarSearchScope = .all }
         let remembered = sidebarSortMemory[view]
             ?? SidebarSort(key: .manual, ascending: true)
         sidebarSortKey = remembered.key
@@ -640,6 +655,153 @@ final class WorkspaceStore {
     func setSidebarFilter(_ filter: SidebarTaskFilter) {
         guard sidebarFilter != filter else { return }
         sidebarFilter = filter
+    }
+
+    // MARK: - 搜索（范围 / 焦点）
+
+    /// Which folder `⌘F` and bare typing search: the folder on screen. A
+    /// worktree has no folder row of its own — its tasks live in its source
+    /// project's tree — so the scope resolves to that source.
+    var currentSearchFolderId: UUID? {
+        guard let active else { return nil }
+        if let parentId = active.worktreeParentId,
+           workspaces.contains(where: { $0.id == parentId }) {
+            return parentId
+        }
+        return active.id
+    }
+
+    /// Show the sidebar, put it in the project tree and hand it the keyboard.
+    /// The query is left alone: ⌘F after half-typed text should keep the
+    /// needle and only re-scope it, which is what "find in here" means.
+    func beginSidebarSearch(scope: SidebarSearchScope) {
+        revealSidebarIfHidden()
+        if sidebarContent != .workspaces { setSidebarContent(.workspaces) }
+        if sidebarViewDimension != .project { setSidebarViewDimension(.project) }
+        sidebarSearchScope = scope
+        sidebarSearchFocusRequest += 1
+    }
+
+    /// ⌘F — this folder and the tasks inside it.
+    func beginCurrentFolderSearch() {
+        guard let folderId = currentSearchFolderId else { return }
+        beginSidebarSearch(scope: .folder(folderId))
+    }
+
+    /// ⌘⇧F — every folder, every live task.
+    func beginGlobalSearch() {
+        beginSidebarSearch(scope: .all)
+    }
+
+    /// Esc, or a jump that ends the session: needle gone, scope back to all.
+    func clearSidebarSearch() {
+        if !sidebarQuery.isEmpty { sidebarQuery = "" }
+        sidebarSearchScope = .all
+        sidebarSearchSelectionId = nil
+    }
+
+    // MARK: - 搜索结果光标
+
+    /// The list is being narrowed by a needle or a status chip.
+    var isSidebarNarrowing: Bool {
+        !sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || sidebarFilter != .all
+    }
+
+    /// Every row the cursor may land on, in display order, across folders.
+    /// Context parents (drawn only because a side task matched) are excluded:
+    /// they are scaffolding, not results, and Enter must never open one.
+    var sidebarSearchResultIds: [UUID] {
+        guard isSidebarNarrowing else { return [] }
+        let groups = SidebarListRules.folderGroups(
+            workspaces: workspaces,
+            sort: sidebarSort,
+            filter: sidebarFilter,
+            query: sidebarQuery,
+            scope: sidebarSearchScope
+        )
+        return groups.ordered.flatMap { folder in
+            SidebarListRules.searchHitRows(
+                in: folder,
+                sort: sidebarSort,
+                filter: sidebarFilter,
+                query: sidebarQuery
+            ).map(\.id)
+        }
+    }
+
+    /// The row the cursor is on. A stored id that fell out of the results is
+    /// replaced by the first row, so typing always lands somewhere instead of
+    /// leaving an invisible cursor.
+    var resolvedSidebarSearchSelectionId: UUID? {
+        guard isSidebarNarrowing else { return nil }
+        let ids = sidebarSearchResultIds
+        guard !ids.isEmpty else { return nil }
+        if let pick = sidebarSearchSelectionId, ids.contains(pick) { return pick }
+        return ids.first
+    }
+
+    /// ↑↓ — clamped at both ends, the way a Finder list behaves; wrapping
+    /// would make a single extra keypress teleport across the whole tree.
+    func moveSidebarSearchSelection(by delta: Int) {
+        let ids = sidebarSearchResultIds
+        guard !ids.isEmpty else { return }
+        // The stored id, not `resolvedSidebarSearchSelectionId`: that getter
+        // would rebuild the whole result list a second time just to answer the
+        // same question this array already answers.
+        let current = sidebarSearchSelectionId.flatMap { ids.firstIndex(of: $0) } ?? 0
+        sidebarSearchSelectionId = ids[min(max(current + delta, 0), ids.count - 1)]
+    }
+
+    /// A click during a search moves the cursor to the row under the pointer.
+    func selectSidebarSearchRow(_ id: UUID) {
+        guard isSidebarNarrowing else { return }
+        sidebarSearchSelectionId = id
+    }
+
+    /// The session behind a row id, for acting on whatever the cursor points
+    /// at (searches span folders, so the id alone is not enough).
+    func rowTarget(for id: UUID) -> (workspace: Workspace, row: TaskRow)? {
+        for workspace in workspaces {
+            if let row = workspace.taskRows.first(where: { $0.id == id }) {
+                return (workspace, row)
+            }
+        }
+        return nil
+    }
+
+    /// Enter — open the row under the search cursor. When the query only
+    /// matched a folder name there is no row, and the folder itself is the
+    /// destination (`focusFirstSearchHit`).
+    @discardableResult
+    func focusSidebarSearchSelection() -> Bool {
+        if isSidebarNarrowing,
+           let id = resolvedSidebarSearchSelectionId,
+           let target = rowTarget(for: id) {
+            focusTask(target.row.session, in: target.workspace)
+            return true
+        }
+        return focusFirstSearchHit()
+    }
+
+    /// Enter — open the first row the current query would reach. A task is
+    /// focused (which also opens its folder); a folder-name-only hit is
+    /// activated.
+    @discardableResult
+    func focusFirstSearchHit() -> Bool {
+        guard let hit = SidebarListRules.firstSearchHit(
+            workspaces: workspaces,
+            sort: sidebarSort,
+            filter: sidebarFilter,
+            query: sidebarQuery,
+            scope: sidebarSearchScope
+        ) else { return false }
+        if let row = hit.row {
+            focusTask(row.session, in: hit.workspace)
+        } else {
+            activateWorkspace(hit.workspace)
+        }
+        return true
     }
 
     /// Sort menu click: clicking the current key again flips its direction;
@@ -1412,6 +1574,11 @@ final class WorkspaceStore {
     /// user sees the row they did *not* click stop flowing.
     private func activate(_ workspace: Workspace, markingActiveSeen: Bool) {
         guard activeWorkspaceId != workspace.id else { return }
+        // 「当前文件夹」范围随人走：换到另一个文件夹后旧范围只会剩一片空白，
+        // 于是把搜索收掉（词也清掉），让列表回到正常状态。
+        if let scopedId = sidebarSearchScope.folderId, scopedId != workspace.id {
+            clearSidebarSearch()
+        }
         fileTreeRootOverride = nil
         activeWorkspaceId = workspace.id
         // A plain folder switch does put that folder's active task on screen,

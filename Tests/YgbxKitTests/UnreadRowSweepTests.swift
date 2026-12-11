@@ -118,4 +118,52 @@ final class UnreadRowSweepTests: XCTestCase {
         XCTAssertTrue((0..<1).contains(row))
         XCTAssertNotEqual(head, row, accuracy: 0.0001)
     }
+
+    func testSingleUnreadRowDropsTheNumeral() {
+        XCTAssertFalse(SidebarUnreadGuide.showsRowCount(1))
+        XCTAssertTrue(SidebarUnreadGuide.showsRowCount(2))
+        XCTAssertTrue(SidebarUnreadGuide.showsRowCount(7))
+    }
+
+    func testFlowPhaseWrapsAndHonoursOffset() {
+        let date = Date(timeIntervalSinceReferenceDate: 9_000_000)
+        let base = StatusFlowKind.phase(at: date, cycle: 2.5)
+        let offset = StatusFlowKind.phase(at: date, cycle: 2.5, offset: 0.5)
+        XCTAssertTrue((0..<1).contains(base))
+        XCTAssertTrue((0..<1).contains(offset))
+        XCTAssertEqual((base + 0.5).truncatingRemainder(dividingBy: 1), offset, accuracy: 0.0001)
+        XCTAssertEqual(
+            StatusFlowKind.phase(at: Date(timeIntervalSinceReferenceDate: 10), cycle: 2.5),
+            0,
+            accuracy: 0.0001
+        )
+    }
+
+    func testFlowBreathIsQuietAtTheEndsAndBrightInTheMiddle() {
+        XCTAssertEqual(StatusFlowKind.breath(phase: 0), 0, accuracy: 0.0001)
+        XCTAssertEqual(StatusFlowKind.breath(phase: 0.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(StatusFlowKind.breath(phase: 1), 0, accuracy: 0.0001)
+        XCTAssertEqual(StatusFlowKind.breath(phase: 0.25), StatusFlowKind.breath(phase: 0.75), accuracy: 0.0001)
+    }
+
+    func testFlowSegmentsWrapAroundTheBorder() {
+        let wrapped = StatusFlowKind.trims(phase: 0.95, length: 0.12, count: 4)
+        XCTAssertEqual(wrapped.count, 5, "one of the four dashes crosses the end of the path")
+        XCTAssertTrue(
+            wrapped.contains { $0.from == 0 && abs($0.to - 0.07) < 0.0001 },
+            "the overflow dash must resume at the start of the path"
+        )
+        let plain = StatusFlowKind.trims(phase: 0.1, length: 0.1, count: 4)
+        XCTAssertEqual(plain.count, 4)
+        XCTAssertTrue(plain.allSatisfy { $0.from >= 0 && $0.to <= 1 && $0.to > $0.from })
+    }
+
+    func testNeighbouringStatesNeverShareARhythm() {
+        XCTAssertLessThan(StatusFlowKind.attention.cycle, StatusFlowKind.unread.cycle)
+        XCTAssertLessThan(StatusFlowKind.failure.cycle, StatusFlowKind.attention.cycle)
+        XCTAssertGreaterThan(StatusFlowKind.unread.segmentLength, StatusFlowKind.attention.segmentLength)
+        XCTAssertGreaterThan(StatusFlowKind.attention.segmentLength, StatusFlowKind.failure.segmentLength)
+        XCTAssertNotEqual(StatusFlowKind.unread.phaseOffset, StatusFlowKind.attention.phaseOffset)
+        XCTAssertNotEqual(StatusFlowKind.attention.phaseOffset, StatusFlowKind.failure.phaseOffset)
+    }
 }
