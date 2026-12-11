@@ -22,55 +22,16 @@ import SwiftUI
 /// `ProjectUnreadVeil` repeats layer 2 down the whole folder block at a fifth of
 /// the intensity, so the sweep reads as one wall of light crossing the folder
 /// rather than a strip of chrome on its head. Horizontal sweep is the "plane";
-/// the task rows keep their own vertical rhythm — the two axes never compete.
+/// the task rows answer on their own borders — the two axes never compete.
 ///
 /// Layer 4 sits on the task rows themselves, and it is the one the folder
 /// cannot do for them: *which* task. `UnreadRowWash` (area), `UnreadRowBar`
 /// (leading edge) and `UnreadCountChip` (a numeral in the head badge's own
-/// language) are all static — the folder may sweep, but the row that owes you
-/// an answer has to be identifiable in a single glance, at any phase, with
-/// animation off.
+/// language) are static, so the row stays identifiable at any phase and with
+/// animation off; the one moving part is the border flow (`StatusFlowBorder`),
+/// which replaced the old full-row sweep because several rows sweeping at once
+/// merged into a single wash.
 enum SidebarUnreadGuide {
-    /// `.flow-sweep > i` — the band a single *row* carries. Narrower than the
-    /// head's: a 27pt row flipped solid would stop reading as a pass, and the
-    /// row's own wash is already covering the whole width.
-    static let rowBandWidthRatio: CGFloat = 0.36
-
-    /// A row sweeps on its **own, faster clock**. The prototype shared the
-    /// folder's 3.6s cycle and gave the row a single 0.94s pass, so for 2.6s of
-    /// every cycle the row was perfectly still — measured against "can I tell at
-    /// a glance that this one wants a click", that is a dead row. Two bands,
-    /// 1.5s apart, 0.84s of travel each, overlap slightly: the row now always has
-    /// light crossing it, at roughly the prototype's band speed.
-    static let rowCycle: TimeInterval = 1.5
-    static let rowTravelFraction: Double = 0.56
-
-    /// `.flow-sweep > i`'s gradient: `transparent → .14 tint → .66 beam → .14
-    /// tint → transparent`, located at 0 / 22 / 50 / 78 / 100%. Two colours
-    /// because the prototype's core is a *lighter* amber than the trail — an
-    /// opacity ramp alone tops out at the trail's own hue and reads as a dull
-    /// smear instead of a passing light.
-    @MainActor
-    static func rowBandGradient(tint: Color, beam: Color) -> LinearGradient {
-        LinearGradient(stops: rowBandStops(tint: tint, beam: beam), startPoint: .leading, endPoint: .trailing)
-    }
-
-    /// The stops on their own, so the shape is testable: `LinearGradient`'s
-    /// own `gradient` is package-internal and cannot be read from the test
-    /// target.
-    @MainActor
-    static func rowBandStops(tint: Color, beam: Color) -> [Gradient.Stop] {
-        [
-            .init(color: tint.opacity(0.00), location: 0.00),
-            .init(color: tint.opacity(0.14), location: 0.22),
-            .init(color: tint.opacity(0.34), location: 0.40),
-            .init(color: beam.opacity(0.66), location: 0.50),
-            .init(color: tint.opacity(0.34), location: 0.60),
-            .init(color: tint.opacity(0.14), location: 0.78),
-            .init(color: tint.opacity(0.00), location: 1.00),
-        ]
-    }
-
     /// One full sweep. Slow enough to read as movement rather than a strobe,
     /// fast enough that a glance always catches it mid-travel.
     static let cycle: TimeInterval = 3.6
