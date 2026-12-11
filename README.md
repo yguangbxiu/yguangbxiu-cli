@@ -9,7 +9,7 @@
 
 ![yguangbxiu-cli](img/screenshot-1.png)
 
-A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / vertical split panes; one-click agent launch; per-agent activity readout; live workspace state with one-click Node and branch switching. Open-source, MIT-licensed. No accounts, no telemetry; app state stays local. GPU rendering via [libghostty](https://github.com/ghostty-org/ghostty).
+A minimal modern terminal built for AI coding. A sidebar that lists every project and every task — searchable with ⌘F, numbered with ⌘1…⌘9 while ⌘ is held; horizontal / vertical split panes; one-click agent launch; each task's status read off its own mark; live workspace state with one-click Node and branch switching; in-app updates. Open-source, MIT-licensed. No accounts, no telemetry; app state stays local. GPU rendering via [libghostty](https://github.com/ghostty-org/ghostty).
 
 > **Fork note.** yguangbxiu-cli is a downstream fork of [kooky](https://github.com/iAmCorey/kooky) (MIT). The upstream copyright notice and every third-party notice are preserved in [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md); that attribution is a condition of the license, not a courtesy.
 
@@ -19,15 +19,23 @@ A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / 
 
 ## Features
 
-**Vertical tabs, split panes & windows.** Sidebar workspaces with an open/collapsed toggle (`⌘⌃S`); drag the sidebar's right edge to widen it, and the width sticks per window. Each pane owns its own tab strip and active tab; split it right or down from the two buttons on its tab bar, or with ⌘D / ⌘⇧D. Rename a tab with ⌘R, a workspace with ⌘⇧R. `⌘⇧N` opens another window. Drag a tab to reorder it, move it across panes, drop it onto another workspace in the sidebar, or drop it into a different window — the live session moves whole, scrollback and running process intact. State persists across launches; every open window is restored, at the size and position you left it. Open any folder as a new workspace: drop it onto the sidebar from Finder, or use ⌘O. Press `⌘⇧E` to zoom the active pane to fullscreen and back — the other panes slide off-screen but their processes keep running.
+**The sidebar: 项目 and 会话.** Two lists over the same tasks. 项目 groups them under the folder they belong to — 已置顶 first, then 全部项目 — with worktrees nested under their source repo and finished ones folded into 已归档 on each folder; 会话 is one flat list across every project, for when you care about recent activity rather than where it lives. Every row wears one leading mark: the agent's glyph says who is running, and the ring around it says what it is doing. Four chips under the header narrow the list to 全部 / 运行中 / 待处理 / 已完成. Text size is a setting (10–20, default 16) that scales the sidebar only, since the two columns are read at different distances. `⌘⌃S` collapses the sidebar; drag its right edge to widen it, and the width sticks per window.
 
-![Vertical tabs on the left, one pane split into four](img/screenshot-2.png)
+**Gather and act on tasks in one go.** The checklist button in the sidebar header switches the list into selection mode: the filter chips give way to 已选 count, 归档, 删除, 全选, 反选 and 取消. Every row swaps its chevron for a leading checkbox — the lane is reserved either way, so titles never shift — a click anywhere on a row toggles it, ⇧-click extends from the anchor, and dragging across rows draws a selection band. The set can span projects, folder heads show 全选 / 半选 with a ✓N badge, and archiving keeps the usual 已归档 records while deleting asks once for the whole batch and spells out how many are running.
+
+**Search the sidebar (⌘F / ⌘⇧F).** With the keyboard in the sidebar — a row or the field was just clicked — `⌘F` searches the folder you are in: its tasks and their side tasks, with a 仅：<folder> chip whose 搜索全部 widens the net. Anywhere else `⌘F` keeps its old job, the terminal's own find bar, and the menu row retitles itself so it never promises the wrong one. `⌘⇧F` always searches every folder. Once a row has been clicked, plain typing starts the folder search with no shortcut at all: the key is swallowed and replayed into the field, so it can never leak into a shell, and clicking the terminal ends that mode. `↑↓` walks the results, `Enter` opens the row under the cursor (a folder-name-only hit falls back to the folder itself) and leaves search, `Esc` clears the needle, a second `Esc` leaves the field. Archived records stay out of the results, matching the tree.
+
+**Hold ⌘ to see where a keystroke lands.** After a 170ms hold — a quick `⌘C` never flashes anything — every row shows its shortcut. The folder you are in numbers its visible tasks `⌘1…⌘9`; folders number themselves `⌥⌘1…⌥⌘9` in the list's own order, and that numbering is the menu's numbering too. Only rows actually drawn take a number, so a row folded behind 更多 N is neither numbered nor reachable, and a search narrows both sets to what is on screen. `⌘1…⌘9` therefore moves off tab switching: tabs stay on `⌃⇥` / `⌃⇧⇥` and in the View menu. Folder keys use ⌥⌘ rather than ⌘⇧ because `⌘⇧3/4/5` are macOS's screenshot shortcuts and never reach the app.
+
+![The sidebar on the left, one pane split into four](img/screenshot-2.png)
+
+**Split panes, windows, and moving things around.** Each pane owns its own tab strip and active tab; split it right or down from the two buttons on its tab bar, or with ⌘D / ⌘⇧D. Rename a tab with ⌘R, a workspace with ⌘⇧R. `⌘⇧N` opens another window. Drag a tab to reorder it, move it across panes, drop it onto another workspace in the sidebar, or drop it into a different window — the live session moves whole, scrollback and running process intact. State persists across launches; every open window is restored, at the size and position you left it. Open any folder as a new workspace: drop it onto the sidebar from Finder, or use ⌘O. Press `⌘⇧E` to zoom the active pane to fullscreen and back — the other panes slide off-screen but their processes keep running.
 
 **Tell your workspaces apart.** Right-click a workspace and give it a colour — seven presets, or **Custom Tag…** for your own colour plus a name. It shows as a stripe down the left edge of the row, in both sidebar widths, and clicking the colour it already has clears it. Tags carry into the agent panel too, so every agent in one project reads as a group in a list otherwise sorted by who needs you first (switch that off under Settings → Appearance). Hovering a workspace shows its title, any `#tag`, which agents are running, and where it lives.
 
 **One-click AI agent sessions.** Pick one from the `+` menu; the agent boots before your first prompt prints. All fifteen resume their conversation across yguangbxiu-cli restarts using each CLI's exact session ID, so closing and reopening a tab picks up where you left off.
 
-| Agent | Command | Waiting dot | Tool pill | Session history |
+| Agent | Command | Waiting signal | Tool pill | Session history |
 | --- | --- | :---: | :---: | :---: |
 | Claude Code | `claude` | ✓ | ✓ | ✓ |
 | Codex | `codex` | ✓ | ✗ | ✓ |
@@ -45,11 +53,11 @@ A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / 
 | Kiro CLI | `kiro-cli` | ✗ | ✗ | ✓ |
 | Droid | `droid` | ✓ | ✗ | ✓ |
 
-**Waiting dot** turns amber the moment the agent stops and needs an answer, including a pending tool approval; Grok Build and Kiro CLI expose no such signal, so their dot only reports running and finished. **Tool pill** shows the tool running right now in the pane status bar. **Session history** marks the agents whose past conversations can be browsed and resumed from the agent panel's history page — see below. Hide any agent you don't use under Settings → Agents.
+**Waiting signal** — the ring around the agent's glyph — switches to its waiting line style the moment the agent stops and needs an answer, including a pending tool approval; Grok Build and Kiro CLI expose no such signal, so their ring only reports running and finished. **Tool pill** shows the tool running right now in the pane status bar. **Session history** marks the agents whose past conversations can be browsed and resumed from the agent panel's history page — see below. Hide any agent you don't use under Settings → Agents.
 
 ![Every supported agent, each toggleable in Settings](img/screenshot-4.png)
 
-**Bring your own agent.** Not on that list? Add it in Settings → Agents: a name and a command is enough to put it in the `+` menu and launch it like any other tab. Base it on a built-in agent and it also inherits that agent's launch binary, brand mark, and activity tracking — the sidebar dot is reported by the built-in's wrapper, so a standalone command runs fine but stays dark. Either way you can upload your own logo (PNG, JPEG, or SVG; 64×64 recommended), and it shows up on tabs, the sidebar, the agent panel, and Quick Open. Claude-based entries can carry their own environment variables, so a mirror or proxy endpoint becomes a real agent instead of a shell alias.
+**Bring your own agent.** Not on that list? Add it in Settings → Agents: a name and a command is enough to put it in the `+` menu and launch it like any other tab. Base it on a built-in agent and it also inherits that agent's launch binary, brand mark, and activity tracking — the sidebar mark is reported by the built-in's wrapper, so a standalone command runs fine but its ring never changes. Either way you can upload your own logo (PNG, JPEG, or SVG; 64×64 recommended), and it shows up on tabs, the sidebar, the agent panel, and Quick Open. Claude-based entries can carry their own environment variables, so a mirror or proxy endpoint becomes a real agent instead of a shell alias.
 
 **Git worktrees.** Right-click any git workspace → "Create Worktree…" to spin one up on a new branch (or check out an existing one). Each worktree shows up nested under its source repo in the sidebar with its own tabs + agent — let Claude work on a feature branch without touching what's running on main. To bring in a worktree you created from the command line, use the same sheet's adopt mode; sidebar entries whose directory is gone get cleaned up at launch.
 
@@ -71,7 +79,7 @@ A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / 
 
 **Prompt composer (⌘L).** A chat-style box rises from the bottom of the pane for writing a long, multi-line prompt without a stray Return firing it off mid-thought. Return sends it to the current agent (or shell), Shift+Return adds a newline, Esc cancels and keeps your draft. Open it with ⌘L or the compose button in the pane status bar.
 
-**Agent activity readout.** Sidebar dot tracks each agent in real time — running (blue), waiting on you (amber), idle (none). Tab + workspace dots also turn red when the last command exited non-zero; hover for `exit N · 12.4s`. For the agents marked above, the pane status bar also shows the tool the agent is running right now (Bash / Edit / Read / etc.) and how long — click the pill for the full session history; failed calls turn red immediately. Toggle the pill per agent in Settings → Status Bar.
+**Per-task status, read off one mark.** The sidebar's leading mark answers both halves of the question. The agent's glyph says *who*; the ring around it says *what* — a rotating arc while it works, dashes while it waits for an approval, dots while it waits for an answer (a question needs typing, an approval needs a click, so they get different line styles), a solid line once it finished, one notch heavier when it failed, and a barely-there dashed ring before anything happened. Line style and motion carry the state alongside colour, so the row still reads with reduce-motion on or to a colour-blind eye. A task that owes you something also wears a short-dash flow around its border, and the folder badge keeps the count (a single unread result doesn't write a `1` — the border already says which row). Tabs and folder heads turn red when their last command exited non-zero; hover for `exit N · 12.4s`. For the agents marked above, the pane status bar also shows the tool the agent is running right now (Bash / Edit / Read / etc.) and how long — click the pill for the full session history; failed calls turn red immediately. Toggle the pill per agent in Settings → Status Bar.
 
 **Works with zsh, bash, and fish.** Manually-typed agent detection, cwd tracking, the status-bar slots, and one-click agent launch behave the same across all three shells — and keep working even alongside shell autocomplete tools like Fig / Amazon Q / kiro.
 
@@ -98,6 +106,8 @@ A minimal modern terminal built for AI coding. Sidebar workspaces; horizontal / 
 **Paired Light + Dark themes.** Pick a terminal palette for Light and another for Dark, then choose System / Light / Dark independently. System follows macOS live and switches both the terminal and the whole window. More than 40 built-in palettes include **Ghostty Dark**, Ayu, Catppuccin, Everforest, GitHub, Gruvbox, Material, Night Owl, Nord, Rosé Pine, and other open-source themes also available in Codex Desktop. Theme files in `~/.config/ghostty/themes` appear automatically in the matching Light or Dark picker. Built-in selections use a `ygbx:` namespace, so a same-named custom Ghostty theme remains yours after upgrading. Upgrades also preserve the old Default behavior: if you never chose a theme, yguangbxiu-cli keeps inheriting your Ghostty config until you change Appearance. Programs that ask "is this terminal dark?" (nvim's background autodetect, delta) get the answer from your active yguangbxiu-cli theme, and `theme = light:X,dark:Y` conditional themes in an inherited Ghostty config resolve correctly.
 
 **Configurable.** Settings (`⌘,`) also covers font, cursor, background opacity (pairs with liquid-glass or a numeric `background-blur` for the traditional frosted look on any macOS), default new-tab behavior, Terminal presets, agents, Open in, and the pane status bar. Opt into `confirm-close-surface` and closing a tab with a running process asks first. Appearance changes update every open window immediately.
+
+**Updates come to you.** The app asks GitHub once a day, and Check for Updates… in the app menu runs the same check on demand. When a newer release exists, Sparkle's standard window says what changed, downloads the DMG, verifies its EdDSA signature, replaces the app and relaunches — always after you confirm; nothing installs behind your back. The first Sparkle-enabled release has to be installed by hand from the DMG below; from then on upgrades are automatic, and because the signing certificate never changes, the privacy permissions you granted survive them.
 
 **Deep links.** Other apps can reopen an agent conversation in ygbx: `ygbx-cli://resume?agent=<agent>&id=<conversation-id>[&cwd=<path>]` jumps to the tab when the conversation is already open, otherwise resumes it in a new tab at its own project directory (`agent` takes the same ids as the History panel: `claude-code`, `codex`, `copilot`, `cursor`, `opencode`, `kiro`, `gemini`, …). The optional `cwd` lets links reach conversations older than the session scan keeps. Conversation ids are strictly validated and links can't carry prompts or commands; a refused link explains why in a sheet. Percent-encode spaces in `cwd` as `%20` (`+` is not decoded).
 
@@ -137,7 +147,7 @@ Commands only flow through yguangbxiu-cli's local, owner-only socket — `ygbx-c
 
 Download the latest `.dmg` from [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases). Open it and drag `yguangbxiu-cli.app` to `Applications`.
 
-**First launch is blocked by Gatekeeper** because the build is adhoc-signed (no Apple Developer ID yet — public-distribution signing and notarization will come when there are real users). You'll see *"yguangbxiu-cli cannot be opened because Apple cannot check it for malicious software"* or *"is damaged and cannot be opened"*. Pick whichever bypass works for you:
+**First launch is blocked by Gatekeeper** because every build is signed with the project's own fixed certificate rather than an Apple Developer ID. That signature is stable on purpose — it is what lets an installed copy accept its own updates, and what keeps the privacy permissions you grant from being asked for again on every release — but macOS has never heard of the certificate, so the first launch is still refused. You'll see *"yguangbxiu-cli cannot be opened because Apple cannot check it for malicious software"* or *"is damaged and cannot be opened"*. Pick whichever bypass works for you:
 
 <details>
 <summary><b>Path A — System Settings <i>(recommended)</i></b></summary>
@@ -159,7 +169,7 @@ xattr -d com.apple.quarantine /Applications/yguangbxiu-cli.app
 <details>
 <summary><b>Path C — when "Open Anyway" doesn't appear at all</b></summary>
 
-Sequoia sometimes hides the Open Anyway button entirely for adhoc-signed apps. Re-enable the legacy "Anywhere" option, then redo Path A:
+Sequoia sometimes hides the Open Anyway button entirely for apps macOS cannot identify at all. Re-enable the legacy "Anywhere" option, then redo Path A:
 
 ```sh
 sudo spctl --global-disable      # macOS 15+; older systems use --master-disable
@@ -171,7 +181,7 @@ sudo spctl --global-enable       # turn Gatekeeper back on
 This is **system-wide** while disabled. Re-enable as soon as yguangbxiu-cli launches once (the per-app whitelist persists).
 </details>
 
-macOS only blocks the first launch. After that, Spotlight / Dock / Finder all work normally.
+macOS only blocks the first launch. After that, Spotlight / Dock / Finder all work normally — and this is the last time you install by hand: later releases arrive through the app's own updater, keep the same certificate, and ask for nothing a second time.
 
 ## Build from source
 
@@ -179,23 +189,26 @@ Requires Xcode 26+ and macOS 14+ (Sonoma — `@Observable` is the floor).
 
 ```sh
 ./scripts/setup-libghostty.sh        # one-time: fetch the libghostty xcframework
+./scripts/setup-sparkle.sh           # one-time: fetch Sparkle (update engine + release tools)
 swift build
 swift run                            # dev mode
-swift test                           # 1000+ unit tests
+swift test                           # 1400+ unit tests
 ./scripts/bench.sh                   # performance benchmarks (release build, results in bench-history.jsonl)
 
 ./scripts/build-app.sh               # writes dist/yguangbxiu-cli.app
 ./scripts/build-dmg.sh --build       # writes dist/yguangbxiu-cli-vX.Y.Z.dmg
 ```
 
-`Vendor/` and `dist/` are gitignored. The libghostty setup script is idempotent.
+Both setup scripts are idempotent, and `build-app.sh` runs them for you — but `Package.swift` declares the two frameworks as binary targets, so a bare `swift build` or `swift test` on a fresh clone needs them fetched first. `Vendor/` and `dist/` are gitignored.
 
 ## Release pipeline
 
 `.github/workflows/package.yml` runs the same local packaging scripts on GitHub Actions:
 
 - A push to `main` runs tests, builds the `.app`, and attaches `yguangbxiu-cli-vX.Y.Z.dmg` plus its `.sha256` to the workflow run as an artifact.
-- Pushing a `vX.Y.Z` tag — or running the workflow manually with an existing tag — does the same build and publishes those two files to [GitHub Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases).
+- Pushing a `vX.Y.Z` tag — or running the workflow manually with an existing tag — does the same build and publishes those two files **and `appcast.xml`** to [GitHub Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases). That feed is what installed copies read, so a release is not finished until the published appcast is downloaded back and checked.
+
+Signing is part of the pipeline, not a local detail: CI imports the project's fixed certificate, refuses to publish a tag without it (an ad-hoc build is fine as a `main` artifact, never as a release), pins the certificate's leaf so a same-named wrong identity fails the build, signs each appcast entry with the EdDSA key, and validates the generated feed against the DMG it describes before uploading. Neither credential can be rotated — the certificate keeps the designated requirement stable and the EdDSA key is what installed copies verify against — so both are documented, backed up, and their rules spelled out in [`docs/自动更新-运维配置.md`](docs/自动更新-运维配置.md).
 
 To cut a release, bump `displayVersion` in `Sources/YgbxKit/App/AppInfo.swift`, add a dated `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, commit, then:
 
@@ -204,7 +217,7 @@ git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-The build fails early if the tag, `displayVersion` and CHANGELOG heading disagree. Packages are adhoc-signed, so the Gatekeeper notes above still apply; Developer ID signing and notarization remain a separate step.
+The build fails early if the tag, `displayVersion` and CHANGELOG heading disagree. Packages are self-signed, so the Gatekeeper notes above still apply; Developer ID signing and notarization remain a separate step.
 
 ## Star History
 

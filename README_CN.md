@@ -9,7 +9,7 @@
 
 ![yguangbxiu-cli](img/screenshot-1.png)
 
-专为 AI coding 优化的极简 macOS 终端。支持侧边栏 workspace 管理、水平 / 垂直分屏、一键启动 agent、实时查看 agent 状态，也能在 pane 底部直接看到 Git、Node、Python 等工作区状态。开源，MIT 许可；不需要账号，不做遥测，应用状态都留在本机。GPU 渲染基于 [libghostty](https://github.com/ghostty-org/ghostty)。
+专为 AI coding 优化的极简 macOS 终端。侧边栏把每个项目、每个任务都列出来 —— `⌘F` 就地搜索，按住 ⌘ 还会亮出 `⌘1…⌘9` 的行号；水平 / 垂直分屏；一键启动 agent；每个任务的状态直接写在行首那一枚标记上；pane 底部实时显示 Git、Node、Python 等工作区状态；应用内自动更新。开源，MIT 许可；不需要账号，不做遥测，应用状态都留在本机。GPU 渲染基于 [libghostty](https://github.com/ghostty-org/ghostty)。
 
 > **关于本仓库。** yguangbxiu-cli 是 [kooky](https://github.com/iAmCorey/kooky)（MIT）的下游分支。上游版权声明与全部第三方声明都保留在 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md) 中——这是许可证的强制条件，不是可选的礼貌。
 
@@ -19,9 +19,17 @@
 
 ## 功能
 
-**垂直 tab、分屏、多窗口。** 侧边栏管理所有 workspace，开关只有打开 / 收起两态（`⌘⌃S`），还能拖右边缘加宽,宽度按窗口记忆。每个 pane 都有独立 tab 栏和当前 tab，用 tab 栏右侧两个按钮或 ⌘D / ⌘⇧D 就能向右 / 向下分屏。⌘R 重命名 tab、⌘⇧R 重命名 workspace。`⌘⇧N` 打开新窗口。tab 可以拖动排序、跨 pane 移动、拖到侧边栏里的另一个 workspace 上，也能拖进另一个窗口 —— 实时会话整体带过去，scrollback 和正在跑的进程都在。重启后状态自动恢复，每个打开的窗口都会还原，位置和大小也回到你离开时的样子。把任意文件夹打开成新 workspace:从 Finder 拖到 sidebar,或者按 ⌘O。按 `⌘⇧E` 把当前 pane 放大占满 workspace 再按一次还原 —— 其他 pane 滑出视野但进程还在跑。
+**侧边栏：项目与会话。** 同一批任务有两种看法。**项目**按所属文件夹分组 —— 已置顶在前，全部项目在后，worktree 缩进挂在源仓库下面，已完成的收进各自的「已归档」折叠；**会话**是跨所有项目的平铺列表，适合关心「最近谁在动」而不是「它住在哪个目录」。每一行只有一枚行首标记：字形说是哪个 agent 在跑，外面那圈说它在干什么。头部四个 chip 把列表收窄到 全部 / 运行中 / 待处理 / 已完成。字号是设置项（10–20，默认 16），只作用于侧边栏 —— 两栏的阅读距离不一样。`⌘⌃S` 收起侧边栏；拖右边缘可以加宽，宽度按窗口记忆。
 
-![左侧竖直 tab，一个 pane 分成四块](img/screenshot-2.png)
+**一次收拢任务再动手。** 头部的批量选择按钮把列表切进选择模式：筛选 chip 让位给「已选 N / 归档 / 删除 / 全选 / 反选 / 取消」。每一行把最前面的折叠三角换成勾选框（那一格本来就留着，标题不会移位），点行内任意位置即切换，⇧ 点击从锚点连选，按住拖过若干行会画出选择带。集合可以跨项目，文件夹头显示 全选 / 半选 和一个 ✓N 角标；归档照旧留下「已归档」记录，删除只问一次并说明里面有几个正在跑。
+
+**搜侧边栏（⌘F / ⌘⇧F）。** 键盘在侧边栏时（刚点过某一行、或点过输入框），`⌘F` 搜的是你当前所在的文件夹：它的任务和侧边任务，输入框下多一枚「仅：<文件夹>」chip，点里面的「搜索全部」就放开到所有文件夹。键盘在终端时 `⌘F` 保留原职 —— 终端自己的查找条 —— 菜单里那一行也会跟着改标题，不会承诺错的那一个。`⌘⇧F` 永远搜全部文件夹。点过某一行之后，不用任何快捷键，直接打字就进入文件夹搜索：按键被吞下再回放进输入框，所以绝不会漏进 shell；点一下终端就退出这个状态。`↑↓` 走结果，`Enter` 打开光标所在行（只命中文件夹名时退回到文件夹本身）并退出搜索，`Esc` 清空关键字，再按一次离开输入框。归档记录不参与结果，与任务树一致。
+
+**按住 ⌘，看按键落在哪一行。** 按住 170ms 之后（顺手按一下 ⌘C 不会闪）每一行都亮出自己的快捷键：当前文件夹里看得见的任务编号 `⌘1…⌘9`，文件夹按列表自身的顺序编号 `⌥⌘1…⌥⌘9`，菜单里的编号和屏幕上是同一套。只有真正画出来的行才有号 —— 折在「更多 N」后面的行既没有号也跳不到，搜索会把两边一起收窄到屏幕上剩下的那些。因此 `⌘1…⌘9` 从标签页切换让给了任务行：标签页留在 `⌃⇥` / `⌃⇧⇥` 和 View 菜单里。文件夹用 ⌥⌘ 而不是 ⌘⇧，因为 `⌘⇧3/4/5` 是 macOS 自己的截图键，根本到不了应用。
+
+![左侧侧边栏，一个 pane 分成四块](img/screenshot-2.png)
+
+**分屏、多窗口、来回搬东西。** 每个 pane 都有独立 tab 栏和当前 tab，用 tab 栏右侧两个按钮或 ⌘D / ⌘⇧D 就能向右 / 向下分屏。⌘R 重命名 tab、⌘⇧R 重命名项目。`⌘⇧N` 打开新窗口。tab 可以拖动排序、跨 pane 移动、拖到侧边栏里的另一个项目上，也能拖进另一个窗口 —— 实时会话整体带过去，scrollback 和正在跑的进程都在。重启后状态自动恢复，每个打开的窗口都会还原，位置和大小也回到你离开时的样子。把任意文件夹打开成新项目：从 Finder 拖到侧边栏，或者按 ⌘O。按 `⌘⇧E` 把当前 pane 放大占满再按一次还原 —— 其他 pane 滑出视野但进程还在跑。
 
 **让 workspace 一眼可分。** 右键任意 workspace 给它一个颜色 —— 七个预设，或者 **Custom Tag…** 自己选颜色、起个名字。它会在行的左边缘画一条竖条，再点一次当前颜色就取消。标签也会带到 agent 面板里，于是同一个项目的所有 agent 在那个按「谁最需要你」排序的列表里自然聚成一组（可以在 Settings → Appearance 里关掉）。hover 一个 workspace 会显示它的标题、`#标签`、正在跑哪些 agent，以及它在哪。
 
@@ -45,11 +53,11 @@
 | Kiro CLI | `kiro-cli` | ✗ | ✗ | ✓ |
 | Droid | `droid` | ✓ | ✗ | ✓ |
 
-**等你处理**:agent 停下来需要你回应时圆点变琥珀色,包括在等你批准某个工具;Grok Build 和 Kiro CLI 没有这个信号,所以它们的圆点只报运行中和已结束。**工具 pill**:在 pane 底部状态栏显示当前正在跑的工具。**会话历史**:标出哪些 agent 的历史对话能在 agent 面板的历史页里翻阅和恢复——见下文。用不上的 agent 可以在 Settings → Agents 里隐藏。
+**等你处理**：agent 停下来需要你回应时，行首那圈线型立刻切到「等你」的状态，包括在等你批准某个工具；Grok Build 和 Kiro CLI 没有这个信号，所以它们的外圈只报运行中和已结束。**工具 pill**:在 pane 底部状态栏显示当前正在跑的工具。**会话历史**:标出哪些 agent 的历史对话能在 agent 面板的历史页里翻阅和恢复——见下文。用不上的 agent 可以在 Settings → Agents 里隐藏。
 
 ![支持的所有 agent，每个都能在 Settings 里单独开关](img/screenshot-4.png)
 
-**也可以自己加 agent。** 列表里没有的自己加：Settings → Agents 里填个名字和一条命令，它就会出现在 `+` 菜单里，像任何 tab 一样启动。再挑一个内置 agent 作为基础，它还会连那个 agent 的启动程序、图标和活动状态一起继承——侧边栏那个状态点是内置 agent 的 wrapper 报上来的，所以只填一条裸命令能跑，但点不会亮。两种配置都能传自己的 logo（PNG / JPEG / SVG，建议 64×64），tab、侧边栏、agent 面板、Quick Open 里都会用上。基于 Claude 的还能带自己的环境变量，镜像或代理端点因此可以做成一个真正的 agent，而不是一条 shell alias。
+**也可以自己加 agent。** 列表里没有的自己加：Settings → Agents 里填个名字和一条命令，它就会出现在 `+` 菜单里，像任何 tab 一样启动。再挑一个内置 agent 作为基础，它还会连那个 agent 的启动程序、图标和活动状态一起继承——侧边栏那枚标记是内置 agent 的 wrapper 报上来的，所以只填一条裸命令能跑，但外圈永远不变。两种配置都能传自己的 logo（PNG / JPEG / SVG，建议 64×64），tab、侧边栏、agent 面板、Quick Open 里都会用上。基于 Claude 的还能带自己的环境变量，镜像或代理端点因此可以做成一个真正的 agent，而不是一条 shell alias。
 
 **Git worktree。** 右键任意 git workspace → "Create Worktree…",在新 branch 上(或 checkout 已有 branch)起一个 worktree。Worktree 在 sidebar 里缩进显示在源 repo 下面,有自己的 tab + agent —— 让 Claude 在 feature branch 上跑活,不打扰 main 上正在跑的进程。命令行 `git worktree add` 建的 worktree,用同一个面板里的 adopt 模式随时收进 sidebar;目录已经没了的条目会在启动时自动清理。
 
@@ -71,7 +79,7 @@
 
 **Prompt composer (⌘L)。** pane 底部升起一个聊天式输入框，让你安心写长的、多行的 prompt——不会手一抖回车就发出去。回车发给当前 agent（或 shell），Shift+回车换行，Esc 取消并保留草稿。⌘L 或 pane 底部状态栏的 compose 按钮打开。
 
-**Agent 状态实时展示。** 侧边栏圆点显示每个 agent 的状态：运行中（蓝）、等待你处理（琥珀）、空闲（无色）。上一条命令非零退出时，tab 和 workspace 会同步显示红点；悬停可看到 `exit N · 12.4s`。上表标了工具 pill 的 agent 还会在 pane 底部状态栏显示当前正在跑的工具（Bash / Edit / Read 等）和已运行的时间——点击 pill 看完整历史；失败的工具调用立刻变红。可在 Settings → Status Bar 里按 agent 单独开关这个 pill。
+**每个任务的状态，写在行首那一枚标记上。** 侧边栏那一枚标记同时回答两件事：字形说是**谁**在跑，外面那圈说是**什么状态** —— 干活时是一段转动的弧，等你批准是虚线、等你输入是点线（批一下和答一句不是一回事，所以线型不同），完成是一条实线、失败时加粗一档，什么都还没发生时是极淡的虚线。线型和动效与颜色一起承载状态，所以开了减少动效、或者色觉不同的人，照样能读。还欠你一个回应的任务，边框会走一圈短线，数量由文件夹角标负责（只有一条未读时不写 `1` —— 边框已经指明是哪一行）。上一条命令非零退出时，tab 和文件夹头会转红；悬停可看到 `exit N · 12.4s`。上表标了工具 pill 的 agent 还会在 pane 底部状态栏显示当前正在跑的工具（Bash / Edit / Read 等）和已运行的时间 —— 点击 pill 看完整历史；失败的工具调用立刻变红。可在 Settings → Status Bar 里按 agent 单独开关这个 pill。
 
 **zsh、bash、fish 都支持。** 手输 agent 识别、cwd 跟踪、状态栏插槽、一键启动 agent，在三种 shell 下表现一致——即使开着 Fig / Amazon Q / kiro 这类 shell 自动补全工具也照常工作。
 
@@ -98,6 +106,8 @@
 **Light + Dark 双主题。** Light 和 Dark 可以各选一套 terminal 配色，再单独选择 System / Light / Dark 外观模式。System 会实时跟随 macOS，同时切换 terminal 和整个窗口。40 多套内置配色包括 **Ghostty Dark**、Ayu、Catppuccin、Everforest、GitHub、Gruvbox、Material、Night Owl、Nord、Rosé Pine，以及 Codex Desktop 也在使用的其他开源主题；放在 `~/.config/ghostty/themes` 的自定义主题会按背景颜色自动出现在对应的 Light 或 Dark 下拉框。内置主题设置使用 `ygbx:` 命名空间，因此升级后也不会覆盖同名的 Ghostty 自定义主题。老用户升级时仍保留原本的 Default 行为：如果以前没有选过主题，yguangbxiu-cli 会继续继承 Ghostty 配置，直到你主动修改 Appearance。 终端里的程序询问「现在是暗色吗」(nvim 的 background 自动检测、delta)会得到你当前 yguangbxiu-cli 主题的答案;继承的 Ghostty 配置里 `theme = light:X,dark:Y` 条件主题也能正确解析。
 
 **可配置。** Settings 面板（`⌘,`）还可以调字体、光标、背景透明度（搭配 liquid-glass 或数字 `background-blur`,任何 macOS 版本都能拥有传统毛玻璃）、默认新 tab 行为、Terminal 预设、agents、Open in 和 pane 底部状态栏。开启 `confirm-close-surface` 后,关闭有进程在跑的 tab 会先确认。外观修改会立即同步到所有已打开的窗口。
+
+**更新自己送上门。** 应用每天向 GitHub 问一次，菜单里的 Check for Updates… 随时手动跑同一次检查。发现新版本时，Sparkle 的标准窗口说明改了什么、下载 DMG、校验 EdDSA 签名、替换应用并重启 —— 全程都要你确认，不会背着你装。第一个带 Sparkle 的版本仍需从下面的 DMG 手动装一次；从那以后升级是自动的，而且签名证书始终不变，你给过的隐私授权也不会因为升级再问一遍。
 
 **深层链接。** 其他应用可以在 yguangbxiu-cli 里重新打开一个 agent 会话：`ygbx-cli://resume?agent=<agent>&id=<会话id>[&cwd=<路径>]` 在会话已打开时直接跳到对应 tab，否则在会话自己的项目目录里新开一个 tab 恢复（`agent` 与 History 面板使用同一套 id：`claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` 等）。可选的 `cwd` 让链接也能恢复超出会话扫描保留范围的更早会话。会话 id 严格校验，链接无法携带 prompt 或命令；被拒绝的链接会用弹窗说明原因。`cwd` 里的空格必须编码为 `%20`（`+` 不会被解码）。
 
@@ -137,7 +147,7 @@ ln -s ~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli /usr/local/bin/y
 
 从 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases) 下载最新的 `.dmg`，打开后把 `yguangbxiu-cli.app` 拖进 `Applications` 文件夹。
 
-**第一次启动会被 Gatekeeper 拦下来**，因为当前构建是 adhoc 签名（还没有 Apple Developer ID；公开分发签名和公证会等有真实用户后再做）。你会看到 *"yguangbxiu-cli cannot be opened because Apple cannot check it for malicious software"* 或者 *"is damaged and cannot be opened"* 这两类报错。下面三种方法任选一个即可：
+**第一次启动会被 Gatekeeper 拦下来**，因为每个构建都用仓库自己的固定证书签名，而不是 Apple Developer ID。这个签名是**故意固定**的 —— 只有它不变，装在机器上的副本才认得出自己的升级，你给过的隐私授权也不必每次发版重批 —— 但 macOS 从没见过这张证书，所以第一次启动照样被拒。你会看到 *"yguangbxiu-cli cannot be opened because Apple cannot check it for malicious software"* 或者 *"is damaged and cannot be opened"* 这两类报错。下面三种方法任选一个即可：
 
 <details>
 <summary><b>方法 A —— 走系统设置 <i>(推荐)</i></b></summary>
@@ -159,7 +169,7 @@ xattr -d com.apple.quarantine /Applications/yguangbxiu-cli.app
 <details>
 <summary><b>方法 C —— 连 "Open Anyway" 按钮都没有</b></summary>
 
-新版 Sequoia 有时会对 adhoc 签名的 app 完全不显示 "Open Anyway" 按钮。这种情况下可以先把旧版的 "Anywhere" 选项打开，再回去走方法 A：
+新版 Sequoia 有时对 macOS 完全认不出的 app（自签名、未公证）根本不显示 "Open Anyway" 按钮。这种情况下可以先打开旧版的 "Anywhere" 选项，再回去走方法 A：
 
 ```sh
 sudo spctl --global-disable      # macOS 15+；老系统用 --master-disable
@@ -171,7 +181,7 @@ sudo spctl --global-enable       # yguangbxiu-cli 跑过一次之后，立刻把
 注意：这是**系统级开关**。关着的时候，macOS 会允许任何未签名 app 启动。yguangbxiu-cli 跑过一次就把它重新打开；系统会单独记住已经信任过 yguangbxiu-cli，以后不会再拦。
 </details>
 
-macOS **只拦第一次启动**。之后从 Spotlight、Dock、Finder 启动都跟普通 app 一样。
+macOS **只拦第一次启动**。之后从 Spotlight、Dock、Finder 启动都跟普通 app 一样 —— 而且这也是你最后一次手动安装：之后的版本由应用自己的更新器送达，签名证书不变，也不用再批一遍权限。
 
 ## 从源码构建
 
@@ -179,23 +189,26 @@ macOS **只拦第一次启动**。之后从 Spotlight、Dock、Finder 启动都�
 
 ```sh
 ./scripts/setup-libghostty.sh        # 一次性：把预编译的 libghostty xcframework 下到 Vendor/
+./scripts/setup-sparkle.sh           # 一次性：下 Sparkle（更新引擎 + 发布用工具）
 swift build
 swift run                            # 开发模式直接跑
-swift test                           # 1000+ 个单测
+swift test                           # 1400+ 个单测
 ./scripts/bench.sh                   # 性能基准（release 构建，结果记录在 bench-history.jsonl）
 
 ./scripts/build-app.sh               # 产出 dist/yguangbxiu-cli.app
 ./scripts/build-dmg.sh --build       # 产出 dist/yguangbxiu-cli-vX.Y.Z.dmg
 ```
 
-`Vendor/` 和 `dist/` 都在 `.gitignore` 里。libghostty 的 setup 脚本可以反复跑；SHA 没变时会直接跳过。
+两个 setup 脚本都可以反复跑，`build-app.sh` 也会替你跑 —— 但 `Package.swift` 把这两个 framework 声明成 binary target，所以新克隆的仓库想直接 `swift build` / `swift test`，得先把它们下下来。`Vendor/` 和 `dist/` 都在 `.gitignore` 里。
 
 ## 自动出包
 
 `.github/workflows/package.yml` 在 GitHub Actions 上跑的就是上面这套本地打包脚本：
 
 - 推送到 `main`：跑测试、构建 `.app`，把 `yguangbxiu-cli-vX.Y.Z.dmg` 和 `.sha256` 作为 workflow artifact 挂到本次运行上。
-- 推送 `vX.Y.Z` 标签，或在 Actions 里手动指定一个已有标签：同样构建，并把这两个文件发布到 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases)。
+- 推送 `vX.Y.Z` 标签，或在 Actions 里手动指定一个已有标签：同样构建，并把这两个文件**连同 `appcast.xml`** 发布到 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases)。那份 feed 就是已安装副本读取的东西，所以发布完还要把线上 appcast 下回来校验一遍，才算发完。
+
+签名是流水线的一部分，不是本地细节：CI 导入仓库自己的固定证书，标签构建缺它就拒绝发布（ad-hoc 构建可以当 `main` 的 artifact，绝不当 release），并钉住证书的 leaf —— 同名但不对的证书会让构建失败；每条 appcast 记录用 EdDSA 私钥签名，生成的 feed 在发布前要对着它描述的那个 DMG 校验通过。两个凭据都不能轮换：证书决定 designated requirement 保持稳定，EdDSA 私钥是已安装副本验签的依据 —— 所以两份都做了备份，规则写在 [`docs/自动更新-运维配置.md`](docs/自动更新-运维配置.md)。
 
 发版步骤：把 `Sources/YgbxKit/App/AppInfo.swift` 里的 `displayVersion` 改成新版本，在 `CHANGELOG.md` 里补一条 `## vX.Y.Z — YYYY-MM-DD` 记录，提交后执行：
 
@@ -204,7 +217,7 @@ git tag -a vX.Y.Z -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-标签、`displayVersion` 和 CHANGELOG 标题三者不一致时，构建会在出包前失败。产物仍是 adhoc 签名，首次启动照样走上面的 Gatekeeper 说明；Developer ID 签名与公证是后续单独的一步。
+标签、`displayVersion` 和 CHANGELOG 标题三者不一致时，构建会在出包前失败。产物是自签名，首次启动照样走上面的 Gatekeeper 说明；Developer ID 签名与公证是后续单独的一步。
 
 ## Star 趋势
 
