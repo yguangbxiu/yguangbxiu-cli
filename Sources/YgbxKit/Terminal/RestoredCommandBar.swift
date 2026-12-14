@@ -31,7 +31,7 @@ struct RestoredCommandBar: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.chromeMuted)
 
-                Text("上次")
+                Text(String(localized: "Last", bundle: .ygbxResources))
                     .font(Theme.mono(9.5))
                     .foregroundStyle(Theme.chromeMuted)
 
@@ -44,7 +44,9 @@ struct RestoredCommandBar: View {
                     .help(restored.command)
 
                 if let exit = restored.exit, exit != 0 {
-                    Text("失败 \(exit)")
+                    Text(String.localizedStringWithFormat(
+                        String(localized: "Failed %d", bundle: .ygbxResources), exit
+                    ))
                         .font(Theme.mono(8.5))
                         .foregroundStyle(Theme.activityFailureInk)
                         .padding(.horizontal, 4)
@@ -65,12 +67,12 @@ struct RestoredCommandBar: View {
 
                 if let command = session.restoredRerunCommand {
                     // 「填入」而不是「重跑」：命令进输入行，回车由用户按。
-                    barButton("text.insert", help: "填入终端，回车执行") {
+                    barButton("text.insert", help: String(localized: "Fill into the terminal — Return runs it", bundle: .ygbxResources)) {
                         CommandInsert.fill(command, on: session)
                     }
                 }
 
-                barButton("doc.on.doc", help: "复制这条命令") {
+                barButton("doc.on.doc", help: String(localized: "Copy this command", bundle: .ygbxResources)) {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
                     pasteboard.setString(restored.command, forType: .string)
@@ -78,7 +80,7 @@ struct RestoredCommandBar: View {
 
                 // Star = shelve this line.
                 if let command = session.restoredRerunCommand {
-                    barButton("bookmark", help: "保存为常用命令") {
+                    barButton("bookmark", help: String(localized: "Save as Saved Command", bundle: .ygbxResources)) {
                         SavedCommandSheetPresenter.presentSave(
                             command: command,
                             projectPath: projectPath,
@@ -87,7 +89,7 @@ struct RestoredCommandBar: View {
                     }
                 }
 
-                barButton("xmark", help: "收起") {
+                barButton("xmark", help: String(localized: "Dismiss", bundle: .ygbxResources)) {
                     session.dismissRestoredCommand()
                 }
             }

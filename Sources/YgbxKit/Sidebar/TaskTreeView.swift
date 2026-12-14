@@ -73,13 +73,19 @@ struct TaskTreeView: View {
             if fold.hiddenTasks > 0 {
                 SidebarShowMoreRow(
                     systemName: "chevron.down",
-                    title: "更多 \(fold.hiddenTasks) 个任务"
+                    title: String.localizedStringWithFormat(
+                        String(localized: "More %d tasks", bundle: .ygbxResources),
+                        fold.hiddenTasks
+                    )
                 ) {
                     withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = true }
                 }
             }
             if showsAllTasks, !isNarrowing, totalRows > Self.taskLimit {
-                SidebarShowMoreRow(systemName: "chevron.up", title: "收起") {
+                SidebarShowMoreRow(
+                    systemName: "chevron.up",
+                    title: String(localized: "Show less", bundle: .ygbxResources)
+                ) {
                     withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = false }
                 }
             }
@@ -342,7 +348,7 @@ struct TaskTreeView: View {
                 Image(systemName: "plus")
                     .font(Theme.sidebarSystem(size: 9, weight: .medium))
                     .frame(width: 11, height: 11)
-                Text("新建任务")
+                Text(String(localized: "New task", bundle: .ygbxResources))
                     .font(Theme.sidebarDisplay(10.5))
                 Spacer(minLength: 0)
             }
@@ -353,7 +359,7 @@ struct TaskTreeView: View {
         }
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)
-        .help("新建任务（⌘T）")
+        .help(String(localized: "New task (⌘T)", bundle: .ygbxResources))
         .padding(.top, 4)
         .padding(.trailing, 5)
         .padding(.leading, 1)
@@ -796,7 +802,9 @@ private struct TaskRowView: View {
             if isBulkSelecting {
                 BulkCheckBox(
                     isChecked: isBulkChecked,
-                    help: isBulkChecked ? "取消选择" : "选择此任务",
+                    help: isBulkChecked
+                        ? String(localized: "Deselect", bundle: .ygbxResources)
+                        : String(localized: "Select this task", bundle: .ygbxResources),
                     action: {
                         suppressRowTap()
                         store.toggleBulkSelection(row.id)
@@ -869,7 +877,10 @@ private struct TaskRowView: View {
             if !open { showsCommands = false }
         }
         .popover(isPresented: $isRenameOpen, arrowEdge: .trailing) {
-            YgbxRenameField(placeholder: "任务名称", text: $pendingRename) {
+            YgbxRenameField(
+                placeholder: String(localized: "Task name", bundle: .ygbxResources),
+                text: $pendingRename
+            ) {
                 store.renameTab(row.session, to: pendingRename)
                 isRenameOpen = false
             }
@@ -910,9 +921,15 @@ private struct TaskRowView: View {
     /// "结束于" there would be a time for a turn that never ran.
     private var timeHelp: String {
         if let ended = session.lastTurnEndedAt {
-            return "结束于 " + SidebarListRules.fullTime(ended)
+            return String.localizedStringWithFormat(
+                String(localized: "Ended %@", bundle: .ygbxResources),
+                SidebarListRules.fullTime(ended)
+            )
         }
-        return "最近活动 " + SidebarListRules.fullTime(session.lastActivityAt)
+        return String.localizedStringWithFormat(
+            String(localized: "Last active %@", bundle: .ygbxResources),
+            SidebarListRules.fullTime(session.lastActivityAt)
+        )
     }
 
     /// `.task-acts` — overlaid, not inline: revealing them must not re-truncate
@@ -932,7 +949,9 @@ private struct TaskRowView: View {
                     systemName: "pin",
                     fontSize: 9,
                     size: 18,
-                    help: row.session.isPinned ? "取消置顶任务" : "置顶任务",
+                    help: row.session.isPinned
+                        ? String(localized: "Unpin task", bundle: .ygbxResources)
+                        : String(localized: "Pin task", bundle: .ygbxResources),
                     action: { suppressRowTap(); store.setPinned(!row.session.isPinned, for: row.session) },
                     activeTint: row.session.isPinned ? Theme.taskSelection : nil
                 )
@@ -941,7 +960,7 @@ private struct TaskRowView: View {
                         systemName: "archivebox",
                         fontSize: 9,
                         size: 18,
-                        help: "归档任务",
+                        help: String(localized: "Archive task", bundle: .ygbxResources),
                         action: { suppressRowTap(); store.archiveTask(row.session, in: workspace) }
                     )
                 }
@@ -955,14 +974,14 @@ private struct TaskRowView: View {
                     systemName: "trash",
                     fontSize: 9,
                     size: 18,
-                    help: "删除记录（不可恢复）",
+                    help: String(localized: "Delete record (cannot be undone)", bundle: .ygbxResources),
                     action: { suppressRowTap(); requestDeleteRecord() }
                 )
                 HoverableIconButton(
                     systemName: "plus",
                     fontSize: 9,
                     size: 18,
-                    help: "分屏新建子任务（⌘D）",
+                    help: String(localized: "New side task in a split (⌘D)", bundle: .ygbxResources),
                     action: { suppressRowTap(); store.addSideTask(to: row.session, in: workspace) }
                 )
             }
@@ -1098,17 +1117,17 @@ private struct TaskRowView: View {
     private var contextMenu: some View {
         VStack(alignment: .leading, spacing: 0) {
             YgbxMenuRow(
-                title: row.session.isPinned ? "取消置顶任务" : "置顶任务",
+                title: row.session.isPinned ? "Unpin task" : "Pin task",
                 systemName: row.session.isPinned ? "pin.slash" : "pin"
             ) {
                 isContextMenuOpen = false
                 store.setPinned(!row.session.isPinned, for: row.session)
             }
-            YgbxMenuRow(title: "重命名任务…", systemName: "pencil") {
+            YgbxMenuRow(title: "Rename task…", systemName: "pencil") {
                 isContextMenuOpen = false
                 beginRename()
             }
-            YgbxMenuRow(title: "分屏新建子任务", shortcut: ShortcutAction.splitRight.currentHint, systemName: "rectangle.split.2x1") {
+            YgbxMenuRow(title: "New side task in a split", shortcut: ShortcutAction.splitRight.currentHint, systemName: "rectangle.split.2x1") {
                 isContextMenuOpen = false
                 store.addSideTask(to: row.session, in: workspace)
             }
@@ -1126,7 +1145,7 @@ private struct TaskRowView: View {
                 // 不再把命令写进菜单标题：菜单浮在侧栏上，长命令既挤又只露半截。
                 // 命令真正的落点是终端输入行——`CommandInsert.fill` 只填不执行，
                 // 用户在那里看到全文、能改、能 ⌃C，回车仍由他自己按。
-                YgbxMenuRow(title: "重新执行上一条命令", systemName: "arrow.clockwise") {
+                YgbxMenuRow(title: "Type the last command again", systemName: "arrow.clockwise") {
                     isContextMenuOpen = false
                     CommandInsert.fill(command, on: row.session)
                 }
@@ -1154,12 +1173,12 @@ private struct TaskRowView: View {
                 saveCurrentCommand()
             }
             if store.canArchiveTask(row.session, in: workspace) {
-                YgbxMenuRow(title: "归档任务", systemName: "archivebox") {
+                YgbxMenuRow(title: "Archive task", systemName: "archivebox") {
                     isContextMenuOpen = false
                     store.archiveTask(row.session, in: workspace)
                 }
             }
-            YgbxMenuRow(title: "删除记录", titleColor: Theme.activityFailure, systemName: "trash") {
+            YgbxMenuRow(title: "Delete record", titleColor: Theme.activityFailure, systemName: "trash") {
                 isContextMenuOpen = false
                 requestDeleteRecord()
             }
@@ -1174,17 +1193,23 @@ private struct TaskRowView: View {
     /// does it. The last-task / running-process notes come from the same
     /// state `ConfirmCloseTab` reads, so the two dialogs can't disagree.
     private func requestDeleteRecord() {
-        var reasons = ["任务会立即关闭，且不进入「已归档」，无法恢复。"]
+        var reasons = [String(
+            localized: "The task closes now and is not archived — this cannot be undone.",
+            bundle: .ygbxResources
+        )]
         if session.engine.needsConfirmQuit {
-            reasons.append("正在运行的进程会被一并终止。")
+            reasons.append(String(localized: "Running processes are terminated too.", bundle: .ygbxResources))
         }
         if store.isLastLiveTask(session, in: workspace) {
             // No follow-up question any more: the folder stays (empty) either
             // way, and closing it is the sidebar's own gesture — the one that
             // comes with an undo.
             reasons.append(workspace.worktreeParentId != nil
-                ? "这是工作树的最后一个任务，删除后工作树会留空，可稍后再关闭。"
-                : "这是「\(workspace.title)」的最后一个任务，删除后文件夹会留空保留。")
+                ? String(localized: "This is the worktree's last task; deleting it leaves the worktree empty — close it whenever you like.", bundle: .ygbxResources)
+                : String.localizedStringWithFormat(
+                    String(localized: "This is the last task in “%@”; the folder stays, empty.", bundle: .ygbxResources),
+                    workspace.title
+                ))
         }
         ConfirmDeleteRecord.request(title: title, reasons: reasons) { [weak store, weak workspace, weak session] in
             guard let store, let workspace, let session else { return }
@@ -1204,7 +1229,10 @@ private struct TaskRowView: View {
         // The agent badge lost its slot to the time column, so the tooltip is
         // now the only place a row names its agent without leaving the list.
         if isRunningRow {
-            lines.append("已运行 " + (SidebarListRules.elapsedClock(since: session.runningSince) ?? "—"))
+            lines.append(String.localizedStringWithFormat(
+                String(localized: "Running for %@", bundle: .ygbxResources),
+                SidebarListRules.elapsedClock(since: session.runningSince) ?? "—"
+            ))
         } else {
             lines.append(timeHelp)
         }
@@ -1213,12 +1241,21 @@ private struct TaskRowView: View {
         if session.unseenResultCount > 0 {
             lines.append(
                 session.unseenResultCount == 1
-                    ? "1 条结果待查看"
-                    : "\(session.unseenResultCount) 条结果待查看"
+                    ? String(localized: "1 result to review", bundle: .ygbxResources)
+                    : String.localizedStringWithFormat(
+                        String(localized: "%d results to review", bundle: .ygbxResources),
+                        session.unseenResultCount
+                    )
             )
         }
-        if session.isPinned { lines.append("已置顶") }
-        if let kind = session.kind { lines.append(kind == .review ? "审查任务" : "侧边任务") }
+        if session.isPinned {
+            lines.append(String(localized: "Pinned", bundle: .ygbxResources))
+        }
+        if let kind = session.kind {
+            lines.append(kind == .review
+                ? String(localized: "Review task", bundle: .ygbxResources)
+                : String(localized: "Side task", bundle: .ygbxResources))
+        }
         lines.append(session.displayAgent.title)
         lines.append(session.currentDirectory.path)
         return lines.joined(separator: "\n")

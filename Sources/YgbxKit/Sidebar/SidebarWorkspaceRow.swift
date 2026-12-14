@@ -294,8 +294,12 @@ struct SidebarWorkspaceRow: View {
                     isChecked: total > 0 ? bulkCount == total : bulkWorkspaceSelected,
                     isPartial: total > 0 && bulkCount > 0 && bulkCount < total,
                     help: total > 0
-                        ? "点这一行选中「\(workspace.title)」的全部任务"
-                        : "点这一行选中空的「\(workspace.title)」，可用于删除"
+                        ? String.localizedStringWithFormat(
+                            String(localized: "Click to select every task in “%@”", bundle: .ygbxResources),
+                            workspace.title)
+                        : String.localizedStringWithFormat(
+                            String(localized: "Click to select the empty “%@”, ready to delete", bundle: .ygbxResources),
+                            workspace.title)
                 )
                 .padding(.leading, 4)
             }
@@ -328,7 +332,7 @@ struct SidebarWorkspaceRow: View {
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 0) {
                 if let onTogglePin {
-                    YgbxMenuRow(title: workspace.isPinned ? "取消置顶项目" : "置顶项目") {
+                    YgbxMenuRow(title: workspace.isPinned ? "Unpin project" : "Pin project") {
                         isContextMenuOpen = false
                         onTogglePin()
                     }
@@ -559,7 +563,9 @@ struct SidebarWorkspaceRow: View {
                         systemName: "pin",
                         fontSize: 11,
                         size: 20,
-                        help: workspace.isPinned ? "取消置顶项目" : "置顶项目",
+                        help: workspace.isPinned
+                            ? String(localized: "Unpin project", bundle: .ygbxResources)
+                            : String(localized: "Pin project", bundle: .ygbxResources),
                         action: { suppressRowTap(); onTogglePin() },
                         activeTint: workspace.isPinned ? Theme.taskSelection : nil
                     )
@@ -580,7 +586,9 @@ struct SidebarWorkspaceRow: View {
                         systemName: "plus",
                         fontSize: 11,
                         size: 20,
-                        help: "在\u{300C}\(workspace.title)\u{300D}新建任务",
+                        help: String.localizedStringWithFormat(
+                            String(localized: "New task in “%@”", bundle: .ygbxResources),
+                            workspace.title),
                         action: { suppressRowTap(); onAddTask?() }
                     )
                     .opacity(isHovered ? 1 : 0.7)
@@ -718,7 +726,9 @@ struct SidebarWorkspaceRow: View {
     /// glyph language as a running row, one size down, so "in progress" is
     /// one visual idea across the whole sidebar.
     private func liveBadge(_ count: Int) -> some View {
-        let label = "\(count) 个任务正在运行"
+        let label = String.localizedStringWithFormat(
+            String(localized: "%d tasks running", bundle: .ygbxResources), count
+        )
         return HStack(spacing: 4) {
             ActivitySpinner(side: 7)
             Text(verbatim: "\(count)")

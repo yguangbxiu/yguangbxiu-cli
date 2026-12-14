@@ -375,8 +375,14 @@ struct AttentionBadge: View {
             .overlay(
                 Capsule().strokeBorder(Theme.activityAttention.opacity(0.45), lineWidth: 1)
             )
-            .help(count == 1 ? "1 个任务等你处理" : "\(count) 个任务等你处理")
-            .accessibilityLabel(count == 1 ? "1 个任务等你处理" : "\(count) 个任务等你处理")
+            .help(count == 1
+                  ? String(localized: "1 task is waiting for you", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d tasks are waiting for you", bundle: .ygbxResources), count))
+            .accessibilityLabel(count == 1
+                  ? String(localized: "1 task is waiting for you", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d tasks are waiting for you", bundle: .ygbxResources), count))
     }
 }
 
@@ -398,8 +404,14 @@ struct UnreadBadge: View {
             .overlay(
                 Capsule().strokeBorder(Theme.taskUnreadBadgeInk.opacity(0.12), lineWidth: 0.5)
             )
-            .help(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
-            .accessibilityLabel(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
+            .help(count == 1
+                  ? String(localized: "1 result to review", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d results to review", bundle: .ygbxResources), count))
+            .accessibilityLabel(count == 1
+                  ? String(localized: "1 result to review", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d results to review", bundle: .ygbxResources), count))
     }
 }
 
@@ -461,8 +473,8 @@ struct UnreadRowBar: View {
             .shadow(color: Theme.taskUnread.opacity(0.45), radius: 3)
             .padding(.leading, 1)
             .allowsHitTesting(false)
-            .help("有结果未查看")
-            .accessibilityLabel("有结果未查看")
+            .help(String(localized: "Has a result you have not seen", bundle: .ygbxResources))
+            .accessibilityLabel(String(localized: "Has a result you have not seen", bundle: .ygbxResources))
     }
 }
 
@@ -485,8 +497,14 @@ struct UnreadCountChip: View {
             .overlay(
                 Capsule().strokeBorder(Theme.taskUnreadBadgeInk.opacity(0.12), lineWidth: 0.5)
             )
-            .help(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
-            .accessibilityLabel(count == 1 ? "1 条结果待查看" : "\(count) 条结果待查看")
+            .help(count == 1
+                  ? String(localized: "1 result to review", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d results to review", bundle: .ygbxResources), count))
+            .accessibilityLabel(count == 1
+                  ? String(localized: "1 result to review", bundle: .ygbxResources)
+                  : String.localizedStringWithFormat(
+                        String(localized: "%d results to review", bundle: .ygbxResources), count))
     }
 }
 

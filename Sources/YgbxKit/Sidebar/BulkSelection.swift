@@ -31,18 +31,40 @@ struct SidebarBulkBar: View {
                 .font(Theme.sidebarMono(10, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.bulkSelectInk)
-            Text("已选")
+            Text(String(localized: "Selected", bundle: .ygbxResources))
                 .font(Theme.sidebarDisplay(10))
                 .foregroundStyle(Theme.chromeMuted)
 
-            action("归档", tint: Theme.chromeForeground, enabled: count > 0, run: onArchive)
-            action("删除", tint: Theme.activityFailureInk, enabled: count > 0, run: onDelete)
+            action(
+                String(localized: "Archive", bundle: .ygbxResources),
+                tint: Theme.chromeForeground,
+                enabled: count > 0,
+                run: onArchive
+            )
+            action(
+                String(localized: "Delete", bundle: .ygbxResources),
+                tint: Theme.activityFailureInk,
+                enabled: count > 0,
+                run: onDelete
+            )
 
             Spacer(minLength: 2)
 
-            quiet("全选", run: onSelectAll)
-            quiet("反选", run: onInvert)
-            quiet("取消", run: onCancel)
+            quiet(
+                String(localized: "Select All", bundle: .ygbxResources),
+                help: String(localized: "Select every task under the current filter", bundle: .ygbxResources),
+                run: onSelectAll
+            )
+            quiet(
+                String(localized: "Invert", bundle: .ygbxResources),
+                help: String(localized: "Invert the selection under the current filter", bundle: .ygbxResources),
+                run: onInvert
+            )
+            quiet(
+                String(localized: "Cancel", bundle: .ygbxResources),
+                help: String(localized: "Exit bulk selection", bundle: .ygbxResources),
+                run: onCancel
+            )
         }
         .padding(.horizontal, 8)
         .frame(height: 23)
@@ -74,7 +96,10 @@ struct SidebarBulkBar: View {
         .hoverCursor(enabled ? .pointingHand : .arrow)
     }
 
-    private func quiet(_ title: String, run: @escaping () -> Void) -> some View {
+    /// `help` is passed in, not derived from `title`: the old `switch` compared
+    /// the (translated) display text, so the moment the copy changed, two of
+    /// the three tooltips silently became the same wrong sentence.
+    private func quiet(_ title: String, help: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Text(title)
                 .font(Theme.sidebarDisplay(10))
@@ -84,15 +109,7 @@ struct SidebarBulkBar: View {
         }
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)
-        .help(helpText(title))
-    }
-
-    private func helpText(_ title: String) -> String {
-        switch title {
-        case "全选": return "选中当前筛选下的全部任务"
-        case "反选": return "对当前筛选下的任务反选"
-        default: return "退出批量选择"
-        }
+        .help(help)
     }
 }
 
@@ -249,7 +266,9 @@ struct BulkCountBadge: View {
             .padding(.horizontal, 5)
             .frame(height: 14)
             .background(Capsule().fill(Theme.bulkSelectInk))
-            .accessibilityLabel("已选 \(count) 个任务")
+            .accessibilityLabel(String.localizedStringWithFormat(
+                String(localized: "Selected %@ tasks", bundle: .ygbxResources), "\(count)"
+            ))
     }
 }
 

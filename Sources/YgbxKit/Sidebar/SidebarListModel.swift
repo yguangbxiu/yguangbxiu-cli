@@ -28,8 +28,8 @@ enum SidebarViewDimension: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .project: return "项目"
-        case .conversation: return "会话"
+        case .project: return String(localized: "Projects", bundle: .ygbxResources)
+        case .conversation: return String(localized: "Sessions", bundle: .ygbxResources)
         }
     }
 }
@@ -47,10 +47,10 @@ enum SidebarTaskFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: return "全部"
-        case .running: return "运行中"
-        case .attention: return "待处理"
-        case .done: return "已完成"
+        case .all: return String(localized: "All", bundle: .ygbxResources)
+        case .running: return String(localized: "Running", bundle: .ygbxResources)
+        case .attention: return String(localized: "Needs you", bundle: .ygbxResources)
+        case .done: return String(localized: "Finished", bundle: .ygbxResources)
         }
     }
 }
@@ -63,9 +63,9 @@ enum SidebarSortKey: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .created: return "创建顺序"
-        case .updated: return "最近结束"
-        case .manual: return "手动排序"
+        case .created: return String(localized: "Created", bundle: .ygbxResources)
+        case .updated: return String(localized: "Last finished", bundle: .ygbxResources)
+        case .manual: return String(localized: "Manual order", bundle: .ygbxResources)
         }
     }
 
@@ -559,23 +559,37 @@ enum SidebarListRules {
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
-    /// The row tail's time: 刚刚 / 12分前 / 2小时前 / 昨天 / 3天前 / 12/5 / 2025/12.
-    /// The unit changes at midnight instead of counting hours forever — nobody
-    /// converts "23 小时前" in their head, and a column mixing 1小时前 with
-    /// 23小时前 reads as noise.
+    /// The row tail's time: now / 12m / 2h / 1d / 3d / 12/5 / 2025/12. The unit
+    /// changes at midnight instead of counting hours forever — nobody converts
+    /// "23h" in their head, and a column mixing 1h with 23h reads as noise.
+    /// English stays at three characters because the label's column is 46pt
+    /// wide (`RelativeTimeLabel`), so the translations are the compact forms,
+    /// not the long ones.
     static func shortTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let diff = max(0, now.timeIntervalSince(date))
         let minutes = Int(diff / 60)
-        if minutes < 1 { return "刚刚" }
-        if minutes < 60 { return "\(minutes)分前" }
+        if minutes < 1 { return String(localized: "now", bundle: .ygbxResources) }
+        if minutes < 60 {
+            return String.localizedStringWithFormat(
+                String(localized: "%dm", bundle: .ygbxResources), minutes
+            )
+        }
         let today = calendar.startOfDay(for: now)
-        if date >= today { return "\(Int(diff / 3600))小时前" }
+        if date >= today {
+            return String.localizedStringWithFormat(
+                String(localized: "%dh", bundle: .ygbxResources), Int(diff / 3600)
+            )
+        }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), date >= yesterday {
-            return "昨天"
+            return String(localized: "1d", bundle: .ygbxResources)
         }
         let start = calendar.startOfDay(for: date)
         let days = calendar.dateComponents([.day], from: start, to: today).day ?? 0
-        if days < 7 { return "\(days)天前" }
+        if days < 7 {
+            return String.localizedStringWithFormat(
+                String(localized: "%dd", bundle: .ygbxResources), days
+            )
+        }
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         if parts.year == calendar.component(.year, from: now) {
             return "\(parts.month ?? 1)/\(parts.day ?? 1)"
@@ -596,10 +610,10 @@ enum SidebarListRules {
     /// The prototype's `dayBucket`, anchored to local midnight.
     static func dayBucket(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let today = calendar.startOfDay(for: now)
-        if date >= today { return "今天" }
+        if date >= today { return String(localized: "Today", bundle: .ygbxResources) }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), date >= yesterday {
-            return "昨天"
+            return String(localized: "Yesterday", bundle: .ygbxResources)
         }
-        return "更早"
+        return String(localized: "Earlier", bundle: .ygbxResources)
     }
 }

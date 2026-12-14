@@ -499,10 +499,10 @@ struct SidebarView: View {
         let searchPick = store.resolvedSidebarSearchSelectionId
 
         if groups.visibleIsEmpty && (groups.isNarrowing || groups.topLevelCount == 0) {
-            SidebarEmptyLabel(text: "没有匹配的任务")
+            SidebarEmptyLabel(text: String(localized: "No matching tasks", bundle: .ygbxResources))
         } else {
             if !groups.pinned.isEmpty {
-                SidebarGroupLabel(title: "已置顶")
+                SidebarGroupLabel(title: String(localized: "Pinned", bundle: .ygbxResources))
                 ForEach(groups.pinned, id: \.workspace.id) { entry in
                     workspaceTree(
                         parent: entry.workspace,
@@ -513,7 +513,7 @@ struct SidebarView: View {
                 }
             }
             if !groups.others.isEmpty {
-                SidebarGroupLabel(title: "全部项目")
+                SidebarGroupLabel(title: String(localized: "All projects", bundle: .ygbxResources))
                 ForEach(groups.others, id: \.workspace.id) { entry in
                     workspaceTree(
                         parent: entry.workspace,

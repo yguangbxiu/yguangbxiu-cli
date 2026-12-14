@@ -10,11 +10,14 @@ enum TaskKind: String, Codable, Sendable, CaseIterable {
     /// A block split out to review what the main task did.
     case review
 
-    /// Compact marker drawn in the pane header and the sidebar row.
+    /// Compact marker drawn in the pane header and the sidebar row. One
+    /// character by contract: the badge is 13pt tall beside a 27pt header, so
+    /// the translation has to stay a single letter (侧 / 审 in Chinese, S / R
+    /// in English) rather than spell the word out.
     var badge: String {
         switch self {
-        case .side: return "侧"
-        case .review: return "审"
+        case .side: return String(localized: "S", bundle: .ygbxResources)
+        case .review: return String(localized: "R", bundle: .ygbxResources)
         }
     }
 }

@@ -78,22 +78,37 @@ struct SidebarHeader: View {
         guard itemCount > 0 else { return }
         var reasons: [String] = []
         if summary.total > 0 {
-            reasons.append("选中的 \(summary.total) 条记录会被删除，不进入「已归档」，无法恢复。")
+            reasons.append(String.localizedStringWithFormat(
+                String(localized: "Selected %d records will be deleted. They are not archived and cannot be restored.", bundle: .ygbxResources),
+                summary.total
+            ))
         }
         if summary.emptyFolders > 0 {
-            reasons.append("\(summary.emptyFolders) 个没有任务的文件夹会被关闭，从侧栏移除。")
+            reasons.append(String.localizedStringWithFormat(
+                String(localized: "%d empty folders will close and leave the sidebar.", bundle: .ygbxResources),
+                summary.emptyFolders
+            ))
         }
         if summary.running > 0 {
-            reasons.append("其中 \(summary.running) 个任务正在运行，进程会被一并终止。")
+            reasons.append(String.localizedStringWithFormat(
+                String(localized: "%d of those tasks are running; their processes are terminated too.", bundle: .ygbxResources),
+                summary.running
+            ))
         }
         if summary.sideTasks > 0 {
-            reasons.append("其下 \(summary.sideTasks) 个子任务会整体上移一级，不会被删除。")
+            reasons.append(String.localizedStringWithFormat(
+                String(localized: "Their %d side tasks move up one level; they are not deleted.", bundle: .ygbxResources),
+                summary.sideTasks
+            ))
         }
         if summary.total > 0 {
-            reasons.append("agent 会话文件仍保留，可在历史记录中找到。")
+            reasons.append(String(localized: "Agent conversation files are kept and stay in History.", bundle: .ygbxResources))
         }
         ConfirmDeleteRecord.request(
-            title: "\(itemCount) 项",
+            title: String.localizedStringWithFormat(
+                String(localized: "%d items", bundle: .ygbxResources),
+                itemCount
+            ),
             reasons: reasons,
             isBulk: true
         ) {
@@ -126,7 +141,7 @@ struct SidebarHeader: View {
                 systemName: "scope",
                 fontSize: 13,
                 size: 26,
-                help: "回到当前任务（⌘L）",
+                help: String(localized: "Back to the current task (⌘L)", bundle: .ygbxResources),
                 action: onLocate
             )
             HoverableIconButton(
@@ -148,7 +163,7 @@ struct SidebarHeader: View {
                 systemName: "folder.badge.plus",
                 fontSize: 13,
                 size: 26,
-                help: "打开本地文件夹",
+                help: String(localized: "Open a local folder", bundle: .ygbxResources),
                 action: onOpenFolder
             )
             // 批量选择's one permanent entry point. It lives here rather than
@@ -158,7 +173,9 @@ struct SidebarHeader: View {
             // bars), not SF's `checklist` — see `BulkToggleGlyph`.
             HoverableIconButton(
                 size: 26,
-                help: store.isBulkSelecting ? "退出批量选择" : "批量选择任务",
+                help: store.isBulkSelecting
+                    ? String(localized: "Exit bulk selection", bundle: .ygbxResources)
+                    : String(localized: "Select tasks in bulk", bundle: .ygbxResources),
                 action: {
                     if store.isBulkSelecting {
                         store.endBulkSelection()
@@ -183,7 +200,10 @@ struct SidebarHeader: View {
     private var sortHelp: String {
         let sort = store.sidebarSort
         let direction = sort.key == .manual ? "" : " \(sort.directionGlyph)"
-        return "排序：\(sort.key.title)\(direction)"
+        return String.localizedStringWithFormat(
+            String(localized: "Sort: %@", bundle: .ygbxResources),
+            sort.key.title + direction
+        )
     }
 }
 
@@ -265,7 +285,9 @@ private struct SidebarSearchField: View {
     }
 
     private var placeholder: String {
-        scopedFolderTitle == nil ? "搜索项目 / 任务 / Agent…" : "在当前文件夹搜索…"
+        scopedFolderTitle == nil
+            ? String(localized: "Search projects / tasks / agents…", bundle: .ygbxResources)
+            : String(localized: "Search in this folder…", bundle: .ygbxResources)
     }
 
     var body: some View {
@@ -314,7 +336,7 @@ private struct SidebarSearchField: View {
                     }
                     .buttonStyle(.plain)
                     .hoverCursor(.pointingHand)
-                    .help("清空搜索")
+                    .help(String(localized: "Clear search", bundle: .ygbxResources))
                     .padding(.trailing, 5)
                 }
             }
@@ -349,13 +371,13 @@ private struct SidebarSearchField: View {
             Button {
                 store.sidebarSearchScope = .all
             } label: {
-                Text("搜索全部")
+                Text(String(localized: "Search all", bundle: .ygbxResources))
                     .font(Theme.sidebarDisplay(10.5))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .hoverCursor(.pointingHand)
-            .help("改搜所有文件夹（⌘⇧F）")
+            .help(String(localized: "Search every folder (⌘⇧F)", bundle: .ygbxResources))
         }
         .foregroundStyle(Theme.taskSelection)
         .padding(.horizontal, 7)
@@ -411,7 +433,7 @@ private struct SidebarFilterChips: View {
                 let counted = filter == .running || filter == .attention
                 let count = counted ? (counts[filter] ?? 0) : 0
                 SidebarChip(
-                    title: filter.title,
+                    filter: filter,
                     isOn: filter == selection,
                     count: count,
                     showsLiveGlyph: filter == .running && count > 0,
@@ -426,7 +448,7 @@ private struct SidebarFilterChips: View {
 }
 
 private struct SidebarChip: View {
-    let title: String
+    let filter: SidebarTaskFilter
     let isOn: Bool
     /// Shown only for the actionable chips — see `SidebarHeader.filterCounts`.
     var count: Int = 0
@@ -444,7 +466,7 @@ private struct SidebarChip: View {
                 if showsLiveGlyph {
                     ActivitySpinner(side: 7)
                 }
-                Text(title)
+                Text(filter.title)
                 if count > 0 {
                     Text(verbatim: "\(count)")
                         .font(Theme.sidebarMono(9, weight: .bold))
@@ -478,9 +500,19 @@ private struct SidebarChip: View {
         .help(chipHelp)
     }
 
+    private var title: String { filter.title }
+
     private var chipHelp: String {
         guard count > 0 else { return title }
-        return "\(count) 个任务\(title == SidebarTaskFilter.running.title ? "正在执行" : "等待你处理")"
+        // Switch on the filter, never on the (translated) display title: the
+        // old comparison silently stopped matching the moment the copy changed.
+        return filter == .running
+            ? String.localizedStringWithFormat(
+                String(localized: "%d tasks running", bundle: .ygbxResources), count
+            )
+            : String.localizedStringWithFormat(
+                String(localized: "%d tasks waiting for you", bundle: .ygbxResources), count
+            )
     }
 }
 
@@ -498,7 +530,7 @@ private struct SidebarSortMenu: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("排序方式")
+            Text(String(localized: "Sort by", bundle: .ygbxResources))
                 .font(Theme.sidebarDisplay(10, weight: .bold))
                 .tracking(0.8)
                 .foregroundStyle(Theme.chromeFaint)
@@ -521,7 +553,7 @@ private struct SidebarSortMenu: View {
                 .frame(height: 1)
                 .padding(.top, 4)
 
-            Text("再次点击当前项切换升降序")
+            Text(String(localized: "Click the current item again to flip the direction", bundle: .ygbxResources))
                 .font(Theme.sidebarDisplay(9.5))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineSpacing(1.5)

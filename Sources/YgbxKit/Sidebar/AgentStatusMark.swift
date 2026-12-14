@@ -256,7 +256,9 @@ struct AgentStatusMark: View {
     }
 
     private var helpText: String {
-        let who = presentation.hasAgent ? agent.title : "终端"
+        let who = presentation.hasAgent
+            ? agent.title
+            : String(localized: "Terminal", bundle: .ygbxResources)
         return "\(who) · \(activity.label)"
     }
 }

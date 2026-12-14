@@ -286,14 +286,20 @@ final class ForegroundActivityProbeTests: XCTestCase {
         let (session, engine) = makeWiredSession()
         engine.emitProgramStatus(.blocked(kind: .question), message: "等待回答：选哪种方案？")
         let readout = SessionActivityReadout(session: session)
-        XCTAssertEqual(readout.label, "等你处理 · 等待回答：选哪种方案？")
+        XCTAssertEqual(
+            readout.label,
+            YgbxTestCopy.localized("Waiting for you · %@", "等待回答：选哪种方案？")
+        )
         XCTAssertEqual(readout.detail, "等待回答：选哪种方案？")
     }
 
     func testAttentionTooltipHasNoHintWithoutMessage() {
         let (session, engine) = makeWiredSession()
         engine.emitProgramStatus(.blocked(kind: .permission))
-        XCTAssertEqual(SessionActivityReadout(session: session).label, "等你处理")
+        XCTAssertEqual(
+            SessionActivityReadout(session: session).label,
+            YgbxTestCopy.localized("Waiting for you")
+        )
     }
 
     func testBlockedPermissionAndAuthAlsoMapToAttention() {

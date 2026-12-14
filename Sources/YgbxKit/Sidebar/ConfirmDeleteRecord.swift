@@ -64,7 +64,11 @@ private struct DeleteRecordSheet: View {
                 .foregroundStyle(Theme.chromeMuted.opacity(0.85))
                 .padding(.bottom, 18)
 
-            Text(verbatim: isBulk ? "删除 \(title)？" : "删除记录“\(title)”？")
+            Text(isBulk
+                 ? String.localizedStringWithFormat(
+                    String(localized: "Delete %@?", bundle: .ygbxResources), title)
+                 : String.localizedStringWithFormat(
+                    String(localized: "Delete record “%@”?", bundle: .ygbxResources), title))
                 .font(Theme.display(20, weight: .medium))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(2)
@@ -89,7 +93,9 @@ private struct DeleteRecordSheet: View {
                 Button {
                     decide(true)
                 } label: {
-                    Text(verbatim: isBulk ? "确认删除" : "删除记录")
+                    Text(isBulk
+                         ? String(localized: "Confirm delete", bundle: .ygbxResources)
+                         : String(localized: "Delete record", bundle: .ygbxResources))
                         .font(Theme.mono(11.5, weight: .medium))
                         .foregroundStyle(Theme.activityFailure)
                         .padding(.horizontal, 10)

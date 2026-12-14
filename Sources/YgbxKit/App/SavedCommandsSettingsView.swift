@@ -661,7 +661,7 @@ private struct SavedCommandDetail: View {
             .hoverCursor(.pointingHand)
 
             if case .existing = currentTarget {
-                Button(String(localized: "Remove", bundle: .ygbxResources)) {
+                Button(String(localized: "Delete", bundle: .ygbxResources)) {
                     if let command = storedCommand { onRemove(command) }
                 }
                 .buttonStyle(.plain)

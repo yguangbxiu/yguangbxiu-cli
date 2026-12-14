@@ -74,7 +74,9 @@ struct PaneTaskHeader: View {
     /// `.pane-kind` — 主 / 侧, bordered, 8.5pt.
     private func kindBadge(for session: Session) -> some View {
         let isSide = session.parentId != nil
-        return Text(isSide ? "侧" : "主")
+        return Text(isSide
+                    ? String(localized: "S", bundle: .ygbxResources)
+                    : String(localized: "M", bundle: .ygbxResources))
             .font(Theme.mono(8.5))
             .foregroundStyle(isSide ? Theme.taskSelection : Theme.chromeMuted)
             .padding(.horizontal, 4)
@@ -86,7 +88,9 @@ struct PaneTaskHeader: View {
                         lineWidth: 1
                     )
             )
-            .help(isSide ? "从主任务分屏出来的侧边任务" : "这个页面的主任务")
+            .help(isSide
+                  ? String(localized: "Split out of the main task as a side task", bundle: .ygbxResources)
+                  : String(localized: "The main task of this page", bundle: .ygbxResources))
     }
 
     /// `.pane-state` — right-aligned, same precedence as the rows. A running
@@ -95,18 +99,18 @@ struct PaneTaskHeader: View {
     private func stateLabel(for activity: SessionActivityReadout) -> some View {
         let label: (text: String, color: Color)
         if activity.state == .attention {
-            label = ("等你处理", Theme.activityAttentionInk)
+            label = (String(localized: "Waiting for you", bundle: .ygbxResources), Theme.activityAttentionInk)
         } else if activity.hasFailure {
-            label = ("失败", Theme.activityFailureInk)
+            label = (String(localized: "Failed", bundle: .ygbxResources), Theme.activityFailureInk)
         } else if activity.state == .running {
-            label = ("运行中", Theme.activityRunningInk)
+            label = (String(localized: "Running", bundle: .ygbxResources), Theme.activityRunningInk)
         } else if activity.isDone {
-            label = ("已完成", Theme.activitySuccessInk)
+            label = (String(localized: "Finished", bundle: .ygbxResources), Theme.activitySuccessInk)
         } else {
-            label = ("空闲", Theme.chromeMuted.opacity(0.8))
+            label = (String(localized: "Idle", bundle: .ygbxResources), Theme.chromeMuted.opacity(0.8))
         }
         return HStack(spacing: 5) {
-            Text(verbatim: label.text)
+            Text(label.text)
                 .font(Theme.mono(9.5))
                 .foregroundStyle(label.color)
                 .lineLimit(1)
@@ -122,7 +126,9 @@ struct PaneTaskHeader: View {
             systemName: "xmark",
             fontSize: 8,
             size: 16,
-            help: "收起这块（归档该子任务）",
+            help: session.parentId != nil
+                ? String(localized: "Put this block away (archives the side task)", bundle: .ygbxResources)
+                : String(localized: "Put this block away (archives the task)", bundle: .ygbxResources),
             action: { store.archiveTask(session, in: workspace) }
         )
     }

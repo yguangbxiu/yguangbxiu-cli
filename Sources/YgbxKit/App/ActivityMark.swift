@@ -66,17 +66,27 @@ struct SessionActivityReadout {
     /// The tooltip's status line — the same precedence, spoken.
     var label: String {
         if state == .attention {
-            if let detail, !detail.isEmpty { return "等你处理 · \(detail)" }
-            return "等你处理"
+            if let detail, !detail.isEmpty {
+                return String.localizedStringWithFormat(
+                    String(localized: "Waiting for you · %@", bundle: .ygbxResources), detail
+                )
+            }
+            return String(localized: "Waiting for you", bundle: .ygbxResources)
         }
-        if hasFailure { return "上一条命令失败" }
+        if hasFailure {
+            return String(localized: "The last command failed", bundle: .ygbxResources)
+        }
         if state == .running {
             guard let clock = SidebarListRules.elapsedClock(since: runningSince) else {
-                return "正在执行"
+                return String(localized: "Working", bundle: .ygbxResources)
             }
-            return "正在执行 · 已运行 \(clock)"
+            return String.localizedStringWithFormat(
+                String(localized: "Working · %@ elapsed", bundle: .ygbxResources), clock
+            )
         }
-        return isDone ? "已完成" : "空闲"
+        return isDone
+            ? String(localized: "Finished", bundle: .ygbxResources)
+            : String(localized: "Idle", bundle: .ygbxResources)
     }
 }
 
@@ -251,7 +261,7 @@ struct RelativeTimeLabel: View {
     var size: CGFloat = 9
     /// What the timestamp means, for the accessibility readout. A live row
     /// ends a turn; an archive row was archived. Same clock, two honest words.
-    var label: String = "结束于"
+    var label: String = String(localized: "Ended", bundle: .ygbxResources)
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { context in

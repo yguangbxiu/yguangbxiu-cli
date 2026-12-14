@@ -13,7 +13,7 @@ struct SidebarConversationList: View {
     var body: some View {
         let groups = groupedEntries
         if groups.isEmpty {
-            SidebarEmptyLabel(text: "没有匹配的会话")
+            SidebarEmptyLabel(text: String(localized: "No matching sessions", bundle: .ygbxResources))
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
@@ -95,11 +95,13 @@ struct SidebarConversationList: View {
                 flush()
                 currentBucket = bucket
                 if pinned {
-                    currentLabel = "已置顶"
+                    currentLabel = String(localized: "Pinned", bundle: .ygbxResources)
                 } else if groupedByDay {
                     currentLabel = bucket
                 } else {
-                    currentLabel = hasPinned ? "全部会话" : nil
+                    currentLabel = hasPinned
+                        ? String(localized: "All sessions", bundle: .ygbxResources)
+                        : nil
                 }
             }
             currentEntries.append(entry)
@@ -271,7 +273,9 @@ private struct SidebarConversationRow: View {
             if isBulkSelecting {
                 BulkCheckBox(
                     isChecked: isBulkChecked,
-                    help: isBulkChecked ? "取消选择" : "选择此任务",
+                    help: isBulkChecked
+                        ? String(localized: "Deselect", bundle: .ygbxResources)
+                        : String(localized: "Select this task", bundle: .ygbxResources),
                     action: {
                         suppressRowTap()
                         store.toggleBulkSelection(entry.row.id)

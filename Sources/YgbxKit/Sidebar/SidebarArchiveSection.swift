@@ -25,7 +25,7 @@ struct SidebarArchiveSection: View {
                         Image(systemName: "archivebox")
                             .font(Theme.sidebarSystem(size: 9))
                             .frame(width: 10, height: 10)
-                        Text("已归档")
+                        Text(String(localized: "Archived", bundle: .ygbxResources))
                             .font(Theme.sidebarDisplay(10))
                         Spacer(minLength: 0)
                         Text(verbatim: "\(entries.count)")
@@ -41,7 +41,9 @@ struct SidebarArchiveSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(isExpanded ? "收起已归档任务" : "展开已归档任务")
+                .help(isExpanded
+                      ? String(localized: "Collapse archived tasks", bundle: .ygbxResources)
+                      : String(localized: "Expand archived tasks", bundle: .ygbxResources))
 
                 if isExpanded {
                     ForEach(entries, id: \.task.id) { entry in
@@ -111,9 +113,12 @@ private struct SidebarArchivedRow: View {
                 date: entry.task.archivedAt,
                 width: Theme.sidebarMetaColumnWidth,
                 size: 11,
-                label: "归档于"
+                label: String(localized: "Archived", bundle: .ygbxResources)
             )
-            .help("归档于 " + SidebarListRules.fullTime(entry.task.archivedAt))
+            .help(String.localizedStringWithFormat(
+                String(localized: "Archived %@", bundle: .ygbxResources),
+                SidebarListRules.fullTime(entry.task.archivedAt)
+            ))
             .opacity(isHovered ? 0 : 1)
 
         }
@@ -131,7 +136,7 @@ private struct SidebarArchivedRow: View {
                 Button {
                     store.restoreArchivedEntry(entry)
                 } label: {
-                    Text("恢复")
+                    Text(String(localized: "Restore", bundle: .ygbxResources))
                         .font(Theme.sidebarDisplay(10.5))
                         .foregroundStyle(isDeleteHovered ? Theme.activitySuccess : Theme.chromeMuted)
                         .padding(.horizontal, 6)
@@ -157,14 +162,17 @@ private struct SidebarArchivedRow: View {
                 .buttonStyle(.plain)
                 .onHover { isDeleteHovered = $0 }
                 .hoverCursor(.pointingHand)
-                .help("删除记录（不可恢复，agent 会话文件仍保留）")
+                .help(String(localized: "Delete record (cannot be undone; agent conversation files are kept)", bundle: .ygbxResources))
             }
             .padding(.horizontal, 1)
             .background(Theme.chromeBackground, in: RoundedRectangle(cornerRadius: 5))
             .opacity(isHovered ? 1 : 0)
             .allowsHitTesting(isHovered)
         }
-        .help("已归档 · \(entry.workspaceTitle) · 恢复后从原对话继续")
+        .help(String.localizedStringWithFormat(
+            String(localized: "Archived · %@ · resumes the same conversation", bundle: .ygbxResources),
+            entry.workspaceTitle
+        ))
     }
 
     /// Removing an archive entry only clears THIS app's record — the agent's
@@ -173,7 +181,7 @@ private struct SidebarArchivedRow: View {
     private func requestDelete() {
         ConfirmDeleteRecord.request(
             title: title,
-            reasons: ["记录会从「已归档」移除，之后无法在这里恢复。agent 会话文件不受影响，仍可在历史记录中找到。"]
+            reasons: [String(localized: "The record leaves Archived and cannot be restored here. Agent conversation files are untouched and stay in History.", bundle: .ygbxResources)]
         ) { [weak store] in
             guard let store else { return }
             store.deleteArchivedEntry(entry)

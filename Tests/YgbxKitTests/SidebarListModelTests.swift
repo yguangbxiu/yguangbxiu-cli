@@ -316,14 +316,16 @@ final class SidebarListModelTests: XCTestCase {
             SidebarListRules.shortTime(now.addingTimeInterval(-seconds), now: now, calendar: calendar)
         }
 
-        XCTAssertEqual(ago(10), "刚刚")
-        XCTAssertEqual(ago(5 * 60), "5分前")
-        XCTAssertEqual(ago(3 * 3600), "3小时前")
+        // Copy comes from the localization table, never a literal: the sidebar
+        // is translated now, and these assertions have to survive that.
+        XCTAssertEqual(ago(10), YgbxTestCopy.localized("now"))
+        XCTAssertEqual(ago(5 * 60), YgbxTestCopy.localized("%dm", 5))
+        XCTAssertEqual(ago(3 * 3600), YgbxTestCopy.localized("%dh", 3))
         // 25 hours before 20:00 is 19:00 the evening before: the unit changes
         // at midnight, not after 24 elapsed hours. Otherwise the column would
         // mix 3小时前 with 23小时前 and read as noise.
-        XCTAssertEqual(ago(25 * 3600), "昨天")
-        XCTAssertEqual(ago(3 * 86_400), "3天前")
+        XCTAssertEqual(ago(25 * 3600), YgbxTestCopy.localized("1d"))
+        XCTAssertEqual(ago(3 * 86_400), YgbxTestCopy.localized("%dd", 3))
         XCTAssertEqual(ago(7 * 86_400), "12/1", "a week out switches to a date")
         XCTAssertEqual(ago(40 * 86_400), "10/29")
     }
@@ -336,9 +338,18 @@ final class SidebarListModelTests: XCTestCase {
         let yesterday = calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 23))!
         let older = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 12))!
 
-        XCTAssertEqual(SidebarListRules.dayBucket(today, now: now, calendar: calendar), "今天")
-        XCTAssertEqual(SidebarListRules.dayBucket(yesterday, now: now, calendar: calendar), "昨天")
-        XCTAssertEqual(SidebarListRules.dayBucket(older, now: now, calendar: calendar), "更早")
+        XCTAssertEqual(
+            SidebarListRules.dayBucket(today, now: now, calendar: calendar),
+            YgbxTestCopy.localized("Today")
+        )
+        XCTAssertEqual(
+            SidebarListRules.dayBucket(yesterday, now: now, calendar: calendar),
+            YgbxTestCopy.localized("Yesterday")
+        )
+        XCTAssertEqual(
+            SidebarListRules.dayBucket(older, now: now, calendar: calendar),
+            YgbxTestCopy.localized("Earlier")
+        )
     }
 
     /// The 已运行 clock: nothing to show without a stamp, `mm:ss` while short,
@@ -367,20 +378,20 @@ final class SidebarListModelTests: XCTestCase {
 
         var readout = SessionActivityReadout(session: session)
         XCTAssertFalse(readout.isRunning)
-        XCTAssertEqual(readout.label, "空闲")
+        XCTAssertEqual(readout.label, YgbxTestCopy.localized("Idle"))
 
         session.activityState = .running
         session.syncRunningStamp()
         readout = SessionActivityReadout(session: session)
         XCTAssertTrue(readout.isRunning)
         XCTAssertNotNil(readout.runningSince)
-        XCTAssertTrue(readout.label.hasPrefix("正在执行"))
+        XCTAssertTrue(readout.label.hasPrefix(YgbxTestCopy.localized("Working")))
 
         // A failed command outranks running on every surface.
         session.lastCommandExit = 1
         readout = SessionActivityReadout(session: session)
         XCTAssertFalse(readout.isRunning, "a failed command must not paint as running")
-        XCTAssertEqual(readout.label, "上一条命令失败")
+        XCTAssertEqual(readout.label, YgbxTestCopy.localized("The last command failed"))
 
         // Attention outranks both, and stops the clock.
         session.activityState = .attention
@@ -388,7 +399,7 @@ final class SidebarListModelTests: XCTestCase {
         readout = SessionActivityReadout(session: session)
         XCTAssertEqual(readout.state, .attention)
         XCTAssertNil(readout.runningSince, "等你处理 has no 已运行 clock")
-        XCTAssertEqual(readout.label, "等你处理")
+        XCTAssertEqual(readout.label, YgbxTestCopy.localized("Waiting for you"))
     }
 
     /// A finished turn is not "nothing ever happened": the done stamp turns the
@@ -406,7 +417,7 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(session.activityState, .idle, "done does not change the three-valued state")
         XCTAssertNotNil(session.lastTurnCompletedAt)
         XCTAssertTrue(readout.isDone)
-        XCTAssertEqual(readout.label, "已完成")
+        XCTAssertEqual(readout.label, YgbxTestCopy.localized("Finished"))
         XCTAssertEqual(SidebarListRules.filterState(of: session), .done)
 
         // A failed command outranks the check — red ✕, not green ✓.

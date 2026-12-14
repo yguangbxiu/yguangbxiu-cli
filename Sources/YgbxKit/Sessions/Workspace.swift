@@ -195,7 +195,10 @@ final class Workspace: Identifiable {
         // The badge says how many results are waiting but never which task; on
         // a folded project no row can answer that, so the tooltip does.
         let unreadLine = unseen > 0
-            ? [unseen == 1 ? "1 条结果待查看" : "\(unseen) 条结果待查看"]
+            ? [unseen == 1
+                ? String(localized: "1 result to review", bundle: .ygbxResources)
+                : String.localizedStringWithFormat(
+                    String(localized: "%d results to review", bundle: .ygbxResources), unseen)]
             : []
         return ([titleLine] + tagLine + agentLine + unreadLine + locationLines).joined(separator: "\n")
     }

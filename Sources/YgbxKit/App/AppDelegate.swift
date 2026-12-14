@@ -1715,7 +1715,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             onManage: { [weak self] in self?.openSettings(category: .commands) },
             resultLimit: SavedCommandStore.cap,
             emptyMessage: String(
-                localized: "No saved commands yet. Save one from a task's right-click menu, the 上次 bar's ☆, or a ⌘P query that matched nothing.",
+                localized: "No saved commands yet. Save one from a task's right-click menu, the ☆ on the last-command bar, or a ⌘P query that matched nothing.",
                 bundle: .ygbxResources
             )
         )

@@ -29,7 +29,10 @@ struct CloseUndoToast: View {
                     .foregroundStyle(Theme.chromeMuted)
                     .accessibilityHidden(true)
 
-                Text(verbatim: "已关闭「\(folderTitle)」")
+                Text(String.localizedStringWithFormat(
+                    String(localized: "Closed “%@”", bundle: .ygbxResources),
+                    folderTitle
+                ))
                     .font(Theme.mono(11.5))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
@@ -38,7 +41,7 @@ struct CloseUndoToast: View {
                 Spacer(minLength: Theme.space2)
 
                 Button(action: undo) {
-                    Text(verbatim: "撤销")
+                    Text(String(localized: "Undo", bundle: .ygbxResources))
                         .font(Theme.mono(11.5, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 8)
@@ -49,7 +52,10 @@ struct CloseUndoToast: View {
                 .hoverCursor(.pointingHand)
                 // Cmd-Z is the terminal's own undo; a bare U would land in a
                 // shell as text. The bar is click/tap-only on purpose.
-                .help("撤销关闭文件夹（\(Int(windowSeconds)) 秒内）")
+                .help(String.localizedStringWithFormat(
+                    String(localized: "Undo closing this folder (%d s)", bundle: .ygbxResources),
+                    Int(windowSeconds)
+                ))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -78,6 +84,9 @@ struct CloseUndoToast: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.chromeSelectionCornerRadius))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: "已关闭文件夹「\(folderTitle)」，可撤销"))
+        .accessibilityLabel(Text(String.localizedStringWithFormat(
+            String(localized: "Folder “%@” closed — you can undo", bundle: .ygbxResources),
+            folderTitle
+        )))
     }
 }
