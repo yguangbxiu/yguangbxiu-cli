@@ -475,7 +475,12 @@ final class AgentTemplateTests: XCTestCase {
             .deletingLastPathComponent()   // repo root
             .appendingPathComponent("Sources/YgbxKit/Resources/Icons")
 
-        let assets = Set(AgentTemplate.builtin.compactMap(\.iconAsset))
+        // The DSH brand mark ships as a bundled PNG too but belongs to no
+        // builtin template (it is derived in `fromCustom` from the command), so
+        // it has to be added by hand — this loop is the only thing standing
+        // between a re-rendered whale and another baked-in white box.
+        var assets = Set(AgentTemplate.builtin.compactMap(\.iconAsset))
+        assets.insert(AgentTemplate.dshBrandIconAsset)
         XCTAssertFalse(assets.isEmpty, "no builtin declares an icon — the loop below would vacuously pass")
 
         for asset in assets {
@@ -755,5 +760,197 @@ final class AgentTemplateTests: XCTestCase {
         XCTAssertFalse(AgentTemplate.commandLaunchesDshTui("dsh"))
         XCTAssertFalse(AgentTemplate.commandLaunchesDshTui("vim dsh-tui.log"))
         XCTAssertFalse(AgentTemplate.commandLaunchesDshTui(""))
+    }
+
+    // MARK: - DSH TUI resume
+
+    /// dsh-tui has no builtin to inherit a resume strategy from, but
+    /// `--resume <id>` is its exact-session form: a restored tab names its own
+    /// conversation instead of asking the CLI for "the newest session here",
+    /// which every tab of a launch resolves to identically.
+    func testDshTabResumesByExactId() {
+        let template = AgentTemplate.fromCustom(CustomAgentData(id: "dsh", command: "dsh-tui --continue"))
+        XCTAssertTrue(template.supportsResume)
+        XCTAssertEqual(
+            template.makeSessionConfig(resumeId: "abc-123").environment["YGBX_CLI_AGENT"],
+            "dsh-tui --resume abc-123",
+            "the tab's own --continue must not survive next to an explicit id"
+        )
+    }
+
+    /// The degrade path: a tab that may not claim any session must lose the
+    /// command's own `--continue`, or the CLI resumes the newest one anyway and
+    /// collides with the tab that owns it.
+    func testDshTabCanBeForcedToStartFresh() {
+        let template = AgentTemplate.fromCustom(CustomAgentData(id: "dsh", command: "dsh-tui --continue"))
+        XCTAssertEqual(
+            template.makeSessionConfig(dshFreshSession: true).environment["YGBX_CLI_AGENT"],
+            "dsh-tui"
+        )
+    }
+
+    /// An id still quoting-proofed on the way out, same as every other agent.
+    func testDshResumeIdIsShellQuoted() {
+        let template = AgentTemplate.fromCustom(CustomAgentData(id: "dsh", command: "dst"))
+        XCTAssertEqual(
+            template.makeSessionConfig(resumeId: "id; echo injected").environment["YGBX_CLI_AGENT"],
+            "dst --resume 'id; echo injected'"
+        )
+    }
+
+    /// The agent's saved options are appended AFTER the resume fragment, so a
+    /// `--continue` living there would win the last-one-wins race and undo the
+    /// whole point.
+    func testDshResumeWinsOverAFlagInSavedOptions() {
+        let template = AgentTemplate.fromCustom(CustomAgentData(id: "dsh", command: "dsh-tui"))
+        XCTAssertEqual(
+            template.makeSessionConfig(
+                extraOptions: "--continue --model deepseek",
+                resumeId: "abc-123"
+            ).environment["YGBX_CLI_AGENT"],
+            "dsh-tui --resume abc-123 --model deepseek"
+        )
+        XCTAssertEqual(
+            template.makeSessionConfig(extraOptions: "--continue", dshFreshSession: true)
+                .environment["YGBX_CLI_AGENT"],
+            "dsh-tui"
+        )
+    }
+
+    /// A plain terminal is not a DSH TUI, so nothing here may touch its shell.
+    func testNonDshCommandsKeepTheirResumeFlags() {
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("claude --continue"), "claude --continue")
+        XCTAssertEqual(
+            AgentTemplate.terminal.makeSessionConfig(dshFreshSession: true).environment["YGBX_CLI_AGENT"],
+            nil
+        )
+    }
+
+    /// dsh-tui replays resume flags in command-line order with the last one
+    /// winning, so "start fresh" is only achievable by removing them.
+    func testStrippingDshResumeFlags() {
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dsh-tui --continue"), "dsh-tui")
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dst -c"), "dst")
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dsh-tui --resume abc"), "dsh-tui")
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dsh-tui --resume=abc"), "dsh-tui")
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dsh-tui --continue --resume abc"), "dsh-tui")
+        // A bare `--resume` only consumes an id-shaped token, exactly as the
+        // launcher reads it.
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags("dsh-tui --resume --backend codex"), "dsh-tui --backend codex")
+        // Everything else survives, quoting included.
+        XCTAssertEqual(
+            AgentTemplate.strippingDshResumeFlags(#"dsh-tui --continue --model "deep seek""#),
+            #"dsh-tui --model "deep seek""#
+        )
+        XCTAssertEqual(AgentTemplate.strippingDshResumeFlags(""), "")
+    }
+
+    /// 分隔符不是词，却决定了整条命令行在做什么：只删 resume flag、把其它字符
+    /// 原样留在原位。按词重新 join 会把 `&&` / `;` / `|` 一起吞掉，`cd web &&
+    /// dsh-tui --continue` 就变成了另一条（能跑但意思全变）的命令。
+    func testStrippingDshResumeFlagsKeepsShellSeparators() {
+        XCTAssertEqual(
+            AgentTemplate.strippingDshResumeFlags("cd web && dsh-tui --continue"),
+            "cd web && dsh-tui"
+        )
+        XCTAssertEqual(
+            AgentTemplate.strippingDshResumeFlags("dsh-tui --continue; echo done"),
+            "dsh-tui; echo done"
+        )
+        XCTAssertEqual(
+            AgentTemplate.strippingDshResumeFlags("dsh-tui --continue | tee log"),
+            "dsh-tui | tee log"
+        )
+        // `--resume` 与它吃掉的 id 是两个相邻的删除区间，合起来只剩一份空白。
+        XCTAssertEqual(
+            AgentTemplate.strippingDshResumeFlags("dsh-tui --resume abc || true"),
+            "dsh-tui || true"
+        )
+        // 同一个函数也用来清 opts（没有二进制名可认，所以不过 gate）。
+        XCTAssertEqual(
+            AgentTemplate.droppingResumeFlags("--continue && --model deepseek"),
+            "&& --model deepseek"
+        )
+    }
+
+    /// The tokenizer behind the strip has to keep quoted words whole — the
+    /// launch line is eval'd, so splitting a quoted path would run something
+    /// else.
+    func testShellWordsKeepsQuotedWordsWhole() {
+        let command = #"a "b c" 'd e' f\ g ; h"#
+        let words = AgentTemplate.shellWords(in: command).map { String(command[$0]) }
+        XCTAssertEqual(words, ["a", #""b c""#, "'d e'", #"f\ g"#, "h"])
+    }
+
+    // MARK: - DSH TUI brand identity
+
+    /// dsh-tui is DeepSeek's own harness but has no builtin template to inherit
+    /// a mark from, so `fromCustom` derives one from the command. Without this
+    /// the row falls back to the generic `wand.and.stars` placeholder plus a
+    /// neutral pip, which reads as "unrecognised agent" on every surface.
+    func testCustomDshTuiGetsTheDeepSeekBrand() {
+        let template = AgentTemplate.fromCustom(
+            CustomAgentData(id: "dsh-tui", title: "DSH TUI", command: "dsh-tui --continue")
+        )
+        XCTAssertEqual(template.iconAsset, "deepseek")
+        XCTAssertEqual(template.tintHex, "4D6BFE")
+        XCTAssertEqual(template.symbol, "brain")
+    }
+
+    /// The alias and the package path are the same launch (`commandLaunchesDshTui`
+    /// already answers all three), so the brand must not depend on which
+    /// spelling the user typed.
+    func testDshBrandRecognisesAliases() {
+        for command in ["dst", "dsh-tui", "node /opt/x/@deepseek-harness-tui/bin/dsh-tui.js"] {
+            XCTAssertEqual(
+                AgentTemplate.fromCustom(CustomAgentData(id: "any", command: command)).iconAsset,
+                "deepseek",
+                command
+            )
+        }
+    }
+
+    /// A value the user set always wins — importing a logo in Settings has to
+    /// keep working on a DSH tab, otherwise the derived mark becomes a lock-in.
+    func testExplicitValuesBeatTheDshBrand() {
+        let template = AgentTemplate.fromCustom(
+            CustomAgentData(
+                id: "dsh-tui",
+                command: "dsh-tui --continue",
+                iconAsset: "dsh-tui-deadbeef.png",
+                symbol: "star",
+                tintHex: "112233"
+            )
+        )
+        XCTAssertEqual(template.iconAsset, "dsh-tui-deadbeef.png")
+        XCTAssertEqual(template.tintHex, "112233")
+        XCTAssertEqual(template.symbol, "star")
+    }
+
+    /// A chosen base supplies the mark before the brand derivation does: the
+    /// user explicitly said which family this agent belongs to.
+    func testBaseInheritanceBeatsTheDshBrand() {
+        let template = AgentTemplate.fromCustom(
+            CustomAgentData(id: "dsh", command: "dsh-tui", baseAgentId: "claude-code")
+        )
+        XCTAssertEqual(template.iconAsset, "claudecode")
+        XCTAssertEqual(template.tintHex, "D97757")
+    }
+
+    /// Everything that isn't a DSH TUI keeps the old placeholder behaviour —
+    /// the derivation must not leak onto arbitrary custom agents.
+    func testNonDshCustomKeepsTheGenericPlaceholder() {
+        let template = AgentTemplate.fromCustom(CustomAgentData(id: "mine", command: "my-agent --fast"))
+        XCTAssertNil(template.iconAsset)
+        XCTAssertNil(template.tintHex)
+        XCTAssertEqual(template.symbol, "wand.and.stars")
+    }
+
+    /// The derived name is a bundled asset, not an imported file, so it must
+    /// stay extension-less — otherwise `AgentIcon.nsImage` would append `.png`
+    /// to a name that already carries one and miss the bundle.
+    func testDshBrandAssetIsBundleShaped() {
+        XCTAssertFalse(AgentTemplate.dshBrandIconAsset.contains("."))
+        XCTAssertFalse(AgentIcon.isMonochrome(AgentTemplate.dshBrandIconAsset))
     }
 }

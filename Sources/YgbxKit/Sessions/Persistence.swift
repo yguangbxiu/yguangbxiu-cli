@@ -10,9 +10,9 @@ struct PersistedState: Codable, Equatable {
     var activeWorkspaceId: UUID?
     var sidebarMode: SidebarMode?
     var rightSidebarMode: SidebarMode?
-    /// Optional so state.json files written before the file-tree toggle
-    /// existed still decode (nil → `.workspaces`).
-    var sidebarContent: SidebarContent?
+    /// Retired: the left sidebar used to swap its list for the file tree.
+    /// Files live in the right panel now, and old files' `sidebarContent`
+    /// key is ignored on decode (Codable drops unknown keys).
     /// Optional so state.json files written before the History pane existed
     /// still decode (nil → `.agents`).
     var rightSidebarContent: RightSidebarContent?
@@ -377,6 +377,18 @@ struct PersistedTab: Codable, Equatable {
     /// conversation). Runtime-only until now, which is why the conversation's
     /// name vanished on relaunch even though the tab itself survived.
     var terminalTitle: String?
+    /// Last completed command, verbatim — the line the restored pane shows as
+    /// 「上次」 and what its 填入 button types back in. Absent for agent tasks
+    /// (their screen belongs to `conversationId` + `--resume`) and for a shell
+    /// that never finished a command. Optional so pre-restore state files
+    /// decode as "nothing".
+    ///
+    /// 明文，原样保存：这一行存在的意义就是重启后能重跑，脱敏会让它变成
+    /// `export TOKEN=***` 这种跑错的命令。`state.json` 本来就是明文文件，
+    /// 不再为它加一层改写/开关。
+    var lastCommandText: String?
+    var lastCommandExit: Int?
+    var lastCommandAt: Date?
 
     @MainActor
     init(_ session: Session) {
@@ -407,6 +419,31 @@ struct PersistedTab: Codable, Equatable {
             self.displayAgentId = nil
         }
         self.terminalTitle = session.terminalTitle
+        // 上次命令 —— 只对纯 shell 任务。agent 任务的画面属于
+        // `conversationId` + `--resume`，把 `claude` / `dsh-tui --continue`
+        // 存成「上次命令」只是在 resumed UI 旁边重复噪音。
+        //
+        // 原样落盘：这一行唯一的用途就是重启后填回终端重跑，任何改写都会
+        // 让重跑跑出别的命令（`state.json` 一直是明文文件）。
+        self.lastCommandText = nil
+        self.lastCommandExit = nil
+        self.lastCommandAt = nil
+        if session.agent.isShell {
+            if let done = session.lastCompletedCommand,
+               let text = done.text?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !text.isEmpty {
+                self.lastCommandText = text
+                self.lastCommandExit = done.exit
+                self.lastCommandAt = done.finishedAt
+            } else if let restored = session.restoredCommand, !restored.command.isEmpty {
+                // 本进程还没有跑完任何命令（刚重启），把上一次进程留下的记录
+                // 原样写回去。不这么做，重启后的第一次保存就会把它写成空，
+                // 下次启动再没有东西可显示、可重跑。
+                self.lastCommandText = restored.command
+                self.lastCommandExit = restored.exit
+                self.lastCommandAt = restored.at
+            }
+        }
     }
 
     init(
@@ -427,7 +464,10 @@ struct PersistedTab: Codable, Equatable {
         hasMeaningfulActivity: Bool? = nil,
         unseenResultCount: Int? = nil,
         displayAgentId: String? = nil,
-        terminalTitle: String? = nil
+        terminalTitle: String? = nil,
+        lastCommandText: String? = nil,
+        lastCommandExit: Int? = nil,
+        lastCommandAt: Date? = nil
     ) {
         self.id = id
         self.agentId = agentId
@@ -447,6 +487,9 @@ struct PersistedTab: Codable, Equatable {
         self.unseenResultCount = unseenResultCount
         self.displayAgentId = displayAgentId
         self.terminalTitle = terminalTitle
+        self.lastCommandText = lastCommandText
+        self.lastCommandExit = lastCommandExit
+        self.lastCommandAt = lastCommandAt
     }
 }
 

@@ -383,10 +383,13 @@ final class YgbxSettingsModelTests: XCTestCase {
 
     /// Each baseline key is a promised default that must survive the user's
     /// own ghostty config (see `YgbxSettings.baselineConfig`); losing a line
-    /// is a user-visible regression, not a cleanup.
+    /// is a user-visible regression, not a cleanup. `copy-on-select = false`
+    /// keeps the core from copying raw cell text; select-to-copy is owned by
+    /// the app (which writes the sanitized selection) and gated by the user
+    /// toggle.
     func testBaselineConfigPinsPromisedDefaults() {
         for line in [
-            "copy-on-select = true",
+            "copy-on-select = false",
             "cursor-click-to-move = true",
             "macos-option-as-alt = false",
             "confirm-close-surface = false",

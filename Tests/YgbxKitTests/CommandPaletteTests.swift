@@ -109,9 +109,12 @@ final class PaletteIndexMatchTests: XCTestCase {
         XCTAssertTrue(out.contains(where: { $0.id == "3" }))
     }
 
-    func testNoMatchReturnsEmpty() {
+    func testNoMatchOffersToSaveTheTypedText() {
+        // Since saved commands landed, a query with no hit is still useful:
+        // the last row offers to shelve the exact text the user typed.
         let out = PaletteIndex.match(query: "zzzzzzz", in: items)
-        XCTAssertTrue(out.isEmpty)
+        XCTAssertEqual(out.count, 1)
+        XCTAssertEqual(out.first?.kind, .saveCommandDraft(text: "zzzzzzz"))
     }
 }
 
@@ -121,7 +124,8 @@ final class PaletteIndexRecentFolderTests: XCTestCase {
         let items = PaletteIndex.build(
             controllers: [],
             model: YgbxSettingsModel.shared,
-            recentFolders: [URL(fileURLWithPath: "/tmp/proj-x", isDirectory: true)]
+            recentFolders: [URL(fileURLWithPath: "/tmp/proj-x", isDirectory: true)],
+            savedCommands: []
         )
 
         let recent = items.filter {
@@ -138,7 +142,7 @@ final class PaletteIndexRecentFolderTests: XCTestCase {
     }
 
     func testNoRecentFoldersMeansNoEntries() {
-        let items = PaletteIndex.build(controllers: [], model: YgbxSettingsModel.shared)
+        let items = PaletteIndex.build(controllers: [], model: YgbxSettingsModel.shared, savedCommands: [])
         XCTAssertFalse(items.contains {
             if case .openRecentFolder = $0.kind { return true }
             return false

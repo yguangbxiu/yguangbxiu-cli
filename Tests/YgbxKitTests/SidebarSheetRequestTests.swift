@@ -112,7 +112,9 @@ final class SidebarSheetRequestTests: XCTestCase {
         XCTAssertTrue(store.workspaces.contains { $0.id == worktree.id }, "nothing closes until the sheet confirms")
     }
 
-    func testArchivingTheLastTaskPresentsTheCloseFolderSheet() throws {
+    /// Emptying a folder is not a modal moment any more: nothing is presented,
+    /// and the empty folder simply stays where it was.
+    func testArchivingTheLastTaskPresentsNoSheet() throws {
         let store = makeTestStore()
         let ws = store.addWorkspace(workingDirectory: URL(fileURLWithPath: "/tmp/ygbx-sheet-last-task"))
         let task = try XCTUnwrap(ws.root.firstPane?.activeTab)
@@ -120,13 +122,12 @@ final class SidebarSheetRequestTests: XCTestCase {
 
         store.archiveTask(task, in: ws)
 
-        XCTAssertTrue(waitUntil { window.attachedSheet != nil }, "the post-archive question is presented")
-        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "the folder stays until the user answers")
-
-        try pressEscape(in: XCTUnwrap(window.attachedSheet))
-        XCTAssertTrue(waitUntil { window.attachedSheet == nil }, "Esc dismisses the question")
-        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "dismissing keeps the empty folder")
-        XCTAssertNil(store.pendingLastTaskFolderClose)
+        // Enough run-loop turns for a sheet to have been presented if one were
+        // coming; `waitUntil` can't be used for "never becomes true".
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertNil(window.attachedSheet, "no question is asked")
+        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "the empty folder stays open")
+        XCTAssertNil(store.pendingCloseUndo, "and it was never closed, so there is nothing to undo")
     }
 
     func testCloseConfirmationRequestedBehindAHiddenSidebarPresents() throws {

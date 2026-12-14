@@ -111,6 +111,19 @@ final class Session: Identifiable {
     /// must still sort by "what ended last", not collapse to launch order.
     var lastTurnEndedAt: Date?
 
+    /// Runtime-only: the user has driven this tab since the current run began
+    /// (a keystroke or a submitted prompt). Only a run somebody started counts
+    /// as a turn when it stops — see `syncRunningStamp`.
+    ///
+    /// Without this gate every relaunch rewrote the 结束时间 column: a restored
+    /// TUI boots (dsh-tui paints its first frame and re-declares the resumed
+    /// `working` phase) and the CPU probe / the declaration ends that "run" a
+    /// second later, which stamped `lastTurnEndedAt = now` and turned every
+    /// restored dsh row into 刚刚 — exactly the persist-"what ended last"
+    /// contract above being defeated by launch noise. The program booting is
+    /// not a conversation finishing.
+    @ObservationIgnored private var runWasUserDriven = false
+
     /// How many agent turns finished while this task was NOT on screen. Drives
     /// the sidebar's unread guide — the warm folder fill, the left→right sweep
     /// and the amber count badge — so "which folder has a result I haven't
@@ -254,14 +267,26 @@ final class Session: Identifiable {
     func syncRunningStamp() {
         if displayActivityState == .running {
             if runningSince == nil { runningSince = Date() }
-        } else {
-            // running → stopped is exactly "the turn ended", whatever ended it
-            // (hook done, an OSC phase going quiet, or the 1.5s probe). One
-            // chokepoint means the sidebar's 结束时间 column cannot drift from
-            // the dot it sits next to.
-            if runningSince != nil { lastTurnEndedAt = Date() }
-            runningSince = nil
+            return
         }
+        guard runningSince != nil else { return }
+        // running → stopped is "the turn ended" only when the user drove that
+        // run. Observation alone crosses this edge too — the CPU probe catching
+        // a program's startup, a TUI re-declaring the `working` phase it resumed
+        // from — and booking those as turn ends is how a relaunch turned every
+        // dsh row into 刚刚. An explicit turn end (hook `done`, OSC 7501
+        // done/error) has its own stamp sites and never relies on this edge.
+        if runWasUserDriven { lastTurnEndedAt = Date() }
+        runWasUserDriven = false
+        runningSince = nil
+    }
+
+    /// A keystroke (or a submitted prompt) on this tab: the run it starts is a
+    /// real turn, so its end may be stamped as 结束时间. Runtime-only — a
+    /// relaunch starts every tab un-driven, which is what keeps the boot
+    /// transient out of the time column.
+    func noteUserInput() {
+        runWasUserDriven = true
     }
 
     /// 1.5s: the sidebar dot and pane header read this state, so it has to feel
@@ -273,6 +298,50 @@ final class Session: Identifiable {
     /// `wireSessionCallbacks`). `[weak self]` means the task ends with the
     /// session — no teardown call to forget.
     private var foregroundProbeTask: Task<Void, Never>?
+
+    /// Ledger generation last read while learning this tab's DSH session id.
+    /// dsh-tui rewrites `session-mounts.json` on every mount change, so an
+    /// unchanged stamp means there is nothing to re-parse.
+    @ObservationIgnored private var dshLedgerStamp: String?
+
+    /// Learn which dsh-tui session this tab is driving.
+    ///
+    /// dsh-tui publishes `pid → session ids` to a cross-process ledger but
+    /// never tells the terminal which conversation it opened, so a relaunch
+    /// could only ever say `--continue` — "resume the newest session here",
+    /// which every tab of one workspace resolves identically, leaving all but
+    /// the first refused as "mounted by another TUI terminal". The ledger's
+    /// pid, however, is on THIS tab's pty, and every process on a pty belongs
+    /// to exactly one tab (`SessionProcessScanner`) — that intersection names
+    /// the conversation with no vendor hook and no output parsing.
+    ///
+    /// The id lands in `conversationId`, which is what the next launch resumes
+    /// by exact id, and is persisted from there. Cheap to poll: one `stat`
+    /// per tick, a parse only when the ledger actually moved.
+    func refreshDshSessionId() {
+        guard displayAgent.launchesDshTui else { return }
+        let stamp = DshMountLedger.contentStamp()
+        guard stamp != dshLedgerStamp else { return }
+        guard let foregroundPid = engine.foregroundPid, foregroundPid > 0 else { return }
+        dshLedgerStamp = stamp
+        let ids = DshMountLedger.sessionIds(forTerminalOf: foregroundPid)
+        guard let id = Self.preferredDshSessionId(ids, keeping: conversationId) else { return }
+        guard conversationId != id else { return }
+        conversationId = id
+        // A session exists, so the task has content worth archiving — the same
+        // call `spawnSession` makes for a resumed conversation.
+        hasMeaningfulActivity = true
+        onPersistableChange?()
+    }
+
+    /// A tab drives one session. When the ledger names several (a backgrounded
+    /// agent-view session stays mounted beside the live one) the known id wins:
+    /// flipping the resume target on every snapshot is worse than a stale one,
+    /// and `/resume` inside the TUI re-publishes the new id anyway.
+    static func preferredDshSessionId(_ ids: [String], keeping current: String?) -> String? {
+        if let current, ids.contains(current) { return current }
+        return ids.sorted().first
+    }
 
     func startForegroundActivityProbe() {
         guard foregroundProbeTask == nil else { return }
@@ -315,6 +384,7 @@ final class Session: Identifiable {
                 // liveness probe — that agent has no hooks to report
                 // running/quiet for it, and without the probe it would sit at
                 // whatever state the launch left behind.
+                self.refreshDshSessionId()
                 let reading = (self.agent.isShell || !self.usesHookLifecycle)
                     ? ForegroundActivityProbe.readWorking(foregroundPid: self.engine.foregroundPid)
                     : .quiet
@@ -478,8 +548,11 @@ final class Session: Identifiable {
     /// preexec hooks emit it as a `CommandMarker` on the same byte stream as
     /// the OSC 133 result, so the text is captured at the shell boundary
     /// (history expansion and edits included) and can never arrive after the
-    /// result it labels. Runtime only — commands may carry credentials or
-    /// other sensitive arguments and are never persisted.
+    /// result it labels.
+    ///
+    /// This live value is the text the shell accepted, and the copy that
+    /// reaches disk (`PersistedTab.lastCommandText`) is byte-identical — it is
+    /// what makes 「填入」 work after a relaunch, so nothing rewrites it.
     var lastCommandText: String?
 
     var shellControlPID: pid_t?
@@ -498,6 +571,60 @@ final class Session: Identifiable {
         pendingShellCommand = (command, now + .seconds(1))
         engine.sendInput(ShellCommandIntegration.keySequence)
         return true
+    }
+
+    /// Types `command` into the shell's input line WITHOUT running it — the user
+    /// presses Return themselves.
+    ///
+    /// This is the shape every 「重新执行」 affordance uses. A rerun is a click
+    /// on text the user may not remember typing (it can predate a relaunch), and
+    /// the shell's line editor is the one place where the exact text is visible,
+    /// editable and still cancellable before anything happens. Same prompt gate
+    /// as `runShellCommand`: with a program in the foreground the text would
+    /// land inside it instead of at the prompt.
+    ///
+    /// `normalizedShellCommand` also guarantees no newline survives, so the
+    /// insertion can never execute on arrival — a multi-line paste would.
+    @discardableResult
+    func insertCommand(_ command: String) -> Bool {
+        guard canRunShellCommand, let command = YgbxHookKit.normalizedShellCommand(command) else { return false }
+        engine.sendInput(command)
+        return true
+    }
+
+    /// What the sidebar's 「重新执行上一条命令」 would fill in, or nil when that
+    /// row must not be drawn at all. One value carries both the gate and the
+    /// text, so the UI cannot offer the action and then have nothing to hand
+    /// back. (The action only TYPES the line — see `CommandInsert.fill`.)
+    ///
+    /// Every rejection is a state the item could not honestly act on: no
+    /// snapshot (a fresh tab, a remote shell, or a result that arrived without
+    /// an exit code), a shell that isn't at its prompt (an agent owns the
+    /// foreground, a command is still running, integration never installed),
+    /// or text the control protocol would refuse — `runShellCommand` would just
+    /// return false.
+    ///
+    /// Runtime-only, like the snapshot it reads, with ONE deliberate exception:
+    /// a command a previous process run left behind (`RestoredCommand`) is
+    /// offered instead, so the row survives a relaunch.
+    var rerunnableShellCommand: String? {
+        guard canRunShellCommand else { return nil }
+        if let text = lastCompletedCommand?.text,
+           let command = YgbxHookKit.normalizedShellCommand(text) {
+            return command
+        }
+        return restoredRerunCommand
+    }
+
+    /// The text a 「保存为常用命令」 action may shelf. Same sources as
+    /// `rerunnableShellCommand` but WITHOUT the shell-at-prompt gate: saving is
+    /// not running, so it works while an agent owns the foreground.
+    var saveableCommand: String? {
+        if let text = lastCompletedCommand?.text,
+           let command = YgbxHookKit.normalizedShellCommand(text) {
+            return command
+        }
+        return restoredRerunCommand
     }
 
     func takeShellCommand(shellPID: pid_t, now: ContinuousClock.Instant = .now) -> String? {
@@ -544,8 +671,55 @@ final class Session: Identifiable {
         let text: String?
         let exit: Int
         let duration: TimeInterval
+        /// When the shell reported the finish (OSC 133;D). Distinct from
+        /// `lastActivityAt`, which a keystroke also moves — the restored
+        /// 「上次」 bar dates the COMMAND, so it must not drift with input.
+        /// Defaults to construction time so fixtures that only care about the
+        /// exit/text pairing don't have to invent a stamp. `var` rather than
+        /// `let` on purpose: a `let` with a default value drops out of the
+        /// synthesized memberwise init, and the completion handler must pass
+        /// the real finish time.
+        var finishedAt: Date = Date()
     }
     var lastCompletedCommand: CompletedCommand?
+
+    /// The last command a PREVIOUS process run left in this task, restored from
+    /// `state.json`. A relaunch spawns a brand-new shell, so nothing of the old
+    /// screen survives (`Persistence` says so at the top); one line of「上次跑
+    /// 的是什么」is what the pane can honestly show until the new shell prints.
+    ///
+    /// `command` is the line verbatim, so the bar can show it AND hand it back
+    /// to the shell — the two jobs one text. No masked variant: a rewritten
+    /// command (`export TOKEN=***`) would run wrong rather than fail.
+    struct RestoredCommand: Equatable {
+        /// The command as the shell accepted it — one text serving both the
+        /// bar and 填入. Persisted verbatim: a rewritten line would run
+        /// something the user never typed.
+        var command: String
+        var exit: Int?
+        /// When the command finished. Optional because a state file written
+        /// before this field existed carries no usable stamp — the bar then
+        /// shows the line without a 「x 分钟前」 claim rather than inventing one.
+        var at: Date?
+        /// Set once the user types into the tab: the pane belongs to the new
+        /// shell now, and a stale 「上次」 bar would be reading as current state.
+        var isDismissed = false
+    }
+    var restoredCommand: RestoredCommand?
+
+    /// What the pane's 「重跑」 button would run, or nil when the bar must not
+    /// offer one. Visibility-only gate: the shell may not have handshaked yet
+    /// at restore, so `canRunShellCommand` is checked at click time
+    /// (`CommandInsert.fill` beeps instead of pretending).
+    var restoredRerunCommand: String? {
+        guard let restored = restoredCommand, !restored.isDismissed else { return nil }
+        return YgbxHookKit.normalizedShellCommand(restored.command)
+    }
+
+    func dismissRestoredCommand() {
+        guard restoredCommand?.isDismissed == false else { return }
+        restoredCommand?.isDismissed = true
+    }
 
     /// Per-session search state mirrored from libghostty's `start_search` /
     /// `search:<text>` / `navigate_search` / `end_search` action_cbs. Each

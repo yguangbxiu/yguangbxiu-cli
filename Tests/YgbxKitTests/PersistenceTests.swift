@@ -193,15 +193,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(decoded.worktreePath, dir)
     }
 
-    // MARK: - Sidebar content
-
-    func testSidebarContentRoundtrips() throws {
-        var state = makeState()
-        state.sidebarContent = .files
-        let data = try JSONEncoder().encode(state)
-        let decoded = try JSONDecoder().decode(PersistedState.self, from: data)
-        XCTAssertEqual(decoded.sidebarContent, .files)
-    }
+    // MARK: - Sidebar / panel content
 
     func testRightSidebarContentRoundtrips() throws {
         for content in RightSidebarContent.allCases {
@@ -225,17 +217,15 @@ final class PersistenceTests: XCTestCase {
         XCTAssertNil(decoded.rightSidebarContent)
     }
 
-    func testSidebarContentDecodesNilFromPreFileTreeStateFiles() throws {
-        // state.json files written before the file-tree toggle existed omit
-        // the key — decode must succeed and leave it nil (→ `.workspaces`).
-        let legacy = makeState()
-        let data = try JSONEncoder().encode(legacy)
-        XCTAssertFalse(
-            String(decoding: data, as: UTF8.self).contains("sidebarContent"),
-            "nil must encode as an absent key, or old ygbx versions choke on the file"
-        )
-        let decoded = try JSONDecoder().decode(PersistedState.self, from: data)
-        XCTAssertNil(decoded.sidebarContent)
+    func testLegacySidebarContentKeyIsIgnored() throws {
+        // Files spent one release in the left sidebar, and a file written by
+        // that build carries `sidebarContent`. The left column is a task list
+        // again, so decode must ignore the retired key rather than fail, and
+        // the right panel's own key still decides what it shows.
+        let json = #"{"workspaces":[],"sidebarMode":"full","sidebarContent":"files"}"#
+        let state = try JSONDecoder().decode(PersistedState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.sidebarMode, .full)
+        XCTAssertNil(state.rightSidebarContent)
     }
 
     func testCollapsedInfoSectionsRoundtrip() throws {

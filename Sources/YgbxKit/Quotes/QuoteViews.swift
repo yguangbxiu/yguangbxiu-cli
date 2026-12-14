@@ -64,8 +64,9 @@ struct QuoteTrayView: View {
     }
 
     private func chip(_ quote: QuoteItem) -> some View {
-        Button {
-            session.openQuoteID = session.openQuoteID == quote.id ? nil : quote.id
+        let isOpen = session.openQuoteID == quote.id
+        return Button {
+            session.openQuoteID = isOpen ? nil : quote.id
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: quote.origin == .recentOutput
@@ -74,7 +75,9 @@ struct QuoteTrayView: View {
                     .font(.system(size: 8, weight: .semibold))
                 // The chip names the CONTENT, not a generic capture mode:
                 // two quotes from the same pane must read differently.
-                Text(verbatim: quote.previewLine.isEmpty ? quote.source : quote.previewLine)
+                // `chipLabel` (not `previewLine`) so an inline image badge
+                // keeps its default form — see `QuoteItem.chipLabel`.
+                Text(verbatim: quote.chipLabel.isEmpty ? quote.source : quote.chipLabel)
                     .lineLimit(1)
                     .frame(maxWidth: 150, alignment: .leading)
                 Text("\(quote.rowCount)")
@@ -95,7 +98,10 @@ struct QuoteTrayView: View {
             .frame(height: 19)
             .background(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(Theme.chromeHover.opacity(0.6))
+                    // Open editor reads as pressed, so "which chip is that
+                    // popover for" needs no guessing and closing it again
+                    // (same click) is discoverable.
+                    .fill(isOpen ? Theme.chromeActive : Theme.chromeHover.opacity(0.6))
                     .overlay(
                         RoundedRectangle(cornerRadius: 5)
                             .stroke(Theme.chromeHairline, lineWidth: 1)
@@ -161,6 +167,22 @@ private struct QuoteEditorPopover: View {
                     Text(verbatim: QuoteL10n.format("%d rows · %@", quote.rowCount, byteText(quote.byteCount)))
                         .font(Theme.mono(9))
                         .foregroundStyle(Theme.chromeMuted)
+                    // Close where the eye already is. The popover is large
+                    // enough to bury the chip, so "click the chip again" is a
+                    // guess; Esc does the same thing.
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(Theme.chromeMuted)
+                            .frame(width: 17, height: 15)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Theme.chromeHover)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .help(QuoteL10n.text("Close (Esc)"))
                 }
 
                 ScrollView {
@@ -244,6 +266,10 @@ private struct QuoteEditorPopover: View {
             }
             .padding(10)
             .frame(width: 360)
+            // Esc closes from anywhere inside, including while the caret is in
+            // the note field (an NSTextView swallows plain key handling; the
+            // exit command is the one path that still reaches us).
+            .onExitCommand(perform: close)
             .onAppear {
                 // Set it now (applies when the field mounts) and once more
                 // after the popover's presentation animation settles.
@@ -260,6 +286,13 @@ private struct QuoteEditorPopover: View {
                 )
             }
         }
+    }
+
+    /// One owner for "the editor is closed": `session.openQuoteID` is the only
+    /// state, so a later click on any chip opens THAT quote instead of this
+    /// popover resurrecting itself from a stale local binding.
+    private func close() {
+        if session.openQuoteID == quoteID { session.openQuoteID = nil }
     }
 
     private var noteBinding: Binding<String> {

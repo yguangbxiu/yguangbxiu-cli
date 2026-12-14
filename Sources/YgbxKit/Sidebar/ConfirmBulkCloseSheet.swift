@@ -57,6 +57,9 @@ struct ConfirmBulkCloseSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 BracketButton("cancel") { dismiss() }
+                    // Esc 与「cancel」是同一件事（同 `ConfirmRemoveWorktreeSheet`
+                    // 的理由：没有显式 cancelAction，Esc 在响应链上无人接收）。
+                    .keyboardShortcut(.cancelAction)
                     .disabled(isWorking)
                     .opacity(isWorking ? 0.4 : 1)
                 BracketButton(buttonLabel) { submit() }

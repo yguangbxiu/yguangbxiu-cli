@@ -2,6 +2,9 @@ import SwiftUI
 
 struct TabBarItem: View {
     @Bindable var tab: Session
+    /// Owning workspace: the save sheet offers it as the command's scope.
+    let workspacePath: String
+    let workspaceTitle: String
     let isActive: Bool
     let canCloseToRight: Bool
     let onActivate: () -> Void
@@ -53,7 +56,7 @@ struct TabBarItem: View {
         .overlay(MiddleClickCatcher { onClose() })
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                YgbxMenuRow(title: "Close Tab", shortcut: "⌘W") {
+                YgbxMenuRow(title: "Close Tab", shortcut: ShortcutAction.closeTab.currentHint) {
                     isContextMenuOpen = false
                     onClose()
                 }
@@ -66,11 +69,11 @@ struct TabBarItem: View {
                     onCloseToRight()
                 }
                 YgbxMenuDivider()
-                YgbxMenuRow(title: "Split Right", shortcut: "⌘D") {
+                YgbxMenuRow(title: "Split Right", shortcut: ShortcutAction.splitRight.currentHint) {
                     isContextMenuOpen = false
                     onSplit(.horizontal)
                 }
-                YgbxMenuRow(title: "Split Down", shortcut: "⌘⇧D") {
+                YgbxMenuRow(title: "Split Down", shortcut: ShortcutAction.splitDown.currentHint) {
                     isContextMenuOpen = false
                     onSplit(.vertical)
                 }
@@ -82,6 +85,23 @@ struct TabBarItem: View {
                 YgbxMenuRow(title: "Rename Tab…", shortcut: "⌘R") {
                     isContextMenuOpen = false
                     beginRename(deferred: true)
+                }
+                YgbxMenuRow(
+                    title: "Save as Saved Command…",
+                    isDisabled: tab.saveableCommand == nil,
+                    systemName: "bookmark"
+                ) {
+                    isContextMenuOpen = false
+                    guard let command = tab.saveableCommand else { return }
+                    let path = workspacePath
+                    let title = workspaceTitle
+                    DispatchQueue.main.async {
+                        SavedCommandSheetPresenter.presentSave(
+                            command: command,
+                            projectPath: path,
+                            projectTitle: title
+                        )
+                    }
                 }
                 YgbxMenuRow(title: "Duplicate Tab") {
                     isContextMenuOpen = false

@@ -363,6 +363,77 @@ final class ForegroundActivityProbeTests: XCTestCase {
         XCTAssertFalse(session.foregroundBusy, "a live 7501 declaration owns the state")
     }
 
+    // MARK: - 结束时间 vs launch noise
+
+    /// A relaunched tab is quiet, not "just finished": the persisted turn end
+    /// must survive the program booting. dsh-tui paints its first frame and the
+    /// CPU probe catches that as a run, so this edge used to book a turn end at
+    /// launch time — every restored dsh row read 刚刚 instead of 昨天.
+    func testLaunchBlipDoesNotRewriteThePersistedTurnEnd() {
+        let (session, _) = makeWiredSession()
+        let yesterday = Date().addingTimeInterval(-86_400)
+        session.lastTurnEndedAt = yesterday
+
+        // Probe catches the program starting, then finds it quiet.
+        session.foregroundBusy = true
+        session.syncRunningStamp()
+        session.foregroundBusy = false
+        session.syncRunningStamp()
+
+        XCTAssertEqual(session.lastTurnEndedAt, yesterday, "a run nobody drove is not a turn")
+        XCTAssertEqual(SidebarListRules.endTime(of: session), yesterday)
+        XCTAssertEqual(
+            SidebarListRules.shortTime(SidebarListRules.endTime(of: session)),
+            "昨天",
+            "the row must keep reading 昨天 after a relaunch"
+        )
+    }
+
+    /// The same launch transient through the declaration path: dsh-tui declares
+    /// `working` while it resumes a session and `idle` once it is up.
+    func testLaunchDeclarationDoesNotRewriteThePersistedTurnEnd() {
+        let (session, engine) = makeWiredSession()
+        let yesterday = Date().addingTimeInterval(-86_400)
+        session.lastTurnEndedAt = yesterday
+
+        engine.emitProgramStatus(.working)
+        XCTAssertEqual(session.displayActivityState, .running)
+        engine.emitProgramStatus(.idle)
+
+        XCTAssertEqual(session.lastTurnEndedAt, yesterday)
+    }
+
+    /// The gate must not cost a real turn its stamp: a keystroke is the user
+    /// driving the tab, so the run that follows still ends in 结束时间.
+    func testAUserDrivenRunStillStampsItsEnd() throws {
+        let (session, engine) = makeWiredSession()
+        let yesterday = Date().addingTimeInterval(-86_400)
+        session.lastTurnEndedAt = yesterday
+
+        engine.emitUserInput()
+        engine.emitProgramStatus(.working)
+        engine.emitProgramStatus(.idle)
+
+        let ended = try XCTUnwrap(session.lastTurnEndedAt)
+        XCTAssertGreaterThan(ended, yesterday)
+        XCTAssertLessThan(abs(ended.timeIntervalSinceNow), 5)
+    }
+
+    /// One keystroke drives one run. Once that turn has ended, an unattended
+    /// blip (a redraw, a resumed `working` declaration) must not keep pushing
+    /// the row back to 刚刚.
+    func testOneKeystrokeDrivesOneRun() {
+        let (session, engine) = makeWiredSession()
+        engine.emitUserInput()
+        engine.emitProgramStatus(.working)
+        engine.emitProgramStatus(.idle)
+        let stamped = session.lastTurnEndedAt
+
+        engine.emitProgramStatus(.working)
+        engine.emitProgramStatus(.idle)
+        XCTAssertEqual(session.lastTurnEndedAt, stamped, "nothing drove the second run")
+    }
+
     // MARK: - PTY output observation layer
 
     func testPTYOutputLightsTheRowImmediately() {

@@ -242,7 +242,9 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertTrue(store.isLastLiveTask(main, in: ws), "the survivor becomes the last task again")
     }
 
-    func testLastTaskCanBeArchivedAndFolderStaysOpenUntilAsked() {
+    /// The folder stays open after its last task is archived — no question, no
+    /// sheet, and no undo offer: removing a task is not closing a folder.
+    func testLastTaskCanBeArchivedAndFolderStaysOpen() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: project)
         let main = firstPane(ws).activeTab!
@@ -254,41 +256,151 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertTrue(store.workspaces.contains { $0.id == ws.id }, "the empty folder is not closed behind the user's back")
         XCTAssertEqual(ws.root.allPanes.flatMap(\.tabs).count, 0)
         XCTAssertTrue(ws.archivedTasks.contains { $0.id == main.id })
-        let request = store.pendingLastTaskFolderClose
-        XCTAssertEqual(request?.id, ws.id)
-        XCTAssertEqual(request?.action, .archived)
-        XCTAssertEqual(request?.taskTitle, "Terminal 1")
-        XCTAssertEqual(request?.folderTitle, project.lastPathComponent)
+        XCTAssertEqual(store.archivedTaskEntries.count, 1, "the archive is still reachable")
+        XCTAssertNil(store.pendingCloseUndo, "emptying a folder never closes it, so nothing to hand back")
     }
 
-    func testKeepingTheFolderAfterArchivingItsLastTaskLeavesItOpen() {
+    // MARK: - 关闭文件夹：不弹窗，5 秒可撤销
+
+    /// Closing a plain folder is immediate, and the folder's sessions keep
+    /// living until the offer expires — that is what makes the undo real rather
+    /// than a "reopen the folder with fresh shells" gesture.
+    func testClosingAPlainFolderOffersUndoAndKeepsSessionsAlive() throws {
         let store = makeStore()
-        let ws = store.addWorkspace(workingDirectory: project)
-        let main = firstPane(ws).activeTab!
-        main.hasMeaningfulActivity = true
-        XCTAssertTrue(store.archiveTask(main, in: ws))
+        _ = store.addWorkspace(workingDirectory: project)
+        let other = URL(fileURLWithPath: "/tmp/task-tree-project-2")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let ws = store.addWorkspace(workingDirectory: other)
+        let engine = try XCTUnwrap(firstPane(ws).activeTab?.engine as? TestEngine)
 
-        store.keepFolderAfterLastTask()
+        store.requestCloseWorkspace(ws)
 
-        XCTAssertNil(store.pendingLastTaskFolderClose)
-        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id })
-        XCTAssertTrue(store.closedWorkspaceArchives.isEmpty)
-        XCTAssertEqual(store.archivedTaskEntries.count, 1, "the archive is still reachable from the global fold")
-    }
-
-    func testClosingTheFolderAfterArchivingItsLastTaskStashesTheArchive() {
-        let store = makeStore()
-        let ws = store.addWorkspace(workingDirectory: project)
-        let main = firstPane(ws).activeTab!
-        main.hasMeaningfulActivity = true
-        XCTAssertTrue(store.archiveTask(main, in: ws))
-
-        store.confirmCloseAfterLastTask()
-
-        XCTAssertNil(store.pendingLastTaskFolderClose)
         XCTAssertFalse(store.workspaces.contains { $0.id == ws.id })
-        XCTAssertEqual(store.closedWorkspaceArchives.count, 1)
-        XCTAssertEqual(store.archivedTaskEntries.count, 1)
+        let pending = try XCTUnwrap(store.pendingCloseUndo)
+        XCTAssertEqual(pending.workspace.id, ws.id)
+        XCTAssertEqual(pending.wasActive, true, "the closed folder was the one on screen")
+        XCTAssertEqual(engine.terminateCount, 0, "the undo window must not have killed anything yet")
+    }
+
+    /// Undo puts the same object back at the same index, with its 已归档 records
+    /// returned from the window-level stash.
+    func testUndoRestoresTheFolderItsIndexAndItsArchives() throws {
+        let store = makeStore()
+        let other = URL(fileURLWithPath: "/tmp/task-tree-project-3")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let second = store.addWorkspace(workingDirectory: other)
+        let archived = firstPane(second).activeTab!
+        archived.hasMeaningfulActivity = true
+        XCTAssertTrue(store.archiveTask(archived, in: second))
+        // A fresh store already seeds one Home folder; the list before the
+        // close is the list undo has to reproduce, whatever it holds.
+        let before = store.workspaces.map(\.id)
+        let closingIndex = try XCTUnwrap(before.firstIndex(of: second.id))
+        XCTAssertEqual(closingIndex, before.count - 1)
+
+        store.requestCloseWorkspace(second)
+        XCTAssertEqual(store.closedWorkspaceArchives.count, 1, "the archive travels to the stash on close")
+
+        let restored = try XCTUnwrap(store.undoCloseWorkspace())
+
+        XCTAssertTrue(restored === second)
+        XCTAssertEqual(store.workspaces.map(\.id), before, "back in its own slot, not appended")
+        XCTAssertEqual(store.activeWorkspaceId, second.id)
+        XCTAssertTrue(store.closedWorkspaceArchives.isEmpty, "the record came back with its folder")
+        XCTAssertEqual(second.archivedTasks.count, 1)
+        XCTAssertNil(store.pendingCloseUndo)
+    }
+
+    /// Undo restores the row but does not yank the user back if they have
+    /// already started working somewhere else.
+    func testUndoLeavesTheUserWhereTheyMovedTo() throws {
+        let store = makeStore()
+        let closed = URL(fileURLWithPath: "/tmp/task-tree-project-5")
+        let later = URL(fileURLWithPath: "/tmp/task-tree-project-6")
+        for url in [closed, later] {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let toClose = store.addWorkspace(workingDirectory: closed)
+        store.requestCloseWorkspace(toClose)
+        XCTAssertNotEqual(store.activeWorkspaceId, toClose.id, "the close handed the screen to a neighbour")
+
+        let movedTo = store.addWorkspace(workingDirectory: later)
+        XCTAssertEqual(store.activeWorkspaceId, movedTo.id)
+
+        XCTAssertNotNil(store.undoCloseWorkspace())
+
+        XCTAssertTrue(store.workspaces.contains { $0.id == toClose.id }, "the row is back")
+        XCTAssertEqual(store.activeWorkspaceId, movedTo.id, "but the user keeps the folder they chose")
+    }
+
+    /// 文件面板指着的那个文件夹被关掉之后，侧栏的选中态必须落到一个还在的
+    /// 文件夹上（旧实现里指针停在一个已经不在列表里的 id 上，整列都没高亮）；
+    /// 撤销关闭是把那个手势反过来，指针也跟着回来。
+    func testClosingTheFocusedFolderHandsSelectionToALiveOne() throws {
+        let store = makeStore()
+        let other = URL(fileURLWithPath: "/tmp/task-tree-project-focus")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let closing = store.addWorkspace(workingDirectory: other)
+        store.focusFilesPanel(on: closing.id)
+        XCTAssertEqual(store.selectedFolderId, closing.id)
+
+        store.requestCloseWorkspace(closing)
+        XCTAssertNotEqual(store.selectedFolderId, closing.id, "选中行不能指向已关闭的文件夹")
+        XCTAssertEqual(store.selectedFolderId, store.activeWorkspaceId, "退回到当前任务所属的文件夹")
+
+        XCTAssertNotNil(store.undoCloseWorkspace())
+        XCTAssertEqual(store.selectedFolderId, closing.id, "撤销把指针一起还回来")
+    }
+
+    /// Letting the offer expire is what finally tears the sessions down.
+    func testExpiringTheUndoOfferTerminatesTheParkedSessions() throws {
+        let store = makeStore()
+        _ = store.addWorkspace(workingDirectory: project)
+        let other = URL(fileURLWithPath: "/tmp/task-tree-project-4")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let ws = store.addWorkspace(workingDirectory: other)
+        let engine = try XCTUnwrap(firstPane(ws).activeTab?.engine as? TestEngine)
+
+        store.requestCloseWorkspace(ws)
+        store.commitPendingCloseUndo()
+
+        XCTAssertNil(store.pendingCloseUndo)
+        XCTAssertEqual(engine.terminateCount, 1)
+        XCTAssertFalse(store.workspaces.contains { $0.id == ws.id })
+    }
+
+    /// The window's last folder has nowhere to host a toast, so that close is
+    /// final and keeps its old behaviour (the window empties out).
+    func testClosingTheOnlyFolderOffersNoUndo() throws {
+        let store = makeStore()
+        var becameEmpty = false
+        store.onBecameEmpty = { becameEmpty = true }
+        // A fresh store seeds one folder; that is the "only folder" here.
+        let ws = try XCTUnwrap(store.workspaces.first)
+
+        store.requestCloseWorkspace(ws)
+
+        XCTAssertTrue(store.workspaces.isEmpty)
+        XCTAssertNil(store.pendingCloseUndo)
+        XCTAssertTrue(becameEmpty)
+    }
+
+    /// A worktree close removes a directory, so it keeps its own sheet and never
+    /// pretends to be undoable.
+    func testClosingAWorktreeStillAsksAndOffersNoUndo() {
+        let store = makeStore()
+        let source = store.addWorkspace(workingDirectory: project)
+        let worktree = store.addWorkspace(
+            workingDirectory: project.appendingPathComponent("wt"),
+            worktreeParent: source,
+            worktreeBranch: "feat/undo"
+        )
+
+        store.requestCloseWorkspace(worktree)
+
+        XCTAssertEqual(store.pendingRemovalRequest?.id, worktree.id)
+        XCTAssertNil(store.pendingCloseUndo)
+        XCTAssertTrue(store.workspaces.contains { $0.id == worktree.id })
     }
 
     // MARK: - Archive row identity (glyph + time)
@@ -336,7 +448,7 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertEqual(entry.task.archivedAt, at)
     }
 
-    func testDeletingTheLastTaskAlsoAsksWhetherToCloseTheFolder() {
+    func testDeletingTheLastTaskLeavesTheFolderOpen() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: project)
         let main = firstPane(ws).activeTab!
@@ -346,15 +458,11 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertTrue(store.workspaces.contains { $0.id == ws.id })
         XCTAssertEqual(ws.root.allPanes.flatMap(\.tabs).count, 0)
         XCTAssertTrue(ws.archivedTasks.isEmpty)
-        XCTAssertEqual(store.pendingLastTaskFolderClose?.action, .deleted)
+        XCTAssertNil(store.pendingCloseUndo, "deleting a task is not closing its folder")
         XCTAssertFalse(store.canReopenClosedTab, "a deleted last task stays out of the reopen stack")
-
-        store.confirmCloseAfterLastTask()
-        XCTAssertFalse(store.workspaces.contains { $0.id == ws.id })
-        XCTAssertTrue(store.closedWorkspaceArchives.isEmpty, "deleting leaves no archive to stash")
     }
 
-    func testArchivingTheLastWorktreeTaskAsksThenRoutesToTheRemovalSheet() {
+    func testArchivingTheLastWorktreeTaskLeavesItOpenUntilTheUserClosesIt() {
         let store = makeStore()
         let source = store.addWorkspace(workingDirectory: project)
         let worktree = store.addWorkspace(
@@ -365,12 +473,11 @@ final class TaskTreeTests: XCTestCase {
         let task = firstPane(worktree).activeTab!
 
         XCTAssertTrue(store.archiveTask(task, in: worktree))
-        XCTAssertEqual(store.pendingLastTaskFolderClose?.id, worktree.id)
+        XCTAssertNil(store.pendingRemovalRequest, "archiving does not start a removal")
         XCTAssertTrue(store.workspaces.contains { $0.id == worktree.id })
 
-        store.confirmCloseAfterLastTask()
+        store.requestCloseWorkspace(worktree)
 
-        XCTAssertNil(store.pendingLastTaskFolderClose)
         XCTAssertEqual(store.pendingRemovalRequest?.id, worktree.id, "the worktree's own removal confirm still runs")
         XCTAssertTrue(store.workspaces.contains { $0.id == worktree.id }, "nothing is removed until that sheet confirms")
     }
@@ -390,7 +497,7 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertTrue(ws.archivedTasks.contains { $0.id == main.id })
         XCTAssertEqual(ws.taskRows.map(\.id), [peer.id])
         XCTAssertEqual(ws.activeSession?.id, peer.id, "focus lands on the surviving block")
-        XCTAssertNil(store.pendingLastTaskFolderClose, "a folder that still has a task needs no close question")
+        XCTAssertNil(store.pendingCloseUndo, "archiving one of several tasks never closes the folder")
     }
 
     func testArchiveTaskKeepsTheRecordAndCollapsesTheBlock() {

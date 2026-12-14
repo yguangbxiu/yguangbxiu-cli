@@ -125,7 +125,16 @@ enum YgbxSettings {
         }
         for key in terminal.keys.sorted() where key != "theme" {
             if let value = terminal[key] {
-                lines.append(contentsOf: formatGhosttyLines(key: key, value: value))
+                // The core must NEVER own select-to-copy: it copies raw cell
+                // text (box-drawing code-block gutters included). ygbx owns it
+                // in `publishSelectionPoint` with sanitized text. Pin the
+                // core-side key off regardless of what settings.json says;
+                // the user toggle still gates ygbx's own copy.
+                if key == "copy-on-select" {
+                    lines.append("copy-on-select = false")
+                } else {
+                    lines.append(contentsOf: formatGhosttyLines(key: key, value: value))
+                }
             }
         }
         // Derive the terminal surface opacity from the glass blur when the user
@@ -227,12 +236,16 @@ enum YgbxSettings {
     /// - cursor-click-to-move: click anywhere on the current zsh / bash prompt
     ///   to jump the shell cursor there (the shell wrapper emits the OSC 133
     ///   `cl=line` markers libghostty needs).
-    /// - copy-on-select: ghostty's macOS default (`true`) already reaches the
-    ///   system clipboard in ygbx (no selection-clipboard support declared →
-    ///   libghostty degrades the write to the standard clipboard), but an
-    ///   inherited `copy-on-select = false` from the user's ghostty config
-    ///   silently killed select-to-copy on those machines (issue #32).
-    ///   Declaring it here makes ygbx's default hold for everyone.
+    /// - copy-on-select: pinned `false` so ghostty's CORE never writes the raw
+    ///   selection to the system clipboard. Agent TUIs paint code blocks with
+    ///   box-drawing gutters (`│ `) as real cells; a core copy-on-select copies
+    ///   those verbatim and pasting `│ curl …` fails. Select-to-copy is now
+    ///   owned by the app in `publishSelectionPoint`, which writes the
+    ///   `TerminalCopySanitizer`-cleaned selection. Turn off the core write is
+    ///   mandatory: overwriting afterwards races with the core's own write.
+    ///   The user-facing toggle (`terminal.copy-on-select`) is decoupled — it
+    ///   still gates whether ygbx copies on selection; only the raw core write
+    ///   is disabled here.
     /// - macos-option-as-alt: an UNSET value makes libghostty guess per
     ///   keyboard layout (`detectOptionAsAlt` — US layouts default to Option
     ///   acting as Alt, ghostty.app's behavior). ygbx's promised default is
@@ -246,7 +259,7 @@ enum YgbxSettings {
     /// - font-size: ygbx's default is 16 (ghostty itself defaults to 13).
     ///   Declared here so the Settings stepper shows the size the terminal
     ///   really renders; `terminal.font-size` in settings.json still wins.
-    static let baselineConfig = "cursor-click-to-move = true\ncopy-on-select = true\n"
+    static let baselineConfig = "cursor-click-to-move = true\ncopy-on-select = false\n"
         + "macos-option-as-alt = false\nconfirm-close-surface = false\n"
         + "font-size = 16\n"
 

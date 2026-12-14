@@ -17,6 +17,7 @@
 "SSH session: file delivery is disabled — the remote agent cannot read a local path." = "SSH session: file delivery is disabled — the remote agent cannot read a local path.";
 "Preview" = "Preview";
 "Remove" = "Remove";
+"Close (Esc)" = "Close (Esc)";
 "Quote" = "Quote";
 "Done" = "Done";
 "Last quoted message" = "Last quoted message";
@@ -48,3 +49,19 @@
 /* Quote notes */
 "note per quote" = "note per quote";
 "e.g. the timestamp on line 3 is wrong" = "e.g. the timestamp on line 3 is wrong";
+/* Terminal pane context menu */
+"Copy" = "Copy";
+"Save as Saved Command…" = "Save as Saved Command…";
+"Paste" = "Paste";
+"Saved Commands %d ›" = "Saved Commands %d ›";
+"Saved Commands (none yet)" = "Saved Commands (none yet)";
+"▸ Ask %@" = "▸ Ask %@";
+"Ask %@" = "Ask %@";
+"Select All" = "Select All";
+"Clear" = "Clear";
+"Exit Zoom" = "Exit Zoom";
+"Zoom Pane" = "Zoom Pane";
+"Back" = "Back";
+"No saved commands yet." = "No saved commands yet.";
+"View All…" = "View All…";
+"Manage Saved Commands…" = "Manage Saved Commands…";

@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<!--
+  常用命令（Saved Commands）交互专题稿 v2：左列表 + 右详情。
+
+  这是专题交互草案，不是主设计源：全局外观仍以仓库根的
+  prototype-gui-v3-quote-breathe.html 为准，本文件只讨论
+  「保存 / 修改 / 查看一条常用命令」这一条链路的交互。
+
+  v2 的变化（用户 2026-12-12 要求）：
+    · 左边列表只负责"认出来"，右边详情负责"看全 + 改"
+    · 没有编辑模式：详情里的字段就是输入控件，改完自动保存
+    · 保存提醒只在真的改动了才出现（改回原值不提醒、只点开看看不提醒）
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>常用命令 · 左列表右详情 · yguangbxiu-cli</title>
+<style>
+  :root{
+    --page:#07080c; --window:#0e1118; --panel:#11151e;
+    --line:#222838; --line-soft:#1a1f2c;
+    --ink:#d8dce8; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+    --violet:#a78bfa; --blue:#6ea8fe; --green:#5bd6a2; --orange:#f0a35e; --red:#ff6b81;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+    --ease:cubic-bezier(.2,.8,.2,1);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--page);color:var(--ink);font-family:var(--sans);
+    -webkit-font-smoothing:antialiased;padding:40px 28px 64px;
+  }
+  .page{max-width:1180px;margin:0 auto}
+
+  /* ── 页头 ─────────────────────────────── */
+  .eyebrow{
+    font-family:var(--mono);font-size:10px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--ink-faint);
+  }
+  h1{font-family:var(--mono);font-size:21px;font-weight:600;letter-spacing:-.01em;margin:10px 0 8px}
+  .lede{font-size:13px;line-height:1.65;color:var(--ink-dim);max-width:740px}
+  .lede b{color:var(--ink);font-weight:600}
+  .lede em{font-style:normal;color:var(--green);white-space:nowrap}
+
+  /* ── 窗口：左列表 / 右详情 ─────────────── */
+  .win{
+    display:grid;grid-template-columns:272px minmax(0,1fr);
+    width:100%;max-width:1000px;margin:24px auto 0;
+    background:var(--window);border:1px solid var(--line);border-radius:12px;
+    box-shadow:0 24px 60px -28px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.015) inset;
+    min-height:520px;position:relative;
+  }
+  @media (max-width:820px){
+    .win{grid-template-columns:minmax(0,1fr)}
+    .pane-l{border-right:0;border-bottom:1px solid var(--line-soft)}
+  }
+
+  /* 左栏 */
+  .pane-l{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line-soft)}
+  .ls-top{padding:13px 13px 9px;border-bottom:1px solid var(--line-soft)}
+  .ls-title{display:flex;align-items:baseline;gap:8px}
+  .ls-title .t{font-family:var(--mono);font-size:11.5px;font-weight:600}
+  .ls-title .n{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);margin-left:auto}
+  .ls-search{
+    margin-top:9px;width:100%;font-family:var(--mono);font-size:11px;color:var(--ink);
+    background:#0a0d14;border:1px solid var(--line);border-radius:5px;padding:5px 8px;outline:none;
+  }
+  .ls-search:focus{border-color:rgba(167,139,250,.55);box-shadow:0 0 0 2px rgba(167,139,250,.12)}
+  .ls-search::placeholder{color:#4a5164}
+  .ls-scroll{flex:1;overflow:auto;padding:6px 6px 10px}
+  .grp{
+    font-family:var(--mono);font-size:9px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--ink-faint);padding:9px 8px 4px;
+  }
+  .row{
+    position:relative;display:block;padding:6px 9px 7px 11px;border-radius:6px;cursor:pointer;
+    transition:background .12s var(--ease);
+  }
+  .row:hover{background:rgba(255,255,255,.03)}
+  .row.sel{background:rgba(167,139,250,.10)}
+  .row.sel::before{
+    content:"";position:absolute;left:3px;top:7px;bottom:7px;width:2px;border-radius:2px;
+    background:var(--violet);
+  }
+  .r-name{
+    display:flex;align-items:center;gap:5px;
+    font-family:var(--mono);font-size:11.5px;color:var(--ink);
+    white-space:nowrap;overflow:hidden;
+  }
+  .r-name .star{color:var(--violet);flex:0 0 auto;font-size:9px}
+  .r-name .txt{overflow:hidden;text-overflow:ellipsis}
+  .r-cmd{
+    margin-top:2px;font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .r-cmd.dup{display:none}
+  .ls-empty{padding:24px 12px;font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);line-height:1.7}
+  .ls-foot{padding:8px;border-top:1px solid var(--line-soft)}
+
+  .btn{
+    display:inline-flex;align-items:center;gap:6px;
+    padding:4px 10px;border:1px solid var(--line);border-radius:5px;
+    background:transparent;color:var(--ink);cursor:pointer;
+    font-family:var(--mono);font-size:11px;font-weight:600;line-height:1.45;
+    transition:border-color .12s var(--ease),background .12s var(--ease),color .12s var(--ease);
+  }
+  .btn:hover{border-color:#39415a;background:rgba(255,255,255,.04)}
+  .btn.wide{width:100%;justify-content:center}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .linkbtn{
+    border:0;background:transparent;color:#7c8497;cursor:pointer;
+    font-family:var(--mono);font-size:10px;padding:3px 4px;border-radius:4px;
+  }
+  .linkbtn:hover{color:var(--ink);background:rgba(255,255,255,.05)}
+  .linkbtn.danger:hover{color:var(--red);background:rgba(255,107,129,.08)}
+
+  /* 右栏 */
+  .pane-r{display:flex;flex-direction:column;min-width:0}
+  .dt-head{
+    display:flex;align-items:center;gap:8px;
+    padding:14px 20px 12px;border-bottom:1px solid var(--line-soft);
+  }
+  .dt-star{
+    border:0;background:transparent;cursor:pointer;padding:2px;
+    font-family:var(--mono);font-size:13px;color:var(--ink-faint);line-height:1;border-radius:4px;
+  }
+  .dt-star.on{color:var(--violet)}
+  .dt-star:hover{background:rgba(255,255,255,.06)}
+  .dt-title{
+    flex:1;min-width:0;font-family:var(--mono);font-size:15px;font-weight:600;color:var(--ink);
+    background:transparent;border:0;outline:none;padding:3px 6px;border-radius:5px;
+    transition:background .12s var(--ease),box-shadow .12s var(--ease);
+  }
+  .dt-title:hover{background:rgba(255,255,255,.035)}
+  .dt-title:focus{background:#0a0d14;box-shadow:inset 0 0 0 1px rgba(167,139,250,.5)}
+  .dt-title::placeholder{color:#4a5164;font-weight:400}
+  .dt-body{padding:16px 20px 20px;flex:1;min-width:0}
+
+  .f{margin-bottom:13px}
+  .f > label{
+    display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;
+    color:var(--ink-faint);margin-bottom:5px;
+  }
+  .f .hint{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);margin-top:5px;line-height:1.6}
+  input[type=text],textarea{
+    width:100%;font-family:var(--mono);font-size:12px;color:var(--ink);
+    background:#0a0d14;border:1px solid var(--line);border-radius:6px;
+    padding:7px 9px;outline:none;
+    transition:border-color .12s var(--ease),box-shadow .12s var(--ease);
+  }
+  input[type=text]:focus,textarea:focus{
+    border-color:rgba(167,139,250,.6);box-shadow:0 0 0 2px rgba(167,139,250,.13);
+  }
+  input[type=text].bad,textarea.bad{
+    border-color:rgba(240,163,94,.7);box-shadow:0 0 0 2px rgba(240,163,94,.12);
+  }
+  input::placeholder,textarea::placeholder{color:#4a5164}
+  textarea{line-height:1.6;min-height:40px;max-height:150px;overflow:auto;resize:none}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:700px){.two{grid-template-columns:1fr}}
+  .seg{display:flex;gap:6px;flex-wrap:wrap}
+  .seg button{
+    padding:4px 9px;border:1px solid var(--line);border-radius:5px;background:transparent;
+    font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);cursor:pointer;
+    transition:color .12s var(--ease),border-color .12s var(--ease),background .12s var(--ease);
+  }
+  .seg button.on{border-color:rgba(167,139,250,.5);color:#dccfff;background:rgba(167,139,250,.10)}
+  .aliaschips{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+  .achip{
+    font-family:var(--mono);font-size:9.5px;color:var(--ink-dim);
+    border:1px solid var(--line);border-radius:4px;padding:1px 6px;
+  }
+
+  .codebox{
+    font-family:var(--mono);font-size:12px;line-height:1.65;color:var(--ink);
+    background:#0a0d14;border:1px solid var(--line-soft);border-radius:8px;
+    padding:10px 12px;white-space:pre-wrap;word-break:break-word;
+  }
+  .var{color:#c3b0ff;background:rgba(167,139,250,.13);border-radius:4px;padding:0 3px}
+  .var.empty{color:var(--orange);background:rgba(240,163,94,.10);border:1px dashed rgba(240,163,94,.45);padding:0 3px}
+  .var.filled{color:var(--green);background:rgba(91,214,162,.10)}
+  .preview-hint{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);margin-top:5px}
+
+  .dt-foot{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:9px 20px 10px;border-top:1px solid var(--line-soft);
+    font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);
+  }
+  .dt-foot .spacer{flex:1}
+  .status{
+    display:inline-flex;align-items:center;gap:5px;
+    font-family:var(--mono);font-size:10px;color:var(--ink-faint);
+    transition:color .18s var(--ease);
+  }
+  .status .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.65}
+  .status.idle{color:var(--ink-faint)}
+  .status.dirty{color:var(--ink-dim)}
+  .status.saved{color:var(--green)}
+  .status.saved .dot{opacity:1}
+  .status.error{color:var(--orange)}
+  .status.error .dot{opacity:1}
+
+  .dt-empty{
+    flex:1;display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:11px;color:var(--ink-faint);text-align:center;
+    line-height:1.9;padding:40px;
+  }
+
+  /* 撤销 toast */
+  .toast{
+    position:absolute;left:50%;bottom:14px;transform:translateX(-50%);
+    display:flex;align-items:center;gap:10px;
+    max-width:92%;padding:8px 12px;border:1px solid var(--line);border-radius:8px;
+    background:#171d29;box-shadow:0 16px 36px -18px #000;
+    font-family:var(--mono);font-size:11px;color:var(--ink-dim);
+    z-index:30;
+  }
+  .toast .undo{
+    border:0;background:transparent;color:var(--ink);cursor:pointer;
+    font-family:var(--mono);font-size:11px;font-weight:600;
+    border-bottom:1px solid var(--line);padding:0 1px;
+  }
+  .toast .undo:hover{border-color:var(--violet);color:#dccfff}
+
+  /* ── 下方说明 ─────────────────────────── */
+  .notes{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:22px}
+  @media (max-width:820px){.notes{grid-template-columns:1fr}}
+  .note{border:1px solid var(--line-soft);border-radius:10px;padding:14px 15px;background:rgba(17,21,30,.55)}
+  .note h3{
+    font-family:var(--mono);font-size:10px;letter-spacing:.09em;text-transform:uppercase;
+    color:var(--ink-faint);margin-bottom:9px;font-weight:600;
+  }
+  .note p{font-size:12px;line-height:1.7;color:var(--ink-dim)}
+  .note p + p{margin-top:7px}
+  .note b{color:var(--ink);font-weight:600}
+  .note code{
+    font-family:var(--mono);font-size:10.5px;color:#bda8f8;
+    background:rgba(167,139,250,.10);border-radius:3px;padding:0 3px;
+  }
+  .r3{padding:8px 0;border-bottom:1px solid var(--line-soft)}
+  .r3:first-of-type{padding-top:0}
+  .r3:last-child{border-bottom:0;padding-bottom:0}
+  .r3-t{font-family:var(--mono);font-size:11px;color:var(--ink);margin-bottom:6px}
+  .r3-old,.r3-new{display:flex;gap:6px;font-size:11.5px;line-height:1.55}
+  .r3-old{color:#8a7280}
+  .r3-new{color:var(--green);margin-top:3px}
+  .r3-old i,.r3-new i{
+    flex:0 0 auto;font-style:normal;font-family:var(--mono);font-size:9px;
+    border:1px solid var(--line);border-radius:3px;padding:0 3px;
+    height:16px;line-height:15px;color:var(--ink-faint);margin-top:1px;
+  }
+  .rules{list-style:none;font-family:var(--mono);font-size:11px;color:var(--ink-dim);line-height:1.9}
+  .rules li{display:flex;gap:7px}
+  .rules li::before{content:"·";color:var(--violet)}
+  .rules b{color:var(--ink)}
+
+  @media (prefers-reduced-motion: reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="eyebrow">yguangbxiu-cli · 交互草案 · 常用命令</div>
+    <h1>左边看清单，右边改那一条</h1>
+    <p class="lede">
+      列表只负责「认得出来」，详情负责「看全 + 改」。详情里的字段<b>就是输入控件</b>——没有编辑模式，改完自动存；
+      保存提醒只在<em>真的改动了</em>的时候出现，改回原值、只点开看看，都不打扰。
+    </p>
+  </header>
+
+  <div class="win" id="win">
+    <div class="pane-l">
+      <div class="ls-top">
+        <div class="ls-title">
+          <span class="t">Saved Commands</span>
+          <span class="n" id="ls-count"></span>
+        </div>
+        <input class="ls-search" id="ls-search" type="text" placeholder="filter…" spellcheck="false">
+      </div>
+      <div class="ls-scroll" id="ls-list"></div>
+      <div class="ls-foot">
+        <button class="btn wide" id="btn-new">+ new command</button>
+      </div>
+    </div>
+    <div class="pane-r" id="pane-r"></div>
+    <div id="toast-slot"></div>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h3>改了什么</h3>
+      <div class="r3">
+        <div class="r3-t">看一眼完整命令</div>
+        <div class="r3-old"><i>现在</i>点铅笔 → 打开 460pt 编辑弹窗</div>
+        <div class="r3-new"><i>草案</i>点左栏那一行，右边就是全文</div>
+      </div>
+      <div class="r3">
+        <div class="r3-t">改一个别名</div>
+        <div class="r3-old"><i>现在</i>设置 → 找行 → 铅笔 → 弹窗 → 存 → 关 → 回终端</div>
+        <div class="r3-new"><i>草案</i>右边直接改，停手就存好</div>
+      </div>
+      <div class="r3">
+        <div class="r3-t">新建一条</div>
+        <div class="r3-old"><i>现在</i>空弹窗，命令和名字各填一遍</div>
+        <div class="r3-new"><i>草案</i>右侧空白详情直接写，写下第一个字就入库</div>
+      </div>
+    </div>
+
+    <div class="note">
+      <h3>保存提醒的规则</h3>
+      <ul class="rules">
+        <li><b>改才提醒</b>：没有改动就不出现绿色状态，不弹东西</li>
+        <li><b>改回原值不提醒</b>：比的是内容快照，不是「敲过键」</li>
+        <li><b>停手 700ms 才存</b>：连续打字只提醒一次，不是每个字符一次</li>
+        <li><b>空命令不存</b>：橙色提示，保留上一条能用的命令</li>
+        <li><b>⌘S</b> 立即存，状态同样只提醒一次</li>
+      </ul>
+      <p style="margin-top:8px">
+        绿色 <code>Saved</code> 保持 1.6 秒后回到静态灰字——那是「已经好了一会儿」，不是又一次提醒。
+      </p>
+    </div>
+
+    <div class="note">
+      <h3>为什么是左右分栏</h3>
+      <p>命令是<b>一条一条</b>的东西：看的时候手上只需要一条，选的时候需要看到全部。上下展开会把手上的那条推走，分栏不会。</p>
+      <p>左栏行只留两段：名字、命令一行。它的任务是「扫一眼认出是哪条」，不是阅读。</p>
+    </div>
+
+    <div class="note">
+      <h3>入口分工（不要混）</h3>
+      <p><b>⌘P 面板</b>只做插入：一行一条，回车打进输入行。它不需要详情，也不该有。</p>
+      <p><b>设置 → Saved Commands</b> 与右键「管理常用命令」用这个双栏面板：看全、改、新建、删都在这。</p>
+      <p>任务右键里的 5 条快捷项不变——那是「顺手用」，不是「管理」。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var uid = 100;
+  function nid(){ return 'c' + (uid++); }
+
+  var DATA = [
+    { id:'c1', title:'Pull and rebase', command:'git pull --rebase origin {{branch:main}}',
+      scope:'global', project:'', aliases:['rebase','pull'], pinned:true, use:12, last:'2 小时前' },
+    { id:'c2', title:'Deploy staging', command:'kubectl -n {{namespace:staging}} rollout restart deploy/{{service:api}}',
+      scope:'project', project:'yguangbxiu-cli', aliases:['deploy'], pinned:false, use:5, last:'昨天' },
+    { id:'c3', title:'', command:'swift build --disable-sandbox && swift test',
+      scope:'project', project:'yguangbxiu-cli', aliases:[], pinned:false, use:31, last:'1 小时前' },
+    { id:'c4', title:'Tail hook log', command:'tail -f ~/Library/Logs/ygbx-hook.log',
+      scope:'global', project:'', aliases:['log'], pinned:false, use:2, last:'3 天前' },
+    { id:'c5', title:'Open state dir', command:'open "$HOME/Library/Application Support/yguangbxiu-cli"',
+      scope:'global', project:'', aliases:[], pinned:false, use:0, last:'未用过' }
+  ];
+
+  var SAVE_DELAY = 700;     // 停手多久算一次保存
+  var STATUS_KEEP = 1600;   // 绿色 "Saved" 保持多久
+
+  var state = {
+    selectedId: 'c1',
+    filter: '',
+    saved: {},            // id -> 已保存内容快照
+    saveTimer: null,
+    statusTimer: null,
+    status: { tone:'idle', text:'Saved' },
+    removed: null,
+    toastTimer: null
+  };
+
+  var listEl = document.getElementById('ls-list');
+  var paneEl = document.getElementById('pane-r');
+  var countEl = document.getElementById('ls-count');
+  var searchEl = document.getElementById('ls-search');
+  var toastEl = document.getElementById('toast-slot');
+
+  // ── 工具 ──────────────────────────────────────────────
+  function esc(s){
+    return String(s).replace(/[&<>"]/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];
+    });
+  }
+  function find(id){
+    for (var i=0;i<DATA.length;i++) if (DATA[i].id === id) return DATA[i];
+    return null;
+  }
+  function titleOf(c){
+    var t = (c.title || '').trim();
+    return t === '' ? c.command : t;
+  }
+  function varsOf(text){
+    var out = [], seen = {}, re = /\{\{([A-Za-z0-9_]+)(?::([^{}]*))?\}\}/g, m;
+    while ((m = re.exec(text)) !== null){
+      if (!seen[m[1]]) { seen[m[1]] = 1; out.push({ name:m[1], def:m[2] }); }
+    }
+    return out;
+  }
+  function renderCommand(text, values){
+    var out = '', i = 0, re = /\{\{([A-Za-z0-9_]+)(?::([^{}]*))?\}\}/g, m;
+    while ((m = re.exec(text)) !== null){
+      out += esc(text.slice(i, m.index));
+      var name = m[1], val = values ? values[name] : undefined;
+      if (val !== undefined && val !== '') out += '<span class="var filled">' + esc(val) + '</span>';
+      else if (values) out += '<span class="var empty">' + esc(m[0]) + '</span>';
+      else out += '<span class="var">' + esc(m[0]) + '</span>';
+      i = m.index + m[0].length;
+    }
+    return out + esc(text.slice(i));
+  }
+  function parseAliases(raw){
+    var seen = {};
+    return raw.split(/[,，]/).map(function(s){ return s.trim(); })
+      .filter(function(s){
+        if (s === '' || seen[s]) return false;
+        seen[s] = 1; return true;
+      });
+  }
+  function clock(){
+    var d = new Date();
+    var p = function(n){ return (n < 10 ? '0' : '') + n; };
+    return p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function snapshotOf(c){
+    return JSON.stringify({ command:c.command, title:c.title, aliases:c.aliases, scope:c.scope });
+  }
+  DATA.forEach(function(c){ state.saved[c.id] = snapshotOf(c); });
+
+  function titleEl(){ return document.getElementById('dt-title'); }
+  function cmdEl(){ return document.getElementById('dt-command'); }
+  function aliasesEl(){ return document.getElementById('dt-aliases'); }
+
+  // ── 左栏 ──────────────────────────────────────────────
+  function visible(){
+    var f = state.filter.trim().toLowerCase();
+    if (f === '') return DATA;
+    return DATA.filter(function(c){
+      return (titleOf(c) + ' ' + c.command + ' ' + c.aliases.join(' ')).toLowerCase().indexOf(f) >= 0;
+    });
+  }
+
+  function rowHTML(c){
+    var t = titleOf(c);
+    var dup = t === c.command;
+    return '' +
+      '<div class="row' + (state.selectedId === c.id ? ' sel' : '') + '" data-id="' + c.id + '">' +
+        '<div class="r-name">' +
+          (c.pinned ? '<span class="star">★</span>' : '') +
+          '<span class="txt">' + esc(t) + '</span>' +
+        '</div>' +
+        '<div class="r-cmd' + (dup ? ' dup' : '') + '">' + esc(c.command) + '</div>' +
+      '</div>';
+  }
+
+  function renderList(){
+    var items = visible();
+    countEl.textContent = DATA.length + ' commands';
+    if (items.length === 0){
+      listEl.innerHTML = '<div class="ls-empty">' +
+        (DATA.length === 0 ? '还没有常用命令。<br>点下面的 + new command 写一条。' : '没有匹配的命令。') +
+        '</div>';
+      return;
+    }
+    // 按 scope 聚合，而不是按出现顺序切段——否则 global / project / global 会出三个标题。
+    var order = [], buckets = {};
+    items.forEach(function(c){
+      var key = c.scope === 'global' ? 'global' : c.project;
+      if (!buckets[key]) { buckets[key] = []; order.push(key); }
+      buckets[key].push(c);
+    });
+    var html = '';
+    order.forEach(function(key){
+      html += '<div class="grp">' + esc(key) + '</div>';
+      buckets[key].forEach(function(c){ html += rowHTML(c); });
+    });
+    listEl.innerHTML = html;
+  }
+
+  /// 输入过程中只动这两段文字，绝不重建列表——重建会打断右侧的输入。
+  /// 草稿清空时回落到「已保存的内容」：左栏永远代表已经存好的那条，
+  /// 不会因为详情里正在删字而跟着变空。
+  function liveUpdateRow(){
+    var el = listEl.querySelector('.row[data-id="' + state.selectedId + '"]');
+    if (!el) return;
+    var t = titleEl(), c = cmdEl();
+    if (!t || !c) return;
+    var item = find(state.selectedId);
+    var useDraft = !item || c.value.trim() !== '';
+    var cmdShown = useDraft ? c.value : item.command;
+    var titleShown = useDraft ? t.value : item.title;
+    var name = titleShown.trim() || cmdShown.trim() || 'Untitled';
+
+    el.querySelector('.r-name .txt').textContent = name;
+    var cmdLine = el.querySelector('.r-cmd');
+    cmdLine.textContent = cmdShown;
+    cmdLine.classList.toggle('dup', name === cmdShown);
+
+    var star = el.querySelector('.r-name .star');
+    if (item && item.pinned && !star){
+      el.querySelector('.r-name').insertAdjacentHTML('afterbegin', '<span class="star">★</span>');
+    } else if ((!item || !item.pinned) && star){
+      star.remove();
+    }
+  }
+
+  // ── 右栏 ──────────────────────────────────────────────
+  function detailHTML(c){
+    var isNew = !c;
+    var command = isNew ? '' : c.command;
+    var title = isNew ? '' : c.title;
+    var aliases = isNew ? '' : c.aliases.join(', ');
+    var scope = isNew ? 'global' : c.scope;
+    var project = (c && c.project) || 'yguangbxiu-cli';
+
+    return '' +
+      '<div class="dt-head">' +
+        '<button class="dt-star' + (c && c.pinned ? ' on' : '') + '" id="dt-star" title="Pin">' +
+          (c && c.pinned ? '★' : '☆') + '</button>' +
+        '<input class="dt-title" id="dt-title" type="text" spellcheck="false" ' +
+          'placeholder="name (optional)" value="' + esc(title) + '">' +
+        '<button class="linkbtn" id="dt-copy">copy</button>' +
+        (isNew ? '' : '<button class="linkbtn danger" id="dt-remove">remove</button>') +
+      '</div>' +
+      '<div class="dt-body">' +
+        '<div class="f">' +
+          '<label>command</label>' +
+          '<textarea id="dt-command" spellcheck="false" placeholder="git pull --rebase">' + esc(command) + '</textarea>' +
+          '<div class="hint" id="dt-hint"></div>' +
+        '</div>' +
+        '<div class="two">' +
+          '<div class="f">' +
+            '<label>scope</label>' +
+            '<div class="seg" id="dt-scope">' +
+              '<button data-scope="global" class="' + (scope === 'global' ? 'on' : '') + '">Global</button>' +
+              '<button data-scope="project" class="' + (scope === 'project' ? 'on' : '') + '">This folder · ' + esc(project) + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="f">' +
+            '<label>aliases (optional)</label>' +
+            '<input type="text" id="dt-aliases" spellcheck="false" placeholder="rebase, pull" value="' + esc(aliases) + '">' +
+            '<div class="aliaschips" id="dt-achips"></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="f" style="margin-bottom:0">' +
+          '<label>types into the input line</label>' +
+          '<div class="codebox" id="dt-preview"></div>' +
+          '<div class="preview-hint" id="dt-previewhint"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="dt-foot">' +
+        '<span id="dt-meta"></span>' +
+        '<span class="spacer"></span>' +
+        '<span class="status idle" id="dt-status"><span class="dot"></span><span id="dt-statustext">Saved</span></span>' +
+      '</div>';
+  }
+
+  function renderDetail(){
+    var c = state.selectedId === 'new' ? null : find(state.selectedId);
+    if (!c && state.selectedId !== 'new'){
+      paneEl.innerHTML = '<div class="dt-empty">左边选一条命令，<br>或者点 + new command 写一条。</div>';
+      return;
+    }
+    paneEl.innerHTML = detailHTML(c);
+    bindDetail(c);
+  }
+
+  function bindDetail(c){
+    var cmd = cmdEl(), title = titleEl(), aliases = aliasesEl();
+    if (!cmd) return;
+
+    cmd.addEventListener('input', onEdit);
+    title.addEventListener('input', onEdit);
+    aliases.addEventListener('input', function(){
+      onEdit();
+      renderAliasChips();
+    });
+    cmd.addEventListener('keydown', function(e){
+      // 命令是单行：回车就是"现在存"，不插入换行。
+      if (e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); flush(); }
+    });
+    title.addEventListener('keydown', function(e){
+      if (e.key === 'Enter'){ e.preventDefault(); cmd.focus(); }
+    });
+
+    var star = document.getElementById('dt-star');
+    if (star) star.addEventListener('click', function(){
+      var item = find(state.selectedId);
+      if (!item) return;
+      item.pinned = !item.pinned;
+      star.textContent = item.pinned ? '★' : '☆';
+      star.classList.toggle('on', item.pinned);
+      liveUpdateRow();
+      flush();                          // 星标是明确动作，立即落盘并提醒一次
+    });
+
+    var seg = document.getElementById('dt-scope');
+    if (seg) seg.addEventListener('click', function(e){
+      var b = e.target.closest('button[data-scope]');
+      if (!b || b.classList.contains('on')) return;
+      [].forEach.call(seg.querySelectorAll('button'), function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+      flush();
+    });
+
+    var copy = document.getElementById('dt-copy');
+    if (copy) copy.addEventListener('click', function(){
+      var text = cmd.value;
+      var done = function(){ showToast('Copied · ' + text); };
+      if (navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(done, done);
+      } else { done(); }
+    });
+
+    var rm = document.getElementById('dt-remove');
+    if (rm) rm.addEventListener('click', function(){ removeSelected(); });
+
+    syncDerived();
+    if (state.selectedId === 'new') cmd.focus();
+  }
+
+  function onEdit(){
+    liveUpdateRow();
+    syncDerived();
+    setStatus('dirty', 'Editing…');
+    scheduleSave();
+  }
+
+  function renderAliasChips(){
+    var box = document.getElementById('dt-achips');
+    if (!box || !aliasesEl()) return;
+    box.innerHTML = parseAliases(aliasesEl().value).map(function(a){
+      return '<span class="achip">' + esc(a) + '</span>';
+    }).join('');
+  }
+
+  function syncDerived(){
+    var cmd = cmdEl();
+    if (!cmd) return;
+    var text = cmd.value;
+
+    // 高度跟随行数（命令视觉上可换行，语义仍是单行）
+    cmd.style.height = 'auto';
+    cmd.style.height = Math.min(Math.max(cmd.scrollHeight, 40), 150) + 'px';
+
+    var box = document.getElementById('dt-preview');
+    if (box){
+      if (text.trim() === ''){
+        box.innerHTML = '<span style="color:#4a5164">—</span>';
+      } else {
+        var vals = {};
+        varsOf(text).forEach(function(v){ if (v.def !== undefined) vals[v.name] = v.def; });
+        box.innerHTML = renderCommand(text, vals);
+      }
+    }
+
+    var hint = document.getElementById('dt-hint');
+    var vars = varsOf(text);
+    var asked = vars.filter(function(v){ return v.def === undefined; });
+    if (hint){
+      if (text.trim() === ''){
+        hint.className = 'hint';
+        hint.textContent = 'Use {{name}} for a value you fill in each time.';
+      } else if (asked.length){
+        hint.className = 'hint';
+        hint.textContent = '插入时会先问： ' + asked.map(function(v){ return '{{' + v.name + '}}'; }).join(' ') +
+          (asked.length < vars.length ? '，其余带默认值' : '');
+      } else if (vars.length){
+        hint.className = 'hint';
+        hint.textContent = '默认值已带上： ' +
+          vars.map(function(v){ return '{{' + v.name + ':' + v.def + '}}'; }).join(' ') + '，插入前还能改';
+      } else {
+        hint.className = 'hint';
+        hint.textContent = 'Use {{name}} for a value you fill in each time.';
+      }
+    }
+
+    var phint = document.getElementById('dt-previewhint');
+    if (phint){
+      var look = /token|password|secret|apikey|api_key/i.test(text);
+      phint.textContent = look
+        ? '看起来含凭据：会以明文存进 commands.json'
+        : '只打进输入行，不会自己执行';
+      phint.style.color = look ? 'var(--orange)' : 'var(--ink-faint)';
+    }
+
+    renderAliasChips();
+
+    var meta = document.getElementById('dt-meta');
+    if (meta){
+      var item = find(state.selectedId);
+      meta.textContent = item ? ('used ' + item.use + '× · ' + item.last) : 'not saved yet';
+    }
+  }
+
+  // ── 状态行与保存 ──────────────────────────────────────
+  function setStatus(tone, text){
+    state.status = { tone:tone, text:text };
+    refreshStatus();
+    if (state.statusTimer) clearTimeout(state.statusTimer);
+    if (tone === 'saved'){
+      state.statusTimer = setTimeout(function(){
+        state.status = { tone:'idle', text:'Saved' };
+        refreshStatus();
+      }, STATUS_KEEP);
+    }
+  }
+
+  function refreshStatus(){
+    var el = document.getElementById('dt-status');
+    var tx = document.getElementById('dt-statustext');
+    if (!el || !tx) return;
+    el.className = 'status ' + state.status.tone;
+    tx.textContent = state.status.text;
+  }
+
+  function scheduleSave(){
+    if (state.saveTimer) clearTimeout(state.saveTimer);
+    state.saveTimer = setTimeout(function(){ flush(); }, SAVE_DELAY);
+  }
+
+  /// 把右侧当前值写回。没有真改动就什么都不做（也不提醒）。
+  function flush(){
+    if (state.saveTimer){ clearTimeout(state.saveTimer); state.saveTimer = null; }
+
+    var cmd = cmdEl(), title = titleEl(), aliases = aliasesEl();
+    if (!cmd || !title || !aliases) return;
+
+    var onScope = document.querySelector('#dt-scope button.on');
+    var draft = {
+      command: cmd.value.trim(),
+      title: title.value,
+      aliases: parseAliases(aliases.value),
+      scope: onScope ? onScope.getAttribute('data-scope') : 'global'
+    };
+
+    // 空命令：不写回、不覆盖，橙色说明原因。
+    if (draft.command === ''){
+      cmd.classList.add('bad');
+      setStatus('error', 'Not saved · command is empty');
+      return;
+    }
+    cmd.classList.remove('bad');
+
+    if (state.selectedId === 'new'){
+      var created = {
+        id: nid(), title: draft.title, command: draft.command,
+        scope: draft.scope, project: draft.scope === 'project' ? 'yguangbxiu-cli' : '',
+        aliases: draft.aliases, pinned: false, use: 0, last: '未用过'
+      };
+      DATA.unshift(created);
+      state.saved[created.id] = snapshotOf(created);
+      state.selectedId = created.id;
+      renderList();
+      // 不重建详情（会打断正在打的字），只把新建态缺的那颗 remove 补上。
+      var head = document.querySelector('.dt-head');
+      if (head && !document.getElementById('dt-remove')){
+        head.insertAdjacentHTML('beforeend', '<button class="linkbtn danger" id="dt-remove">remove</button>');
+        document.getElementById('dt-remove').addEventListener('click', removeSelected);
+      }
+      liveUpdateRow();
+      syncDerived();
+      setStatus('saved', 'Saved · ' + clock());
+      return;
+    }
+
+    var item = find(state.selectedId);
+    if (!item) return;
+
+    var snap = JSON.stringify(draft);
+    if (snap === state.saved[item.id]){
+      // 内容没变（包括"改了又改回去"）：不写回、不提醒。
+      if (state.status.tone === 'dirty') setStatus('idle', 'Saved');
+      return;
+    }
+
+    item.command = draft.command;
+    item.title = draft.title;
+    item.aliases = draft.aliases;
+    item.scope = draft.scope;
+    if (draft.scope === 'project') item.project = item.project || 'yguangbxiu-cli';
+    state.saved[item.id] = snap;
+
+    liveUpdateRow();
+    syncDerived();
+    setStatus('saved', 'Saved · ' + clock());
+  }
+
+  // ── 增删 ──────────────────────────────────────────────
+  function startNew(){
+    flush();
+    state.selectedId = 'new';
+    state.status = { tone:'idle', text:'Not saved yet' };
+    renderList();
+    renderDetail();
+  }
+
+  function removeSelected(){
+    var item = find(state.selectedId);
+    if (!item) return;
+    var idx = DATA.indexOf(item);
+    state.removed = { item:item, index:idx };
+    DATA.splice(idx, 1);
+    var next = DATA[Math.min(idx, DATA.length - 1)];
+    state.selectedId = next ? next.id : null;
+    renderList();
+    renderDetail();
+    showToast('Removed · ' + titleOf(item), true);
+  }
+
+  // ── toast ─────────────────────────────────────────────
+  function showToast(text, undo){
+    toastEl.innerHTML = '<div class="toast">' + esc(text) +
+      (undo ? '<button class="undo" id="toast-undo">Undo</button>' : '') + '</div>';
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(function(){ toastEl.innerHTML = ''; }, 5000);
+  }
+
+  // ── 事件 ──────────────────────────────────────────────
+  listEl.addEventListener('click', function(e){
+    var row = e.target.closest('.row');
+    if (!row) return;
+    var id = row.getAttribute('data-id');
+    if (id === state.selectedId) return;
+    flush();
+    state.selectedId = id;
+    state.status = { tone:'idle', text:'Saved' };
+    renderList();
+    renderDetail();
+  });
+
+  searchEl.addEventListener('input', function(){
+    state.filter = searchEl.value;
+    renderList();
+  });
+
+  document.getElementById('btn-new').addEventListener('click', startNew);
+
+  toastEl.addEventListener('click', function(e){
+    if (!e.target.closest('#toast-undo') || !state.removed) return;
+    var back = state.removed;
+    DATA.splice(back.index, 0, back.item);
+    state.removed = null;
+    state.selectedId = back.item.id;
+    toastEl.innerHTML = '';
+    renderList();
+    renderDetail();
+    showToast('Restored · ' + titleOf(back.item));
+  });
+
+  document.addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's'){
+      e.preventDefault();
+      flush();
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n'){
+      e.preventDefault();
+      startNew();
+    }
+  });
+
+  renderList();
+  renderDetail();
+})();
+</script>
+</body>
+</html>

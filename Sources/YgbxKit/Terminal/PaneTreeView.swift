@@ -66,8 +66,7 @@ private struct PaneView: View {
     /// a plain NSView, never matched.
     private func focusThisPane() {
         guard let active = pane.activeTab else { return }
-        // 键盘回到终端：侧栏的"裸打字即搜"就此失去资格，否则下一个字符会被
-        // 吞进搜索框而不是 shell。
+        // 键盘回到终端：侧栏的键盘归属标记就此收回去，⌘F 才是终端自己的查找。
         SidebarFocus.shared.releaseFocus()
         let view = active.engine.view
         store.activateTab(active, in: workspace)
@@ -103,6 +102,25 @@ private struct PaneView: View {
         session.selectionAnchor = nil
     }
 
+    /// Chrome height changed outside an animation (⌘L toggling the composer
+    /// band): libghostty re-frames the surface → SIGWINCH, and a burst of
+    /// those makes conda init's precmd hook wipe scrollback (CLAUDE.md Known
+    /// issues). Same refcounted suspend/flush the status-bar transition uses.
+    /// The engine set is captured up front so a pane teardown mid-sleep can't
+    /// strand a suspended engine.
+    private func suspendSizePropagationForChromeChange() {
+        let engines = pane.tabs.map(\.engine)
+        guard !engines.isEmpty else { return }
+        for engine in engines { engine.beginSizePropagationSuspension() }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            for engine in engines {
+                engine.endSizePropagationSuspension()
+                if !engine.suspendsSizePropagation { engine.flushSize() }
+            }
+        }
+    }
+
     @State private var contextMenuOpen = false
     @State private var contextMenuAnchor: UnitPoint = .center
     /// Selection read BEFORE the popover opens. Opening it moves first
@@ -117,6 +135,13 @@ private struct PaneView: View {
             PaneTaskHeader(pane: pane, workspace: workspace, store: store, isFocused: isFocused)
             Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
             if let active = pane.activeTab {
+                // 重启后的一行「上次命令」。放在 surface 之上、header 之下：
+                // 终端里那一片空白是新的 shell，不是上次的画面。
+                RestoredCommandBar(
+                    session: active,
+                    projectPath: workspace.rootDirectory.path,
+                    projectTitle: workspace.title
+                )
                 TerminalTabHost(
                     pane: pane,
                     tabs: pane.tabs,
@@ -194,20 +219,6 @@ private struct PaneView: View {
                             .padding(.horizontal, Theme.space3)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        // ⌘L composer rises from the bottom like a chat box.
-                        // Per-pane / per-session, same as search.
-                        if active.composerActive {
-                            PaneComposerBar(
-                                session: active,
-                                pane: pane,
-                                workspace: workspace,
-                                store: store
-                            )
-                            .padding(.horizontal, Theme.space3)
-                            .padding(.bottom, Theme.space3)
-                        }
-                    }
                     .overlay(alignment: .bottomLeading) {
                         // ⌘-hover URL preview (`link-previews`) — browser-style
                         // badge in the corner while the pointer is on a link.
@@ -215,6 +226,26 @@ private struct PaneView: View {
                             LinkPreviewBadge(url: url)
                         }
                     }
+                // ⌘L composer: a sibling UNDER the terminal surface, not an
+                // overlay ON it. Covering the bottom of the surface hides
+                // whatever the agent printed last — including dsh-tui's
+                // "↓ 回到底部（Enter/End）" affordance, which lives exactly
+                // there — and "the last rows are always readable" outranks
+                // "⌘L never reflows the PTY". Reserving the band shrinks the
+                // surface, so the agent re-lays-out above the composer.
+                if active.composerActive {
+                    PaneComposerBar(
+                        session: active,
+                        pane: pane,
+                        workspace: workspace,
+                        store: store
+                    )
+                    .padding(.horizontal, Theme.space3)
+                    .padding(.bottom, Theme.space3)
+                    // No implicit animation: an animated height change would
+                    // re-frame the surface every frame (SIGWINCH burst).
+                    .transaction { $0.animation = nil }
+                }
                 // Always present now that it hosts the compose button — a
                 // stable bottom affordance, not gated on git / env / zoom data.
                 Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
@@ -249,6 +280,16 @@ private struct PaneView: View {
                   !(window.firstResponder is NSTextView)
             else { return }
             focusThisPane()
+        }
+        .onChange(of: pane.activeTab?.composerActive ?? false) { _, _ in
+            // The composer is a layout sibling of the surface now, so opening
+            // or closing it changes chrome height → the surface re-frames →
+            // SIGWINCH. Same treatment as the status bar's height transition.
+            suspendSizePropagationForChromeChange()
+        }
+        .onChange(of: pane.activeTab?.restoredCommand?.isDismissed ?? false) { _, _ in
+            // 收起「上次命令」条会改变 chrome 高度，同样是一次 re-frame。
+            suspendSizePropagationForChromeChange()
         }
         .onChange(of: pane.activeTab.map { paneStatusBarHasData(session: $0) } ?? false) { _, _ in
             // Status-bar height transition. The bar is always present now (it
@@ -1018,10 +1059,14 @@ extension PopoverStatusSegment where Label == AnyView {
     }
 }
 
-/// A pill listing alternatives — runs commands without changing the shell's input buffer.
+/// A pill listing alternatives — picks one by FILLING its command into the
+/// shell's input line, leaving Return to the user (`CommandInsert.fill`).
 /// Shared by the Node version switcher and the git branch switcher; new
 /// switchers (Python versions, mise tools, …) just instantiate with their
-/// own loader + formatter. Inventory becomes the presentation snapshot so
+/// own loader + formatter. The pill's label refreshes from the environment
+/// probe once the command actually runs, so between the click and that Return
+/// it still shows the previous value — honest, not stale-by-accident.
+/// Inventory becomes the presentation snapshot so
 /// the menu's first frame is complete — see
 /// `PopoverStatusSegment`'s presentation contract.
 private struct SwitchableStatusSegment<Item: Hashable & Sendable>: View {
@@ -1058,7 +1103,10 @@ private struct SwitchableStatusSegment<Item: Hashable & Sendable>: View {
                         leading: { menuRowCheckmark(visible: current) }
                     ) {
                         dismiss()
-                        if !session.runShellCommand(commandFor(item)) { NSSound.beep() }
+                        // 只填进输入行，不替用户按回车：ygbx 生成的是用户没打过的
+                        // 命令，输入行是唯一能看清、能改、能 ⌃C 反悔的地方。胶囊的
+                        // 标签会在命令真正跑完后自己刷新。
+                        CommandInsert.fill(commandFor(item), on: session)
                     }
                 }
             }
@@ -1243,8 +1291,12 @@ private struct ProxyStatusSegment: View {
                     // `unset` lowercase + uppercase together — corporate
                     // shells often export both forms; clearing just one
                     // leaves the other in effect.
-                    guard let command = ProxyInfo.unsetCommand(for: name),
-                          session.runShellCommand(command) else { NSSound.beep(); return }
+                    // 同样只填不执行：这一行也是 ygbx 代用户生成的命令。
+                    guard let command = ProxyInfo.unsetCommand(for: name) else {
+                        NSSound.beep()
+                        return
+                    }
+                    CommandInsert.fill(command, on: session)
                     dismiss()
                 }
             }
@@ -1327,16 +1379,30 @@ private struct PaneContextMenu: View {
     @Binding var isPresented: Bool
 
     private let model = YgbxSettingsModel.shared
+    /// In-place drill-down from 「常用命令 N ›」 — same popover, different
+    /// content, with no nested flyout to position or dismiss.
+    @State private var showsCommands = false
 
     var body: some View {
+        Group {
+            if showsCommands { commandsMenu } else { mainMenu }
+        }
+        .onChange(of: isPresented) { _, open in
+            // A fresh right-click starts at the standard actions, not at
+            // whatever list was showing when the popover closed.
+            if !open { showsCommands = false }
+        }
+    }
+
+    private var mainMenu: some View {
         let selection = selectionSnapshot
         let hasSelection = !selection.isEmpty
         let pasteAvailable = YgbxShellIntegration.pasteboardHasTerminalPasteContent(.general)
         let askRows = hasSelection ? buildAskRows() : []
-        YgbxMenuList(width: 240, maxHeight: 480) {
+        return YgbxMenuList(width: 240, maxHeight: 480) {
             YgbxMenuRow(
                 title: hasSelection ? "Quote Selection" : "Quote Recent Output",
-                shortcut: "⌘⇧C"
+                shortcut: ShortcutAction.quoteSelection.currentHint
             ) {
                 isPresented = false
                 if hasSelection {
@@ -1354,6 +1420,21 @@ private struct PaneContextMenu: View {
                 isPresented = false
                 writeToGeneralPasteboard(selection)
             }
+            if hasSelection {
+                YgbxMenuRow(title: "Save as Saved Command…") {
+                    isPresented = false
+                    // The snapshot was taken at right-click time: presenting the
+                    // sheet moves first responder and can clear the terminal
+                    // selection before the form reads it.
+                    let text = selection.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { return }
+                    SavedCommandSheetPresenter.presentSave(
+                        command: text,
+                        projectPath: workspace.rootDirectory.path,
+                        projectTitle: workspace.title
+                    )
+                }
+            }
             YgbxMenuRow(title: "Paste", shortcut: "⌘V", isDisabled: !pasteAvailable) {
                 isPresented = false
                 // Same tier ladder as ⌘V in the surface — one shared entry,
@@ -1365,6 +1446,24 @@ private struct PaneContextMenu: View {
                     plainText: .viaCore({ engine.pasteFromClipboardViaCore() }),
                     deliver: { engine.paste($0) }
                 )
+            }
+            // The other half of 「另存为常用命令」: take one back off the
+            // shelf and type it into THIS pane. Reuses the sidebar's drill-down
+            // and fill path so a shelved command behaves identically wherever
+            // it is picked — scoped to this pane's workspace + shell cwd.
+            let quick = quickCommands
+            YgbxMenuRow(
+                title: quick.isEmpty
+                    ? String(localized: "Saved Commands (none yet)", bundle: .ygbxResources)
+                    : String.localizedStringWithFormat(
+                        String(localized: "Saved Commands %d ›", bundle: .ygbxResources),
+                        quick.count
+                    ),
+                localizesTitle: false,
+                isDisabled: quick.isEmpty,
+                systemName: "terminal"
+            ) {
+                showsCommands = true
             }
             Divider()
             // Ask spawns a NEW TAB, so it sits below the in-place actions and
@@ -1409,7 +1508,7 @@ private struct PaneContextMenu: View {
             if workspace.canZoom {
                 Divider()
                 let isZoomed = workspace.isZoomed(pane.id)
-                YgbxMenuRow(title: isZoomed ? "Exit Zoom" : "Zoom Pane", shortcut: "⌘⇧E") {
+                YgbxMenuRow(title: isZoomed ? "Exit Zoom" : "Zoom Pane", shortcut: ShortcutAction.zoomPane.currentHint) {
                     isPresented = false
                     withAnimation(Theme.chromeTransition) {
                         store.toggleZoom(in: workspace, paneId: pane.id)
@@ -1417,6 +1516,101 @@ private struct PaneContextMenu: View {
                 }
             }
         }
+    }
+
+    /// The shelf's scoped quick list, capped at five — the same derivation
+    /// the sidebar task menu uses, read against THIS pane's workspace and
+    /// shell cwd rather than whichever task the sidebar happens to show.
+    private var quickCommands: [SavedCommand] {
+        let store = SavedCommandStore.shared
+        return Array(
+            store.ordered(
+                store.visible(
+                    projectPath: workspace.rootDirectory.path,
+                    cwd: session.currentDirectory.path
+                )
+            ).prefix(5)
+        )
+    }
+
+    /// In-place drill-down from 「常用命令 N ›」. Same popover, different
+    /// content — no nested flyout to position or dismiss.
+    private var commandsMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                showsCommands = false
+            } label: {
+                HStack(spacing: 5) {
+                    Text(verbatim: "‹")
+                    Text(String(localized: "Back", bundle: .ygbxResources))
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.mono(11.5))
+                .foregroundStyle(Theme.chromeMuted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverCursor(.pointingHand)
+
+            YgbxMenuDivider()
+
+            if quickCommands.isEmpty {
+                Text(String(localized: "No saved commands yet.", bundle: .ygbxResources))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(quickCommands) { command in
+                    SavedCommandMenuRow(command: command) {
+                        isPresented = false
+                        insertSavedCommand(command)
+                    }
+                }
+            }
+
+            YgbxMenuDivider()
+            YgbxMenuRow(
+                title: "View All…",
+                shortcut: ShortcutAction.savedCommands.currentHint
+            ) {
+                isPresented = false
+                NSApp.sendAction(#selector(AppDelegate.handleShowSavedCommands), to: nil, from: nil)
+            }
+            YgbxMenuRow(title: "Manage Saved Commands…") {
+                isPresented = false
+                NSApp.sendAction(#selector(AppDelegate.handleManageSavedCommands), to: nil, from: nil)
+            }
+        }
+        .padding(Theme.space1)
+        .frame(minWidth: 272)
+        .background(Theme.chromeBackground)
+    }
+
+    /// Same fill-only contract as the sidebar and the palette: the command
+    /// lands on the shell's input line, Return stays the user's. A command
+    /// with placeholders raises the fill form first — a half-substituted
+    /// command is not the saved command.
+    private func insertSavedCommand(_ command: SavedCommand) {
+        if SavedCommandVariables.hasVariables(command.command) {
+            DispatchQueue.main.async {
+                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled in
+                    guard CommandInsert.fill(filled, on: session) else {
+                        NSSound.beep()
+                        return
+                    }
+                    SavedCommandStore.shared.noteUse(id: command.id)
+                }
+            }
+            return
+        }
+        guard CommandInsert.fill(command.command, on: session) else {
+            NSSound.beep()
+            return
+        }
+        SavedCommandStore.shared.noteUse(id: command.id)
     }
 
     private func buildAskRows() -> [(template: AgentTemplate, isDefault: Bool)] {

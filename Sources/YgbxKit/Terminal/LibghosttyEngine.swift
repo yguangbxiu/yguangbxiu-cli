@@ -264,7 +264,11 @@ private let ygbxWakeupCb: ghostty_runtime_wakeup_cb = { _ in
 func writeToGeneralPasteboard(_ text: String) {
     let pb = NSPasteboard.general
     pb.clearContents()
-    pb.setString(text, forType: .string)
+    // Every copy route funnels here (⌘C, right-click, floating bar,
+    // copy-on-select, OSC 52). Strip rendered-code-block decoration so a
+    // box-drawn `│ curl … ▾` pastes back as a runnable command. Idempotent,
+    // and a no-op for ordinary text / tree output / box tables.
+    pb.setString(TerminalCopySanitizer.sanitize(text), forType: .string)
 }
 
 /// `\a` reached the terminal — play the configured bell (upstream
@@ -716,7 +720,7 @@ final class LibghosttyEngine: TerminalEngine {
 /// lives in `ghostty_surface_config_s.platform.macos.nsview`; libghostty owns
 /// the Metal layer and draws into it.
 @MainActor
-final class GhosttySurfaceView: NSView {
+final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// Vsync-aligned render driver. Replaces the old free-running 60Hz `Timer`,
     /// which presented off-vsync into the IOSurfaceLayer → beat-frequency judder
     /// + torn frames on a ProMotion (120Hz) display, most visible while scrolling
@@ -1853,7 +1857,7 @@ final class GhosttySurfaceView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        // 点进终端 = 键盘归终端：侧栏那套"裸打字即搜"必须立刻失效。
+        // 点进终端 = 键盘归终端：侧栏的键盘归属标记立刻失效，⌘F 回到终端自己的查找。
         SidebarFocus.shared.terminalTookFocus()
         // A new click invalidates the floating selection bar before the core
         // decides whether this is a fresh selection or a plain click.
@@ -1990,10 +1994,23 @@ final class GhosttySurfaceView: NSView {
     /// selection endpoint APIs.
     private func publishSelectionPoint(for event: NSEvent) {
         let point = unitPoint(for: event)
-        // Async so the core has applied the release before we ask.
+        // Async so the core has applied the release before we ask. This also
+        // puts our clipboard write AFTER the core's copy-on-select write, so
+        // the sanitized copy wins.
         DispatchQueue.main.async { [weak self] in
             guard let self, let surface = self.surface else { return }
-            self.onSelectionPoint?(ghostty_surface_has_selection(surface) ? point : nil)
+            let hasSelection = ghostty_surface_has_selection(surface)
+            if hasSelection, YgbxSettingsModel.shared.copyOnSelect {
+                // Core copy-on-select is disabled in the baseline (it copies
+                // raw cells, box-drawing gutters included). The app owns
+                // select-to-copy: write the sanitized selection instead.
+                // `readSelection` + `writeToGeneralPasteboard` both sanitize
+                // (idempotent); no-op for text with no decoration.
+                if let text = self.readSelection() {
+                    writeToGeneralPasteboard(text)
+                }
+            }
+            self.onSelectionPoint?(hasSelection ? point : nil)
         }
     }
 
@@ -2039,6 +2056,30 @@ final class GhosttySurfaceView: NSView {
         writeToGeneralPasteboard(str)
     }
 
+    /// Edit ▸ Copy. The menu row is `responderRow` with a nil target, so
+    /// AppKit resolves `copy:` down the responder chain — and without this
+    /// implementation the chain ends nowhere and the row stays dead (greyed),
+    /// leaving ⌘C as the only way to copy even though both are the same
+    /// gesture. Routes to `performCopy` so the menu copy is the *same* cleaned
+    /// text as the key: sanitized, not the raw grid cells.
+    @objc func copy(_ sender: Any?) {
+        performCopy()
+    }
+
+    /// Enables Edit ▸ Copy only while a selection exists, which is what keeps
+    /// the menu row honest (and is the reason ⌘C still reaches `keyDown` when
+    /// there is nothing selected: a disabled key equivalent falls through).
+    /// Copy is the only standard editing action this surface answers — Paste
+    /// has its own ⌘V branch in `keyDown`, and Cut / Select All keep the
+    /// no-target behaviour they always had.
+    public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(copy(_:)) {
+            guard let surface else { return false }
+            return ghostty_surface_has_selection(surface)
+        }
+        return true
+    }
+
     func readSelection() -> String? {
         guard let surface, ghostty_surface_has_selection(surface) else { return nil }
         var text = ghostty_text_s()
@@ -2049,7 +2090,10 @@ final class GhosttySurfaceView: NSView {
         guard let textPtr = text.text, text.text_len > 0 else { return nil }
         let data = Data(bytes: textPtr, count: Int(text.text_len))
         guard let str = String(data: data, encoding: .utf8), !str.isEmpty else { return nil }
-        return str
+        // readSelection() is the single source for Quote / Save-as-command /
+        // Ask-agent / right-click Copy. Clean here so consumers that never
+        // touch the pasteboard get the same runnable text as ⌘C does.
+        return TerminalCopySanitizer.sanitize(str)
     }
 
     func clearSelection() {

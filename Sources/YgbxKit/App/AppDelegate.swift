@@ -78,8 +78,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// Aqua/Dark Aqua appearance for stable Liquid Glass rendering, so observe
     /// the application (which remains system-owned) rather than any window.
     private var systemAppearanceObservation: NSKeyValueObservation?
-    /// The bare-typing monitor for the sidebar (see `installSidebarTypeAhead`).
-    private var sidebarTypeAheadMonitor: Any?
+    /// The result-walking monitor for the sidebar search (see
+    /// `installSidebarSearchArrowNavigation`). It never starts a search.
+    private var sidebarSearchArrowMonitor: Any?
     /// File → Open Recent. Items are rebuilt from `RecentFolders` on every
     /// open via the dedicated delegate — the menu itself is a stable shell.
     private let openRecentMenu = NSMenu(title: "Open Recent")
@@ -221,14 +222,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // The ⌘-hold sidebar hints listen from here: the monitor needs the app
         // running, and the chips only make sense once a window exists.
         SidebarKeyHints.shared.install()
-        // Who owns the keyboard (sidebar vs terminal), plus the bare-typing
-        // path that turns a printable key into a folder-scoped search.
+        // Who owns the keyboard (sidebar vs terminal) — ⌘F reads it to decide
+        // between "search this folder" and the terminal's own find bar.
         SidebarFocus.shared.install()
-        installSidebarTypeAhead()
+        installSidebarSearchArrowNavigation()
 
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         installMainMenu()
+        // A rebind in Settings must take effect without a relaunch. Menus are
+        // rebuilt wholesale rather than patched: `keyEquivalent` lives on the
+        // item, and rebuilding keeps the hidden ⌘T alias and the dynamic
+        // Open Recent delegate wiring identical to launch.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleShortcutsChanged),
+            name: .ygbxShortcutsChanged,
+            object: nil
+        )
         // Wire the CLI verb executor before the socket opens so the first
         // request can't race an unset handler. The isTerminating guard is
         // the same discipline as the deep-link path: during the ⌘Q drain a
@@ -1264,12 +1275,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("New SSH Workspace…", #selector(handleNewSSHWorkspace)),
             selfRow("New Window", #selector(handleNewWindow), "n", modifiers: [.command, .shift]),
             .separator,
-            selfRow("Quick Open…", #selector(handleQuickOpen), "p"),
-            selfRow("Notifications", #selector(handleShowInbox), "i", modifiers: [.command, .shift]),
+            selfRow("Quick Open…", #selector(handleQuickOpen), action: .quickOpen),
+            selfRow("Notifications", #selector(handleShowInbox), action: .notifications),
             selfRow("Open Folder…", #selector(handleOpenFolder), "o"),
             .sub(openRecentMenu),
             .separator,
-            selfRow("Close Tab", #selector(handleCloseTab), "w"),
+            selfRow("Close Tab", #selector(handleCloseTab), action: .closeTab),
             selfRow("Reopen Closed Tab", #selector(handleReopenClosedTab), "t", modifiers: [.command, .shift]),
             selfRow("Close Workspace", #selector(handleCloseWorkspace), "w", modifiers: [.command, .shift]),
             .separator,
@@ -1297,13 +1308,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             responderRow("Paste", #selector(NSText.paste(_:)), "v"),
             responderRow("Select All", #selector(NSText.selectAll(_:)), "a"),
             .separator,
-            selfRow("Find…", #selector(handleFind), "f", tag: MenuTag.findInContext),
-            selfRow("Search All Folders", #selector(handleSearchAllFolders), "f", modifiers: [.command, .shift]),
+            selfRow("Find…", #selector(handleFind), tag: MenuTag.findInContext, action: .searchInContext),
+            selfRow("Search All Folders", #selector(handleSearchAllFolders), action: .searchAllFolders),
             selfRow("Find Next", #selector(handleFindNext), "g"),
             selfRow("Find Previous", #selector(handleFindPrevious), "g", modifiers: [.command, .shift]),
             .separator,
-            selfRow("Compose Prompt…", #selector(handleComposePrompt), "l", modifiers: [.command, .shift]),
-            selfRow("Quote Selection", #selector(handleQuoteSelection), "c", modifiers: [.command, .shift]),
+            selfRow("Compose Prompt…", #selector(handleComposePrompt), action: .composePrompt),
+            selfRow("Quote Selection", #selector(handleQuoteSelection), action: .quoteSelection),
+            .separator,
+            selfRow("Save Last Command as Saved Command…", #selector(handleSaveLastCommand)),
+            selfRow("Saved Commands…", #selector(handleShowSavedCommands), action: .savedCommands),
         ])))
 
         let tabSwitchRows: [MenuEntry] = MenuTag.tabRange.map { n in
@@ -1368,10 +1382,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                     modifiers: [.command, .control], tag: MenuTag.direction($0))
         })
         let viewEntries: [MenuEntry] = [
-            selfRow("Toggle Sidebar", #selector(handleToggleSidebar), "s", modifiers: [.command, .control]),
+            // Rebindable rows carry only their action id — the key lives in
+            // `ShortcutAction.defaultBinding` (and the user's override), so
+            // there is exactly one place to read a shortcut's current value.
+            selfRow("Toggle Sidebar", #selector(handleToggleSidebar), action: .toggleSidebar),
+            // The file tree's only keyboard door. The top strip's folder
+            // button calls the same `toggleFilesPanel`, so the two agree on
+            // direction and on which folder is rooted.
+            selfRow("Toggle Project Files", #selector(handleToggleProjectFiles), action: .toggleProjectFiles),
             // Prototype's 回到当前任务（⌘L）. Compose Prompt moved to ⌘⇧L so
             // the two do not fight over the same key.
-            selfRow("Locate Current Task", #selector(handleLocateCurrentTask), "l"),
+            selfRow("Locate Current Task", #selector(handleLocateCurrentTask), action: .locateCurrentTask),
             // 侧栏跳转：按住 ⌘ 时行尾会亮出这些键（`SidebarKeyHints`）。任务按
             // 当前文件夹内可见行编号，文件夹按列表顺序编号。
             .sub(buildMenu(title: "Go to Task", entries: taskSwitchRows)),
@@ -1390,9 +1411,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Jump to Previous Prompt", #selector(handleJumpToPreviousPrompt), "\u{F700}"),
             selfRow("Jump to Next Prompt", #selector(handleJumpToNextPrompt), "\u{F701}"),
             .separator,
-            selfRow("Split Right", #selector(handleSplitRight), "d"),
-            selfRow("Split Down", #selector(handleSplitDown), "d", modifiers: [.command, .shift]),
-            selfRow("Zoom Pane", #selector(handleToggleZoom), "e", modifiers: [.command, .shift]),
+            selfRow("Split Right", #selector(handleSplitRight), action: .splitRight),
+            selfRow("Split Down", #selector(handleSplitDown), action: .splitDown),
+            selfRow("Zoom Pane", #selector(handleToggleZoom), action: .zoomPane),
             selfRow("Focus Previous Pane", #selector(handleFocusPreviousPane), "["),
             selfRow("Focus Next Pane", #selector(handleFocusNextPane), "]"),
             .sub(focusPaneMenu),
@@ -1455,6 +1476,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         let modifiers: NSEvent.ModifierFlags
         let target: AnyObject?
         let tag: Int
+        /// Set for commands the user may rebind in Settings › 快捷键.
+        /// `buildMenu` resolves the live binding from the settings model, so a
+        /// row's `key`/`modifiers` here are only the shipped defaults.
+        var actionId: ShortcutAction? = nil
     }
 
     private enum MenuEntry {
@@ -1468,7 +1493,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// Item routed to `self` — used for the AppDelegate's own `handle*`
     /// methods that need a concrete target.
     private func selfRow(_ title: String, _ selector: Selector, _ key: String = "",
-                         modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0) -> MenuEntry {
+                         modifiers: NSEvent.ModifierFlags = .command, tag: Int = 0,
+                         action: ShortcutAction? = nil) -> MenuEntry {
         .row(MenuRow(
             title: String(
                 localized: String.LocalizationValue(title),
@@ -1478,7 +1504,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             key: key,
             modifiers: modifiers,
             target: self,
-            tag: tag
+            tag: tag,
+            actionId: action
         ))
     }
 
@@ -1508,8 +1535,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         for entry in entries {
             switch entry {
             case .row(let row):
-                let item = NSMenuItem(title: row.title, action: row.selector, keyEquivalent: row.key)
-                item.keyEquivalentModifierMask = row.modifiers
+                // Rebindable commands take their key from the settings model
+                // (override ?? shipped default). Everything else keeps the key
+                // written at the call site.
+                let binding = row.actionId.map { YgbxSettingsModel.shared.shortcuts.binding(for: $0) }
+                let item = NSMenuItem(
+                    title: row.title,
+                    action: row.selector,
+                    keyEquivalent: binding?.menuKeyEquivalent ?? row.key
+                )
+                item.keyEquivalentModifierMask = binding?.eventFlags ?? row.modifiers
                 item.target = row.target
                 item.tag = row.tag
                 menu.addItem(item)
@@ -1650,14 +1685,60 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         CommandPaletteWindowController.shared.toggle(
             items: { [weak self] in
                 guard let self else { return [] }
+                let projectPath = self.activeStore?.active?.rootDirectory.path
+                let cwdPath = self.activeStore?.active?.activeSession?.currentDirectory.path
                 return PaletteIndex.build(
                     controllers: self.windowControllers,
                     model: YgbxSettingsModel.shared,
-                    recentFolders: RecentFolders.shared.existing
+                    recentFolders: RecentFolders.shared.existing,
+                    projectPath: projectPath,
+                    cwdPath: cwdPath
                 )
             },
             anchor: activeController?.window,
-            onActivate: { [weak self] item in self?.activate(item) }
+            onActivate: { [weak self] item in self?.activate(item) ?? false },
+            onManage: { [weak self] in self?.openSettings(category: .commands) }
+        )
+    }
+
+    /// The commands-only panel (⌘⇧P / sidebar footer): every visible command,
+    /// grouped by scope, no jump rows and no 20-row cap.
+    @objc func handleShowSavedCommands() {
+        revealHiddenWindow()
+        let projectPath = activeStore?.active?.rootDirectory.path
+        let cwdPath = activeStore?.active?.activeSession?.currentDirectory.path
+        let commands = SavedCommandStore.shared.visible(projectPath: projectPath, cwd: cwdPath)
+        CommandPaletteWindowController.shared.show(
+            items: PaletteIndex.buildCommands(commands, projectPath: projectPath),
+            anchor: activeController?.window,
+            onActivate: { [weak self] item in self?.activate(item) ?? false },
+            onManage: { [weak self] in self?.openSettings(category: .commands) },
+            resultLimit: SavedCommandStore.cap,
+            emptyMessage: String(
+                localized: "No saved commands yet. Save one from a task's right-click menu, the 上次 bar's ☆, or a ⌘P query that matched nothing.",
+                bundle: .ygbxResources
+            )
+        )
+    }
+
+    /// Opens Settings → 常用命令 (sidebar footer / right-click 管理 row).
+    @objc func handleManageSavedCommands() {
+        openSettings(category: .commands)
+    }
+
+    /// Edit menu: shelve the active task's last completed command.
+    @objc private func handleSaveLastCommand() {
+        guard let store = activeStore,
+              let workspace = store.active,
+              let session = workspace.activeSession,
+              let command = session.saveableCommand else {
+            NSSound.beep()
+            return
+        }
+        SavedCommandSheetPresenter.presentSave(
+            command: command,
+            projectPath: workspace.rootDirectory.path,
+            projectTitle: workspace.title
         )
     }
 
@@ -1665,13 +1746,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// and tab picks raise their owning window first so a cross-window
     /// jump lands in front. Agent / preset picks spawn in the *currently*
     /// active workspace (matches the muscle memory of ⌘T).
-    private func activate(_ item: PaletteItem) {
+    ///
+    /// Returns false only when the pick had nothing to act on — the palette
+    /// stays open and prints the reason instead of vanishing on a no-op.
+    @discardableResult
+    private func activate(_ item: PaletteItem) -> Bool {
+        // Jumps dismiss first, as they did before saved commands existed: the
+        // target window must become key before `front`/`revealTab` run. Saved
+        // commands stay open on failure so the panel can say why nothing was
+        // typed (see `CommandPaletteView.activate`).
+        if case .savedCommand = item.kind {
+            // keep the panel up until the fill succeeds
+        } else {
+            CommandPaletteWindowController.shared.dismiss()
+        }
         switch item.kind {
         case .workspace(let wsId, let winId):
             guard let target = windowControllers.first(where: { $0.windowId == winId }),
-                  let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return }
+                  let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return false }
             if let window = target.window { front(window) }
             target.store.activateWorkspace(ws)
+            return true
         case .tab(let sId, let wsId, let winId):
             // `pane(containingSessionId:)` short-circuits on the first
             // matching pane; the codebase prefers it over `allPanes.first(where:)`
@@ -1679,11 +1774,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             guard let target = windowControllers.first(where: { $0.windowId == winId }),
                   let ws = target.store.workspaces.first(where: { $0.id == wsId }),
                   let pane = ws.root.pane(containingSessionId: sId),
-                  let session = pane.tabs.first(where: { $0.id == sId }) else { return }
+                  let session = pane.tabs.first(where: { $0.id == sId }) else { return false }
             revealTab(session, in: ws, controller: target)
+            return true
         case .createWorktree(let wsId, let winId):
             guard let target = windowControllers.first(where: { $0.windowId == winId }),
-                  let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return }
+                  let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return false }
             if let window = target.window { front(window) }
             target.store.activateWorkspace(ws)
             // The animation wrap keeps a hidden sidebar's reveal from
@@ -1691,16 +1787,61 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             withAnimation(Theme.chromeTransition) {
                 target.store.requestCreateWorktree(ws)
             }
+            return true
         case .agent(let templateId):
-            guard let store = activeStore, let ws = store.active else { return }
+            guard let store = activeStore, let ws = store.active else { return false }
             let template = AgentTemplate.visibleOrdered(model: YgbxSettingsModel.shared)
                 .first(where: { $0.id == templateId }) ?? .terminal
             store.addTab(in: ws, template: template)
+            return true
         case .createSSHWorkspace:
             handleNewSSHWorkspace()
+            return true
         case .openRecentFolder(let path):
             openRecentFolder(atPath: path)
+            return true
+        case .savedCommand(let id):
+            guard let command = SavedCommandStore.shared.commands.first(where: { $0.id == id }),
+                  let session = activeStore?.active?.activeSession else { return false }
+            return fillSavedCommand(command, on: session)
+        case .saveCommandDraft(let text):
+            // Async: the palette closes first (this returns true), then the
+            // sheet attaches to the main window with the panel already gone.
+            let projectPath = activeStore?.active?.rootDirectory.path
+            let projectTitle = activeStore?.active?.title
+            DispatchQueue.main.async {
+                SavedCommandSheetPresenter.presentSave(
+                    command: text,
+                    projectPath: projectPath,
+                    projectTitle: projectTitle
+                )
+            }
+            return true
+        case .manageSavedCommands:
+            openSettings(category: .commands)
+            return true
         }
+    }
+
+    /// Saved-command picks stop at the input line: `CommandInsert` types the
+    /// text, the user presses Return. Variables get their own small form
+    /// first, because a half-substituted command is not the saved command.
+    private func fillSavedCommand(_ command: SavedCommand, on session: Session) -> Bool {
+        if SavedCommandVariables.hasVariables(command.command) {
+            DispatchQueue.main.async {
+                SavedCommandSheetPresenter.presentVariables(command: command) { filled in
+                    guard CommandInsert.fill(filled, on: session) else {
+                        NSSound.beep()
+                        return
+                    }
+                    SavedCommandStore.shared.noteUse(id: command.id)
+                }
+            }
+            return true
+        }
+        guard CommandInsert.fill(command.command, on: session) else { return false }
+        SavedCommandStore.shared.noteUse(id: command.id)
+        return true
     }
 
     @objc private func handleOpenFolder() {
@@ -1998,6 +2139,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if menuItemMatches(
             menuItem,
             #selector(handleToggleSidebar),
+            #selector(handleToggleProjectFiles),
             #selector(handleCloseWorkspace),
             #selector(handleRenameWorkspace)
         ) {
@@ -2053,6 +2195,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
+    /// ⌃⌘E — the same gesture the top strip's folder button makes. Both go
+    /// through `toggleFilesPanel`, so the menu row and the button cannot
+    /// drift: it opens the right panel on the project's files, or closes it.
+    @objc private func handleToggleProjectFiles() {
+        guard let store = activeStore else { return }
+        withAnimation(Theme.chromeTransition) {
+            store.toggleFilesPanel()
+        }
+    }
+
+    /// Settings wrote a new binding. The menu bar is the only place a key
+    /// equivalent lives, so rebuilding it is the whole update.
+    @objc private func handleShortcutsChanged() {
+        installMainMenu()
+    }
+
     /// 回到当前任务 (⌘L): the sidebar expands, scrolls and flashes the active
     /// task. The store parks the request because the scroll view belongs to
     /// `SidebarView`; a hidden sidebar is revealed before it can consume it.
@@ -2104,30 +2262,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         store.sidebarSearchFocused || SidebarFocus.shared.isFocused
     }
 
-    // MARK: - 侧栏裸打字即搜
+    // MARK: - 侧栏搜索结果键盘导航
 
-    /// Typing with the sidebar focused starts a search — no ⌘F required.
+    /// ↑↓ walks a narrowed result list. Nothing else.
     ///
-    /// The trigger is the sidebar having been clicked (a row, the field), never
-    /// mere hover: the pointer rests over the sidebar most of the day, and a
-    /// hover trigger would quietly eat characters meant for the shell. The
-    /// key is swallowed here and replayed into the search field (see
-    /// `replayTypeAhead`) — letting it through unmodified would type it into
-    /// the terminal, which is exactly the failure mode this guards against.
-    private func installSidebarTypeAhead() {
-        guard sidebarTypeAheadMonitor == nil else { return }
-        sidebarTypeAheadMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+    /// Search has exactly one doorway: the search field. A printable key typed
+    /// with the sidebar focused is *not* a search trigger any more — it falls
+    /// through to whatever AppKit has as first responder, so a stray keystroke
+    /// can never silently open a query. See `SidebarHeader` for the field's own
+    /// `⌘F` / `⌘⇧F` entry points.
+    private func installSidebarSearchArrowNavigation() {
+        guard sidebarSearchArrowMonitor == nil else { return }
+        sidebarSearchArrowMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            return self.handleTypeAhead(event)
+            return self.handleSidebarSearchArrow(event)
         }
     }
 
-    private func handleTypeAhead(_ event: NSEvent) -> NSEvent? {
+    private func handleSidebarSearchArrow(_ event: NSEvent) -> NSEvent? {
         guard SidebarFocus.shared.isFocused,
               let window = NSApp.keyWindow,
               controller(for: window) != nil,
               let store = activeStore
         else { return event }
+
+        // A form is up (a sheet on this window): the arrows belong to its
+        // fields, where they move a caret.
+        guard window.attachedSheet == nil else { return event }
 
         // ↑↓ walks the results — whether the field is focused or the user just
         // clicked a row, as long as the list is narrowed. Bare arrows only:
@@ -2135,49 +2296,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // text control though (the composer, a sheet's field): there the arrows
         // move a caret, and swallowing them would make that field feel broken.
         let inOtherTextControl = window.firstResponder is NSTextView && !store.sidebarSearchFocused
-        if store.isSidebarNarrowing,
-           !inOtherTextControl,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           let step = Self.searchCursorStep(for: event.keyCode) {
-            store.moveSidebarSearchSelection(by: step)
-            return nil
-        }
-
-        guard store.sidebarContent == .workspaces,
-              store.currentSearchFolderId != nil,
-              !store.isBulkSelecting,
-              !store.sidebarSearchFocused,
-              !(window.firstResponder is NSTextView)
+        guard store.isSidebarNarrowing,
+              !inOtherTextControl,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+              let step = Self.searchCursorStep(for: event.keyCode)
         else { return event }
 
-        // A shortcut means the keyboard is somewhere else now (⌘L, ⌘J, arrows
-        // through the scrollback…), so the sidebar lets go. ⌘F / ⌘⇧F are the
-        // exception: they are the search itself.
-        let reserved: NSEvent.ModifierFlags = [.command, .control, .function]
-        if !event.modifierFlags.intersection(reserved).isEmpty {
-            let isFind = event.modifierFlags.contains(.command)
-                && event.charactersIgnoringModifiers?.lowercased() == "f"
-            if !isFind { SidebarFocus.shared.releaseFocus() }
-            return event
-        }
-        guard !Self.isNavigationKey(event.keyCode) else { return event }
-        guard let characters = event.characters, !characters.isEmpty else { return event }
-        guard characters.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) else {
-            return event
-        }
-
-        store.beginCurrentFolderSearch()
-        replayTypeAhead(event)
+        store.moveSidebarSearchSelection(by: step)
         return nil
-    }
-
-    /// Return / enter / tab / delete / esc — the field or the window handles
-    /// these; they are not "start typing".
-    private static func isNavigationKey(_ keyCode: UInt16) -> Bool {
-        switch keyCode {
-        case 36, 48, 51, 53, 76, 117: return true
-        default: return false
-        }
     }
 
     /// ↑ = -1, ↓ = +1 — the search cursor's direction, matching the list's own
@@ -2187,27 +2313,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         case 126: return -1
         case 125: return 1
         default: return nil
-        }
-    }
-
-    /// Hand the swallowed key to the search field.
-    ///
-    /// Focus lands asynchronously (SwiftUI's `@FocusState` applies on the next
-    /// update), so this waits in short hops and delivers the event only once
-    /// the first responder really is a text editor. It never falls back to the
-    /// terminal: losing the first character is annoying, typing it into the
-    /// shell is not acceptable.
-    private func replayTypeAhead(_ event: NSEvent, attempt: Int = 0) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) { [weak self] in
-            guard let self,
-                  let window = NSApp.keyWindow,
-                  self.controller(for: window) != nil else { return }
-            if let editor = window.firstResponder as? NSTextView {
-                editor.keyDown(with: event)
-                return
-            }
-            guard attempt < 8 else { return }
-            self.replayTypeAhead(event, attempt: attempt + 1)
         }
     }
 
@@ -2265,10 +2370,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     @objc private func handleOpenSettings() {
+        openSettings(category: nil)
+    }
+
+    /// Opens Settings, optionally landing on a category. The palette's
+    /// 「管理常用命令…」 row and the sidebar footer both use this so the click
+    /// does not just open Settings on whatever tab was last visited.
+    func openSettings(category: SettingsCategory?) {
         // Pass a live resolver, not a snapshot — the Settings window is a
         // singleton that outlives any one window; a captured store would
         // dangle once its window closed.
-        YgbxSettingsWindowController.show(storeProvider: { [weak self] in self?.activeStore })
+        YgbxSettingsWindowController.show(
+            storeProvider: { [weak self] in self?.activeStore },
+            category: category
+        )
     }
 
     private func openYgbxFromMenuBar() {

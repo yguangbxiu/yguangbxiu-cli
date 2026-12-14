@@ -9,7 +9,6 @@ private enum SidebarSheet: Identifiable {
     case confirmRemoveWorktree(Workspace)
     case confirmCloseOthers(WorkspaceStore.BulkRemovalRequest)
     case confirmCloseSource(WorkspaceStore.CloseSourceRequest)
-    case confirmCloseFolderAfterTask(WorkspaceStore.LastTaskFolderCloseRequest)
 
     var id: String {
         switch self {
@@ -18,7 +17,6 @@ private enum SidebarSheet: Identifiable {
         case .confirmRemoveWorktree(let ws): return "remove-\(ws.id.uuidString)"
         case .confirmCloseOthers(let req): return "close-others-\(req.keeping.id.uuidString)"
         case .confirmCloseSource(let req): return "close-source-\(req.source.id.uuidString)"
-        case .confirmCloseFolderAfterTask(let req): return "after-task-\(req.id.uuidString)"
         }
     }
 }
@@ -140,35 +138,20 @@ struct SidebarView: View {
             }
     }
 
-    /// Whether the file tree is the mounted middle surface (files mode — the
-    /// workspace list shows otherwise). Single source for the body's content
-    /// switch and the folder-drop rejection below: the drop zone must reject
-    /// exactly while the tree — whose rows vend `public.file-url` drags — is
-    /// what's on screen.
-    private var fileTreeIsMounted: Bool {
-        store.sidebarContent == .files
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             // Header: 项目 / 会话, locate / sort / open folder, search, status
-            // chips. Files mode gives the tree the whole column — it can't
-            // host the strip.
-            if !fileTreeIsMounted {
-                SidebarHeader(
-                    store: store,
-                    onLocate: { store.requestLocateActiveTask() },
-                    onOpenFolder: chooseFolder
-                )
-            }
-            // The file tree and its footer toggle are only meaningful in
-            // workspaces mode; files mode gives the tree the whole column.
-            if fileTreeIsMounted {
-                FileTreeView(store: store, model: store.fileTree)
-            } else {
-                ScrollViewReader { proxy in
-                    list(proxy: proxy)
-                }
+            // chips.
+            SidebarHeader(
+                store: store,
+                onLocate: { store.requestLocateActiveTask() },
+                onOpenFolder: chooseFolder
+            )
+            // The column is a task list, never a file tree — files open in the
+            // right panel (`RightSidebarContent.files`), which is also why the
+            // folder button lives in the window's top strip.
+            ScrollViewReader { proxy in
+                list(proxy: proxy)
             }
             Spacer(minLength: 0)
             footer()
@@ -188,7 +171,7 @@ struct SidebarView: View {
         // pre-filter file-vs-folder); file drags release as no-ops.
         .dropDestination(for: URL.self) { urls, _ in
             handleDroppedURLs(urls, tabOpensWorkspace: true)
-        } isTargeted: { dropHover.outsideList = $0 && !fileTreeIsMounted }
+        } isTargeted: { dropHover.outsideList = $0 }
         .sheet(item: $sheet) { current in
             switch current {
             case .createSSHWorkspace:
@@ -275,18 +258,6 @@ struct SidebarView: View {
                     },
                     dismiss: dismissCurrentSheet
                 )
-            case .confirmCloseFolderAfterTask(let request):
-                ConfirmCloseFolderSheet(
-                    request: request,
-                    confirm: {
-                        store.confirmCloseAfterLastTask()
-                        dismissCurrentSheet()
-                    },
-                    dismiss: {
-                        store.keepFolderAfterLastTask()
-                        dismissCurrentSheet()
-                    }
-                )
             }
         }
         // onChange takes a request made while the sidebar is up; onAppear
@@ -296,7 +267,6 @@ struct SidebarView: View {
         .onChange(of: store.pendingCreateSSHWorkspaceRequest) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseOthersRequest?.keeping.id) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseSourceRequest?.source.id) { _, _ in presentParkedSheetRequest() }
-        .onChange(of: store.pendingLastTaskFolderClose?.id) { _, _ in presentParkedSheetRequest() }
         .onAppear { presentParkedSheetRequest() }
         // ⌘W while a sheet is key (AppDelegate can't reach the sheet's
         // `@State` directly) — cancel it exactly like its cancel button.
@@ -330,10 +300,6 @@ struct SidebarView: View {
         if let request = store.pendingCloseSourceRequest {
             store.pendingCloseSourceRequest = nil
             sheet = .confirmCloseSource(request)
-        }
-        if let request = store.pendingLastTaskFolderClose {
-            store.pendingLastTaskFolderClose = nil
-            sheet = .confirmCloseFolderAfterTask(request)
         }
     }
 
@@ -380,44 +346,28 @@ struct SidebarView: View {
         }
     }
 
-    /// Pinned bottom bar. Two segments toggling between the workspace list
-    /// and the active workspace's file tree.
+    /// Pinned bottom bar. The workspace-list ↔ file-tree switch moved to the
+    /// window's top strip (`ContentView.topStrip`), where one folder glyph
+    /// owns both directions; what is left here is the command shelf's door,
+    /// pinned to the trailing edge as it has always been.
     @ViewBuilder
     private func footer() -> some View {
         Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
         HStack(spacing: Theme.chromeControlSpacing) {
-            segment(.workspaces, systemName: "rectangle.stack", help: "Workspaces")
-            segment(.files, systemName: "folder", help: "Files")
             Spacer(minLength: 0)
-        }
-        // The first segment is 26pt wide; align its centre to the shared
-        // sidebar axis while preserving the button's generous hit target.
-        .padding(.leading, Theme.sidebarLeadingIconCenterX - Theme.chromeFooterSegmentWidth / 2)
-        .padding(.trailing, Theme.chromeBarEdgeInset)
-        .padding(.vertical, Theme.chromeBottomBarVerticalPadding)
-    }
-
-    private func segment(_ content: SidebarContent, systemName: String, help: String) -> some View {
-        FooterSegment(
-            systemName: systemName,
-            isActive: store.sidebarContent == content,
-            help: help
-        ) {
-            withAnimation(Theme.chromeTransition) {
-                switch content {
-                case .files:
-                    // This segment means "show THIS project's folder", so it
-                    // goes through `revealFileTree()` with no root: that drops
-                    // any temporary repo root the diff pill's "Show in File
-                    // Tree" parked on the store. Cleared only when the sidebar
-                    // left files mode before, so clicking the one obvious way
-                    // back did nothing while the tree sat on the repo root.
-                    store.revealFileTree()
-                case .workspaces:
-                    store.setSidebarContent(.workspaces)
-                }
+            // Mouse-visible door to the command shelf. The header has no room
+            // for a fifth 26pt button at the 252pt minimum width, and a
+            // permanent sidebar section would cost the task list height.
+            FooterSegment(
+                systemName: "terminal",
+                isActive: false,
+                help: String(localized: "Saved Commands…", bundle: .ygbxResources)
+            ) {
+                NSApp.sendAction(#selector(AppDelegate.handleShowSavedCommands), to: nil, from: nil)
             }
         }
+        .padding(.horizontal, Theme.chromeBarEdgeInset)
+        .padding(.vertical, Theme.chromeBottomBarVerticalPadding)
     }
 
     /// URLs released on the sidebar. Finder folders open as workspaces. A tab
@@ -425,13 +375,9 @@ struct SidebarView: View {
     /// its own — unless it was released inside the workspace list, where
     /// just missing a row should do nothing.
     private func handleDroppedURLs(_ urls: [URL], tabOpensWorkspace: Bool) -> Bool {
-        // The file tree's rows vend public.file-url drags (a folder row
-        // looks exactly like a Finder drag) and the tree renders inside
-        // this very drop zone — reject drops while it's mounted so a
-        // tree drag released over the sidebar bounces back instead of
-        // minting a workspace. Everywhere the workspace LIST shows —
-        // workspaces mode, any window — Finder folders still land.
-        guard !fileTreeIsMounted else { return false }
+        // Finder folders land as workspaces. (The file tree used to render
+        // inside this drop zone and had to be rejected here; it lives in the
+        // right panel now, so nothing inside the sidebar vends file URLs.)
         if let tabId = urls.lazy.compactMap(TabDrag.tabId(from:)).first {
             defer { store.tabDragEnded() }
             guard tabOpensWorkspace else { return false }
@@ -714,8 +660,10 @@ struct SidebarView: View {
                         SidebarWorkspaceRow(
                             workspace: worktree,
                             isActive: worktree.id == store.activeWorkspaceId,
+                            isSelected: worktree.id == store.selectedFolderId,
                             canCloseOthers: store.workspaces.count > 1,
                             onActivate: { store.activateWorkspace(worktree) },
+                            onFocusFiles: { store.focusFilesPanel(on: worktree.id) },
                             onClose: { store.requestCloseWorkspace(worktree) },
                             onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },
                             onDuplicate: { store.duplicateWorkspace(worktree) },
@@ -898,8 +846,10 @@ private struct DraggableWorkspaceRow: View {
         return SidebarWorkspaceRow(
             workspace: workspace,
             isActive: workspace.id == store.activeWorkspaceId,
+            isSelected: workspace.id == store.selectedFolderId,
             canCloseOthers: store.workspaces.count > 1,
             onActivate: { store.activateWorkspace(workspace) },
+            onFocusFiles: { store.focusFilesPanel(on: workspace.id) },
             onClose: { store.requestCloseWorkspace(workspace) },
             onCloseOthers: { store.closeOtherWorkspaces(keeping: workspace) },
             onDuplicate: { store.duplicateWorkspace(workspace) },

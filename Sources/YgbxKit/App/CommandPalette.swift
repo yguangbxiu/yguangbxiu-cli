@@ -60,6 +60,21 @@ enum PaletteItemKind: Hashable, Sendable {
     /// Open a recently used project folder as a new workspace in the
     /// active window (issue #28 — "pick from my projects" without ⌘O).
     case openRecentFolder(path: String)
+    /// Type a shelved command into the active shell's input line.
+    case savedCommand(id: UUID)
+    /// The query did not match anything — offer to shelve it verbatim.
+    case saveCommandDraft(text: String)
+    /// Open Settings → 常用命令.
+    case manageSavedCommands
+}
+
+/// Visual section in the palette. The view draws one header per contiguous
+/// run, so ordering must keep each group together (see `match`). `scope`
+/// carries the section title of the commands-only list (`全局` / folder name).
+enum PaletteGroup: Hashable, Sendable {
+    case savedCommands
+    case navigation
+    case scope(String)
 }
 
 struct PaletteItem: Identifiable, Hashable {
@@ -69,6 +84,30 @@ struct PaletteItem: Identifiable, Hashable {
     let kind: PaletteItemKind
     let symbol: String
     let iconAsset: String?
+    /// Extra search terms (a saved command's literal text / aliases). Scored
+    /// below the title so a name hit still wins.
+    var keywords: [String] = []
+    var group: PaletteGroup? = nil
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String,
+        kind: PaletteItemKind,
+        symbol: String,
+        iconAsset: String?,
+        keywords: [String] = [],
+        group: PaletteGroup? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.kind = kind
+        self.symbol = symbol
+        self.iconAsset = iconAsset
+        self.keywords = keywords
+        self.group = group
+    }
 }
 
 @MainActor
@@ -76,10 +115,17 @@ enum PaletteIndex {
     /// Build the live index from every open window + the settings model's
     /// visible templates. Rebuilt fresh on every palette open so additions
     /// / closures / renames all show up without cache invalidation.
+    /// `savedCommands` is the caller's list; `nil` means "read the live shelf
+    /// for this project". An explicit empty array must stay empty — otherwise a
+    /// test (or a future caller with its own source) would silently pick up the
+    /// developer's real `commands.json`.
     static func build(
         controllers: [YgbxWindowController],
         model: YgbxSettingsModel,
         recentFolders: [URL] = [],
+        savedCommands: [SavedCommand]? = nil,
+        projectPath: String? = nil,
+        cwdPath: String? = nil,
         bundle: Bundle = .ygbxResources
     ) -> [PaletteItem] {
         var items: [PaletteItem] = []
@@ -173,34 +219,148 @@ enum PaletteIndex {
                 iconAsset: nil
             ))
         }
+        // Everything above is a "jump" target; saved commands get their own
+        // section at the top so ⌘P's empty state reads "commands first".
+        for index in items.indices where items[index].group == nil {
+            items[index].group = .navigation
+        }
+        let commands = SavedCommandStore.shared.ordered(
+            savedCommands ?? SavedCommandStore.shared.visible(projectPath: projectPath, cwd: cwdPath)
+        )
+        let commandItems = commands.map { command -> PaletteItem in
+            PaletteItem(
+                id: "cmd-\(command.id.uuidString)",
+                title: command.displayTitle,
+                subtitle: Self.commandSubtitle(command, bundle: bundle),
+                kind: .savedCommand(id: command.id),
+                symbol: command.isPinned ? "pin.fill" : "terminal",
+                iconAsset: nil,
+                keywords: [command.command] + command.aliases,
+                group: .savedCommands
+            )
+        }
+        return commandItems + items
+    }
+
+    /// Commands-only list for ⌘⇧P / the sidebar footer: every visible command,
+    /// grouped by scope, with no 20-row cap and no jump rows.
+    static func buildCommands(
+        _ commands: [SavedCommand],
+        projectPath: String?,
+        bundle: Bundle = .ygbxResources
+    ) -> [PaletteItem] {
+        let projectName = projectPath.map {
+            URL(fileURLWithPath: $0).lastPathComponent
+        }
+        let ordered = SavedCommandStore.shared.ordered(commands)
+        var items: [PaletteItem] = []
+        let scopes: [(String, [SavedCommand])] = [
+            (String(localized: "global", bundle: bundle), ordered.filter { $0.scope == .global }),
+            (projectName ?? String(localized: "project", bundle: bundle),
+             ordered.filter { $0.scope != .global })
+        ]
+        for (title, group) in scopes where !group.isEmpty {
+            for command in group {
+                items.append(PaletteItem(
+                    id: "cmd-\(command.id.uuidString)",
+                    title: command.displayTitle,
+                    subtitle: Self.commandSubtitle(command, bundle: bundle, showsScope: false),
+                    kind: .savedCommand(id: command.id),
+                    symbol: command.isPinned ? "pin.fill" : "terminal",
+                    iconAsset: nil,
+                    keywords: [command.command] + command.aliases,
+                    group: .scope(title)
+                ))
+            }
+        }
         return items
     }
 
-    /// Rank items by fuzzy score against `query`. Empty query returns the
-    /// items in their natural enumeration order (workspaces, tabs, then
-    /// templates) capped at `limit` so the panel always has *something* to
-    /// show on first open. Pure; `nonisolated` so tests can call it without
-    /// hopping to the main actor.
+    private static func commandSubtitle(
+        _ command: SavedCommand,
+        bundle: Bundle,
+        showsScope: Bool = true
+    ) -> String {
+        var parts: [String] = [command.command]
+        if showsScope {
+            let scopeName = command.scope.projectPath.map {
+                URL(fileURLWithPath: $0).lastPathComponent
+            } ?? String(localized: "global", bundle: bundle)
+            parts.append(scopeName)
+        }
+        parts.append(String.localizedStringWithFormat(
+            String(localized: "used %d times", bundle: bundle),
+            command.useCount
+        ))
+        return parts.joined(separator: " · ")
+    }
+
+    /// Rank items by fuzzy score against `query`. Empty query keeps the build
+    /// order but caps the saved-command section at four rows, so the existing
+    /// workspace/tab jump list stays visible. Pure; `nonisolated` so tests can
+    /// call it without hopping to the main actor.
     nonisolated static func match(query: String, in items: [PaletteItem], limit: Int = 20) -> [PaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
-            return Array(items.prefix(limit))
+            let commands = items.filter { $0.group == .savedCommands }.prefix(4)
+            let jumps = items.filter { $0.group != .savedCommands }
+            return Array((Array(commands) + jumps).prefix(limit))
         }
-        // Match against title first; fall back to subtitle at half score so a
-        // user searching "tab" or "agent" still surfaces those rows by kind.
-        let scored: [(PaletteItem, Int)] = items.compactMap { item in
-            if let s = FuzzyMatcher.score(query: trimmed, against: item.title) {
-                return (item, s)
+        // Title first; keywords (the literal command) at 0.8; subtitle at half
+        // so searching a kind still surfaces its rows. Saved commands get a
+        // flat bonus so "pull" prefers the command over a same-named folder.
+        let scored: [(item: PaletteItem, score: Int, index: Int)] = items.enumerated().compactMap { index, item in
+            var best: Int?
+            if let s = FuzzyMatcher.score(query: trimmed, against: item.title) { best = s }
+            for keyword in item.keywords {
+                if let s = FuzzyMatcher.score(query: trimmed, against: keyword) {
+                    best = max(best ?? 0, s * 8 / 10)
+                }
             }
-            if let s = FuzzyMatcher.score(query: trimmed, against: item.subtitle) {
-                return (item, s / 2)
+            if best == nil, let s = FuzzyMatcher.score(query: trimmed, against: item.subtitle) {
+                best = s / 2
             }
-            return nil
+            guard var scoreValue = best else { return nil }
+            if item.group == .savedCommands { scoreValue += 8 }
+            return (item, scoreValue, index)
         }
-        return scored
-            .sorted { $0.1 > $1.1 }
-            .prefix(limit)
-            .map { $0.0 }
+        // Keep groups contiguous: a command hit must not be sandwiched between
+        // two navigation rows, or the section header repeats mid-list.
+        var groupRank: [PaletteGroup?: Int] = [:]
+        for item in items where groupRank[item.group] == nil {
+            groupRank[item.group] = groupRank.count
+        }
+        let ranked = scored
+            .sorted { lhs, rhs in
+                let leftRank = groupRank[lhs.item.group] ?? Int.max
+                let rightRank = groupRank[rhs.item.group] ?? Int.max
+                if leftRank != rightRank { return leftRank < rightRank }
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.index < rhs.index
+            }
+        // No exact hit for what was typed: offer to shelve it verbatim. This
+        // is the zero-friction path — type the command in the palette, press
+        // Return, and it is saved (then you can still run it from the shelf).
+        let hasExactCommand = items.contains { item in
+            guard item.group == .savedCommands else { return false }
+            return item.keywords.first?.caseInsensitiveCompare(trimmed) == .orderedSame
+                || item.title.caseInsensitiveCompare(trimmed) == .orderedSame
+        }
+        if !hasExactCommand {
+            let draft = PaletteItem(
+                id: "save-draft-\(trimmed)",
+                title: String.localizedStringWithFormat(
+                    String(localized: "Save as Saved Command: %@", bundle: .ygbxResources),
+                    trimmed
+                ),
+                subtitle: String(localized: "This text becomes a command", bundle: .ygbxResources),
+                kind: .saveCommandDraft(text: trimmed),
+                symbol: "plus",
+                iconAsset: nil
+            )
+            return ranked.prefix(max(1, limit - 1)).map(\.item) + [draft]
+        }
+        return ranked.prefix(limit).map(\.item)
     }
 }
 
@@ -208,12 +368,23 @@ enum PaletteIndex {
 
 struct CommandPaletteView: View {
     let items: [PaletteItem]
-    let onActivate: (PaletteItem) -> Void
+    /// Returns true when the pick was handled and the panel may close. False
+    /// keeps it open with `notice` so "nothing happened" has an explanation
+    /// (e.g. the foreground program owns the keyboard, so no command could be
+    /// typed into the shell).
+    let onActivate: (PaletteItem) -> Bool
     let onDismiss: () -> Void
+    var onManage: (() -> Void)? = nil
+    /// Commands-only mode passes the shelf cap so a long list is not silently
+    /// truncated at the mixed palette's 20-row budget.
+    var resultLimit: Int = 20
+    /// Shown instead of 「No matches.」 when a scoped panel has nothing at all.
+    var emptyMessage: String? = nil
 
     @State private var query: String = ""
     @State private var selected: Int = 0
     @State private var results: [PaletteItem] = []
+    @State private var notice: String?
     @FocusState private var focusField: Bool
 
     var body: some View {
@@ -221,6 +392,21 @@ struct CommandPaletteView: View {
             searchField
             Rectangle().fill(Theme.chromeHairline).frame(height: 1)
             resultsList
+            if let notice {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 10))
+                    Text(notice)
+                        .font(Theme.mono(10.5))
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.chromeMuted)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .background(Theme.chromeHover)
+            }
+            footer
         }
         // NSHostingController sizes the host panel to the view's
         // intrinsic frame — without this, the panel shrinks to the
@@ -231,7 +417,7 @@ struct CommandPaletteView: View {
         .preferredColorScheme(Theme.chromeColorScheme)
         .onAppear {
             focusField = true
-            results = PaletteIndex.match(query: query, in: items)
+            results = PaletteIndex.match(query: query, in: items, limit: resultLimit)
         }
         // Recompute ranks only when the query actually changes — bodies
         // re-evaluate on every keystroke and every selection step, and
@@ -239,7 +425,31 @@ struct CommandPaletteView: View {
         // keystroke in the worst case).
         .onChange(of: query) { _, newValue in
             selected = 0
-            results = PaletteIndex.match(query: newValue, in: items)
+            notice = nil
+            results = PaletteIndex.match(query: newValue, in: items, limit: resultLimit)
+        }
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            if let onManage {
+                Button(action: onManage) {
+                    Text(String(localized: "Manage Saved Commands…", bundle: .ygbxResources))
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(Theme.chromeMuted)
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+            }
+            Spacer(minLength: 0)
+            Text(String(localized: "↑↓ select · ↵ fill", bundle: .ygbxResources))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.chromeMuted.opacity(0.8))
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 30)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.chromeHairline).frame(height: 1)
         }
     }
 
@@ -276,9 +486,12 @@ struct CommandPaletteView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { idx, item in
+                        if showsGroupHeader(at: idx) {
+                            groupHeader(item.group)
+                        }
                         CommandPaletteRow(item: item, isSelected: idx == selected)
                             .id(item.id)
-                            .onTapGesture { onActivate(item) }
+                            .onTapGesture { activate(item) }
                     }
                     if results.isEmpty {
                         emptyState
@@ -293,17 +506,69 @@ struct CommandPaletteView: View {
         }
     }
 
+    private func showsGroupHeader(at index: Int) -> Bool {
+        guard index == 0 || results[index - 1].group != results[index].group else { return false }
+        return groupTitle(results[index].group) != nil
+    }
+
+    private func groupHeader(_ group: PaletteGroup?) -> some View {
+        Text(groupTitle(group) ?? "")
+            .font(Theme.mono(9.5, weight: .medium))
+            .tracking(0.6)
+            .foregroundStyle(Theme.chromeMuted.opacity(0.9))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 4)
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(Theme.chromeHairline)
+                    .frame(height: 1)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 1)
+            }
+    }
+
+    private func groupTitle(_ group: PaletteGroup?) -> String? {
+        switch group {
+        case .savedCommands:
+            return String(localized: "Saved Commands", bundle: .ygbxResources)
+        case .navigation:
+            return String(localized: "Go to", bundle: .ygbxResources)
+        case .scope(let title):
+            return title
+        case nil:
+            return nil
+        }
+    }
+
     private var emptyState: some View {
-        Text(String(localized: "No matches.", bundle: .ygbxResources))
+        Text(emptyMessage ?? String(localized: "No matches.", bundle: .ygbxResources))
             .font(Theme.mono(12))
             .foregroundStyle(Theme.chromeMuted)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 24)
             .padding(.vertical, 32)
     }
 
     private func activateSelected() {
         guard results.indices.contains(selected) else { return }
-        onActivate(results[selected])
+        activate(results[selected])
+    }
+
+    private func activate(_ item: PaletteItem) {
+        guard onActivate(item) else {
+            // `CommandInsert` already beeped; the line below says why nothing
+            // was typed, so a click never reads as a dead control.
+            notice = String(
+                localized: "The active task is running a foreground program, so the command could not be typed.",
+                bundle: .ygbxResources
+            )
+            return
+        }
+        onDismiss()
     }
 }
 
@@ -397,15 +662,22 @@ final class CommandPaletteWindowController: NSWindowController, DismissablePanel
         dismiss()
     }
 
-    func show(items: [PaletteItem], anchor: NSWindow?, onActivate: @escaping (PaletteItem) -> Void) {
+    func show(
+        items: [PaletteItem],
+        anchor: NSWindow?,
+        onActivate: @escaping (PaletteItem) -> Bool,
+        onManage: (() -> Void)? = nil,
+        resultLimit: Int = 20,
+        emptyMessage: String? = nil
+    ) {
         guard let panel = window else { return }
         let view = CommandPaletteView(
             items: items,
-            onActivate: { [weak self] item in
-                self?.dismiss()
-                onActivate(item)
-            },
-            onDismiss: { [weak self] in self?.dismiss() }
+            onActivate: { item in onActivate(item) },
+            onDismiss: { [weak self] in self?.dismiss() },
+            onManage: onManage,
+            resultLimit: resultLimit,
+            emptyMessage: emptyMessage
         )
         // Always build a fresh `NSHostingController`. Just swapping
         // `rootView` keeps SwiftUI's view identity stable across opens
@@ -417,11 +689,25 @@ final class CommandPaletteWindowController: NSWindowController, DismissablePanel
         panel.makeKeyAndOrderFront(nil)
     }
 
-    func toggle(items: () -> [PaletteItem], anchor: NSWindow?, onActivate: @escaping (PaletteItem) -> Void) {
+    func toggle(
+        items: () -> [PaletteItem],
+        anchor: NSWindow?,
+        onActivate: @escaping (PaletteItem) -> Bool,
+        onManage: (() -> Void)? = nil,
+        resultLimit: Int = 20,
+        emptyMessage: String? = nil
+    ) {
         if window?.isVisible == true {
             dismiss()
         } else {
-            show(items: items(), anchor: anchor, onActivate: onActivate)
+            show(
+                items: items(),
+                anchor: anchor,
+                onActivate: onActivate,
+                onManage: onManage,
+                resultLimit: resultLimit,
+                emptyMessage: emptyMessage
+            )
         }
     }
 

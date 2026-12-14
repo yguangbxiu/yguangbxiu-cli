@@ -112,4 +112,62 @@ final class ShellCommandIntegrationTests: XCTestCase {
         XCTAssertNil(session.terminalTitle)
         XCTAssertNil(session.lastCommandText)
     }
+
+    // MARK: - 重新执行上一条命令 (sidebar row's rerun item)
+
+    func testRerunOffersTheLastCompletedCommandAndSendsOnlyTheMarker() throws {
+        let (session, engine) = fixture()
+        session.lastCompletedCommand = .init(text: "npm test\n", exit: 1, duration: 3)
+        let command = try XCTUnwrap(session.rerunnableShellCommand)
+        // Shell-reported text is trimmed the same way every other caller's is.
+        XCTAssertEqual(command, "npm test")
+        XCTAssertTrue(session.runShellCommand(command))
+        // The text never reaches the PTY — the shell fetches it over the socket.
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+    }
+
+    func testRerunIsNotOfferedWithoutACompletedCommand() {
+        let (session, _) = fixture()
+        XCTAssertNil(session.rerunnableShellCommand)
+        // A snapshot whose shell never reported the text (a remote command, or a
+        // result that arrived before the first CommandMarker) has nothing to run.
+        session.lastCompletedCommand = .init(text: nil, exit: 1, duration: 3)
+        XCTAssertNil(session.rerunnableShellCommand)
+    }
+
+    func testRerunIsNotOfferedWhileTheShellIsBusyOrRemote() {
+        let (session, engine) = fixture()
+        session.lastCompletedCommand = .init(text: "npm test", exit: 0, duration: 1)
+        XCTAssertNotNil(session.rerunnableShellCommand)
+        // An agent (or any foreground program) owns the terminal: no menu row.
+        engine.foregroundPid = 456
+        XCTAssertNil(session.rerunnableShellCommand)
+        engine.foregroundPid = 123
+        // Remote shells never take injected commands.
+        session.remoteHost = "server"
+        XCTAssertNil(session.rerunnableShellCommand)
+        session.remoteHost = nil
+        // A command already in flight blocks a second one.
+        XCTAssertTrue(session.runShellCommand("make lint"))
+        XCTAssertNil(session.rerunnableShellCommand)
+    }
+
+    func testRerunIsNotOfferedWithoutShellIntegration() {
+        let engine = TestEngine()
+        engine.foregroundPid = 123
+        let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        session.lastCompletedCommand = .init(text: "npm test", exit: 0, duration: 1)
+        // No `ygbx-shell-control:available` ever arrived — there is no hook to
+        // answer the fetch, so the item must stay hidden rather than beep.
+        XCTAssertNil(session.rerunnableShellCommand)
+    }
+
+    func testRerunIsNotOfferedForTextTheProtocolWouldReject() {
+        let (session, _) = fixture()
+        session.lastCompletedCommand = .init(text: "npm test\u{0}", exit: 0, duration: 1)
+        XCTAssertNil(session.rerunnableShellCommand)
+        session.lastCompletedCommand = .init(text: "\n\n", exit: 0, duration: 1)
+        XCTAssertNil(session.rerunnableShellCommand)
+    }
 }

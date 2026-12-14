@@ -78,6 +78,11 @@ struct YgbxMenuRow<Leading: View>: View {
     /// destructive (an armed "Confirm Kill") so the state change is visible
     /// before the damage, not after.
     let titleColor: Color?
+    /// SF Symbol drawn in the fixed-width column ahead of the title. Optional
+    /// on purpose: the file tree, tab-strip, and terminal menus are dense
+    /// lists where a glyph per row would be noise, while a task menu's six
+    /// verbs are exactly the case where a shape is read faster than a word.
+    let systemName: String?
     let leading: Leading
     let action: () -> Void
 
@@ -89,6 +94,7 @@ struct YgbxMenuRow<Leading: View>: View {
         shortcut: String? = nil,
         isDisabled: Bool = false,
         titleColor: Color? = nil,
+        systemName: String? = nil,
         @ViewBuilder leading: () -> Leading,
         action: @escaping () -> Void
     ) {
@@ -97,13 +103,25 @@ struct YgbxMenuRow<Leading: View>: View {
         self.shortcut = shortcut
         self.isDisabled = isDisabled
         self.titleColor = titleColor
+        self.systemName = systemName
         self.leading = leading()
         self.action = action
+    }
+
+    /// Glyphs take their colour from the row's own ink so a destructive row's
+    /// trash mark reads as part of that row, not as a stray red dot. Muted
+    /// otherwise: the menu's hierarchy belongs to the titles.
+    private var glyphTint: Color {
+        if isDisabled { return Theme.chromeMuted.opacity(0.6) }
+        return titleColor ?? Theme.chromeMuted
     }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: Theme.space2) {
+                if let systemName {
+                    MenuRowGlyph(systemName: systemName, tint: glyphTint)
+                }
                 leading
                 Group {
                     if localizesTitle {
@@ -146,6 +164,7 @@ extension YgbxMenuRow where Leading == EmptyView {
         shortcut: String? = nil,
         isDisabled: Bool = false,
         titleColor: Color? = nil,
+        systemName: String? = nil,
         action: @escaping () -> Void
     ) {
         self.init(
@@ -154,9 +173,34 @@ extension YgbxMenuRow where Leading == EmptyView {
             shortcut: shortcut,
             isDisabled: isDisabled,
             titleColor: titleColor,
+            systemName: systemName,
             leading: { EmptyView() },
             action: action
         )
+    }
+}
+
+/// The menu's leading glyph column. Its width is fixed rather than intrinsic
+/// so every title in one menu starts on the same x, no matter how wide the
+/// individual symbols are — `pin`, `trash`, and `arrow.clockwise` have very
+/// different natural advances, and a ragged title edge is what makes an
+/// icon-led menu look assembled from spare parts.
+struct MenuRowGlyph: View {
+    let systemName: String
+    let tint: Color
+
+    /// Sized for the 12.5pt menu title: big enough to be recognised at a
+    /// glance, small enough that the glyph never competes with the word.
+    static let columnWidth: CGFloat = 15
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: 11.5, weight: .regular))
+            .foregroundStyle(tint)
+            .frame(width: Self.columnWidth, alignment: .center)
+            // The title already names the action; a second reading of the
+            // same row would just be noise in VoiceOver.
+            .accessibilityHidden(true)
     }
 }
 
@@ -273,8 +317,10 @@ struct ReorderDropZone<Item: Equatable>: View {
     }
 }
 
-/// One segment of a sidebar footer toggle (left sidebar's workspaces/files,
-/// right panel's agents/history). `HoverableIconButton` has no active-fill
+/// One segment of a sidebar footer toggle (the right panel's agents/history).
+/// The left sidebar's workspaces/files pair used to live here too; that
+/// switch is now the top strip's folder button (`toggleFilesPanel`).
+/// `HoverableIconButton` has no active-fill
 /// state, so this is its selected-capable sibling: active segments read
 /// the shared selection surface, hover reads
 /// `chromeHover`.

@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Sidebar files mode: a header naming the active workspace's root, then the
-/// flattened file tree. Mounted by `SidebarView` in place of the workspace
-/// list while `store.sidebarContent == .files` (full mode only — 52pt can't
-/// fit a tree).
+/// The right panel's files page: a header naming the active workspace's root,
+/// then the flattened file tree. Mounted by `AgentOverviewSidebar` while
+/// `store.rightSidebarContent == .files`; the left sidebar is a task list and
+/// never swaps itself for files.
 struct FileTreeView: View {
     let store: WorkspaceStore
     let model: FileTreeModel
@@ -35,29 +35,31 @@ struct FileTreeView: View {
     }
 
     private func header(root: URL) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Image(systemName: "folder.fill")
-                    .font(Theme.sidebarSystem(size: 11))
-                    .foregroundStyle(Theme.chromeForeground.opacity(0.6))
-                    .frame(width: Theme.sidebarPrimaryIconSize)
+                Image(systemName: "folder")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Theme.chromeMuted)
                 Text(root.lastPathComponent)
-                    .font(Theme.sidebarDisplay(13, weight: .medium))
+                    .font(Theme.display(12.5, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Text((root.path as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.sidebarMono(10))
-                .foregroundStyle(Theme.chromeFaint)
+                .font(Theme.mono(9.5))
+                .foregroundStyle(Theme.chromeFaint.opacity(0.85))
                 .lineLimit(1)
                 .truncationMode(.head)
+                .padding(.leading, 17.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, Theme.sidebarContentLeadingX)
-        .padding(.trailing, Theme.space3)
-        .padding(.top, Theme.space1)
-        .padding(.bottom, Theme.space2)
+        // 14pt matches the rows' own leading (8pt scroll inset + 6pt row
+        // inset), so the header name and every depth-0 name share one axis.
+        .padding(.leading, 14)
+        .padding(.trailing, 12)
+        .padding(.top, 9)
+        .padding(.bottom, 7)
         .help(root.path)
     }
 
@@ -126,14 +128,16 @@ private struct FileTreeRowView: View {
     @State private var isContextMenuOpen = false
     @State private var lastDirectoryToggle: Date = .distantPast
 
-    /// Per-level indent. 14pt keeps ~10 levels readable inside the sidebar's
-    /// full width. The folder/file mark owns the 20pt primary column while a
-    /// directory chevron sits just to its left; nested rows shift both by one
-    /// indent step. Names beyond depth truncate middle and the row tooltip
-    /// carries the full path.
-    private static let indentPerLevel: CGFloat = 14
-    private static let chevronColumn: CGFloat = 8
-    private static let iconColumn = Theme.sidebarPrimaryIconSize
+    /// Per-level indent, and the two fixed lanes every row reserves before its
+    /// name: the disclosure chevron and the file/folder glyph. The chevron
+    /// gets a lane of its own — drawing it over the glyph (a ZStack with a
+    /// negative offset, as the old left-sidebar version did) reads as a stray
+    /// "v" glued to the folder.
+    private static let indentPerLevel: CGFloat = 12
+    private static let chevronColumn: CGFloat = 14
+    private static let iconColumn: CGFloat = 16
+    /// 8pt scroll inset + this = the header's 14pt leading.
+    private static let rowInset: CGFloat = 6
 
     var body: some View {
         switch row.kind {
@@ -144,19 +148,20 @@ private struct FileTreeRowView: View {
         }
     }
 
-    /// One 1pt guide per ancestor level, full row height. The first guide is
-    /// on the root chevron axis and every additional guide advances 14pt, so
-    /// each nested chevron lands directly below its parent's guide.
+    /// One 1pt guide per ancestor level, full row height, on each ancestor
+    /// chevron's centre. `opacity` keeps them a texture, not a grid: at panel
+    /// width a hard line per level competes with the names.
     @ViewBuilder
     private func indentGuides(_ depth: Int) -> some View {
         ZStack(alignment: .leading) {
             ForEach(0..<depth, id: \.self) { index in
                 Rectangle()
-                    .fill(Theme.chromeHairline)
+                    .fill(Theme.chromeHairline.opacity(0.7))
                     .frame(width: 1)
                     .offset(
-                        x: Theme.sidebarContentLeadingX - Theme.space2
+                        x: Self.rowInset
                             + CGFloat(index) * Self.indentPerLevel
+                            + Self.chevronColumn / 2
                     )
             }
         }
@@ -174,48 +179,50 @@ private struct FileTreeRowView: View {
         HStack(spacing: 0) {
             content()
         }
-        .padding(.leading, CGFloat(row.depth) * Self.indentPerLevel)
-        .padding(.vertical, 3.5)
-        .padding(.leading, Theme.sidebarContentLeadingX - Theme.space2)
-        .padding(.trailing, Theme.space2)
+        .frame(height: 28)
+        .padding(.leading, Self.rowInset + CGFloat(row.depth) * Self.indentPerLevel)
+        .padding(.trailing, Self.rowInset)
         .background(alignment: .leading) { indentGuides(row.depth) }
     }
 
     private func entryRow(_ node: FileNode) -> some View {
         let isSelected = model.selectedId == row.id
         return rowShell {
-            ZStack(alignment: .leading) {
-                Image(systemName: FileTreeLister.symbolName(for: node))
-                    .font(Theme.sidebarSystem(size: 11))
-                    .foregroundStyle(iconColor(node, selected: isSelected))
-                    .frame(width: Self.iconColumn)
+            // Lane 1: disclosure chevron — directories only, and in its own
+            // lane. Files leave it empty so every name starts on one axis.
+            ZStack {
                 if node.isDirectory {
                     Image(systemName: "chevron.right")
-                        .font(Theme.sidebarSystem(size: 9, weight: .semibold))
-                        .foregroundStyle(isSelected || isHovered ? Theme.chromeMuted : Theme.chromeFaint)
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(chevronColor(selected: isSelected))
                         .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
-                        .frame(width: Self.chevronColumn)
-                        .offset(x: -Self.chevronColumn / 2)
                 }
             }
-            .frame(width: Self.iconColumn)
+            .frame(width: Self.chevronColumn)
+            // Lane 2: glyph. Stroke folders rather than the old filled blob:
+            // at the panel's 190–210pt of text width a solid folder outweighed
+            // the name it merely labelled.
+            Image(systemName: rowSymbol(node))
+                .font(.system(size: 11.5, weight: .regular))
+                .foregroundStyle(iconColor(node, selected: isSelected))
+                .frame(width: Self.iconColumn)
             // The name takes ALL remaining width (truncating internally) and
-            // the badge is fixedSize — during a sidebar-width drag every
-            // frame's layout is then a pure function of the row width. A
-            // Spacer + two negotiating Texts re-split compression per frame,
-            // which visibly judders the right-pinned badge.
+            // the badge is fixedSize — during a panel-width drag every frame's
+            // layout is then a pure function of the row width. A Spacer + two
+            // negotiating Texts re-split compression per frame, which visibly
+            // judders the right-pinned badge.
             Text(node.name)
-                .font(Theme.sidebarDisplay(12.5))
+                .font(Theme.display(12))
                 .foregroundStyle(nameColor(selected: isSelected))
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .padding(.leading, 2)
+                .padding(.leading, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             diffBadge(node)
         }
         .animation(.easeOut(duration: 0.15), value: row.isExpanded)
         .hoverableRowBackground(isActive: isSelected, isHovered: isHovered)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
         // Drag carries the raw file URL (public.file-url). The terminal pane's
         // `performDragOperation` reads exactly this and backslash-escapes the
@@ -253,18 +260,30 @@ private struct FileTreeRowView: View {
         .help(node.url.path)
     }
 
-    /// File/folder icon tint — a single-colour hierarchy: folders read as
-    /// containers (more solid), files as leaves (muted), the selected row
-    /// promotes to full foreground. No hue; ygbx's chrome stays monochrome.
+    /// Folders ship as `folder.fill` in the shared lister (the drag chip and
+    /// the old sidebar both wanted a solid mark). The row wants the outline:
+    /// a filled folder at this width is a grey lozenge the name has to fight.
+    private func rowSymbol(_ node: FileNode) -> String {
+        node.isDirectory ? "folder" : FileTreeLister.symbolName(for: node)
+    }
+
+    /// Chevron tint: quiet at rest, present on hover, legible when selected.
+    private func chevronColor(selected: Bool) -> Color {
+        if selected { return Theme.chromeForeground.opacity(0.7) }
+        return isHovered ? Theme.chromeMuted : Theme.chromeFaint.opacity(0.9)
+    }
+
+    /// Glyph tint — folders read as containers, files as leaves, the selected
+    /// row promotes to full foreground. No hue; ygbx's chrome stays monochrome.
     private func iconColor(_ node: FileNode, selected: Bool) -> Color {
         if selected { return Theme.chromeForeground }
-        if node.isDirectory { return Theme.chromeForeground.opacity(0.6) }
-        return isHovered ? Theme.chromeForeground.opacity(0.72) : Theme.chromeMuted
+        if node.isDirectory { return Theme.chromeMuted }
+        return isHovered ? Theme.chromeForeground.opacity(0.75) : Theme.chromeMuted.opacity(0.8)
     }
 
     private func nameColor(selected: Bool) -> Color {
         if selected { return Theme.chromeForeground }
-        return Theme.chromeForeground.opacity(isHovered ? 0.95 : 0.82)
+        return Theme.chromeForeground.opacity(isHovered ? 0.95 : 0.86)
     }
 
     /// Compact chip shown under the cursor while dragging — icon + name on the
@@ -272,11 +291,11 @@ private struct FileTreeRowView: View {
     /// of the whole hover-highlighted row.
     private func dragPreview(_ node: FileNode) -> some View {
         HStack(spacing: Theme.space1) {
-            Image(systemName: FileTreeLister.symbolName(for: node))
-                .font(Theme.sidebarSystem(size: 11))
+            Image(systemName: rowSymbol(node))
+                .font(.system(size: 11))
                 .foregroundStyle(Theme.chromeForeground.opacity(0.8))
             Text(node.name)
-                .font(Theme.sidebarDisplay(12))
+                .font(Theme.display(12))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(1)
         }
@@ -323,10 +342,10 @@ private struct FileTreeRowView: View {
         rowShell {
             Color.clear.frame(width: Self.iconColumn, height: 1)
             Text(String(localized: "no access", bundle: .ygbxResources))
-                .font(Theme.sidebarDisplay(11.5))
+                .font(Theme.display(11.5))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
-                .padding(.leading, 2)
+                .padding(.leading, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -343,8 +362,9 @@ private struct FileTreeRowView: View {
             ? (row.isExpanded ? nil : model.gitDiffDirTotals[row.id])
             : model.gitDiff[row.id]
         if let counts {
-            DiffCountBadge(insertions: counts.insertions, deletions: counts.deletions, fontSize: 10)
-                .padding(.leading, Theme.space1)
+            DiffCountBadge(insertions: counts.insertions, deletions: counts.deletions, fontSize: 9.5)
+                .opacity(0.8)
+                .padding(.leading, 6)
         }
     }
 }

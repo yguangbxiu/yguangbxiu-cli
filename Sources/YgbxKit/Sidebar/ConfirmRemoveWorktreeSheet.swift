@@ -56,6 +56,11 @@ struct ConfirmRemoveWorktreeSheet: View {
             HStack(spacing: 10) {
                 Spacer()
                 BracketButton("cancel") { dismiss() }
+                    // Esc必须真的取消。这张 sheet 里没有文本输入，Esc 唯一合理的
+                    // 归宿就是这个按钮；没有 `.cancelAction` 时 AppKit 的
+                    // `cancelOperation(_:)` 在响应链上找不到接收者，弹窗会卡住不动
+                    // （`SidebarSheetRequestTests` 里那条按下 Esc 的用例曾因此变红）。
+                    .keyboardShortcut(.cancelAction)
                     .disabled(isWorking)
                     .opacity(isWorking ? 0.4 : 1)
                 BracketButton(buttonLabel) { submit() }

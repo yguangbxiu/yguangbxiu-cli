@@ -24,6 +24,13 @@ import Foundation
 /// The document is only rewritten when a record is provably stale, and the
 /// replace is a same-directory rename guarded by a re-stat of the file, so a
 /// peer publishing between our read and our write is never overwritten.
+///
+/// The same document is also the one honest answer to "which conversation is
+/// this tab driving": it publishes `pid → session ids`, and every process on a
+/// terminal belongs to exactly one tab, so a tab can intersect its own pty's
+/// pids with the owners here (`sessionIds(forTerminalOf:)`) instead of asking
+/// dsh-tui for something it never reports. Everything under `Readers` is
+/// read-only.
 enum DshMountLedger {
     enum Outcome: Equatable {
         /// No ledger on disk — dsh-tui was never run here.
@@ -123,6 +130,91 @@ enum DshMountLedger {
             dropped.map(String.init).joined(separator: ",")
         )
         return .repaired(dropped)
+    }
+
+    // MARK: - Readers
+
+    /// One owner as the ledger published it: the process that mounts the
+    /// sessions, and which ones it mounts.
+    struct Owner: Equatable {
+        let pid: pid_t
+        let sessionIds: [String]
+    }
+
+    /// The records whose owner is still running. `nil` when the ledger cannot
+    /// be read at all — "cannot verify" must never read as "nobody is here",
+    /// exactly like dsh-tui's own rule.
+    static func liveOwners(
+        at url: URL = defaultURL(),
+        isAlive: ((pid_t) -> Bool)? = nil
+    ) -> [Owner]? {
+        let alive = isAlive ?? processIsAlive
+        guard let owners = readOwners(at: url) else { return nil }
+        return owners.filter { $0.pid > 0 && alive($0.pid) }
+    }
+
+    /// The pid of the live TUI that holds `sessionId`, nil when nobody does.
+    /// A session a live process still mounts cannot be resumed anywhere else —
+    /// dsh-tui will refuse the launch, so asking first is how a caller turns
+    /// that refusal into a decision instead of a dead tab.
+    static func liveOwner(
+        ofSession sessionId: String,
+        at url: URL = defaultURL(),
+        isAlive: ((pid_t) -> Bool)? = nil
+    ) -> pid_t? {
+        guard !sessionId.isEmpty else { return nil }
+        return liveOwners(at: url, isAlive: isAlive)?
+            .first { $0.sessionIds.contains(sessionId) }?
+            .pid
+    }
+
+    /// Every session the ledger credits to a process on `foregroundPid`'s
+    /// terminal.
+    ///
+    /// This is how a tab learns which conversation it is driving without a
+    /// vendor hook: dsh-tui publishes `pid → session ids` but never tells the
+    /// terminal what it opened, while every process on one pty belongs to
+    /// exactly one tab (`SessionProcessScanner`). The intersection is the
+    /// tab's own session.
+    static func sessionIds(
+        forTerminalOf foregroundPid: pid_t,
+        at url: URL = defaultURL(),
+        isAlive: ((pid_t) -> Bool)? = nil,
+        pidsOnTerminal: ((pid_t) -> Set<pid_t>)? = nil
+    ) -> [String] {
+        guard foregroundPid > 0 else { return [] }
+        let pids = (pidsOnTerminal ?? SessionProcessScanner.pids(onTerminalOf:))(foregroundPid)
+        guard !pids.isEmpty, let owners = liveOwners(at: url, isAlive: isAlive) else { return [] }
+        var seen = Set<String>()
+        var sessionIds: [String] = []
+        for owner in owners where pids.contains(owner.pid) {
+            for id in owner.sessionIds where !id.isEmpty && seen.insert(id).inserted {
+                sessionIds.append(id)
+            }
+        }
+        return sessionIds
+    }
+
+    /// Identity of the ledger's current contents, for pollers that must not
+    /// re-parse an unchanged file. Same witness the compare-and-swap uses.
+    static func contentStamp(at url: URL = defaultURL()) -> String? {
+        stamp(of: url)
+    }
+
+    /// Read-only parse of `owners`. No liveness test and no pruning: the
+    /// repair path above is the only writer.
+    private static func readOwners(at url: URL) -> [Owner]? {
+        guard
+            let data = try? Data(contentsOf: url),
+            let document = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+            let owners = document["owners"] as? [[String: Any]]
+        else { return nil }
+        return owners.map { owner in
+            Owner(
+                pid: (owner["pid"] as? NSNumber)?.int32Value ?? 0,
+                sessionIds: (owner["sessionIds"] as? [String]) ?? []
+            )
+        }
     }
 
     // MARK: - Witnesses

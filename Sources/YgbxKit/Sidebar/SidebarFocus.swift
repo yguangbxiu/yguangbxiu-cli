@@ -5,9 +5,9 @@ import AppKit
 /// Sidebar rows are not first responders — clicking one selects a task, it does
 /// not move AppKit's focus, which stays in the terminal surface. So "the
 /// sidebar has focus" can only be a soft flag: set when a row (or the search
-/// field) is clicked, cleared the moment the terminal is clicked. Bare typing
-/// and `⌘F` both read it, which is what keeps a parked mouse over the sidebar
-/// from swallowing what someone types into their shell.
+/// field) is clicked, cleared the moment the terminal is clicked. `⌘F` reads
+/// it, which is what scopes search to the folder the user just clicked; typing
+/// never does.
 @MainActor
 @Observable
 final class SidebarFocus {

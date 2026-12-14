@@ -89,6 +89,53 @@ final class QuoteItemTests: XCTestCase {
         let quote = QuoteItem(text: "x", source: "y")
         XCTAssertEqual(quote.origin, .selection)
     }
+
+    // MARK: - chipLabel (inline image badges)
+
+    /// The CLI re-stages the same picture under `-1`, `-2`, …; the chip keeps
+    /// showing the name the user pasted it as.
+    func testChipLabelDropsTheRestagingSuffix() {
+        let quote = QuoteItem(text: "@image#2:Clipboard_Screenshot-2.png", source: "shot")
+        XCTAssertEqual(quote.chipLabel, "@image#2:Clipboard_Screenshot.png")
+    }
+
+    /// …but only the re-staging shape: a dated / versioned name is content,
+    /// not a dedup counter.
+    func testChipLabelLeavesDatedAndVersionedNamesAlone() {
+        XCTAssertEqual(
+            QuoteItem(text: "@image#1:notes-2026-12-11.png", source: "s").chipLabel,
+            "@image#1:notes-2026-12-11.png"
+        )
+        XCTAssertEqual(
+            QuoteItem(text: "@image#1:build-2-notes.png", source: "s").chipLabel,
+            "@image#1:build-2-notes.png"
+        )
+    }
+
+    func testChipLabelHandlesQuotedBadgeNames() {
+        let quote = QuoteItem(text: #"@image#3:"a b-1.png""#, source: "s")
+        XCTAssertEqual(quote.chipLabel, #"@image#3:"a b.png""#)
+    }
+
+    func testChipLabelIsPreviewLineForOrdinaryText() {
+        let quote = QuoteItem(
+            text: "Bash(sleep 22; pgrep -fl \"electron/dist\")\nmore",
+            source: "s"
+        )
+        XCTAssertEqual(quote.chipLabel, quote.previewLine)
+        XCTAssertTrue(quote.chipLabel.hasPrefix("Bash(sleep 22; pgrep -fl"))
+        XCTAssertTrue(quote.chipLabel.contains("electron/dist"))
+    }
+
+    /// The label is presentation only — the payload keeps the exact badge the
+    /// terminal emitted, suffix included.
+    func testChipLabelNeverRewritesTheQuoteText() {
+        let raw = "@image#2:Clipboard_Screenshot-2.png"
+        let quote = QuoteItem(text: raw, source: "shot")
+        XCTAssertEqual(quote.text, raw)
+        XCTAssertEqual(quote.previewLine, raw)
+        XCTAssertEqual(quote.chipLabel, "@image#2:Clipboard_Screenshot.png")
+    }
 }
 
 final class QuoteFileStoreTests: XCTestCase {

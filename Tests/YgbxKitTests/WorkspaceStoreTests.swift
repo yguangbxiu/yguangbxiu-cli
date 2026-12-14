@@ -1348,16 +1348,18 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(saved.activeWorkspaceId, store.activeWorkspaceId)
     }
 
-    func testSidebarContentPersistsAndRestores() throws {
+    func testFilesPanelPersistsAndRestores() throws {
         let persistence = InMemoryPersistence()
         let store = WorkspaceStore(persistence: persistence, engineFactory: { TestEngine() })
         store.addWorkspace(workingDirectory: projectA)
-        store.setSidebarContent(.files)
+        store.toggleFilesPanel()
         store.flushPersistence()
-        XCTAssertEqual(persistence.saved?.sidebarContent, .files)
+        XCTAssertEqual(persistence.saved?.rightSidebarMode, .full)
+        XCTAssertEqual(persistence.saved?.rightSidebarContent, .files)
 
         let restored = makeStore(initial: persistence.saved)
-        XCTAssertEqual(restored.sidebarContent, .files)
+        XCTAssertEqual(restored.rightSidebarMode, .full)
+        XCTAssertEqual(restored.rightSidebarContent, .files)
     }
 
     func testCollapsedInfoSectionsPersistAndRestore() throws {
@@ -1416,11 +1418,13 @@ final class WorkspaceStoreTests: XCTestCase {
         let restored = makeStore(initial: persistence.saved)
         XCTAssertEqual(restored.rightSidebarWidth, 320)
 
-        // A hand-edited / stale width restores clamped to the floor — the
-        // design width is the minimum, the panel only grows.
+        // A hand-edited / stale width restores clamped to the floor. The
+        // floor is below the design width now: dragging the panel narrower
+        // than 230 has to be possible, or the divider only moves one way.
         var narrow = persistence.saved!
         narrow.rightSidebarWidth = 80
-        XCTAssertEqual(makeStore(initial: narrow).rightSidebarWidth, AgentOverviewSidebar.fullWidth)
+        XCTAssertEqual(makeStore(initial: narrow).rightSidebarWidth, AgentOverviewSidebar.minWidth)
+        XCTAssertLessThan(AgentOverviewSidebar.minWidth, AgentOverviewSidebar.fullWidth)
 
         // Pre-resizable-panel state files (no key) restore the default.
         var legacy = persistence.saved!
@@ -1428,44 +1432,162 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(initial: legacy).rightSidebarWidth, AgentOverviewSidebar.fullWidth)
     }
 
-    func testRequestRenameActiveWorkspaceLeavesFilesMode() {
-        // The rename popover anchors to a workspace row — ⌘⇧R from files
-        // mode must flip the sidebar back so the parked request is consumed.
+    func testRequestRenameActiveWorkspaceLeavesTheFilesPanelAlone() {
+        // The rename popover anchors to a workspace row in the LEFT column,
+        // which is always the task list now — an open files panel is a
+        // separate surface and must not be closed by ⌘⇧R.
         let store = makeStore()
         store.addWorkspace(workingDirectory: projectA)
-        store.setSidebarContent(.files)
+        store.toggleFilesPanel()
         store.requestRenameActiveWorkspace()
-        XCTAssertEqual(store.sidebarContent, .workspaces)
         XCTAssertNotNil(store.pendingRenameWorkspace)
+        XCTAssertEqual(store.rightSidebarContent, .files)
+        XCTAssertEqual(store.rightSidebarMode, .full)
     }
 
-    func testRevealFileTreePromotesSidebarToFullFilesMode() {
-        // Diff pill popover's "Show in File Tree": whatever state the sidebar
-        // is in, it must land visible + full (the tree only mounts in the
-        // full sidebar) with files content.
+    func testRevealFileTreeOpensTheRightPanelOnFiles() {
+        // Diff pill popover's "Show in File Tree": whatever the panel is
+        // doing, it must land open + full with files content. The left
+        // sidebar is a task list and is not touched.
         let store = makeStore()
         store.addWorkspace(workingDirectory: projectA)
+        let leftModeBefore = store.sidebarMode
 
-        store.setSidebarMode(.hidden)
+        store.setRightSidebarMode(.hidden)
         store.revealFileTree(root: projectA)
-        XCTAssertEqual(store.sidebarMode, .full)
-        XCTAssertEqual(store.sidebarContent, .files)
+        XCTAssertEqual(store.rightSidebarMode, .full)
+        XCTAssertEqual(store.rightSidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
+        XCTAssertEqual(store.sidebarMode, leftModeBefore)
 
-        // Already full + files: a no-op, not a mode bounce. No-arg reveal
+        // Already open on files: a no-op, not a mode bounce. No-arg reveal
         // drops the override, so the root is the project's pinned folder.
         store.revealFileTree()
-        XCTAssertEqual(store.sidebarMode, .full)
-        XCTAssertEqual(store.sidebarContent, .files)
+        XCTAssertEqual(store.rightSidebarMode, .full)
+        XCTAssertEqual(store.rightSidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
     }
 
-    /// The footer's files segment calls `revealFileTree()` with no root: it
-    /// means "show THIS project's folder", so it must also drop the temporary
-    /// repo root a diff-pill reveal parked on the store. Before, that override
-    /// survived a re-entry into files mode, so clicking the one obvious way
-    /// back read as a no-op while the tree stayed rooted at the repo.
-    func testFooterFilesEntryDropsTheTemporaryRepoRoot() {
+    /// Clicking a folder row points the files panel at that folder without
+    /// activating it — folding a folder open must not move the terminal the
+    /// user is reading. Before, only clicking one of its tasks re-rooted the
+    /// tree, so a folder click looked like a dead gesture for the panel.
+    func testFolderClickPointsTheFilesPanelWithoutActivating() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        store.revealFileTree()
+        XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
+
+        store.focusFilesPanel(on: b.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+        // The task on screen stays put: only the panel's root moved.
+        XCTAssertEqual(store.activeWorkspaceId, a.id)
+        XCTAssertEqual(store.rightSidebarContent, .files)
+    }
+
+    /// …and clicking a task claims the panel back for the folder it lives in.
+    func testTaskClickReturnsTheFilesPanelToItsFolder() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        store.revealFileTree()
+        let sessionA = try XCTUnwrap(a.activeSession)
+
+        store.focusFilesPanel(on: b.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+
+        store.focusTask(sessionA, in: a)
+        XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
+    }
+
+    /// The button is the panel's door, not a re-anchor: reopening keeps the
+    /// folder the user last clicked. A folder click still drops the diff
+    /// pill's temporary repo root, even when that folder was already focused.
+    func testFolderButtonKeepsTheFocusedFolderAndFolderClickDropsRepoRoot() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        store.revealFileTree()
+
+        store.focusFilesPanel(on: b.id)
+        store.revealFileTree()
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+
+        // Diff pill roots the tree at another repo; clicking the (already
+        // focused) folder itself must go back to that folder.
+        store.revealFileTree(root: projectB)
+        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
+        store.focusFilesPanel(on: b.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+    }
+
+    /// The sidebar paints one folder as selected: the one the files panel
+    /// points at, which is the folder last clicked — or the active task's
+    /// folder when a task was the last thing clicked.
+    func testSelectedFolderFollowsTheClickThenTheActiveTask() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        XCTAssertEqual(store.selectedFolderId, a.id)
+
+        store.focusFilesPanel(on: b.id)
+        XCTAssertEqual(store.selectedFolderId, b.id)
+        XCTAssertEqual(store.activeWorkspaceId, a.id, "selecting a folder must not move the task")
+
+        store.focusTask(try XCTUnwrap(a.activeSession), in: a)
+        XCTAssertEqual(store.selectedFolderId, a.id)
+    }
+
+    /// A relaunch seeds the selection from the restored active folder, so the
+    /// sidebar is not blank-selected until the first click.
+    func testSelectedFolderSeedsFromTheRestoredActiveFolder() throws {
+        let persistence = InMemoryPersistence()
+        let store = WorkspaceStore(persistence: persistence, engineFactory: { TestEngine() })
+        store.addWorkspace(workingDirectory: projectA)
+        store.flushPersistence()
+
+        let restored = makeStore(initial: persistence.saved)
+        XCTAssertEqual(restored.selectedFolderId, restored.activeWorkspaceId)
+    }
+
+    /// The top strip's folder button (and ⌃⌘E) owns both directions: open
+    /// the right panel on the project's files, close it on the next press.
+    /// With the panel already open on another page the click means "show me
+    /// files", so it switches page instead of closing. The left column stays
+    /// the task list throughout — that is the whole point of the panel.
+    func testFilesPanelToggleOwnsBothDirections() {
+        let store = makeStore()
+        store.addWorkspace(workingDirectory: projectA)
+        let leftModeBefore = store.sidebarMode
+
+        store.toggleFilesPanel()
+        XCTAssertEqual(store.rightSidebarMode, .full)
+        XCTAssertEqual(store.rightSidebarContent, .files)
+
+        store.toggleFilesPanel()
+        XCTAssertEqual(store.rightSidebarMode, .hidden)
+        XCTAssertEqual(store.rightSidebarContent, .files)
+
+        store.setRightSidebarContent(.agents)
+        store.setRightSidebarMode(.full)
+        store.toggleFilesPanel()
+        XCTAssertEqual(store.rightSidebarMode, .full)
+        XCTAssertEqual(store.rightSidebarContent, .files)
+
+        XCTAssertEqual(store.sidebarMode, leftModeBefore)
+    }
+
+    /// Same no-root call the retired footer segment made: the button means
+    /// "show THIS project's folder", so it must drop the temporary repo root
+    /// a diff-pill reveal parked on the store. Before, that override survived
+    /// a re-entry into files mode, so clicking the one obvious way back read
+    /// as a no-op while the tree stayed rooted at the repo.
+    func testFileTreeButtonDropsTheTemporaryRepoRoot() {
         let store = makeStore()
         store.addWorkspace(workingDirectory: projectA)
 
@@ -1473,7 +1595,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
 
         store.revealFileTree()
-        XCTAssertEqual(store.sidebarContent, .files)
+        XCTAssertEqual(store.rightSidebarContent, .files)
         XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
         XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
     }

@@ -173,7 +173,7 @@ final class BulkSelectionTests: XCTestCase {
         )
         let ws = store.addWorkspace(workingDirectory: URL(fileURLWithPath: path))
         if let session = ws.taskRows.first?.session {
-            store.deleteTaskRecord(session, in: ws, parksEmptyFolder: false)
+            store.deleteTaskRecord(session, in: ws)
         }
         XCTAssertTrue(ws.taskRows.isEmpty)
         return ws
@@ -259,28 +259,30 @@ final class BulkSelectionTests: XCTestCase {
         XCTAssertFalse(store.isBulkSelecting)
     }
 
-    func testBulkArchiveDoesNotAskToCloseTheEmptiedFolder() {
-        // One sheet per emptied project would stack three dialogs for a batch
-        // that clears three folders; the folders stay open and empty instead.
+    func testBulkArchiveLeavesTheEmptiedFoldersOpen() {
+        // A batch that clears a project leaves it empty and in place — closing
+        // is the user's own gesture, and it carries an undo.
         let store = makeStore()
-        _ = makeTwoRowProject(store)
+        let ws = makeTwoRowProject(store)
 
         store.beginBulkSelection()
         store.selectAllBulk()
         store.bulkArchiveSelection()
 
-        XCTAssertNil(store.pendingLastTaskFolderClose)
+        XCTAssertTrue(ws.taskRows.isEmpty)
+        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id })
+        XCTAssertNil(store.pendingCloseUndo, "a batch never closes a folder")
     }
 
-    func testSingleArchiveStillAsksToCloseTheEmptiedFolder() {
-        // The batch's silence must be the batch's alone.
+    func testSingleArchiveAlsoLeavesTheFolderOpen() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: project)
         let only = ws.taskRows[0].session
 
         store.archiveTask(only, in: ws)
 
-        XCTAssertNotNil(store.pendingLastTaskFolderClose)
+        XCTAssertTrue(store.workspaces.contains { $0.id == ws.id })
+        XCTAssertNil(store.pendingCloseUndo)
     }
 
     func testDeletionSummaryCountsRowsAndSideTasksBeforeAnythingIsRemoved() {

@@ -125,6 +125,14 @@ private struct SidebarConversationRow: View {
 
     @State private var isHovered = false
 
+    /// 悬浮全名卡片的输入，含义与任务树行完全一致。
+    @State private var titleWidths = SidebarTitleWidths()
+    @State private var rowRect: CGRect = .zero
+
+    private var titleFont: Font {
+        Theme.sidebarDisplay(13, weight: isSelected || activity.isRunning || hasUnread ? .medium : .regular)
+    }
+
     private var session: Session { entry.row.session }
     private var activity: SessionActivityReadout { SessionActivityReadout(session: session) }
     /// Same debt as a task row in the tree — this list is where a user browses
@@ -168,7 +176,7 @@ private struct SidebarConversationRow: View {
                             .foregroundStyle(Theme.chromeFaint)
                     }
                     Text(title)
-                        .font(Theme.sidebarDisplay(13, weight: isSelected || activity.isRunning || hasUnread ? .medium : .regular))
+                        .font(titleFont)
                         .foregroundStyle(
                             isSelected || activity.isRunning || hasUnread
                                 ? Theme.chromeForeground
@@ -176,6 +184,14 @@ private struct SidebarConversationRow: View {
                         )
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        // Same two-width comparison as a tree row: only a title
+                        // the row genuinely clipped earns a card.
+                        .background {
+                            SidebarTitleWidthProbe(title: title, font: titleFont)
+                        }
+                        .onPreferenceChange(SidebarTitleWidthPreference.self) { widths in
+                            if widths != titleWidths { titleWidths = widths }
+                        }
                 }
 
                 meta
@@ -192,6 +208,12 @@ private struct SidebarConversationRow: View {
                     )
                 }
             }
+        }
+        // Where this row sits in the window, for the full-name card.
+        .background { titleHintAnchorReport }
+        .onPreferenceChange(SidebarTitleAnchorPreference.self) { rect in
+            if rect != rowRect { rowRect = rect }
+            SidebarTitleHint.shared.follow(owner: entry.row.id, anchor: rect)
         }
         .background {
             // Same two layers as a tree row: the state's fill, then the band.
@@ -279,13 +301,57 @@ private struct SidebarConversationRow: View {
             }
             store.focusTask(session, in: entry.workspace)
         }
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            updateTitleHint(hovering: hovering)
+        }
         .hoverCursor(.pointingHand)
+        .onChange(of: title) { _, _ in
+            if isHovered { updateTitleHint(hovering: true) }
+        }
         .help("\(title) · \(entry.workspace.title) · \(activity.label)")
     }
 
     private var title: String {
         entry.workspace.taskTitles[entry.row.id] ?? session.title
+    }
+
+    /// The row's rect in the window-content space the hover card lays out in.
+    private var titleHintAnchorReport: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: SidebarTitleAnchorPreference.self,
+                value: proxy.frame(in: .named(SidebarTitleHintSpace.name))
+            )
+        }
+    }
+
+    /// Only a clipped title raises a card, and never while 批量选择 or a menu
+    /// owns the row — the same rule the task tree applies.
+    private func updateTitleHint(hovering: Bool) {
+        guard hovering,
+              !isBulkSelecting,
+              !SidebarKeyHints.shared.isShowing,
+              titleWidths.isTruncated,
+              rowRect != .zero
+        else {
+            SidebarTitleHint.shared.hide(owner: entry.row.id)
+            return
+        }
+        SidebarTitleHint.shared.schedule(
+            SidebarTitleHintContent(
+                owner: entry.row.id,
+                title: singleLine(title),
+                meta: titleHintMeta
+            ),
+            anchor: rowRect
+        )
+    }
+
+    private var titleHintMeta: String {
+        [entry.workspace.title, session.displayAgent.title, activity.label]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
     /// Selection wins (it is where you are), then the running wash — the same

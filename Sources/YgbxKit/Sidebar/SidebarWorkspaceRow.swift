@@ -199,8 +199,16 @@ struct SidebarWorkspaceRow: View {
 
     let workspace: Workspace
     let isActive: Bool
+    /// The folder the files panel is pointing at — the sidebar's selection.
+    /// Distinct from `isActive`: clicking a folder points the panel at it
+    /// without moving the task you are reading, so the two can disagree.
+    let isSelected: Bool
     let canCloseOthers: Bool
     let onActivate: () -> Void
+    /// Fired on every click of the row: the files panel points at this
+    /// folder, without activating it. Separate from `onActivate` because
+    /// folding a folder open must not move the user's terminal.
+    var onFocusFiles: (() -> Void)? = nil
     let onClose: () -> Void
     let onCloseOthers: () -> Void
     let onDuplicate: () -> Void
@@ -306,6 +314,9 @@ struct SidebarWorkspaceRow: View {
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
             SidebarFocus.shared.sidebarTookFocus()
+            // "Show me this folder's files" — the panel follows the click even
+            // when the click only folds the folder open.
+            onFocusFiles?()
             if let disclosure {
                 disclosure.toggle()
             } else {
@@ -625,18 +636,29 @@ struct SidebarWorkspaceRow: View {
         // (.7) wins over active (.6): a pinned row is not "where you are", it
         // is "kept here on purpose".
         .overlay(alignment: .leading) {
-            if isActive || workspace.isPinned {
+            if isSelected || workspace.isPinned {
+                // The selected folder: the same 3pt violet edge a selected
+                // task wears, so "this is the row the panel is showing" reads
+                // in the sidebar's existing selection language.
                 Rectangle()
-                    .fill(Theme.taskSelection.opacity(workspace.isPinned ? 0.9 : 0.8))
+                    .fill(Theme.taskSelection.opacity(workspace.isPinned ? 0.9 : 0.85))
                     .frame(width: Theme.sidebarSelectionBarWidth)
                     .clipShape(RoundedRectangle(cornerRadius: 1.5))
+            } else if isActive {
+                // Contains the task on screen but is not the panel's folder:
+                // a quiet grey edge, present without competing with the
+                // selection (two violet bars would read as two selections).
+                Rectangle()
+                    .fill(Theme.chromeMuted.opacity(0.5))
+                    .frame(width: 2)
+                    .clipShape(RoundedRectangle(cornerRadius: 1))
             }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(
-                    isActive || workspace.isPinned
-                        ? Theme.taskSelection.opacity(0.35)
+                    isSelected || workspace.isPinned
+                        ? Theme.taskSelection.opacity(0.4)
                         : Theme.chromeHairline.opacity(0.16),
                     lineWidth: 1
                 )
@@ -662,6 +684,19 @@ struct SidebarWorkspaceRow: View {
                 colors: [
                     Theme.taskSelection.opacity(isHovered ? 0.27 : 0.26),
                     Theme.taskSelection.opacity(isHovered ? 0.10 : 0.085),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        if isSelected {
+            // A clicked folder has to LOOK clicked: the bar alone is the same
+            // mark the active-only folder used to wear, and the user read that
+            // as "no selection at all". The tinted card is the difference.
+            return LinearGradient(
+                colors: [
+                    Theme.taskSelection.opacity(isHovered ? 0.22 : 0.18),
+                    Theme.taskSelection.opacity(isHovered ? 0.09 : 0.07),
                 ],
                 startPoint: .top,
                 endPoint: .bottom

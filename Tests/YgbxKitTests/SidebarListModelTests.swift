@@ -290,15 +290,19 @@ final class SidebarListModelTests: XCTestCase {
 
     // MARK: - Locate
 
-    func testLocateParksARequestAndSwitchesBackToTheWorkspaceList() {
+    func testLocateParksARequestAndRevealsTheSidebar() {
         let store = makeStore()
         _ = store.addWorkspace(workingDirectory: projectA)
-        store.setSidebarContent(.files)
+        store.setSidebarMode(.hidden)
+        store.toggleFilesPanel()
 
         store.requestLocateActiveTask()
 
         XCTAssertNotNil(store.pendingLocateRequest)
-        XCTAssertEqual(store.sidebarContent, .workspaces)
+        XCTAssertEqual(store.sidebarMode, .full)
+        // The files panel is a separate surface; locating a task must not
+        // close it.
+        XCTAssertEqual(store.rightSidebarContent, .files)
     }
 
     // MARK: - Time text

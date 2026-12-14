@@ -260,6 +260,11 @@ final class YgbxSettingsModel {
     /// Persisted under `appearance.showSearchPill` (only when non-default).
     /// The legacy `general.showSearchPill` key is still read during migration.
     var showSearchPill: Bool = true
+    /// Menu shortcuts the user has rebound (`shortcuts` in settings.json).
+    /// Only deviations are stored — an untouched file never grows the block —
+    /// and the shipped keys stay on `ShortcutAction.defaultBinding`, so a new
+    /// command ships with its key already in place.
+    var shortcuts: ShortcutTable = ShortcutTable()
     /// Select-to-copy: selected terminal text lands on the system clipboard
     /// the moment the mouse releases. On by default via ygbx's baseline even
     /// when an inherited ghostty config disables it (issue #32, see
@@ -500,6 +505,8 @@ final class YgbxSettingsModel {
         hiddenToolCallAgents = Set((statusbar["toolCallHidden"] as? [String]) ?? [])
         hiddenUsageAgents = Set((statusbar["usageHidden"] as? [String]) ?? [])
 
+        shortcuts = ShortcutTable(stored: (parsed["shortcuts"] as? [String: String]) ?? [:])
+
         let terminals = parsed["terminals"] as? [String: Any] ?? [:]
         hiddenPresets = Set((terminals["hidden"] as? [String]) ?? [])
         let rawPresets = (terminals["presets"] as? [[String: Any]]) ?? []
@@ -596,6 +603,27 @@ final class YgbxSettingsModel {
         flushSave()
     }
 
+    /// One rebind, written synchronously and announced so the menu bar picks
+    /// up the new key without a relaunch. `nil` restores the shipped binding.
+    /// Everything funnels through `applyShortcutTable`, so no call site can
+    /// save a binding and forget the notification.
+    func setShortcut(_ binding: ShortcutBinding?, for action: ShortcutAction) {
+        var updated = shortcuts
+        updated.set(binding, for: action)
+        applyShortcutTable(updated)
+    }
+
+    func resetAllShortcuts() {
+        applyShortcutTable(ShortcutTable())
+    }
+
+    private func applyShortcutTable(_ updated: ShortcutTable) {
+        guard updated != shortcuts else { return }
+        shortcuts = updated
+        flushSave()
+        NotificationCenter.default.post(name: .ygbxShortcutsChanged, object: nil)
+    }
+
     private func save() {
         var parsed = YgbxSettings.loadParsed() ?? [:]
         var terminal = parsed["terminal"] as? [String: Any] ?? [:]
@@ -683,6 +711,16 @@ final class YgbxSettingsModel {
             parsed["general"] = general
         }
 
+        // Shortcuts: deviations only, keyed by action id. An empty table
+        // removes the block so a user who never rebound anything keeps a
+        // settings.json identical to the shipped template.
+        let storedShortcuts = shortcuts.stored
+        if storedShortcuts.isEmpty {
+            parsed.removeValue(forKey: "shortcuts")
+        } else {
+            parsed["shortcuts"] = storedShortcuts
+        }
+
         let lightTheme = Self.persistedThemeValue(
             selection: lightTerminalThemeSelection,
             customRawValue: customLightTerminalThemeRawValue,
@@ -710,6 +748,18 @@ final class YgbxSettingsModel {
             parsed.removeValue(forKey: "appearance")
         } else {
             parsed["appearance"] = appearance
+        }
+
+        // `session.keepLastCommandRaw` is no longer a setting: the last command
+        // is always stored verbatim. Drop the stale key so an upgraded
+        // settings.json doesn't keep a value nothing reads.
+        if var session = parsed["session"] as? [String: Any] {
+            session.removeValue(forKey: "keepLastCommandRaw")
+            if session.isEmpty {
+                parsed.removeValue(forKey: "session")
+            } else {
+                parsed["session"] = session
+            }
         }
 
         var notifications = parsed["notifications"] as? [String: Any] ?? [:]
@@ -1100,7 +1150,7 @@ final class YgbxSettingsModel {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, appearance, codingAgents, terminalPresets, openIn, statusBar, notifications, advanced
+    case general, appearance, shortcuts, codingAgents, terminalPresets, commands, openIn, statusBar, notifications, advanced
 
     var id: String { rawValue }
 
@@ -1109,14 +1159,27 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         switch self {
         case .general: return String(localized: "General", bundle: .ygbxResources)
         case .appearance: return String(localized: "Appearance", bundle: .ygbxResources)
+        case .shortcuts: return String(localized: "Keyboard Shortcuts", bundle: .ygbxResources)
         case .codingAgents: return String(localized: "Agents", bundle: .ygbxResources)
         case .terminalPresets: return String(localized: "Terminals", bundle: .ygbxResources)
+        case .commands: return String(localized: "Saved Commands", bundle: .ygbxResources)
         case .openIn: return String(localized: "Open in", bundle: .ygbxResources)
         case .statusBar: return String(localized: "Status Bar", bundle: .ygbxResources)
         case .notifications: return String(localized: "Notifications", bundle: .ygbxResources)
         case .advanced: return String(localized: "Advanced", bundle: .ygbxResources)
         }
     }
+}
+
+/// Cross-window "open Settings on this page" request. The Settings window is a
+/// singleton whose `selected` lives in SwiftUI state, so an external caller
+/// (⌘⇧P's 管理 row, the sidebar footer) parks the destination here and the view
+/// consumes it.
+@Observable
+@MainActor
+final class SettingsNavigation {
+    static let shared = SettingsNavigation()
+    var requestedCategory: SettingsCategory?
 }
 
 /// Settings panel. Brutalist-minimal:
@@ -1130,8 +1193,12 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 /// settings panel.
 struct YgbxSettingsView: View {
     @Bindable var model: YgbxSettingsModel
+    /// Live resolver — the Settings window outlives any one main window, and
+    /// the commands page uses it to offer the current folder as a scope.
+    var storeProvider: () -> WorkspaceStore? = { nil }
     let onOpenInTab: () -> Void
     @State private var selected: SettingsCategory = .general
+    @Bindable private var navigation = SettingsNavigation.shared
 
     var body: some View {
         // The autosave `.onChange` observers are split across two statements
@@ -1167,8 +1234,11 @@ struct YgbxSettingsView: View {
         // pushes the Swift type-checker past its expression budget again.
         let withSidebarFont = core
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
+        let routed = withSidebarFont
+            .onAppear { applyRequestedCategory() }
+            .onChange(of: navigation.requestedCategory) { _, _ in applyRequestedCategory() }
 
-        return withSidebarFont
+        return routed
             .onChange(of: model.customAgents) { _, _ in model.scheduleSave() }
             .onChange(of: model.resumeConversations) { _, _ in model.scheduleSave() }
             .onChange(of: model.sshRemoteAgentDetection) { _, _ in model.scheduleSave() }
@@ -1185,6 +1255,12 @@ struct YgbxSettingsView: View {
             .onChange(of: model.notificationsEnabled) { _, _ in model.scheduleSave() }
             .onChange(of: model.notifyOnAttention) { _, _ in model.scheduleSave() }
             .onChange(of: model.notifyOnFailure) { _, _ in model.scheduleSave() }
+    }
+
+    private func applyRequestedCategory() {
+        guard let requested = navigation.requestedCategory else { return }
+        selected = requested
+        navigation.requestedCategory = nil
     }
 
     private var sidebar: some View {
@@ -1228,8 +1304,10 @@ struct YgbxSettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             if selected == .general
                 || selected == .appearance
+                || selected == .shortcuts
                 || selected == .codingAgents
                 || selected == .terminalPresets
+                || selected == .commands
             {
                 Color.clear.frame(height: 26)
             } else {
@@ -1258,8 +1336,10 @@ struct YgbxSettingsView: View {
             switch selected {
             case .general: generalDetail
             case .appearance: appearanceDetail
+            case .shortcuts: shortcutsDetail
             case .codingAgents: codingAgentsDetail
             case .terminalPresets: terminalPresetsDetail
+            case .commands: commandsDetail
             case .openIn: openInDetail
             case .statusBar: statusBarDetail
             case .notifications: notificationsDetail
@@ -1267,6 +1347,37 @@ struct YgbxSettingsView: View {
             }
             Spacer(minLength: 28)
         }
+    }
+
+    /// Every menu command whose key can be rebound. One row per command, the
+    /// current keys on the right — click to record, Esc to cancel. Conflicts
+    /// are refused here rather than saved, because two menu items on the same
+    /// key means AppKit can only ever fire the first one.
+    private var shortcutsDetail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSection(title: "Keyboard Shortcuts") {
+                ForEach(Array(ShortcutAction.allCases.enumerated()), id: \.element.id) { index, action in
+                    if index > 0 { SettingsHairline() }
+                    ShortcutRow(model: model, action: action)
+                }
+            }
+            SettingsCaption("Click a shortcut, then press the new combination. Esc cancels, and one combination cannot serve two commands.")
+            HStack(spacing: 12) {
+                if model.shortcuts.isEmpty {
+                    Text(String(localized: "All shortcuts are at their defaults.", bundle: .ygbxResources))
+                        .font(Theme.mono(11))
+                        .foregroundStyle(Theme.chromeMuted)
+                }
+                Spacer(minLength: 12)
+                BracketButton("Reset all", action: { model.resetAllShortcuts() })
+                    .opacity(model.shortcuts.isEmpty ? 0.4 : 1)
+                    .disabled(model.shortcuts.isEmpty)
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
+        }
+        .padding(.top, 22)
     }
 
     private var appearanceDetail: some View {
@@ -1537,6 +1648,10 @@ struct YgbxSettingsView: View {
         SettingsSection(title: "Presets") {
             TerminalPresetsList(model: model)
         }
+    }
+
+    private var commandsDetail: some View {
+        SavedCommandsSettingsView(store: .shared, storeProvider: storeProvider)
     }
 
     private var openInDetail: some View {
@@ -1845,6 +1960,124 @@ private struct SettingsSection<Content: View>: View {
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// One rebindable command: its name on the left, its current keys on the
+/// right. Clicking the key field starts recording the next key-down from a
+/// local event monitor (the gesture macOS's own Keyboard pane uses) and stops
+/// at the first usable combination; Esc backs out. Writes go through
+/// `YgbxSettingsModel.setShortcut`, which persists and rebuilds the menu, so
+/// the new key is live before the row finishes redrawing.
+private struct ShortcutRow: View {
+    @Bindable var model: YgbxSettingsModel
+    let action: ShortcutAction
+
+    @State private var isRecording = false
+    @State private var monitor: Any?
+    @State private var complaint: String?
+
+    var body: some View {
+        SettingsRow(label: action.title, localizesLabel: false) {
+            HStack(spacing: 10) {
+                if let complaint {
+                    Text(verbatim: complaint)
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(Theme.activityFailure)
+                        .lineLimit(1)
+                }
+                Button(action: toggleRecording) {
+                    HStack(spacing: 0) {
+                        Text(verbatim: caption)
+                            .font(Theme.mono(11.5, weight: .medium))
+                            .foregroundStyle(isRecording ? Theme.taskSelection : Theme.chromeForeground)
+                            .lineLimit(1)
+                    }
+                    .frame(minWidth: 62)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .overlay(
+                        Rectangle().stroke(
+                            isRecording ? Theme.taskSelection : Theme.chromeHairline,
+                            lineWidth: 1
+                        )
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(String(
+                    localized: "Click, then press the new combination. Esc cancels.",
+                    bundle: .ygbxResources
+                ))
+                if model.shortcuts.isOverridden(action) {
+                    BracketButton("Default", action: { model.setShortcut(nil, for: action) })
+                }
+            }
+        }
+        .onDisappear { stopRecording() }
+    }
+
+    private var caption: String {
+        if isRecording {
+            return String(localized: "Press keys…", bundle: .ygbxResources)
+        }
+        return model.shortcuts.binding(for: action).display
+    }
+
+    private func toggleRecording() {
+        if isRecording {
+            stopRecording()
+            return
+        }
+        complaint = nil
+        isRecording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            capture(event)
+        }
+    }
+
+    private func capture(_ event: NSEvent) -> NSEvent? {
+        // Esc leaves the field alone rather than binding ⌘/⌃-less Esc, which
+        // `ShortcutBinding` would reject anyway — same outcome, less noise.
+        if event.keyCode == 53 {
+            stopRecording()
+            return nil
+        }
+        guard let binding = ShortcutBinding(event: event) else {
+            complaint = String(localized: "Needs ⌘, ⌃ or ⌥", bundle: .ygbxResources)
+            return nil
+        }
+        if let other = model.shortcuts.conflict(for: binding, excluding: action) {
+            complaint = String.localizedStringWithFormat(
+                String(localized: "Already used by “%@”", bundle: .ygbxResources),
+                other.title
+            )
+            return nil
+        }
+        // Rows this table does not own (Open Folder's ⌘O, the ⌘T alias, …)
+        // still live in the same menu bar — taking their key would shadow
+        // them without any warning.
+        if let taken = NSApp.mainMenu?.item(
+            owning: binding,
+            skipping: model.shortcuts.binding(for: action)
+        ) {
+            complaint = String.localizedStringWithFormat(
+                String(localized: "Already in the menu: “%@”", bundle: .ygbxResources),
+                taken.title
+            )
+            return nil
+        }
+        model.setShortcut(binding, for: action)
+        stopRecording()
+        return nil
+    }
+
+    private func stopRecording() {
+        isRecording = false
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
         }
     }
 }
@@ -2290,10 +2523,13 @@ final class YgbxSettingsWindowController: NSWindowController {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    static func show(storeProvider: @escaping () -> WorkspaceStore?) {
+    static func show(storeProvider: @escaping () -> WorkspaceStore?, category: SettingsCategory? = nil) {
         let controller = shared
         controller.storeProvider = storeProvider
         controller.buildWindowIfNeeded()
+        if let category {
+            SettingsNavigation.shared.requestedCategory = category
+        }
         controller.model.load()
         if controller.window?.isVisible != true {
             controller.window?.center()
@@ -2304,7 +2540,10 @@ final class YgbxSettingsWindowController: NSWindowController {
 
     private func buildWindowIfNeeded() {
         guard window == nil else { return }
-        let view = YgbxSettingsView(model: model) { [weak self] in
+        let view = YgbxSettingsView(
+            model: model,
+            storeProvider: { [weak self] in self?.storeProvider?() }
+        ) { [weak self] in
             self?.openSettingsInNewTab()
         }
         let host = NSHostingController(rootView: view)
@@ -2314,8 +2553,12 @@ final class YgbxSettingsWindowController: NSWindowController {
         // Keep the title set (Window menu / accessibility) but hide the text in
         // the bar, matching the main window + About + the floating panels.
         window.titleVisibility = .hidden
-        window.styleMask = [.titled, .closable]
-        window.setContentSize(NSSize(width: 680, height: 460))
+        // Resizable since 常用命令 became a two-pane editor: the right pane is
+        // a real editor and needs the width, while every other page is laid out
+        // leading + Spacer + trailing, so extra room only adds breathing space.
+        window.styleMask = [.titled, .closable, .resizable]
+        window.setContentSize(NSSize(width: 860, height: 580))
+        window.minSize = NSSize(width: 720, height: 500)
         window.isReleasedWhenClosed = false
         window.appearance = Theme.windowAppearance
         // Glass runs edge to edge under a transparent full-size titlebar;

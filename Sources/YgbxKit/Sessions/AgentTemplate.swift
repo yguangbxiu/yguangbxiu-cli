@@ -122,11 +122,14 @@ struct AgentTemplate: Identifiable, Hashable {
 
     /// True when this template runs a DSH TUI — `dsh-tui`, its own `dst` alias,
     /// or a path inside the `@deepseek-harness-tui` package. Such a tab resumes
-    /// by `--continue`, which the CLI gates on its own cross-process mount
-    /// ledger (`~/.dsh-tui/session-mounts.json`); `spawnSession` repairs the
-    /// provably stale records in there first, so a recycled pid cannot keep the
-    /// task's conversation unresumable. Matched on the command, not the id: a
-    /// custom agent's id is whatever the user called it.
+    /// by an exact session id (`--resume <id>`); barer `--continue` is only the
+    /// fallback for a tab whose id was never learned, and the launch path hands
+    /// that out at most once per directory because the CLI gates it on its own
+    /// cross-process mount ledger (`~/.dsh-tui/session-mounts.json`) and every
+    /// tab resolving the same "newest session" collides. `spawnSession` repairs
+    /// the provably stale records in there first, so a recycled pid cannot keep
+    /// the task's conversation unresumable. Matched on the command, not the id:
+    /// a custom agent's id is whatever the user called it.
     var launchesDshTui: Bool {
         guard let initialCommand else { return false }
         return Self.commandLaunchesDshTui(initialCommand)
@@ -150,6 +153,18 @@ struct AgentTemplate: Identifiable, Hashable {
             }
         }
         return false
+    }
+
+    /// The resume strategy this template actually launches with. A DSH TUI
+    /// (a *custom* agent — `dsh-tui`, `dst`, or a path into the
+    /// `@deepseek-harness-tui` package) has no builtin to inherit one from, but
+    /// `--resume <id>` is exactly its exact-session form: the launcher replays
+    /// resume flags in command-line order and the LAST one wins, so appending
+    /// it to a command that already says `--continue` names the id instead of
+    /// letting the CLI look up "the newest session" (which every tab of a
+    /// launch resolves to, and only one of them may mount).
+    var effectiveResumeStrategy: ConversationResumeStrategy? {
+        resumeStrategy ?? (launchesDshTui ? .arguments(["--resume"]) : nil)
     }
 
     /// Right-click "Ask" launches a fresh tab with the selected text as argv.
@@ -283,6 +298,9 @@ struct AgentTemplate: Identifiable, Hashable {
     /// with `resumeId` — asking a fresh question shouldn't graft onto a
     /// stale conversation, so `initialPrompt` wins and `resumeId` is
     /// silently dropped when both are supplied.
+    /// `dshFreshSession` forces a DSH TUI to start a NEW conversation: the
+    /// template's own resume flags are dropped, because `--continue` resolves
+    /// at runtime and would otherwise claim the session another tab owns.
     /// `rawLaunchCommand` (CLI `open -e`) is a caller-supplied shell command
     /// line that becomes YGBX_CLI_AGENT verbatim — the same eval channel agent
     /// templates use, minus the template composition. Local-only semantics:
@@ -295,6 +313,7 @@ struct AgentTemplate: Identifiable, Hashable {
         newSessionId: String? = nil,
         initialPrompt: String? = nil,
         sshHost: String? = nil,
+        dshFreshSession: Bool = false,
         rawLaunchCommand: String? = nil
     ) -> TerminalSessionConfig {
         // Pick a shell that has a ygbx integration wrapper. Plain terminal
@@ -345,7 +364,8 @@ struct AgentTemplate: Identifiable, Hashable {
             extraOptions: extraOptions,
             resumeId: resumeId,
             newSessionId: newSessionId,
-            initialPrompt: initialPrompt
+            initialPrompt: initialPrompt,
+            freshSession: dshFreshSession
         ) {
             config.environment["YGBX_CLI_AGENT"] = launch
         }
@@ -360,7 +380,8 @@ struct AgentTemplate: Identifiable, Hashable {
         extraOptions: String?,
         resumeId: String?,
         newSessionId: String?,
-        initialPrompt: String?
+        initialPrompt: String?,
+        freshSession: Bool = false
     ) -> String? {
         guard let initialCommand else { return nil }
         let trimmedExtras = extraOptions?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -374,18 +395,33 @@ struct AgentTemplate: Identifiable, Hashable {
         if
             trimmedPrompt.isEmpty,
             persistsConversation(extraOptions: extraOptions),
-            let strategy = resumeStrategy,
+            let strategy = effectiveResumeStrategy,
             let id = normalizedConversationId(resumeId),
             !id.isEmpty
         {
             resumeFragment = strategy.resumeFragment(conversationId: id)
         } else if
             persistsConversation(extraOptions: extraOptions),
-            let strategy = resumeStrategy,
+            let strategy = effectiveResumeStrategy,
             let id = normalizedConversationId(newSessionId),
             !id.isEmpty
         {
             resumeFragment = strategy.newSessionFragment(conversationId: id)
+        }
+        // A DSH TUI's own command usually says `--continue`, which is a
+        // RUNTIME lookup for "the newest session in this cwd" — every tab of a
+        // launch resolves to the same one and dsh-tui refuses all but the
+        // first. Dropping the flags turns the launch into a new session,
+        // which can never collide. (`--resume <id>` above does not need this:
+        // the launcher replays resume flags in order and the last one wins.)
+        // The user's saved options are stripped too: they are appended AFTER
+        // the resume fragment, so a `--continue` living there would win again.
+        let overridesResume = launchesDshTui && (freshSession || !resumeFragment.isEmpty)
+        var base = initialCommand
+        var extras = trimmedExtras
+        if overridesResume {
+            base = Self.strippingDshResumeFlags(base)
+            extras = Self.droppingResumeFlags(extras)
         }
         var promptFragment = ""
         if !trimmedPrompt.isEmpty {
@@ -401,16 +437,147 @@ struct AgentTemplate: Identifiable, Hashable {
                 promptFragment = " -- \(quoted)"
             }
         }
-        let extrasFragment = trimmedExtras.isEmpty ? "" : " \(trimmedExtras)"
-        return "\(initialCommand)\(resumeFragment)\(promptFragment)\(extrasFragment)"
+        let extrasFragment = extras.isEmpty ? "" : " \(extras)"
+        return "\(base)\(resumeFragment)\(promptFragment)\(extrasFragment)"
     }
 
     var supportsResume: Bool {
-        resumeStrategy != nil
+        effectiveResumeStrategy != nil
     }
 
     var preallocatesConversationId: Bool {
         resumeStrategy?.preallocatesNewSessionId == true
+    }
+
+    /// Drops dsh-tui's resume flags from a launch command, keeping every other
+    /// word verbatim (quotes included).
+    ///
+    /// Needed only for the "start fresh" path: the launcher replays resume
+    /// flags in command-line order and the LAST one wins, so nothing can be
+    /// appended to `dsh-tui --continue` to make it start a new session — the
+    /// tab's own `--continue` has to go. A bare `--resume` also consumes the id
+    /// that follows it (unless that token is option-shaped), exactly as the
+    /// launcher reads it.
+    static func strippingDshResumeFlags(_ command: String) -> String {
+        // `-c` and `--continue` mean other things to other agents; only rewrite
+        // a line that actually launches a DSH TUI.
+        guard commandLaunchesDshTui(command) else { return command }
+        return droppingResumeFlags(command)
+    }
+
+    /// The flag-dropping half, without the "is this a DSH TUI" gate — the
+    /// template's saved options are appended after the resume fragment and
+    /// need the same treatment, but they carry no binary name to recognise.
+    ///
+    /// Dropped words are cut out of the ORIGINAL line and everything around
+    /// them survives byte for byte. Rebuilding from `shellWords` instead would
+    /// silently eat the separators too — `cd web && dsh-tui --continue` would
+    /// come back as `cd web dsh-tui`, a different command that happens to
+    /// parse. The separators are the reason this avoids a token rejoin.
+    static func droppingResumeFlags(_ command: String) -> String {
+        var dropped: [Range<String.Index>] = []
+        var dropValue = false
+        for range in shellWords(in: command) {
+            let token = String(command[range])
+            if dropValue {
+                dropValue = false
+                if !token.hasPrefix("-") {   // the id `--resume` took
+                    dropped.append(range)
+                    continue
+                }
+            }
+            switch token {
+            case "--continue", "-c":
+                dropped.append(range)
+                continue
+            case "--resume":
+                dropValue = true
+                dropped.append(range)
+                continue
+            default:
+                break
+            }
+            if token.hasPrefix("--resume=") { dropped.append(range) }
+        }
+        guard !dropped.isEmpty else { return command }
+
+        // Take the whitespace in front of each dropped word with it, and merge
+        // neighbours (`--resume` + its id), so the line closes up instead of
+        // leaving double spaces behind.
+        var cuts: [Range<String.Index>] = []
+        for range in dropped {
+            var lower = range.lowerBound
+            while lower > command.startIndex, command[command.index(before: lower)].isWhitespace {
+                lower = command.index(before: lower)
+            }
+            if let last = cuts.last, lower <= last.upperBound {
+                cuts[cuts.count - 1] = last.lowerBound..<range.upperBound
+            } else {
+                cuts.append(lower..<range.upperBound)
+            }
+        }
+
+        var kept: [String] = []
+        var cursor = command.startIndex
+        for cut in cuts {
+            kept.append(String(command[cursor..<cut.lowerBound]))
+            cursor = cut.upperBound
+        }
+        kept.append(String(command[cursor...]))
+        return kept.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The words of a shell command line, quote- and escape-aware, in order.
+    /// Separators (`;|&()<>` and whitespace) end a word; the returned ranges
+    /// index the original string, so a caller can rebuild the line without
+    /// re-quoting what the user wrote.
+    static func shellWords(in source: String) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        var quote: Character?
+        var escaped = false
+        var start: String.Index?
+        var last: String.Index?
+
+        func flush() {
+            if let start, let last { ranges.append(start..<source.index(after: last)) }
+            start = nil
+            last = nil
+        }
+
+        for index in source.indices {
+            let character = source[index]
+            if escaped {
+                escaped = false
+                if start == nil { start = index }
+                last = index
+                continue
+            }
+            if character == "\\", quote != "'" {
+                if start == nil { start = index }
+                last = index
+                escaped = true
+                continue
+            }
+            if let active = quote {
+                last = index
+                if character == active { quote = nil }
+                continue
+            }
+            if character == "'" || character == "\"" {
+                if start == nil { start = index }
+                last = index
+                quote = character
+                continue
+            }
+            if character.isWhitespace || ";|&()<>".contains(character) {
+                flush()
+                continue
+            }
+            if start == nil { start = index }
+            last = index
+        }
+        flush()
+        return ranges
     }
 
     /// Parses a `.env`-style block — one `KEY=VALUE` per line — into a
@@ -461,6 +628,25 @@ extension AgentTemplate {
     /// The builtin Pi id. Also marks custom templates whose resume ids use
     /// Pi's canonical UUID format.
     static let piID = "pi"
+
+    /// Brand identity for a DSH TUI (`@deepseek-harness-tui`) — DeepSeek's own
+    /// harness, so its brand *is* DeepSeek.
+    ///
+    /// It cannot ride the builtin inheritance the other marks get: dsh-tui has
+    /// no builtin template to inherit from (it can only exist as a custom
+    /// agent), so `fromCustom` derives this from the command shape through
+    /// `commandLaunchesDshTui` — the same predicate `launchesDshTui` already
+    /// uses for resume and prompt handling, so no second command recogniser
+    /// exists.
+    ///
+    /// The PNG is lobe-icons' `deepseek-color` (MIT, same source as every other
+    /// bundled mark): a solid `#4D6BFE` whale. Being a solid brand colour it is
+    /// deliberately NOT in `AgentIcon.monochromeAssets` — template-rendering it
+    /// would collapse the mark to `Theme.chromeForeground` and drop the brand
+    /// on both themes. `dshBrandSymbol` is only the fallback for a missing PNG.
+    static let dshBrandIconAsset = "deepseek"
+    static let dshBrandTintHex = "4D6BFE"
+    static let dshBrandSymbol = "brain"
 
     static let terminal = AgentTemplate(
         id: "terminal",
@@ -897,6 +1083,21 @@ extension AgentTemplate {
     /// skips half-configured customs.
     static func fromCustom(_ data: CustomAgentData) -> AgentTemplate {
         let base = builtin.first { $0.id == data.baseAgentId }
+        // The command is resolved once: a blank `command` falls through to the
+        // base's binary (see below), and the DSH brand check must look at the
+        // binary that will actually launch, not just the user's field.
+        let command = data.command.isEmpty ? base?.initialCommand : data.command
+        // Precedence, per field: the user's own value > what the chosen base
+        // supplies > the DSH brand. Deriving here (rather than writing an icon
+        // into `CustomAgentData`) is load-bearing — `AgentIconStore.prune`
+        // treats `customAgents.map(\.iconAsset)` as file names inside App
+        // Support, so a bundled name persisted into settings would be compared
+        // against that directory, and the user's settings would carry a value
+        // they never chose.
+        let isDsh = command.map(Self.commandLaunchesDshTui) ?? false
+        let brandIcon = isDsh ? Self.dshBrandIconAsset : nil
+        let brandTint = isDsh ? Self.dshBrandTintHex : nil
+        let brandSymbol = isDsh ? Self.dshBrandSymbol : "wand.and.stars"
         // `promptLaunchFlag` + resume strategy + `reportsToolCalls` follow the
         // base unconditionally — they're properties of the binary (Copilot
         // needs `-p`, Amp needs `-x`; Claude needs `--resume`, Grok needs
@@ -909,10 +1110,10 @@ extension AgentTemplate {
         return AgentTemplate(
             id: data.id,
             title: data.title.isEmpty ? data.id : data.title,
-            symbol: data.symbol.isEmpty ? (base?.symbol ?? "wand.and.stars") : data.symbol,
-            iconAsset: data.iconAsset.isEmpty ? base?.iconAsset : data.iconAsset,
-            tintHex: data.tintHex.isEmpty ? base?.tintHex : data.tintHex,
-            initialCommand: data.command.isEmpty ? base?.initialCommand : data.command,
+            symbol: data.symbol.isEmpty ? (base?.symbol ?? brandSymbol) : data.symbol,
+            iconAsset: data.iconAsset.isEmpty ? (base?.iconAsset ?? brandIcon) : data.iconAsset,
+            tintHex: data.tintHex.isEmpty ? (base?.tintHex ?? brandTint) : data.tintHex,
+            initialCommand: command,
             baseAgentId: data.baseAgentId.isEmpty ? nil : data.baseAgentId,
             promptLaunchFlag: base?.promptLaunchFlag,
             resumeStrategy: base?.resumeStrategy,

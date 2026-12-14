@@ -288,25 +288,20 @@ struct PanelEmptyState: View {
 struct AgentOverviewSidebar: View {
     static let fullWidth: CGFloat = 230
 
-    /// Ceiling for the user-draggable width (`fullWidth` is the
-    /// floor — the panel only grows from its design width). Mirrors
-    /// `SidebarView.maxWidth`.
+    /// The narrowest a drag may go. Deliberately below the design width:
+    /// the floor used to equal `fullWidth`, so at the default 230 the panel
+    /// could only grow — dragging the divider right did nothing, which read
+    /// as "this panel is not resizable".
+    static let minWidth: CGFloat = 190
+    /// Ceiling for the user-draggable width. Mirrors `SidebarView.maxWidth`.
     static let maxWidth: CGFloat = 480
 
-    /// Single source for the width policy — floor `fullWidth`, ceiling
-    /// `maxWidth`, and whole points (mirrors `SidebarView.clampWidth`).
+    /// Single source for the width policy — floor `minWidth`, ceiling
+    /// `maxWidth`, and whole points (fractional widths land row text on
+    /// per-frame-shifting sub-pixel boundaries → mono badges shimmer).
     static func clampWidth(_ width: CGFloat) -> CGFloat {
-        min(max(width, fullWidth), maxWidth).rounded()
+        min(max(width, minWidth), maxWidth).rounded()
     }
-
-    // Leading-edge resize drag. Mirrors SidebarView's trailing-edge gesture,
-    // mirrored horizontally: the handle sits on the panel's LEFT edge, so
-    // dragging left (negative translation) widens it. Same suspend pattern —
-    // a width drag re-frames every libghostty NSView per frame → SIGWINCH
-    // storm without divider-style suspension.
-    @State private var resizeDragStartWidth: CGFloat?
-    @State private var sidebarResizeSuspended = false
-    @State private var sidebarSuspendedEngines: [any TerminalEngine] = []
 
     let store: WorkspaceStore
     var monitor = AgentMonitor.shared
@@ -315,62 +310,13 @@ struct AgentOverviewSidebar: View {
     private var showTags: Bool { YgbxSettingsModel.shared.showAgentPanelTag }
 
     var body: some View {
+        // The resize affordance lives in the window (`ContentView`'s
+        // `RightPanelResizer`): the pointer aims at the 1pt border between
+        // terminal and panel, and a handle *inside* the panel missed it by a
+        // hairline, leaving only an invisible 7pt strip to the right of the
+        // line the user was actually grabbing.
         fullBody
             .glassChromeBackground()
-            .overlay(alignment: .leading) { resizeHandle }
-    }
-
-    private var resizeHandle: some View {
-        DividerHandle(orientation: .horizontal)
-            .frame(width: 7)
-            .gesture(resizeGesture)
-            .onDisappear {
-                // Backstop: ⌘⌃S mid-drag unmounts the handle before onEnded
-                // can fire — end the captured engines so the suspension
-                // refcount stays balanced (mirrors the sidebar).
-                resizeDragStartWidth = nil
-                if sidebarResizeSuspended {
-                    sidebarResizeSuspended = false
-                    for engine in sidebarSuspendedEngines { engine.endSizePropagationSuspension() }
-                    sidebarSuspendedEngines = []
-                }
-                store.endSidebarResize()
-            }
-    }
-
-    private var resizeGesture: some Gesture {
-        DragGesture(minimumDistance: 0, coordinateSpace: .global)
-            .onChanged { value in
-                if resizeDragStartWidth == nil {
-                    resizeDragStartWidth = store.rightSidebarWidth
-                    store.beginSidebarResize()
-                }
-                let proposed = (resizeDragStartWidth ?? store.rightSidebarWidth) - value.translation.width
-                let clamped = Self.clampWidth(proposed)
-                guard abs(clamped - store.rightSidebarWidth) > .ulpOfOne else { return }
-                if !sidebarResizeSuspended {
-                    sidebarResizeSuspended = true
-                    sidebarSuspendedEngines = store.active?.root.allEngines ?? []
-                    for engine in sidebarSuspendedEngines { engine.beginSizePropagationSuspension() }
-                }
-                store.rightSidebarWidth = clamped
-            }
-            .onEnded { _ in
-                resizeDragStartWidth = nil
-                // End + flush once — only when the engine's refcount hits 0
-                // (a concurrent zoom / status-bar suspension flushes on ITS
-                // own release).
-                if sidebarResizeSuspended {
-                    sidebarResizeSuspended = false
-                    for engine in sidebarSuspendedEngines {
-                        engine.endSizePropagationSuspension()
-                        if !engine.suspendsSizePropagation { engine.flushSize() }
-                    }
-                    sidebarSuspendedEngines = []
-                }
-                store.endSidebarResize()
-                store.flushPersistence()
-            }
     }
 
     // Selected page + the footer toggle.
@@ -383,6 +329,11 @@ struct AgentOverviewSidebar: View {
                 SessionHistoryView(store: store)
             case .info:
                 SessionInfoView(store: store)
+            case .files:
+                // The same tree the diff pill can root at a repo: this panel
+                // is its only home now, and it follows `store.fileTreeRoot`
+                // (project folder, or the pill's temporary override).
+                FileTreeView(store: store, model: store.fileTree)
             }
             footer
         }
@@ -417,6 +368,10 @@ struct AgentOverviewSidebar: View {
             footerSegment(.agents, systemName: "sparkles", help: "Agents")
             footerSegment(.history, systemName: "clock", help: "Session History")
             footerSegment(.info, systemName: "info.circle", help: "Session Info")
+            // Appended rather than prepended: the three existing slots keep
+            // their positions, and the top strip's folder button (⌃⌘E) is
+            // still the fast door to this one.
+            footerSegment(.files, systemName: "folder", help: "Files")
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Theme.chromeBarEdgeInset)

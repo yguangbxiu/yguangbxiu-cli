@@ -236,6 +236,95 @@ final class DshMountLedgerTests: XCTestCase {
         XCTAssertEqual(outcome, .repaired([4242]))
     }
 
+    // MARK: - Readers
+
+    /// Occupancy: a session a live process still mounts is the one thing a
+    /// launch must not attempt.
+    func testLiveOwnerOfSessionFollowsLiveness() throws {
+        try write(owners: [
+            owner(pid: 111, startedAt: Date(), sessions: ["a"]),
+            owner(pid: 222, startedAt: Date(), sessions: ["b"]),
+        ])
+
+        XCTAssertEqual(
+            DshMountLedger.liveOwner(ofSession: "b", at: ledger, isAlive: { $0 == 222 }),
+            222
+        )
+        XCTAssertNil(
+            DshMountLedger.liveOwner(ofSession: "a", at: ledger, isAlive: { $0 == 222 }),
+            "a dead owner's session is free"
+        )
+        XCTAssertNil(DshMountLedger.liveOwner(ofSession: "nobody", at: ledger, isAlive: { _ in true }))
+        XCTAssertNil(DshMountLedger.liveOwner(ofSession: "", at: ledger, isAlive: { _ in true }))
+    }
+
+    /// The tab ↔ session bridge: only owners whose pid sits on this tab's
+    /// terminal count, and an id published twice is returned once.
+    func testSessionIdsBelongingToATerminal() throws {
+        try write(owners: [
+            owner(pid: 10, startedAt: Date(), sessions: ["mine", "shared"]),
+            owner(pid: 11, startedAt: Date(), sessions: ["shared"]),
+            owner(pid: 12, startedAt: Date(), sessions: ["somebody-elses"]),
+        ])
+
+        let ids = DshMountLedger.sessionIds(
+            forTerminalOf: 500,
+            at: ledger,
+            isAlive: { $0 == 10 || $0 == 11 || $0 == 12 },
+            pidsOnTerminal: { _ in [10, 11] }
+        )
+
+        XCTAssertEqual(ids, ["mine", "shared"])
+    }
+
+    /// A dead owner on the same terminal claims nothing — its session is
+    /// exactly what the repair path is there to free.
+    func testSessionIdsIgnoreDeadOwnersOnTheTerminal() throws {
+        try write(owners: [owner(pid: 10, startedAt: Date(), sessions: ["stale"])])
+
+        let ids = DshMountLedger.sessionIds(
+            forTerminalOf: 500,
+            at: ledger,
+            isAlive: { _ in false },
+            pidsOnTerminal: { _ in [10] }
+        )
+
+        XCTAssertEqual(ids, [])
+    }
+
+    /// No terminal (pid 0, or a pid with no controlling tty) means no claim.
+    func testSessionIdsNeedAUsableTerminal() throws {
+        try write(owners: [owner(pid: 10, startedAt: Date(), sessions: ["mine"])])
+
+        XCTAssertEqual(
+            DshMountLedger.sessionIds(forTerminalOf: 0, at: ledger, pidsOnTerminal: { _ in [10] }),
+            []
+        )
+        XCTAssertEqual(
+            DshMountLedger.sessionIds(forTerminalOf: 500, at: ledger, pidsOnTerminal: { _ in [] }),
+            []
+        )
+    }
+
+    /// An unreadable ledger yields no owners — "cannot verify", which callers
+    /// treat as "nobody we can point at", never as a crash.
+    func testReadersSurviveAMissingLedger() {
+        XCTAssertNil(DshMountLedger.liveOwners(at: ledger))
+        XCTAssertNil(DshMountLedger.liveOwner(ofSession: "a", at: ledger))
+        XCTAssertEqual(DshMountLedger.sessionIds(forTerminalOf: 500, at: ledger), [])
+    }
+
+    /// The poller skips re-parsing an unchanged file; any write moves the stamp.
+    func testContentStampTracksRewrites() throws {
+        XCTAssertNil(DshMountLedger.contentStamp(at: ledger))
+        try write(owners: [owner(pid: 1, startedAt: Date())])
+        let first = try XCTUnwrap(DshMountLedger.contentStamp(at: ledger))
+        XCTAssertEqual(DshMountLedger.contentStamp(at: ledger), first)
+
+        try write(owners: [owner(pid: 1, startedAt: Date()), owner(pid: 2, startedAt: Date())])
+        XCTAssertNotEqual(DshMountLedger.contentStamp(at: ledger), first)
+    }
+
     // MARK: - Defaults
 
     /// The default location is dsh-tui's own data directory — a move there must

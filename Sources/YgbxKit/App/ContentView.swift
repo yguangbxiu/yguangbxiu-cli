@@ -41,15 +41,37 @@ struct ContentView: View {
                         AgentOverviewSidebar(store: store)
                             .frame(width: rightSidebarWidth)
                             .offset(x: geo.size.width - rightSidebarWidth)
+                        // Boundary grip straddles the separator, so the line
+                        // the pointer is aiming at is inside the hit area.
+                        RightPanelResizer(store: store)
+                            .frame(width: Self.panelResizeHitWidth, height: geo.size.height)
+                            .offset(
+                                x: geo.size.width - rightSidebarWidth - Self.panelResizeHitWidth / 2
+                            )
                     }
                 }
+                // The hover card for a clipped sidebar title. Its own layer,
+                // above every pane, so the sidebar's `ScrollView` cannot clip
+                // it — rows report their rect in this same space.
+                .coordinateSpace(name: SidebarTitleHintSpace.name)
+                .overlay { SidebarTitleHintLayer() }
             }
         }
         .glassWindowBackground(fallback: chromeBackground)
+        .overlay(alignment: .bottom) {
+            closeUndoToast
+                .animation(.easeOut(duration: 0.18), value: store.pendingCloseUndo?.id)
+        }
         .preferredColorScheme(Theme.chromeColorScheme)
         .ignoresSafeArea(.all)
         .onChange(of: store.sidebarMode) { _, _ in
+            SidebarTitleHint.shared.hideAll()
             onWindowLayoutChange(true, true)
+        }
+        // 批量模式的选中框和卡片是两个悬浮层；gathering 开始的那一刻就收起
+        // 卡片，不等指针离开那一行。
+        .onChange(of: store.isBulkSelecting) { _, active in
+            if active { SidebarTitleHint.shared.hideAll() }
         }
         .onChange(of: store.rightSidebarMode) { _, _ in
             onWindowLayoutChange(true, true)
@@ -127,6 +149,22 @@ struct ContentView: View {
                 }
             HStack(spacing: Theme.chromeControlSpacing) {
                 OpenInButton(store: store)
+                // The project's files, in the right panel. One glyph owns
+                // both directions (see `WorkspaceStore.toggleFilesPanel`), and
+                // it sits here beside the panel toggles because that is what
+                // it opens — the left column stays the task list.
+                HoverableIconButton(
+                    systemName: "folder",
+                    fontSize: 12,
+                    size: Theme.chromeToolbarButtonSize,
+                    help: fileTreeButtonHelp,
+                    action: {
+                        withAnimation(Theme.chromeTransition) {
+                            store.toggleFilesPanel()
+                        }
+                    },
+                    activeTint: fileTreeIsShown ? Theme.taskSelection : nil
+                )
                 HoverableIconButton(
                     systemName: "sidebar.right",
                     fontSize: 12,
@@ -154,6 +192,33 @@ struct ContentView: View {
         // #24, workspace-switch flicker) — the AppKit host switches by
         // visibility instead.
         PaneTreeHostRepresentable(host: paneHost)
+    }
+
+    /// The close-undo bar, bottom-centre of the window.
+    ///
+    /// Hosted by the window rather than the sidebar on purpose: ⌘⇧W closes a
+    /// folder while the sidebar can be hidden, and the offer must still be
+    /// visible where the user is looking. The store owns the clock, so the bar
+    /// only has to fade in and animate its own hairline.
+    @ViewBuilder
+    private var closeUndoToast: some View {
+        if let pending = store.pendingCloseUndo {
+            CloseUndoToast(
+                folderTitle: pending.workspace.title,
+                undoWindow: WorkspaceStore.closeUndoWindow,
+                undo: { store.undoCloseWorkspace() }
+            )
+            .padding(.bottom, closeUndoToastBottomInset)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    /// Clear the ⌘L composer when it is open — the bar must never sit on the
+    /// text the user is typing into. The composer is a bottom strip of the pane
+    /// (see `PaneTreeView`), so a fixed 18pt would land right on it.
+    private var closeUndoToastBottomInset: CGFloat {
+        store.active?.activeSession?.composerActive == true ? 54 : 18
     }
 
     private var chromeBackground: Color {
@@ -191,10 +256,103 @@ struct ContentView: View {
         return max(0, total - sidebarWidth - rightSidebarWidth - CGFloat(separators))
     }
 
+    /// Width of the terminal/panel boundary grip. 10pt is the smallest strip
+    /// that still catches a trackpad drag aimed at the 1pt separator.
+    private static let panelResizeHitWidth: CGFloat = 10
+
     private var sidebarTooltip: String {
         store.sidebarMode == .full
             ? String(localized: "Hide sidebar", bundle: .ygbxResources)
             : String(localized: "Show sidebar", bundle: .ygbxResources)
     }
 
+    /// True while the right panel is on screen and showing the file tree. A
+    /// closed panel remembers its page but shows nothing, so it must not read
+    /// as "on" there.
+    private var fileTreeIsShown: Bool {
+        store.rightSidebarMode != .hidden && store.rightSidebarContent == .files
+    }
+
+    /// The button wears the state's own label: with the list up it offers the
+    /// files, with the tree up it offers the way back. (Both strings already
+    /// live in `Localizable.strings` — the menu rows use them too.)
+    private var fileTreeButtonHelp: String {
+        fileTreeIsShown
+            ? String(localized: "Back to Project List", bundle: .ygbxResources)
+            : String(localized: "Show Project Files", bundle: .ygbxResources)
+    }
+
+}
+
+/// Drag the terminal/right-panel boundary. Lives in the window rather than in
+/// the panel because the pointer aims at the 1pt border between the two: the
+/// old handle sat 7pt *inside* the panel's leading edge and missed the line
+/// entirely, and the panel's floor equalled its default width, so half the
+/// gesture did nothing.
+///
+/// Shows a violet hairline while hovered or dragged, and suspends engine size
+/// propagation for the drag — a width change re-frames every libghostty view
+/// per frame, which is the SIGWINCH storm the split divider also guards.
+private struct RightPanelResizer: View {
+    @Bindable var store: WorkspaceStore
+
+    @State private var dragStartWidth: CGFloat?
+    @State private var isSuspended = false
+    @State private var suspendedEngines: [any TerminalEngine] = []
+    @State private var isHovering = false
+
+    var body: some View {
+        Rectangle()
+            .fill(Color.clear)
+            .contentShape(Rectangle())
+            .overlay(alignment: .leading) {
+                if isHovering || dragStartWidth != nil {
+                    Rectangle()
+                        .fill(Theme.taskSelection.opacity(0.85))
+                        .frame(width: 1)
+                        .padding(.leading, 4.5)
+                }
+            }
+            .hoverCursor(.resizeLeftRight)
+            .onHover { isHovering = $0 }
+            .gesture(dragGesture)
+            .onDisappear { endDrag() }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                if dragStartWidth == nil {
+                    dragStartWidth = store.rightSidebarWidth
+                    store.beginSidebarResize()
+                }
+                let proposed = (dragStartWidth ?? store.rightSidebarWidth) - value.translation.width
+                let clamped = AgentOverviewSidebar.clampWidth(proposed)
+                guard abs(clamped - store.rightSidebarWidth) > .ulpOfOne else { return }
+                if !isSuspended {
+                    isSuspended = true
+                    suspendedEngines = store.active?.root.allEngines ?? []
+                    for engine in suspendedEngines { engine.beginSizePropagationSuspension() }
+                }
+                store.rightSidebarWidth = clamped
+            }
+            .onEnded { _ in endDrag() }
+    }
+
+    /// Ends the drag once, and only when one started — a plain click on the
+    /// boundary must not flush persistence.
+    private func endDrag() {
+        guard dragStartWidth != nil || isSuspended else { return }
+        dragStartWidth = nil
+        if isSuspended {
+            isSuspended = false
+            for engine in suspendedEngines {
+                engine.endSizePropagationSuspension()
+                if !engine.suspendsSizePropagation { engine.flushSize() }
+            }
+            suspendedEngines = []
+        }
+        store.endSidebarResize()
+        store.flushPersistence()
+    }
 }

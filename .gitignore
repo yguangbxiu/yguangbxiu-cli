@@ -63,6 +63,8 @@ GEMINI.md
 # WorkBuddy project data (agent memory logs, local notes) — machine-local,
 # same rule as the agent context above: not for public history.
 .workbuddy/
+# Same rule for other local agents' memory folders.
+.vibeboss-memory/
 
 # Private design drafts — not for public history
 docs/rust-rewrite-design.md

@@ -177,8 +177,12 @@ protocol TerminalEngine: AnyObject {
     @discardableResult
     func performAction(_ name: String) -> Bool
     /// Sends committed text into the PTY as if the user typed it.
-    /// App-generated commands must use `Session.runShellCommand` instead,
-    /// so they cannot append to unfinished input or reach another program.
+    /// App-generated commands go through `Session.insertCommand` (which gates on
+    /// the shell being at its prompt and refuses multi-line text), and the UI
+    /// entry points wrap that in `CommandInsert.fill` so the command lands on the
+    /// input line for the user to run — `Session.runShellCommand` is the
+    /// deliberate exception, reserved for the CLI / hook control path where an
+    /// automated caller really does mean "run it now".
     func sendInput(_ text: String)
     /// Routes `text` through the engine's paste path — wrapped in
     /// bracketed-paste sequences when the shell has enabled them so

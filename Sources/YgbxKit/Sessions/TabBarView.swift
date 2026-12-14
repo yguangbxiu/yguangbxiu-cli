@@ -261,6 +261,8 @@ private struct DraggableTabRow: View {
 
         TabBarItem(
             tab: tab,
+            workspacePath: workspace.rootDirectory.path,
+            workspaceTitle: workspace.title,
             isActive: pane.activeTabId == tab.id,
             canCloseToRight: canCloseToRight,
             onActivate: { store.activateTab(tab, in: workspace) },

@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>专题稿 · 项目文件在右侧面板</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: #07080c;
+    --window: #0e1118;
+    --strip: #121620;
+    --panel: #11151e;
+    --sidebar: #0c0f16;
+    --line: #222838;
+    --line-soft: #1a1f2c;
+    --ink: #d8dce8;
+    --ink-dim: #8b92a6;
+    --ink-faint: #5f6679;
+    --violet: #a78bfa;
+    --violet-ink: #c4b5fd;
+    --violet-plate: rgba(167, 139, 250, .14);
+    --violet-line: rgba(167, 139, 250, .30);
+    --sel: rgba(255, 255, 255, .065);
+    --hover: rgba(255, 255, 255, .06);
+    --term: #090b11;
+    --green: #5bd6a2;
+    --orange: #f0a35e;
+    --red: #ff6b81;
+    --blue: #6ea8fe;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+    --panel-w: 230px;
+    --sidebar-w: 252px;
+  }
+  body.light {
+    color-scheme: light;
+    --page: #e6e9f1;
+    --window: #f8f9fc;
+    --strip: #f1f3f8;
+    --panel: #ffffff;
+    --sidebar: #eef0f6;
+    --line: #d9dde8;
+    --line-soft: #e5e8f1;
+    --ink: #171b23;
+    --ink-dim: #4c5361;
+    --ink-faint: #737b8a;
+    --violet: #7c5cf0;
+    --violet-ink: #6743e0;
+    --violet-plate: rgba(124, 92, 240, .12);
+    --violet-line: rgba(124, 92, 240, .28);
+    --sel: rgba(20, 25, 40, .055);
+    --hover: rgba(20, 25, 40, .05);
+    --term: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    padding: 22px;
+    background:
+      radial-gradient(900px 520px at 50% -12%, rgba(90, 75, 160, .16), transparent 70%),
+      var(--page);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage { width: min(1300px, 100%); margin: 0 auto; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 1px solid var(--violet); outline-offset: 2px; }
+
+  .doc-note { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px 2px; color: var(--ink-dim); font-size: 12px; }
+  .doc-note strong { color: var(--ink); font-size: 13px; letter-spacing: .02em; }
+  .doc-note .tag { padding: 2px 8px; border: 1px solid var(--violet-line); border-radius: 999px; color: var(--violet-ink); background: var(--violet-plate); font-size: 11px; }
+  .controls {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+    margin-bottom: 14px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  }
+  .controls .label { color: var(--ink-faint); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; margin-right: 2px; }
+  .ctl { height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink-dim); font-size: 12px; }
+  .ctl:hover { color: var(--ink); border-color: var(--ink-faint); }
+  .ctl.on { color: var(--violet-ink); border-color: var(--violet-line); background: var(--violet-plate); }
+  .controls .gap { flex: 1; }
+  .state-read { color: var(--ink-faint); font-family: var(--mono); font-size: 11px; }
+
+  /* ---------- window ---------- */
+  .window {
+    position: relative;
+    display: flex; flex-direction: column;
+    height: 760px; min-height: 640px;
+    border: 1px solid var(--line); border-radius: 12px; overflow: hidden;
+    background: var(--window);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, .45);
+  }
+  body.light .window { box-shadow: 0 20px 60px rgba(30, 40, 70, .18); }
+
+  .titlebar { flex: 0 0 32px; display: flex; align-items: center; padding: 0 8px 0 10px; background: var(--strip); border-bottom: 1px solid var(--line); position: relative; }
+  .lights { display: flex; gap: 8px; margin-right: 8px; }
+  .lights > .light { width: 12px; height: 12px; border-radius: 50%; }
+  .light.red { background: #ff5f57; }
+  .light.yellow { background: #febc2e; }
+  .light.green { background: #28c840; }
+  .wordmark { display: flex; align-items: center; gap: 5px; margin-left: 6px; font-family: var(--mono); font-size: 11.5px; font-weight: 650; white-space: nowrap; }
+  .wordmark .caret { color: var(--violet); }
+  .strip-spacer { flex: 1; min-width: 12px; }
+  .search-pill {
+    position: absolute; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 6px;
+    height: 22px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid var(--line-soft); background: var(--hover);
+    color: var(--ink-faint); font-size: 11px; pointer-events: none;
+  }
+  .search-pill kbd { font-family: var(--mono); font-size: 10px; padding: 0 4px; border-radius: 4px; border: 1px solid var(--line); color: var(--ink-dim); }
+  .strip-right { display: flex; align-items: center; gap: 2px; }
+
+  .icon-btn {
+    display: inline-grid; place-items: center;
+    width: 28px; height: 28px; border-radius: 6px;
+    border: 1px solid transparent; background: transparent; color: var(--ink-dim);
+    transition: color .12s var(--ease), background .12s var(--ease), border-color .12s var(--ease);
+    position: relative;
+  }
+  .icon-btn:hover { color: var(--ink); background: var(--hover); border-color: var(--line-soft); }
+  .icon-btn svg { width: 15px; height: 15px; }
+  .icon-btn.on { color: var(--violet); background: var(--violet-plate); border-color: var(--violet-line); }
+  .icon-btn.power { color: var(--green); }
+  .icon-btn.power svg { width: 14px; height: 14px; }
+
+  .chip-btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 26px; max-width: 190px; padding: 0 9px 0 7px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; color: var(--ink-dim);
+    transition: color .12s var(--ease), background .12s var(--ease), border-color .12s var(--ease);
+  }
+  .chip-btn svg { width: 14px; height: 14px; flex: none; }
+  .chip-btn .chip-name { font-size: 11.5px; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip-btn:hover { color: var(--ink); background: var(--hover); border-color: var(--line-soft); }
+  .chip-btn.on { color: var(--violet); background: var(--violet-plate); border-color: var(--violet-line); }
+
+  .view-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); }
+  .view-switch button { display: inline-grid; place-items: center; width: 24px; height: 22px; border-radius: 6px; color: var(--ink-dim); }
+  .view-switch button svg { width: 14px; height: 14px; }
+  .view-switch button:hover { color: var(--ink); }
+  .view-switch button.on { color: var(--violet-ink); background: var(--violet-plate); }
+
+  .tip {
+    position: absolute; top: 34px; right: 0; z-index: 40;
+    padding: 4px 8px; border-radius: 6px; white-space: nowrap;
+    background: #1b2130; color: #e7e9f2; border: 1px solid #2b3346;
+    font-size: 11px; opacity: 0; transform: translateY(-2px); pointer-events: none;
+    transition: opacity .12s var(--ease), transform .12s var(--ease);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, .35);
+  }
+  body.light .tip { background: #ffffff; color: #1d212b; border-color: #d9dde8; box-shadow: 0 8px 20px rgba(30, 40, 70, .16); }
+  .has-tip:hover .tip, .has-tip:focus-visible .tip { opacity: 1; transform: translateY(0); }
+
+  /* ---------- app body: 列表 | 终端 | 文件面板 ---------- */
+  .app {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    position: relative;
+  }
+  .app.files-open { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--panel-w); }
+
+  .sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--line); }
+  .side-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 8px 6px 12px; }
+  .segmented { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); }
+  .segmented button { height: 22px; padding: 0 9px; border-radius: 6px; color: var(--ink-dim); font-size: 11px; }
+  .segmented button:hover { color: var(--ink); }
+  .segmented button.on { color: var(--violet-ink); background: var(--violet-plate); }
+  .side-actions { display: flex; align-items: center; gap: 2px; }
+  .side-actions .icon-btn { width: 24px; height: 24px; }
+  .side-actions .icon-btn svg { width: 13px; height: 13px; }
+
+  .side-body { flex: 1; min-height: 0; overflow: hidden auto; padding: 2px 6px 6px; scrollbar-width: thin; }
+  .side-body::-webkit-scrollbar { width: 6px; }
+  .side-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+
+  .proj { padding: 4px 0 2px; }
+  .proj-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px; border-radius: 7px; color: var(--ink); }
+  .proj-head:hover { background: var(--hover); }
+  .proj-head.sel {
+    background: linear-gradient(180deg, rgba(167, 139, 250, .20), rgba(167, 139, 250, .07));
+    box-shadow: inset 3px 0 0 rgba(167, 139, 250, .85), inset 0 0 0 1px rgba(167, 139, 250, .40);
+  }
+  .proj-head.active-only { box-shadow: inset 2px 0 0 rgba(139, 146, 166, .5); }
+  .proj-head .chev { color: var(--ink-faint); display: inline-grid; place-items: center; width: 10px; }
+  .proj-head .pin { color: var(--violet); display: inline-grid; place-items: center; }
+  .proj-head .name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-head .cnt { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--ink-faint); padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line); }
+  .task { display: flex; align-items: center; gap: 7px; height: 30px; margin: 1px 0 1px 14px; padding: 0 7px; border-radius: 6px; color: var(--ink-dim); }
+  .task:hover { background: var(--hover); color: var(--ink); }
+  .task.sel { background: var(--sel); color: var(--ink); box-shadow: inset 2px 0 0 var(--violet); }
+  .task .mark { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+  .task .mark.run { background: var(--blue); box-shadow: 0 0 0 3px rgba(110, 168, 254, .16); }
+  .task .mark.wait { background: var(--orange); }
+  .task .mark.fail { background: var(--red); }
+  .task .mark.idle { background: var(--ink-faint); }
+  .task .t { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .task.sel .t { font-weight: 500; }
+  .task .agent { margin-left: auto; font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); }
+
+  .side-foot { flex: 0 0 auto; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 5px 8px; gap: 2px; }
+  .foot-seg { display: inline-grid; place-items: center; width: 26px; height: 24px; border-radius: 6px; color: var(--ink-dim); border: 1px solid transparent; background: transparent; }
+  .foot-seg:hover { color: var(--ink); background: var(--hover); }
+  .foot-seg.on { color: var(--violet); background: var(--violet-plate); border-color: var(--violet-line); }
+  .foot-seg svg { width: 12px; height: 12px; }
+  .side-foot .push { flex: 1; }
+
+  /* ---------- 右侧文件面板 ---------- */
+  .panel {
+    display: none; flex-direction: column; min-height: 0;
+    background: var(--panel); border-left: 1px solid var(--line);
+    position: relative;
+  }
+  .app.files-open .panel { display: flex; }
+  .panel-resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; }
+  .panel-head { padding: 8px 14px 7px; }
+  .panel-head .top { display: flex; align-items: center; gap: 6px; }
+  .panel-head .top svg { width: 13px; height: 13px; color: var(--ink-dim); flex: none; }
+  .panel-head .top .nm { font-size: 12.5px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .panel-head .path { margin-top: 1px; padding-left: 19px; font-family: var(--mono); font-size: 10px; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .panel-rule { height: 1px; background: var(--line-soft); }
+  .panel-body { flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 8px 6px; scrollbar-width: thin; }
+  .panel-body::-webkit-scrollbar { width: 6px; }
+  .panel-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  .panel-foot { flex: 0 0 auto; border-top: 1px solid var(--line); display: flex; align-items: center; padding: 5px 8px; gap: 2px; }
+  .panel-foot .push { flex: 1; }
+
+  .ft-row { display: flex; align-items: center; gap: 5px; height: 28px; padding: 0 6px; border-radius: 5px; color: var(--ink-dim); }
+  .ft-row:hover { background: var(--hover); color: var(--ink); }
+  .ft-row.sel { background: var(--sel); color: var(--ink); }
+  .ft-row .ind { flex: none; width: 14px; color: var(--ink-faint); display: inline-grid; place-items: center; }
+  .ft-row .ind svg { width: 8px; height: 8px; }
+  .ft-row .gico { flex: none; display: inline-grid; place-items: center; width: 16px; color: var(--ink-dim); }
+  .ft-row .gico svg { width: 12.5px; height: 12.5px; }
+  .ft-row .fname { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ft-row .diff { margin-left: auto; font-family: var(--mono); font-size: 9.5px; padding: 0 2px; opacity: .8; }
+  .ft-row .diff.up { color: var(--red); }
+  .ft-row .diff.down { color: var(--green); }
+
+  .hidden { display: none !important; }
+
+  /* ---------- terminal ---------- */
+  .term { background: var(--term); padding: 14px 18px; font-family: var(--mono); font-size: 12px; line-height: 1.75; color: var(--ink-dim); overflow: hidden; min-width: 0; }
+  .term .p1 { color: var(--violet); }
+  .term .p2 { color: var(--blue); }
+  .term .cmd { color: var(--ink); }
+  .term .ok { color: var(--green); }
+  .term .warn { color: var(--orange); }
+  .term .dim { color: var(--ink-faint); }
+  .term .cursor { display: inline-block; width: 7px; height: 14px; background: var(--ink); vertical-align: -2px; animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .term-status {
+    position: absolute; bottom: 0; left: var(--sidebar-w); right: 0; height: 26px;
+    display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    border-top: 1px solid var(--line-soft); background: var(--strip);
+    font-family: var(--mono); font-size: 10px; color: var(--ink-faint);
+  }
+  .window.files-open .term-status { right: var(--panel-w); }
+  .term-status .right { margin-left: auto; display: flex; gap: 8px; }
+  .term-status .sep { color: var(--line); }
+
+  /* ---------- 标注 ---------- */
+  #annoLayer { position: absolute; inset: 0; pointer-events: none; }
+  .anno { position: absolute; pointer-events: none; }
+  .anno-box { border: 1px dashed var(--violet); border-radius: 8px; }
+  .anno-tag { position: absolute; padding: 2px 7px; border-radius: 5px; background: var(--violet-plate); border: 1px solid var(--violet-line); color: var(--violet-ink); font-size: 10px; white-space: nowrap; font-family: var(--mono); }
+
+  /* ---------- 规格卡 ---------- */
+  .specs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+  .spec { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 11px 13px; }
+  .spec h3 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); letter-spacing: .02em; }
+  .spec p, .spec li { margin: 0; font-size: 11.5px; color: var(--ink-dim); line-height: 1.6; }
+  .spec ol { margin: 0; padding-left: 16px; }
+  .spec li + li { margin-top: 3px; }
+  .spec code { font-family: var(--mono); font-size: 10.5px; color: var(--violet-ink); background: var(--violet-plate); padding: 0 4px; border-radius: 3px; }
+  @media (max-width: 980px) { .specs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="doc-note">
+    <strong>项目文件 · 右侧面板 + 顶栏入口</strong>
+    <span class="tag">专题稿</span>
+    <span>左侧永远是任务列表；文件在右栏。其余外观仍以 prototype-gui-v3-quote-breathe.html 为准</span>
+  </div>
+
+  <div class="controls">
+    <span class="label">外观方案</span>
+    <button class="ctl on" data-variant="a">A · 单图标 toggle</button>
+    <button class="ctl" data-variant="b">B · 图标 + 文件夹名</button>
+    <button class="ctl" data-variant="c">C · 两段胶囊</button>
+    <span class="gap"></span>
+    <span class="label">标注</span>
+    <button class="ctl on" id="annoToggle">显示</button>
+    <span class="label" style="margin-left:10px">主题</span>
+    <button class="ctl" id="themeToggle">亮色</button>
+    <span class="state-read" id="stateRead">右栏关闭</span>
+  </div>
+
+  <div class="window" id="win">
+    <div class="titlebar">
+      <div class="lights" aria-hidden="true"><i class="light red"></i><i class="light yellow"></i><i class="light green"></i></div>
+      <button class="icon-btn" title="显示/隐藏侧栏（⌃⌘S）" aria-label="显示/隐藏侧栏">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="2.2"></rect><path d="M6.1 2.4v11.2"></path></svg>
+      </button>
+      <div class="wordmark"><span class="caret">&gt;_</span><span>yguangbxiu-cli</span></div>
+      <span class="strip-spacer"></span>
+      <div class="search-pill"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2L13.4 13.4"></path></svg>快速打开 <kbd>&#8984;P</kbd></div>
+      <span class="strip-spacer"></span>
+
+      <div class="strip-right" id="stripRight">
+        <button class="icon-btn" title="用其它 App 打开当前项目" aria-label="打开方式">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 2.6h4.2v4.2"></path><path d="M13.4 2.6L7.6 8.4"></path><path d="M12.4 9.6v3.2a1 1 0 01-1 1H3.2a1 1 0 01-1-1V4.6a1 1 0 011-1h3.2"></path></svg>
+        </button>
+        <span id="slot"></span>
+        <button class="icon-btn" title="Agent 面板（右侧栏）" aria-label="Agent 面板">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.8" y="2.4" width="12.4" height="11.2" rx="2.2"></rect><path d="M9.9 2.4v11.2"></path></svg>
+        </button>
+        <button class="icon-btn" title="通知中心" aria-label="通知中心">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M4.3 6.9a3.7 3.7 0 117.4 0c0 2.9 1 3.9 1 3.9H3.3s1-1 1-3.9"></path><path d="M6.7 12.9a1.5 1.5 0 002.6 0"></path></svg>
+        </button>
+        <button class="icon-btn power" title="保持常亮" aria-label="保持常亮">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2.4v5"></path><path d="M11.4 4.2a4.8 4.8 0 11-6.8 0"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="app" id="appRoot">
+      <aside class="sidebar">
+        <div class="side-head">
+          <div class="segmented" role="tablist" aria-label="侧栏维度">
+            <button class="on" role="tab" aria-selected="true">项目</button>
+            <button role="tab" aria-selected="false">会话</button>
+          </div>
+          <div class="side-actions">
+            <button class="icon-btn" title="回到当前任务（⌘L）" aria-label="回到当前任务">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.7"></circle><path d="M8 1.6v2.2M8 12.2v2.2M1.6 8h2.2M12.2 8h2.2"></path></svg>
+            </button>
+            <button class="icon-btn" title="排序：手动" aria-label="排序">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M5 3v10M5 13l-2-2M5 13l2-2"></path><path d="M11 13V3M11 3l-2 2M11 3l2 2"></path></svg>
+            </button>
+            <button class="icon-btn" title="打开本地文件夹" aria-label="打开本地文件夹">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M1.9 12.4V4.6a1 1 0 011-1h3l1.3 1.5h6a1 1 0 011 1v6.3"></path><path d="M8 8.2v3.4M6.3 9.9h3.4"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="side-body">
+          <div class="proj">
+            <div class="proj-head sel">
+              <span class="chev"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3.4 2.2L6.6 5l-3.2 2.8"></path></svg></span>
+              <span class="pin"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.6 5.4a1 1 0 011-1h2.7l1.2 1.4h5a1 1 0 011 1v5.2a1 1 0 01-1 1H3.6a1 1 0 01-1-1z"></path></svg></span>
+              <span class="name">yguangbxiu-cli</span>
+              <span class="cnt">4</span>
+            </div>
+            <div class="task sel"><span class="mark run"></span><span class="t">梳理文件面板的位置</span><span class="agent">codex</span></div>
+            <div class="task"><span class="mark wait"></span><span class="t">修 sheet 里 TextField 不收键盘</span><span class="agent">claude</span></div>
+            <div class="task"><span class="mark idle"></span><span class="t">常用命令双栏自动保存</span><span class="agent">claude</span></div>
+            <div class="task"><span class="mark fail"></span><span class="t">build-app.sh 资源包路径</span><span class="agent">dst</span></div>
+          </div>
+          <div class="proj">
+            <div class="proj-head">
+              <span class="chev"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.6 2.2L3.4 5l3.2 2.8"></path></svg></span>
+              <span class="pin"><svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2.6 5.4a1 1 0 011-1h2.7l1.2 1.4h5a1 1 0 011 1v5.2a1 1 0 01-1 1H3.6a1 1 0 01-1-1z"></path></svg></span>
+              <span class="name">yguangbxiu-tool</span>
+              <span class="cnt">2</span>
+            </div>
+            <div class="task"><span class="mark idle"></span><span class="t">截图标注四角曲率</span><span class="agent">claude</span></div>
+            <div class="task"><span class="mark wait"></span><span class="t">剪切板 token 脱敏</span><span class="agent">codex</span></div>
+          </div>
+        </div>
+
+        <div class="side-foot" id="sideFoot">
+          <span class="push"></span>
+          <button class="foot-seg" title="常用命令（&#8679;&#8984;P）" aria-label="常用命令">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3.2 5l2.6 3-2.6 3"></path><path d="M8.4 11.2h4.4"></path></svg>
+          </button>
+        </div>
+      </aside>
+
+      <main class="term">
+        <div><span class="dim">Last login: Sun Dec 13 18:44:07 on ttys012</span></div>
+        <div><span class="p1">~/IdeaProjects/yguangbxiu-cli</span> <span class="p2">on</span> <span class="ok">main</span> <span class="dim">via</span> <span class="p1">v22.22.2</span></div>
+        <div>&nbsp;</div>
+        <div><span class="p1">&#10095;</span> <span class="cmd">swift test --disable-sandbox</span></div>
+        <div><span class="dim">Test Suite 'All tests' started</span></div>
+        <div><span class="ok">&#10003;</span> <span class="dim">1561 tests, 3 skipped, 0 failures (20.79s)</span></div>
+        <div>&nbsp;</div>
+        <div><span class="p1">&#10095;</span> <span class="cursor"></span></div>
+      </main>
+
+      <aside class="panel" id="filesPanel">
+        <div class="panel-resize" aria-hidden="true"></div>
+        <div class="panel-head">
+          <div class="top">
+            <svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.3a1.2 1.2 0 011.2-1.2h3l1.4 1.7h5.6a1.2 1.2 0 011.2 1.2v6.2a1.2 1.2 0 01-1.2 1.2H3a1.2 1.2 0 01-1.2-1.2z"></path></svg>
+            <span class="nm">yguangbxiu-cli</span>
+          </div>
+          <div class="path" title="~/IdeaProjects/yguangbxiu-cli">~/IdeaProjects/yguangbxiu-cli</div>
+        </div>
+        <div class="panel-rule"></div>
+        <div class="panel-body">
+          <div class="ft-row"><span class="ind"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.4 2.2L6.6 5l-3.2 2.8"></path></svg></span><span class="gico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.3a1.2 1.2 0 011.2-1.2h3l1.4 1.7h5.6a1.2 1.2 0 011.2 1.2v6.2a1.2 1.2 0 01-1.2 1.2H3a1.2 1.2 0 01-1.2-1.2z"></path></svg></span><span class="fname">Sources</span></div>
+          <div class="ft-row" style="padding-left:20px"><span class="ind"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.4 2.2L6.6 5l-3.2 2.8"></path></svg></span><span class="gico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.3a1.2 1.2 0 011.2-1.2h3l1.4 1.7h5.6a1.2 1.2 0 011.2 1.2v6.2a1.2 1.2 0 01-1.2 1.2H3a1.2 1.2 0 01-1.2-1.2z"></path></svg></span><span class="fname">Sidebar</span></div>
+          <div class="ft-row sel" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">SidebarView.swift</span></div>
+          <div class="ft-row" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">FileTreeView.swift</span><span class="diff up">+42</span></div>
+          <div class="ft-row" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">RowStyle.swift</span></div>
+          <div class="ft-row" style="padding-left:20px"><span class="ind"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.4 2.2L6.6 5l-3.2 2.8"></path></svg></span><span class="gico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.3a1.2 1.2 0 011.2-1.2h3l1.4 1.7h5.6a1.2 1.2 0 011.2 1.2v6.2a1.2 1.2 0 01-1.2 1.2H3a1.2 1.2 0 01-1.2-1.2z"></path></svg></span><span class="fname">App</span></div>
+          <div class="ft-row" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">ContentView.swift</span></div>
+          <div class="ft-row" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">AgentMonitor.swift</span><span class="diff down">-8</span></div>
+          <div class="ft-row" style="padding-left:34px"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">KeyboardShortcuts.swift</span></div>
+          <div class="ft-row"><span class="ind"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.4 2.2L6.6 5l-3.2 2.8"></path></svg></span><span class="gico"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.3a1.2 1.2 0 011.2-1.2h3l1.4 1.7h5.6a1.2 1.2 0 011.2 1.2v6.2a1.2 1.2 0 01-1.2 1.2H3a1.2 1.2 0 01-1.2-1.2z"></path></svg></span><span class="fname">Tests</span></div>
+          <div class="ft-row"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">Package.swift</span></div>
+          <div class="ft-row"><span class="ind"></span><span class="gico"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 2.4h5.4L13 6.1v7.5a1 1 0 01-1 1H4a1 1 0 01-1-1V3.4a1 1 0 011-1z"></path><path d="M9.2 2.6v3.6h3.6"></path></svg></span><span class="fname">README_CN.md</span></div>
+        </div>
+        <div class="panel-foot">
+          <button class="foot-seg" title="智能体" aria-label="智能体"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2l1.4 3.1 3.4.4-2.5 2.3.7 3.3L8 9.7l-3 1.6.7-3.3L3.2 5.7l3.4-.4z"></path></svg></button>
+          <button class="foot-seg" title="会话历史" aria-label="会话历史"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg></button>
+          <button class="foot-seg" title="会话信息" aria-label="会话信息"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"></circle><path d="M8 7.4v3.4"></path><circle cx="8" cy="5.2" r=".8" fill="currentColor" stroke="none"></circle></svg></button>
+          <button class="foot-seg on" title="文件" aria-label="文件"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M1.9 4.5a1.1 1.1 0 011.1-1.1h2.9l1.3 1.7h5.8a1.1 1.1 0 011.1 1.1v6a1.1 1.1 0 01-1.1 1.1H3a1.1 1.1 0 01-1.1-1.1z"></path></svg></button>
+          <span class="push"></span>
+        </div>
+      </aside>
+    </div>
+
+    <div class="term-status">
+      <span>&#9679; codex</span><span class="sep">|</span><span>yguangbxiu-cli</span><span class="sep">|</span><span class="warn">&#177;26 &#8722;4</span>
+      <span class="right"><span>context 68%</span><span class="sep">|</span><span>opus-4.5 &#183; xhigh</span></span>
+    </div>
+
+    <div id="annoLayer">
+      <div class="anno" id="annoNew">
+        <div class="anno-box" style="position:absolute;left:-2px;top:-3px;width:32px;height:34px"></div>
+        <div class="anno-tag" style="left:-96px;top:6px">新位置</div>
+      </div>
+      <div class="anno" id="annoPanel">
+        <div class="anno-box" style="position:absolute;left:-3px;top:-2px;width:32px;height:28px"></div>
+        <div class="anno-tag" style="left:-4px;top:-28px">文件在这里</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="specs">
+    <div class="spec">
+      <h3>A · 单图标 toggle（已实现）</h3>
+      <p>顶栏右侧、28×28 命中区、15pt 描边 folder；未激活灰、激活紫底紫图标。点一次开右栏的文件页，再点关右栏；面板已开在别的页时点是「切到文件」，不是关掉。⌃⌘E 同义。</p>
+    </div>
+    <div class="spec">
+      <h3>右栏是文件的唯一去处</h3>
+      <ol>
+        <li>左栏永远是任务列表 —— 不会为了看文件把正在跑的任务列表换掉。</li>
+        <li>右栏页面：智能体 / 会话历史 / 会话信息 / <b>文件</b>，底部四个 segment 各管一页。</li>
+        <li>面板宽度就是右栏宽度：拖终端与面板之间的分隔线，190–480 之间任意调；悬停时那条线变紫、光标变左右箭头，松开即记住。</li>
+        <li>左栏里，面板指向的文件夹亮成选中卡片（紫底 + 3pt 紫边 + 描边）；只「含当前任务」、没被指向的文件夹只留 2pt 灰边。</li>
+      </ol>
+    </div>
+    <div class="spec">
+      <h3>树根与刷新</h3>
+      <ol>
+        <li>根 = 你最后点过的那个文件夹：点文件夹行就指向它（不切换当前任务），点任务则跟着任务所在文件夹。</li>
+        <li>值 = 项目钉住的目录（<code>worktreePath ?? rootDirectory</code>），不跟任务 <code>cd</code>。</li>
+        <li>diff 胶囊的 “Show in File Tree” 临时根到它列出的仓库；关面板 / 切页即清。</li>
+        <li>行的交互不变：展开、双击打开、右键四项、拖进终端插路径、<code>+X −Y</code> 徽标。</li>
+      </ol>
+    </div>
+    <div class="spec">
+      <h3>B · 图标 + 文件夹名</h3>
+      <p>把当前项目名写进按钮（≤190pt），窄窗口退回纯图标。好处是不用猜根在哪，代价是顶栏右侧多占约 120pt。</p>
+    </div>
+    <div class="spec">
+      <h3>C · 两段胶囊</h3>
+      <p>把「列表 / 文件」做成两格。语义直白，但和顶栏其它单图标按钮节奏不一致——而且这里已经没有「列表 ↔ 文件」的互换关系了，左栏不会再变成文件。</p>
+    </div>
+    <div class="spec">
+      <h3>状态与内存</h3>
+      <p><code>rightSidebarContent</code> 照旧持久化（含 <code>files</code>）；旧 <code>sidebarContent</code> 键被忽略。文件树 model 由 store 持有，面板切页不丢展开状态。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var variant = 'a';
+  var filesOpen = false;
+  var annoOn = true;
+
+  var slot = document.getElementById('slot');
+  var app = document.getElementById('appRoot');
+  var win = document.getElementById('win');
+  var stateRead = document.getElementById('stateRead');
+  var annoLayer = document.getElementById('annoLayer');
+
+  var SVG_FOLDER = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.9 4.5a1.1 1.1 0 011.1-1.1h2.9l1.3 1.7h5.8a1.1 1.1 0 011.1 1.1v6a1.1 1.1 0 01-1.1 1.1H3a1.1 1.1 0 01-1.1-1.1z"></path></svg>';
+  var SVG_LIST = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4.4h2.4M3 8h2.4M3 11.6h2.4"></path><path d="M8 4.4h5M8 8h5M8 11.6h5"></path></svg>';
+
+  function tipText() {
+    return filesOpen ? '关闭文件面板' : '在右侧打开项目文件（⌃⌘E）';
+  }
+
+  function renderSlot() {
+    if (variant === 'a') {
+      slot.innerHTML =
+        '<button class="icon-btn has-tip" id="filesBtn" aria-pressed="' + filesOpen + '" aria-label="' + tipText() + '">' +
+        SVG_FOLDER + '<span class="tip">' + tipText() + '</span></button>';
+    } else if (variant === 'b') {
+      slot.innerHTML =
+        '<button class="chip-btn has-tip" id="filesBtn" aria-pressed="' + filesOpen + '">' +
+        SVG_FOLDER + '<span class="chip-name">yguangbxiu-cli</span>' +
+        '<span class="tip">' + tipText() + '</span></button>';
+    } else {
+      slot.innerHTML =
+        '<div class="view-switch" role="group" aria-label="右栏内容">' +
+        '<button data-view="list" aria-label="任务列表" aria-pressed="' + (!filesOpen) + '">' + SVG_LIST + '</button>' +
+        '<button data-view="files" aria-label="文件" aria-pressed="' + filesOpen + '">' + SVG_FOLDER + '</button>' +
+        '</div>';
+    }
+    var btn = document.getElementById('filesBtn');
+    if (btn) btn.addEventListener('click', function () { filesOpen = !filesOpen; apply(); });
+    slot.querySelectorAll('.view-switch button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        filesOpen = b.dataset.view === 'files';
+        apply();
+      });
+    });
+    applyActive();
+  }
+
+  function applyActive() {
+    var btn = document.getElementById('filesBtn');
+    if (btn) {
+      btn.classList.toggle('on', filesOpen);
+      btn.setAttribute('aria-pressed', String(filesOpen));
+      var tip = btn.querySelector('.tip');
+      if (tip) tip.textContent = tipText();
+      btn.setAttribute('aria-label', tipText());
+    }
+    var sw = slot.querySelector('.view-switch');
+    if (sw) {
+      sw.querySelectorAll('button').forEach(function (b) {
+        var on = (b.dataset.view === 'files') === filesOpen;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+    }
+  }
+
+  function apply() {
+    app.classList.toggle('files-open', filesOpen);
+    win.classList.toggle('files-open', filesOpen);
+    applyActive();
+    stateRead.textContent = filesOpen ? '右栏：文件' : '右栏关闭';
+    positionAnno();
+  }
+
+  function positionAnno() {
+    var target = document.getElementById('filesBtn') || slot.querySelector('.view-switch') || slot;
+    var wr = win.getBoundingClientRect();
+    var tr = target.getBoundingClientRect();
+    document.getElementById('annoNew').style.left = (tr.left - wr.left) + 'px';
+    document.getElementById('annoNew').style.top = (tr.top - wr.top) + 'px';
+
+    var seg = document.querySelector('.panel-foot .foot-seg.on');
+    var panelAnno = document.getElementById('annoPanel');
+    if (filesOpen && seg) {
+      var sr = seg.getBoundingClientRect();
+      panelAnno.style.left = (sr.left - wr.left) + 'px';
+      panelAnno.style.top = (sr.top - wr.top) + 'px';
+      panelAnno.classList.remove('hidden');
+    } else {
+      panelAnno.classList.add('hidden');
+    }
+    annoLayer.style.display = annoOn ? 'block' : 'none';
+  }
+
+  document.querySelectorAll('[data-variant]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('[data-variant]').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      variant = b.dataset.variant;
+      renderSlot();
+      positionAnno();
+    });
+  });
+
+  document.getElementById('annoToggle').addEventListener('click', function () {
+    annoOn = !annoOn;
+    this.textContent = annoOn ? '显示' : '隐藏';
+    this.classList.toggle('on', annoOn);
+    annoLayer.style.display = annoOn ? 'block' : 'none';
+  });
+
+  document.getElementById('themeToggle').addEventListener('click', function () {
+    var light = document.body.classList.toggle('light');
+    this.textContent = light ? '暗色' : '亮色';
+    this.classList.toggle('on', light);
+  });
+
+  document.querySelectorAll('.segmented button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      b.parentNode.querySelectorAll('button').forEach(function (x) {
+        x.classList.remove('on'); x.setAttribute('aria-selected', 'false');
+      });
+      b.classList.add('on'); b.setAttribute('aria-selected', 'true');
+    });
+  });
+
+  window.addEventListener('resize', positionAnno);
+
+  renderSlot();
+  apply();
+  positionAnno();
+})();
+</script>
+</body>
+</html>

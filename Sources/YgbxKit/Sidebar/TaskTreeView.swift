@@ -438,6 +438,21 @@ private struct TaskRowView: View {
     @State private var isContextMenuOpen = false
     @State private var isRenameOpen = false
     @State private var pendingRename = ""
+    /// The task menu's in-place drill-down: 「常用命令 5 ›」 swaps the same
+    /// popover to the quick list instead of nesting a second flyout.
+    @State private var showsCommands = false
+
+    /// 悬浮全名卡片的两个输入：标题想要多宽 / 实际分到多宽，以及这一行在窗口
+    /// 内容坐标系里的位置。都来自 preference，取值相等时不会再次回调。
+    @State private var titleWidths = SidebarTitleWidths()
+    @State private var rowRect: CGRect = .zero
+
+    /// One font value for both the row and its measuring probe — the probe has
+    /// to measure the face the title is actually drawn in, including the
+    /// medium weight a selected / running / unread row takes.
+    private var titleFont: Font {
+        Theme.sidebarDisplay(13, weight: showsSelection || isRunningRow || hasUnread ? .medium : .regular)
+    }
 
     /// Search / filter force children open; the row click leaves the fold
     /// state alone so clearing the query restores what the user had.
@@ -497,6 +512,51 @@ private struct TaskRowView: View {
                 value: [row.id: proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName))]
             )
         }
+    }
+
+    /// The row's rect in the window-content space the hover card lays out in.
+    /// Its own view for the same reason as `wireFrameReport`: a `GeometryReader`
+    /// inlined into `body` pushes the type checker over its budget.
+    private var titleHintAnchorReport: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: SidebarTitleAnchorPreference.self,
+                value: proxy.frame(in: .named(SidebarTitleHintSpace.name))
+            )
+        }
+    }
+
+    /// Hover in/out for the full-name card. Only a title the row could not fit
+    /// raises one — an untruncated row stays quiet — and never while another
+    /// overlay (menu, rename field, ⌘ chips, 批量 gather) owns the row.
+    private func updateTitleHint(hovering: Bool) {
+        guard hovering,
+              !isBulkSelecting,
+              !isContextMenuOpen,
+              !isRenameOpen,
+              !SidebarKeyHints.shared.isShowing,
+              titleWidths.isTruncated,
+              rowRect != .zero
+        else {
+            SidebarTitleHint.shared.hide(owner: row.id)
+            return
+        }
+        SidebarTitleHint.shared.schedule(
+            SidebarTitleHintContent(
+                owner: row.id,
+                title: singleLine(title),
+                meta: titleHintMeta
+            ),
+            anchor: rowRect
+        )
+    }
+
+    /// `文件夹 · agent · 状态` — the context a bare title cannot carry once it
+    /// is a card floating over the list.
+    private var titleHintMeta: String {
+        [workspace.title, session.displayAgent.title, activity.label]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 
     /// The prototype hands `commitWires` only the rows that are unread *and*
@@ -597,7 +657,7 @@ private struct TaskRowView: View {
             // one is alive" survives even before the clock is read.
             HStack(spacing: 4) {
                 Text(title)
-                    .font(Theme.sidebarDisplay(13, weight: showsSelection || isRunningRow || hasUnread ? .medium : .regular))
+                    .font(titleFont)
                     .foregroundStyle(
                         showsSelection || isRunningRow || hasUnread
                             ? Theme.chromeForeground
@@ -605,6 +665,15 @@ private struct TaskRowView: View {
                     )
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // The same string is laid out twice: `Text` keeps the width
+                    // it was given, the probe reports the width it wanted. The
+                    // hover card only appears when the two disagree.
+                    .background {
+                        SidebarTitleWidthProbe(title: title, font: titleFont)
+                    }
+                    .onPreferenceChange(SidebarTitleWidthPreference.self) { widths in
+                        if widths != titleWidths { titleWidths = widths }
+                    }
 
                 // `.task-pin` — follows the title instead of sitting at a fixed
                 // leading offset. A pinned row must not push its title out of
@@ -655,6 +724,12 @@ private struct TaskRowView: View {
                     )
                 }
             }
+        }
+        // Where this row sits in the window, for the full-name card.
+        .background { titleHintAnchorReport }
+        .onPreferenceChange(SidebarTitleAnchorPreference.self) { rect in
+            if rect != rowRect { rowRect = rect }
+            SidebarTitleHint.shared.follow(owner: row.id, anchor: rect)
         }
         // The band, above the content and clipped to the row's rounded shape.
         // Selection does not silence it: unlike a debt, being blocked on an
@@ -751,8 +826,8 @@ private struct TaskRowView: View {
         // tasks. Filtering forces children open, so leave the fold alone then.
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
-            // 点过侧栏就算侧栏拿到了键盘：之后直接打字就是搜索（见
-            // `AppDelegate.installSidebarTypeAhead`）。终端一点就把这个标记收回去。
+            // 点过侧栏就算侧栏拿到了键盘：⌘F 因此按「搜当前文件夹」解释（见
+            // `AppDelegate.handleFind`）。终端一点就把这个标记收回去。
             SidebarFocus.shared.sidebarTookFocus()
             // 收窄期间点哪一行，光标就到哪一行：选中态归搜索，不归"当前任务"。
             store.selectSidebarSearchRow(row.id)
@@ -771,14 +846,28 @@ private struct TaskRowView: View {
                 onToggleKids()
             }
         }
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            updateTitleHint(hovering: hovering)
+        }
         .hoverCursor(.pointingHand)
+        .onChange(of: title) { _, _ in
+            // A rename under the pointer has to re-answer "is it clipped now".
+            if isHovered { updateTitleHint(hovering: true) }
+        }
         .overlay {
             if !isBulkSelecting {
                 RightClickCatcher { _ in isContextMenuOpen = true }
             }
         }
-        .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) { contextMenu }
+        .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
+            if showsCommands { commandsMenu } else { contextMenu }
+        }
+        .onChange(of: isContextMenuOpen) { _, open in
+            // Reset on close so the next right-click starts at the verbs, not
+            // on last time's command list.
+            if !open { showsCommands = false }
+        }
         .popover(isPresented: $isRenameOpen, arrowEdge: .trailing) {
             YgbxRenameField(placeholder: "任务名称", text: $pendingRename) {
                 store.renameTab(row.session, to: pendingRename)
@@ -893,27 +982,184 @@ private struct TaskRowView: View {
         }
     }
 
+    /// This row's project-scoped quick list. Filtered by the row's own
+    /// workspace (not the globally selected folder) and capped at five: the
+    /// popover is a menu, not a scrolling browser.
+    private var quickCommands: [SavedCommand] {
+        let store = SavedCommandStore.shared
+        return Array(
+            store.ordered(
+                store.visible(
+                    projectPath: workspace.rootDirectory.path,
+                    cwd: row.session.currentDirectory.path
+                )
+            ).prefix(5)
+        )
+    }
+
+    /// In-place drill-down from 「常用命令 N ›」. Same popover, different
+    /// content — no nested flyout to position or dismiss.
+    private var commandsMenu: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                showsCommands = false
+            } label: {
+                HStack(spacing: 5) {
+                    Text(verbatim: "‹")
+                    Text(String(localized: "Back", bundle: .ygbxResources))
+                    Spacer(minLength: 0)
+                }
+                .font(Theme.mono(11.5))
+                .foregroundStyle(Theme.chromeMuted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverCursor(.pointingHand)
+
+            YgbxMenuDivider()
+
+            if quickCommands.isEmpty {
+                Text(String(localized: "No saved commands yet.", bundle: .ygbxResources))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+            } else {
+                ForEach(quickCommands) { command in
+                    SavedCommandMenuRow(command: command) {
+                        isContextMenuOpen = false
+                        insertSavedCommand(command)
+                    }
+                }
+            }
+
+            YgbxMenuDivider()
+            YgbxMenuRow(
+                title: "View All…",
+                shortcut: ShortcutAction.savedCommands.currentHint
+            ) {
+                isContextMenuOpen = false
+                NSApp.sendAction(#selector(AppDelegate.handleShowSavedCommands), to: nil, from: nil)
+            }
+            YgbxMenuRow(title: "Manage Saved Commands…") {
+                isContextMenuOpen = false
+                NSApp.sendAction(#selector(AppDelegate.handleManageSavedCommands), to: nil, from: nil)
+            }
+        }
+        .padding(Theme.space1)
+        .frame(minWidth: 272)
+        .background(Theme.chromeBackground)
+    }
+
+    private func saveCurrentCommand() {
+        guard let command = row.session.saveableCommand else { return }
+        // Deferred: the sheet must attach after this popover finishes its own
+        // dismissal, the same reason `beginRename` defers from this menu.
+        let projectPath = workspace.rootDirectory.path
+        let projectTitle = workspace.title
+        DispatchQueue.main.async {
+            SavedCommandSheetPresenter.presentSave(
+                command: command,
+                projectPath: projectPath,
+                projectTitle: projectTitle
+            )
+        }
+    }
+
+    private func insertSavedCommand(_ command: SavedCommand) {
+        let session = row.session
+        if SavedCommandVariables.hasVariables(command.command) {
+            DispatchQueue.main.async {
+                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled in
+                    guard CommandInsert.fill(filled, on: session) else {
+                        NSSound.beep()
+                        return
+                    }
+                    SavedCommandStore.shared.noteUse(id: command.id)
+                }
+            }
+            return
+        }
+        guard CommandInsert.fill(command.command, on: session) else {
+            NSSound.beep()
+            return
+        }
+        SavedCommandStore.shared.noteUse(id: command.id)
+    }
+
+    /// The six verbs on one task row, each led by the same glyph its hover
+    /// button uses (`pin` / `archivebox` / `trash`) so a user who learned the
+    /// row's icon cluster does not have to re-read the menu. The three verbs
+    /// with no hover button borrow the shape of their outcome: `pencil` edits
+    /// the name, `rectangle.split.2x1` is the split the row will be born into,
+    /// and `arrow.clockwise` is the round trip of one more run.
     private var contextMenu: some View {
         VStack(alignment: .leading, spacing: 0) {
-            YgbxMenuRow(title: row.session.isPinned ? "取消置顶任务" : "置顶任务") {
+            YgbxMenuRow(
+                title: row.session.isPinned ? "取消置顶任务" : "置顶任务",
+                systemName: row.session.isPinned ? "pin.slash" : "pin"
+            ) {
                 isContextMenuOpen = false
                 store.setPinned(!row.session.isPinned, for: row.session)
             }
-            YgbxMenuRow(title: "重命名任务…") {
+            YgbxMenuRow(title: "重命名任务…", systemName: "pencil") {
                 isContextMenuOpen = false
                 beginRename()
             }
-            YgbxMenuRow(title: "分屏新建子任务", shortcut: "⌘D") {
+            YgbxMenuRow(title: "分屏新建子任务", shortcut: ShortcutAction.splitRight.currentHint, systemName: "rectangle.split.2x1") {
                 isContextMenuOpen = false
                 store.addSideTask(to: row.session, in: workspace)
             }
+            // Absent, not disabled, whenever the shell has nothing to hand back:
+            // a dead tab, an agent owning the foreground, a command still
+            // running, or no completed-command snapshot all make the row a
+            // promise this action can't keep. `rerunnableShellCommand` is the
+            // one gate — it carries the text, so the row exists exactly when
+            // there is something to run. Runs in place without pulling the task
+            // on screen: the whole point is not having to go there, and the
+            // row's own status dot plus the normal failure alert are the
+            // feedback. A race that empties the pending slot (deadline passed)
+            // still beeps rather than closing the menu on a silent no-op.
+            if let command = row.session.rerunnableShellCommand {
+                // 不再把命令写进菜单标题：菜单浮在侧栏上，长命令既挤又只露半截。
+                // 命令真正的落点是终端输入行——`CommandInsert.fill` 只填不执行，
+                // 用户在那里看到全文、能改、能 ⌃C，回车仍由他自己按。
+                YgbxMenuRow(title: "重新执行上一条命令", systemName: "arrow.clockwise") {
+                    isContextMenuOpen = false
+                    CommandInsert.fill(command, on: row.session)
+                }
+            }
+            let quick = quickCommands
+            YgbxMenuRow(
+                title: quick.isEmpty
+                    ? String(localized: "Saved Commands (none yet)", bundle: .ygbxResources)
+                    : String.localizedStringWithFormat(
+                        String(localized: "Saved Commands %d ›", bundle: .ygbxResources),
+                        quick.count
+                    ),
+                localizesTitle: false,
+                isDisabled: quick.isEmpty,
+                systemName: "terminal"
+            ) {
+                showsCommands = true
+            }
+            YgbxMenuRow(
+                title: "Save as Saved Command…",
+                isDisabled: row.session.saveableCommand == nil,
+                systemName: "bookmark"
+            ) {
+                isContextMenuOpen = false
+                saveCurrentCommand()
+            }
             if store.canArchiveTask(row.session, in: workspace) {
-                YgbxMenuRow(title: "归档任务") {
+                YgbxMenuRow(title: "归档任务", systemName: "archivebox") {
                     isContextMenuOpen = false
                     store.archiveTask(row.session, in: workspace)
                 }
             }
-            YgbxMenuRow(title: "删除记录", titleColor: Theme.activityFailure) {
+            YgbxMenuRow(title: "删除记录", titleColor: Theme.activityFailure, systemName: "trash") {
                 isContextMenuOpen = false
                 requestDeleteRecord()
             }
@@ -933,9 +1179,12 @@ private struct TaskRowView: View {
             reasons.append("正在运行的进程会被一并终止。")
         }
         if store.isLastLiveTask(session, in: workspace) {
+            // No follow-up question any more: the folder stays (empty) either
+            // way, and closing it is the sidebar's own gesture — the one that
+            // comes with an undo.
             reasons.append(workspace.worktreeParentId != nil
-                ? "这是工作树的最后一个任务，删除后会询问是否移除整个工作树。"
-                : "这是「\(workspace.title)」的最后一个任务，删除后会询问是否关闭整个文件夹。")
+                ? "这是工作树的最后一个任务，删除后工作树会留空，可稍后再关闭。"
+                : "这是「\(workspace.title)」的最后一个任务，删除后文件夹会留空保留。")
         }
         ConfirmDeleteRecord.request(title: title, reasons: reasons) { [weak store, weak workspace, weak session] in
             guard let store, let workspace, let session else { return }

@@ -87,6 +87,18 @@ enum SessionProcessScanner {
         return (tree(from: raw), CPUSamples(atNs: nowNs, cpuNs: samples))
     }
 
+    /// Membership only: the pids attached to `pid`'s controlling terminal,
+    /// without the per-pid usage/port work `scan` does.
+    ///
+    /// Used to tie a *foreign* pid back to one tab — dsh-tui publishes which
+    /// sessions it drives against its own pid, and the pty is what says which
+    /// tab that pid belongs to. Cheap enough for a periodic probe; `scan` is
+    /// not (it samples CPU and walks every fd table).
+    static func pids(onTerminalOf pid: pid_t) -> Set<pid_t> {
+        guard pid > 0, let tty = controllingTerminal(of: pid) else { return [] }
+        return Set(processes(onTerminal: tty).map(\.pid))
+    }
+
     /// Whole-percent CPU between two cumulative samples. nil (not 0) when the
     /// window is unusable — a clock hiccup or a recycled pid whose counter
     /// went backwards must read as "unknown", not "idle".
