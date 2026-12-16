@@ -7,7 +7,8 @@ import YgbxHookKit
 ///   - Application Support: `kooky` → `yguangbxiu-cli` (upstream's name and
 ///     the fork's product name — `YgbxHookKit.supportDirectoryName`)
 ///   - settings home: `~/.ygbx` → `~/.ygbx-cli` (abbreviated names must stay
-///     at least `ygbx-cli`; the full product name is `yguangbxiu-cli`)
+///     at least `ygbx-cli`; the product name is now `YguangbxiuCli`, the
+///     directory name stays `yguangbxiu-cli` for state compatibility)
 ///
 /// Without this a rebuilt bundle opens a brand-new, empty support directory
 /// while every workspace, tab title and setting sits under the old name — the

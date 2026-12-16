@@ -35,7 +35,7 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  APP_NAME: yguangbxiu-cli
+  APP_NAME: YguangbxiuCli
   # Fixed self-signed identity + pinned leaf. Sparkle requires the new and old
   # builds to share a designated requirement; changing either breaks upgrades
   # for every installed user (and re-triggers all TCC grants).
@@ -243,10 +243,10 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: yguangbxiu-cli-v${{ steps.release.outputs.version }}
+          name: YguangbxiuCli-v${{ steps.release.outputs.version }}
           path: |
-            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
-            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+            dist/YguangbxiuCli-v${{ steps.release.outputs.version }}.dmg
+            dist/YguangbxiuCli-v${{ steps.release.outputs.version }}.dmg.sha256
             appcast.xml
           if-no-files-found: error
           retention-days: 90
@@ -257,7 +257,7 @@ jobs:
           TAG: ${{ steps.release.outputs.tag }}
         run: |
           {
-            echo "# yguangbxiu-cli ${TAG}"
+            echo "# YguangbxiuCli ${TAG}"
             echo
             cat release-notes.md
             echo
@@ -271,12 +271,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release.outputs.tag }}
-          name: yguangbxiu-cli ${{ steps.release.outputs.tag }}
+          name: YguangbxiuCli ${{ steps.release.outputs.tag }}
           body_path: release-body.md
           make_latest: true
           files: |
-            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg
-            dist/yguangbxiu-cli-v${{ steps.release.outputs.version }}.dmg.sha256
+            dist/YguangbxiuCli-v${{ steps.release.outputs.version }}.dmg
+            dist/YguangbxiuCli-v${{ steps.release.outputs.version }}.dmg.sha256
             appcast.xml
 
       - name: Verify published asset is downloadable

@@ -86,7 +86,7 @@ func printSuccess(_ response: YgbxCLIResponse, for command: YgbxCLICommand) {
         } else {
             let version = response.appVersion ?? "unknown version"
             let proto = response.protocolVersion.map(String.init) ?? "?"
-            print("yguangbxiu-cli \(YgbxHookKit.plain(version)) is running (protocol \(proto))")
+            print("YguangbxiuCli \(YgbxHookKit.plain(version)) is running (protocol \(proto))")
         }
     case .open:
         // One line either way; the id stays the third word for scripts.
@@ -166,7 +166,7 @@ if case .failure(.connectFailed) = result {
         if json {
             print(YgbxHookKit.renderCLIStatusJSON(running: false, appVersion: nil, serverProtocol: nil))
         } else {
-            print("yguangbxiu-cli is not running")
+            print("YguangbxiuCli is not running")
         }
         exit(1)
     }
@@ -175,7 +175,7 @@ if case .failure(.connectFailed) = result {
         return false
     }()
     guard launchYgbx(background: backgroundLaunch) else {
-        fail("yguangbxiu-cli is not running and couldn't be launched")
+        fail("YguangbxiuCli is not running and couldn't be launched")
     }
     let deadline = DispatchTime.now() + launchTimeout
     while true {
@@ -190,16 +190,16 @@ if case .failure(.connectFailed) = result {
 
 switch result {
 case .failure(.connectFailed):
-    fail("yguangbxiu-cli did not start listening within \(Int(launchTimeout))s")
+    fail("YguangbxiuCli did not start listening within \(Int(launchTimeout))s")
 case .failure(.timedOut), .failure(.closedWithoutReply):
-    fail("yguangbxiu-cli is running but didn't answer — it may be older than this ygbx-cli (no CLI support). Update yguangbxiu-cli, or use the ygbx-cli bundled with the running version.")
+    fail("YguangbxiuCli is running but didn't answer — it may be older than this ygbx-cli (no CLI support). Update YguangbxiuCli, or use the ygbx-cli bundled with the running version.")
 case .failure(.writeFailed):
-    fail("couldn't send the request to yguangbxiu-cli")
+    fail("couldn't send the request to YguangbxiuCli")
 case .failure(.replyTooLarge):
-    fail("yguangbxiu-cli sent an oversized reply")
+    fail("YguangbxiuCli sent an oversized reply")
 case .success(let data):
     guard let response = YgbxCLIResponse.decode(from: data) else {
-        fail("couldn't decode yguangbxiu-cli's reply")
+        fail("couldn't decode YguangbxiuCli's reply")
     }
     // Failures print exactly ONE line (the CLI's stated contract), so the
     // mismatch note waits until we know this is a success. A refusal caused

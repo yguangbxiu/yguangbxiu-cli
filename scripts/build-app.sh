@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build ygbx as a real macOS .app bundle (no Xcode project required).
+# Build YguangbxiuCli as a real macOS .app bundle (no Xcode project required).
 #
 # What this does:
 #   1. swift build -c release
@@ -20,7 +20,7 @@
 #      Installing also removes stale bundles (interrupted staging dirs and
 #      the previous installed copy) so only one current version remains.
 #
-# Output: dist/yguangbxiu-cli.app (build) + /Applications/yguangbxiu-cli.app
+# Output: dist/YguangbxiuCli.app (build) + /Applications/YguangbxiuCli.app
 # (install). `--no-install` keeps it build-only (CI, DMG packaging);
 # `--install-only` re-installs the existing dist bundle without rebuilding;
 # INSTALL_DIR=~/Applications overrides the destination.
@@ -57,10 +57,10 @@ fi
 # Fork identity: the bundle id is what LaunchServices, the saved Application
 # Support state and the deep-link handler key off, so the fork must not reuse
 # upstream's or it would be treated as the same app. The product name is the
-# fork's own (yguangbxiu-cli); the MIT attribution in LICENSE / NOTICE stays
+# fork's own (YguangbxiuCli); the MIT attribution in LICENSE / NOTICE stays
 # untouched inside the bundle either way.
 BUNDLE_ID="com.yguangbxiu.cli"
-APP_NAME="yguangbxiu-cli"
+APP_NAME="YguangbxiuCli"
 APP="dist/${APP_NAME}.app"
 
 # ── Install ──────────────────────────────────────────────────────────────────
@@ -102,6 +102,12 @@ install_bundle() {
     # 旧包直接删掉，保证 /Applications 里永远只有一份最新包。
     rm -rf "$INSTALLED_APP"
     mv "$STAGING" "$INSTALLED_APP"
+    # 改名前的旧包（yguangbxiu-cli.app）一并清掉：它和新包共用同一个 bundle id，
+    # 留着会让 LaunchServices / `open -b` 在两者之间随机挑一个。
+    local legacy="${INSTALL_DIR}/yguangbxiu-cli.app"
+    if [ -d "$legacy" ]; then
+        rm -rf "$legacy"
+    fi
 
     # 签名是安装后的最后一次自检：搬运用了 ditto，签名理应完好；坏了就在这里
     # 失败，而不是等用户双击时才被 Gatekeeper 拦下。
@@ -347,55 +353,55 @@ cat > "${APP}/Contents/Info.plist" <<PLIST
          off/on (or tccutil reset) to re-grant. Durable fix is Developer ID
          signing (same deferral as notarization). -->
     <key>NSAppleEventsUsageDescription</key>
-    <string>A program running in ygbx wants to control another application.</string>
+    <string>A program running in YguangbxiuCli wants to control another application.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>A program running in ygbx wants to access your calendar.</string>
+    <string>A program running in YguangbxiuCli wants to access your calendar.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>A program running in ygbx wants to access your calendar.</string>
+    <string>A program running in YguangbxiuCli wants to access your calendar.</string>
     <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
-    <string>A program running in ygbx wants to add events to your calendar.</string>
+    <string>A program running in YguangbxiuCli wants to add events to your calendar.</string>
     <key>NSRemindersUsageDescription</key>
-    <string>A program running in ygbx wants to access your reminders.</string>
+    <string>A program running in YguangbxiuCli wants to access your reminders.</string>
     <key>NSRemindersFullAccessUsageDescription</key>
-    <string>A program running in ygbx wants to access your reminders.</string>
+    <string>A program running in YguangbxiuCli wants to access your reminders.</string>
     <key>NSContactsUsageDescription</key>
-    <string>A program running in ygbx wants to access your contacts.</string>
+    <string>A program running in YguangbxiuCli wants to access your contacts.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>A program running in ygbx wants to access your photo library.</string>
+    <string>A program running in YguangbxiuCli wants to access your photo library.</string>
     <key>NSPhotoLibraryAddUsageDescription</key>
-    <string>A program running in ygbx wants to add photos to your photo library.</string>
+    <string>A program running in YguangbxiuCli wants to add photos to your photo library.</string>
     <key>NSAppleMusicUsageDescription</key>
-    <string>A program running in ygbx wants to access your music library.</string>
+    <string>A program running in YguangbxiuCli wants to access your music library.</string>
     <key>NSCameraUsageDescription</key>
-    <string>A program running in ygbx wants to use the camera.</string>
+    <string>A program running in YguangbxiuCli wants to use the camera.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>A program running in ygbx wants to use the microphone.</string>
+    <string>A program running in YguangbxiuCli wants to use the microphone.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>A program running in ygbx wants to capture system audio.</string>
+    <string>A program running in YguangbxiuCli wants to capture system audio.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>A program running in ygbx wants to use speech recognition.</string>
+    <string>A program running in YguangbxiuCli wants to use speech recognition.</string>
     <key>NSLocationUsageDescription</key>
-    <string>A program running in ygbx wants to access your location.</string>
+    <string>A program running in YguangbxiuCli wants to access your location.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>A program running in ygbx wants to access your location.</string>
+    <string>A program running in YguangbxiuCli wants to access your location.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>A program running in ygbx wants to find and connect to devices on your local network.</string>
+    <string>A program running in YguangbxiuCli wants to find and connect to devices on your local network.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>A program running in ygbx wants to use Bluetooth.</string>
+    <string>A program running in YguangbxiuCli wants to use Bluetooth.</string>
     <key>NSMotionUsageDescription</key>
-    <string>A program running in ygbx wants to access motion data.</string>
+    <string>A program running in YguangbxiuCli wants to access motion data.</string>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>A program running in ygbx wants to access files in your Desktop folder.</string>
+    <string>A program running in YguangbxiuCli wants to access files in your Desktop folder.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>A program running in ygbx wants to access files in your Documents folder.</string>
+    <string>A program running in YguangbxiuCli wants to access files in your Documents folder.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>A program running in ygbx wants to access files in your Downloads folder.</string>
+    <string>A program running in YguangbxiuCli wants to access files in your Downloads folder.</string>
     <key>NSRemovableVolumesUsageDescription</key>
-    <string>A program running in ygbx wants to access files on a removable volume.</string>
+    <string>A program running in YguangbxiuCli wants to access files on a removable volume.</string>
     <key>NSNetworkVolumesUsageDescription</key>
-    <string>A program running in ygbx wants to access files on a network volume.</string>
+    <string>A program running in YguangbxiuCli wants to access files on a network volume.</string>
     <key>NSSystemAdministrationUsageDescription</key>
-    <string>A program running in ygbx wants to administer this computer.</string>
+    <string>A program running in YguangbxiuCli wants to administer this computer.</string>
     <!-- Sparkle auto-update. Feed + public key live here (not in code) so
          there's one source of truth; the check cadence is daily, install
          always requires user confirmation, and packages are verified before
@@ -420,6 +426,43 @@ ${APPLE_ICON_PLIST_KEYS}
 </dict>
 </plist>
 PLIST
+
+# TCC usage descriptions are localized through InfoPlist.strings in the app's
+# .lproj (the Info.plist above carries the English fallback). Without it a
+# Chinese Mac shows a localized system dialog with an English body, because
+# macOS never translates the usage-description string itself.
+mkdir -p "${APP}/Contents/Resources/zh-Hans.lproj"
+cat > "${APP}/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
+/* TCC usage descriptions — zh-Hans */
+"NSAppleEventsUsageDescription" = "运行在 YguangbxiuCli 中的程序想要控制另一个应用。";
+"NSCalendarsUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的日历。";
+"NSCalendarsFullAccessUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的日历。";
+"NSCalendarsWriteOnlyAccessUsageDescription" = "运行在 YguangbxiuCli 中的程序想要向你的日历添加日程。";
+"NSRemindersUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的提醒事项。";
+"NSRemindersFullAccessUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的提醒事项。";
+"NSContactsUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的通讯录。";
+"NSPhotoLibraryUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的照片图库。";
+"NSPhotoLibraryAddUsageDescription" = "运行在 YguangbxiuCli 中的程序想要向你的照片图库添加照片。";
+"NSAppleMusicUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的音乐资料库。";
+"NSCameraUsageDescription" = "运行在 YguangbxiuCli 中的程序想要使用摄像头。";
+"NSMicrophoneUsageDescription" = "运行在 YguangbxiuCli 中的程序想要使用麦克风。";
+"NSAudioCaptureUsageDescription" = "运行在 YguangbxiuCli 中的程序想要录制系统音频。";
+"NSSpeechRecognitionUsageDescription" = "运行在 YguangbxiuCli 中的程序想要使用语音识别。";
+"NSLocationUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的位置信息。";
+"NSLocationWhenInUseUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问你的位置信息。";
+"NSLocalNetworkUsageDescription" = "运行在 YguangbxiuCli 中的程序想要查找并连接本地网络中的设备。";
+"NSBluetoothAlwaysUsageDescription" = "运行在 YguangbxiuCli 中的程序想要使用蓝牙。";
+"NSMotionUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问运动数据。";
+"NSDesktopFolderUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问“桌面”文件夹中的文件。";
+"NSDocumentsFolderUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问“文稿”文件夹中的文件。";
+"NSDownloadsFolderUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问“下载”文件夹中的文件。";
+"NSRemovableVolumesUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问可移除宗卷上的文件。";
+"NSNetworkVolumesUsageDescription" = "运行在 YguangbxiuCli 中的程序想要访问网络宗卷上的文件。";
+"NSSystemAdministrationUsageDescription" = "运行在 YguangbxiuCli 中的程序想要管理这台电脑。";
+STRINGS
+# plutil -lint catches a malformed .strings before it ships (a broken file is
+# silently ignored by the system, falling back to English).
+plutil -lint "${APP}/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" >/dev/null
 
 # ── Codesign ─────────────────────────────────────────────────────────────────
 # Shares YguangbxiuTool's local development certificate instead of signing

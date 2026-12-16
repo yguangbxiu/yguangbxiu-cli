@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a distributable DMG from dist/yguangbxiu-cli.app — standard
+# Build a distributable DMG from dist/YguangbxiuCli.app — standard
 # drag-to-Applications layout with /Applications symlink.
 #
 # Run scripts/build-app.sh first (or invoke this with --build to chain).
@@ -11,7 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-APP_NAME="yguangbxiu-cli"
+APP_NAME="YguangbxiuCli"
 
 if [ "${1:-}" = "--build" ]; then
     ./scripts/build-app.sh --no-install

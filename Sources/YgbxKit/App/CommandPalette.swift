@@ -88,6 +88,9 @@ struct PaletteItem: Identifiable, Hashable {
     /// below the title so a name hit still wins.
     var keywords: [String] = []
     var group: PaletteGroup? = nil
+    /// Saved-command rows that press keys carry a compact glyph badge (⏎, ⇥,
+    /// ⌫×3…). Nil on every other row, which then draws nothing extra.
+    var keyBadge: String? = nil
 
     init(
         id: String,
@@ -97,7 +100,8 @@ struct PaletteItem: Identifiable, Hashable {
         symbol: String,
         iconAsset: String?,
         keywords: [String] = [],
-        group: PaletteGroup? = nil
+        group: PaletteGroup? = nil,
+        keyBadge: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -107,6 +111,7 @@ struct PaletteItem: Identifiable, Hashable {
         self.iconAsset = iconAsset
         self.keywords = keywords
         self.group = group
+        self.keyBadge = keyBadge
     }
 }
 
@@ -236,7 +241,8 @@ enum PaletteIndex {
                 symbol: command.isPinned ? "pin.fill" : "terminal",
                 iconAsset: nil,
                 keywords: [command.command] + command.aliases,
-                group: .savedCommands
+                group: .savedCommands,
+                keyBadge: command.keyBadge
             )
         }
         return commandItems + items
@@ -269,7 +275,8 @@ enum PaletteIndex {
                     symbol: command.isPinned ? "pin.fill" : "terminal",
                     iconAsset: nil,
                     keywords: [command.command] + command.aliases,
-                    group: .scope(title)
+                    group: .scope(title),
+                    keyBadge: command.keyBadge
                 ))
             }
         }
@@ -591,6 +598,17 @@ private struct CommandPaletteRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
+            if let badge = item.keyBadge {
+                Text(verbatim: badge)
+                    .font(Theme.mono(11, weight: .medium))
+                    .foregroundStyle(
+                        badge == SavedCommandKey.enter.symbol
+                            ? Theme.activityFailure
+                            : Theme.chromeMuted
+                    )
+                    .help(String(localized: "This command presses keys — ⏎ submits it for you.", bundle: .ygbxResources))
+                    .lineLimit(1)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
@@ -610,7 +628,7 @@ private struct CommandPaletteRow: View {
 
 // MARK: - Floating panel host
 
-/// Floating-panel controllers ⌘W can dismiss (`AppDelegate.handleCloseTab`
+/// Floating-panel controllers ⌘W can dismiss (`AppDelegate.handleCloseWindow`
 /// dispatches off the key window's `windowController`). Keeps the
 /// "how does this panel close" knowledge on the panel — a new floating
 /// panel opts in by conforming, no AppDelegate branch needed.

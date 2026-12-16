@@ -34,9 +34,10 @@ struct TaskTreeView: View {
     /// How many main task rows a folded project keeps on screen.
     private static let taskLimit = 5
 
-    /// Frames of the unread rows currently laid out, reported by the rows
-    /// themselves in `SidebarUnreadWire.rowSpaceName`. See `unreadWire`.
-    @State private var unreadRowFrames: [UUID: CGRect] = [:]
+    /// Frames and flow state of the wire-target rows currently laid out —
+    /// running, waiting on you, failed or unread — reported by the rows
+    /// themselves in `SidebarUnreadWire.rowSpaceName`. See `folderWire`.
+    @State private var wireRowFrames: [UUID: WireRowFrame] = [:]
 
     /// Where the trunk starts, in this view's space: the top edge. The folder
     /// head sits one 3pt stack gap plus a 5pt well offset above it; starting at
@@ -118,9 +119,10 @@ struct TaskTreeView: View {
         // lookup resolves to the nearest one — every folder gets its own space.
         .coordinateSpace(.named(SidebarUnreadWire.rowSpaceName))
         .onPreferenceChange(UnreadRowFramePreference.self) { frames in
-            // Only unread rows report, and a row that just became read stops
-            // reporting, so the dictionary is already the wire's target list.
-            if frames != unreadRowFrames { unreadRowFrames = frames }
+            // Only wire-target rows report, and a row that stops needing the
+            // wire (read, answered, finished) stops reporting, so the
+            // dictionary is already the wire's target list.
+            if frames != wireRowFrames { wireRowFrames = frames }
         }
         // Keep the `⌘N` registry in step with what is actually drawn: this runs
         // whenever the visible set changes (更多 N, a folded side task, a new
@@ -134,13 +136,14 @@ struct TaskTreeView: View {
         .onDisappear {
             SidebarKeyHints.shared.clearTaskOrder(for: workspace.id)
         }
-        // `.flow-wire` — trunk down the rail, a rounded branch into each unread
-        // row. Drawn last so it sits above the rows and the scan veil, and it
-        // never intercepts a click. Rows that are folded or not realized have no
-        // frame, so their branch simply is not drawn — the prototype's "folded
-        // folders get no wires" rule, obtained from the measurements themselves.
+        // `.flow-wire` — trunk down the rail, a rounded branch into each wire
+        // target: unread, blocked or running. Drawn last so it sits above the
+        // rows and the scan veil, and it never intercepts a click. Rows that
+        // are folded or not realized have no frame, so their branch simply is
+        // not drawn — the prototype's "folded folders get no wires" rule,
+        // obtained from the measurements themselves.
         .overlay(alignment: .topLeading) {
-            ProjectUnreadWire(geometry: unreadWire, tint: guideTint, beam: guideBeam, sparkColor: guideSpark)
+            ProjectUnreadWire(geometry: folderWire)
         }
         // Locate may land on a side task whose parent is folded; opening that
         // fold here is what gives the scroll target a row to land on.
@@ -156,29 +159,13 @@ struct TaskTreeView: View {
         .onAppear { revealFlashRow(flashingId) }
     }
 
-    /// The wire's colour. One tint for the whole wire, chosen by the folder's
-    /// most urgent signal — the head uses the same rule, so the light leaving
-    /// the head matches the light arriving at the rows. Gold means "results are
-    /// waiting"; orange means "something in here is blocked on you".
-    private var guideTint: Color {
-        workspace.attentionTaskCount > 0 ? Theme.activityAttention : Theme.taskUnread
-    }
-
-    private var guideBeam: Color {
-        workspace.attentionTaskCount > 0 ? Theme.activityAttentionBeam : Theme.taskUnreadBeam
-    }
-
-    private var guideSpark: Color {
-        workspace.attentionTaskCount > 0
-            ? Theme.activityAttentionBeam
-            : Theme.unreadWireSpark
-    }
-
-    /// The wire's geometry for the rows currently on screen. Sorted by y inside
-    /// the geometry, so dictionary order never leaks into the path.
-    private var unreadWire: UnreadWireGeometry {
+    /// The wire's geometry for the rows currently on screen. Each row carries
+    /// its own `StatusFlowKind`, so a folder can show a blue running branch
+    /// beside a gold unread one without either colour winning the whole wire.
+    /// Sorted by y inside the geometry, so dictionary order never leaks in.
+    private var folderWire: UnreadWireGeometry {
         UnreadWireGeometry(
-            rowFrames: unreadRowFrames.map { (id: $0.key, frame: $0.value) },
+            rowFrames: wireRowFrames.map { (id: $0.key, frame: $0.value.frame, kind: $0.value.kind) },
             headBottom: Self.headBottomOffset
         )
     }
@@ -507,6 +494,27 @@ private struct TaskRowView: View {
     /// only the debt survives the read.
     private var hasUnread: Bool { session.unseenResultCount > 0 }
 
+    /// Whether this row is waiting on an answer (待输入) rather than an
+    /// approval. Reads the same OSC 7501 phase the status mark uses, so the
+    /// wire's violet question never disagrees with the glyph's dotted ring.
+    private var isInputRow: Bool {
+        activity.state == .attention
+            && AgentStatusPresentation.attentionKind(from: session.programStatusPhase) == .question
+    }
+
+    /// The single flow decision for this row — the wire and the border both
+    /// read it, so one row cannot flow in two states at once.
+    private var rowFlowKind: StatusFlowKind? {
+        StatusFlowKind.forRow(
+            isRunning: isRunningRow,
+            isAttention: isAttentionRow,
+            isInput: isInputRow,
+            hasFailure: activity.hasFailure,
+            hasUnread: hasUnread,
+            isSelected: showsSelection
+        )
+    }
+
     /// The row's rect in the tree's space, handed to the folder's wire.
     /// Pulled out of `body` as its own view: inlined, the `GeometryReader` plus
     /// `preference(key:value:)` inside a body that already carries twenty
@@ -515,7 +523,10 @@ private struct TaskRowView: View {
         GeometryReader { proxy in
             Color.clear.preference(
                 key: UnreadRowFramePreference.self,
-                value: [row.id: proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName))]
+                value: [row.id: WireRowFrame(
+                    frame: proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName)),
+                    kind: rowFlowKind ?? .unread
+                )]
             )
         }
     }
@@ -579,11 +590,11 @@ private struct TaskRowView: View {
     /// while showing another state's glyph.
     private var isAttentionRow: Bool { activity.state == .attention }
 
-    /// Which rows the folder's wire points at: anything that needs the user —
-    /// an unread result *or* a task blocked on an answer — except the row they
-    /// are sitting on. Selection is where the wire started, not a destination,
-    /// and a branch into the selected row would cross the violet selection bar.
-    private var reportsWireFrame: Bool { (hasUnread || isAttentionRow) && !showsSelection }
+    /// Which rows the folder's wire points at — the same `rowFlowKind` the
+    /// row border paints. Unread is the only state settled by looking, so it
+    /// alone drops off the current row; running / waiting / failed keep flowing
+    /// even there.
+    private var reportsWireFrame: Bool { rowFlowKind != nil }
 
     /// The row's fill — also the colour the hover controls fade in over.
     private var fill: Color {
@@ -624,12 +635,8 @@ private struct TaskRowView: View {
     /// even on the current row; an unread debt is settled, so it does not.
     @ViewBuilder
     private var rowFlow: some View {
-        if isAttentionRow {
-            StatusFlowBorder(kind: .attention)
-        } else if activity.hasFailure {
-            StatusFlowBorder(kind: .failure)
-        } else if showsUnreadMarks {
-            StatusFlowBorder(kind: .unread)
+        if let kind = rowFlowKind {
+            StatusFlowBorder(kind: kind)
         }
     }
 
@@ -1089,10 +1096,10 @@ private struct TaskRowView: View {
 
     private func insertSavedCommand(_ command: SavedCommand) {
         let session = row.session
-        if SavedCommandVariables.hasVariables(command.command) {
+        if command.needsFillSheet {
             DispatchQueue.main.async {
-                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled in
-                    guard CommandInsert.fill(filled, on: session) else {
+                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled, values in
+                    guard CommandInsert.deliver(filled, values: values, on: session) else {
                         NSSound.beep()
                         return
                     }
@@ -1101,7 +1108,7 @@ private struct TaskRowView: View {
             }
             return
         }
-        guard CommandInsert.fill(command.command, on: session) else {
+        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else {
             NSSound.beep()
             return
         }
@@ -1131,23 +1138,17 @@ private struct TaskRowView: View {
                 isContextMenuOpen = false
                 store.addSideTask(to: row.session, in: workspace)
             }
-            // Absent, not disabled, whenever the shell has nothing to hand back:
-            // a dead tab, an agent owning the foreground, a command still
-            // running, or no completed-command snapshot all make the row a
-            // promise this action can't keep. `rerunnableShellCommand` is the
-            // one gate — it carries the text, so the row exists exactly when
-            // there is something to run. Runs in place without pulling the task
-            // on screen: the whole point is not having to go there, and the
-            // row's own status dot plus the normal failure alert are the
-            // feedback. A race that empties the pending slot (deadline passed)
-            // still beeps rather than closing the menu on a silent no-op.
-            if let command = row.session.rerunnableShellCommand {
-                // 不再把命令写进菜单标题：菜单浮在侧栏上，长命令既挤又只露半截。
-                // 命令真正的落点是终端输入行——`CommandInsert.fill` 只填不执行，
-                // 用户在那里看到全文、能改、能 ⌃C，回车仍由他自己按。
-                YgbxMenuRow(title: "Type the last command again", systemName: "arrow.clockwise") {
+            // Replay is offered whenever there is a command to replay — NOT
+            // gated on the shell being at a prompt. An agent or a running
+            // command no longer hides the row: `saveableCommand` carries the
+            // text without the prompt gate, and `Session.requestReplay` queues
+            // the run until the shell reports `available` again. Runs in place
+            // without pulling the task on screen; the row's status dot and the
+            // terminal output are the feedback.
+            if let command = row.session.saveableCommand {
+                ReplayCommandMenuRow(command: command) {
                     isContextMenuOpen = false
-                    CommandInsert.fill(command, on: row.session)
+                    ConfirmReplayCommand.replay(command: command, on: row.session)
                 }
             }
             let quick = quickCommands
@@ -1184,7 +1185,7 @@ private struct TaskRowView: View {
             }
         }
         .padding(Theme.space1)
-        .frame(minWidth: 200)
+        .frame(minWidth: 280)
         .background(Theme.chromeBackground)
     }
 

@@ -56,20 +56,20 @@ final class SavedCommandSheetPresenter: NSWindowController, DismissablePanel {
     static func presentVariables(
         command: SavedCommand,
         projectTitle: String? = nil,
-        onFilled: @escaping (String) -> Void
+        onFilled: @escaping (String, [String: String]) -> Void
     ) {
         let view = FillCommandVariablesView(
             command: command,
             contextLabel: projectTitle,
             onCancel: { activePresenter()?.dismiss() },
             onConfirm: { filled, values, remember in
-                if command.remembersVariableValues || remember {
+                if !values.isEmpty && (command.remembersVariableValues || remember) {
                     SavedCommandStore.shared.rememberVariableValues(
                         id: command.id, values: values, enabled: remember
                     )
                 }
                 activePresenter()?.dismiss()
-                onFilled(filled)
+                onFilled(filled, values)
             }
         )
         present(view)
@@ -228,6 +228,20 @@ private struct SaveSavedCommandView: View {
 
     private var variables: [String] { SavedCommandVariables.names(in: command) }
 
+    private var keyGlyphs: String {
+        guard case .success(let plan) = SavedCommandPlan.parse(command) else { return "" }
+        return plan.keyPresses.map(\.symbol).joined()
+    }
+
+    private var hasKeys: Bool { SavedCommandPlan.hasKeys(command) }
+
+    private var planError: SavedCommandPlanError? {
+        switch SavedCommandPlan.parse(command) {
+        case .success: return nil
+        case .failure(let error): return error
+        }
+    }
+
     private var looksSensitive: Bool {
         CommandRedactor.redact(command).didRedact
     }
@@ -276,6 +290,26 @@ private struct SaveSavedCommandView: View {
                     .font(Theme.mono(10.5))
                     .foregroundStyle(Theme.chromeMuted)
                     .padding(.top, 6)
+            }
+
+            if hasKeys {
+                let submits = (try? SavedCommandPlan.parse(command).get().submits) ?? false
+                Text(String(localized: "Keys to press: ", bundle: .ygbxResources)
+                     + keyGlyphs
+                     + (submits
+                        ? String(localized: " — {{enter}} will run the command for you.", bundle: .ygbxResources)
+                        : String(localized: " — pressed on the input line, nothing runs.", bundle: .ygbxResources)))
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(submits ? Theme.activityFailure : Theme.chromeMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                if let planError {
+                    Text(planError.message)
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(Theme.activityFailure)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
             }
 
             if looksSensitive {
@@ -361,7 +395,10 @@ private struct SaveSavedCommandView: View {
                 .buttonStyle(.plain)
                 .hoverCursor(.pointingHand)
                 .keyboardShortcut(.defaultAction)
-                .disabled(command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || planError != nil
+                )
             }
             .padding(.top, 20)
         }
@@ -468,8 +505,49 @@ private struct FillCommandVariablesView: View {
         SavedCommandVariables.fill(commandText, values: values)
     }
 
+    /// Key tokens stay literal through `fill`; render them as symbols in the
+    /// preview so the user can see exactly which keys (and whether Return)
+    /// this command will press. Ordinary `{{name}}` placeholders still show
+    /// as text until filled.
+    private var keyPreview: String {
+        SavedCommandPlan.preview(assembled)
+    }
+
+    /// Bad key syntax can only arrive through a hand-edited commands.json —
+    /// the save form rejects it. Surface it instead of silently typing a
+    /// half-parsed line.
+    private var planError: SavedCommandPlanError? {
+        switch SavedCommandPlan.parse(assembled) {
+        case .success: return nil
+        case .failure(let error): return error
+        }
+    }
+
+    private var hasKeys: Bool { SavedCommandPlan.hasKeys(commandText) }
+
+    /// Compact glyph run for the warning line, e.g. `⌫×3 ⇥ ⏎`.
+    private var keyGlyphs: String {
+        guard case .success(let plan) = SavedCommandPlan.parse(assembled) else { return "" }
+        return plan.keyPresses.map(\.symbol).joined()
+    }
+
+    private var confirmLabel: String {
+        if submits {
+            return String(localized: "Type and submit", bundle: .ygbxResources)
+        }
+        if hasKeys {
+            return String(localized: "Type and press keys", bundle: .ygbxResources)
+        }
+        return String(localized: "Type into input line", bundle: .ygbxResources)
+    }
+
+    private var submits: Bool {
+        if case .success(let plan) = SavedCommandPlan.parse(assembled) { return plan.submits }
+        return false
+    }
+
     private var complete: Bool {
-        SavedCommandVariables.isComplete(commandText, values: values)
+        SavedCommandVariables.isComplete(commandText, values: values) && planError == nil
     }
 
     /// Suggestions are a small fixed vocabulary, not a guess: these are the
@@ -505,6 +583,16 @@ private struct FillCommandVariablesView: View {
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 14)
+
+            if hasKeys {
+                Text(String(localized: "This command also presses keys for you:", bundle: .ygbxResources)
+                     + " " + keyGlyphs
+                     + (submits ? String(localized: " — including Return, which runs the command.", bundle: .ygbxResources) : ""))
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(submits ? Theme.activityFailure : Theme.chromeMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 8)
+            }
 
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(fields, id: \.name) { field in
@@ -552,26 +640,28 @@ private struct FillCommandVariablesView: View {
                 }
             }
 
-            Button {
-                remember.toggle()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: remember ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 11))
-                    Text(String(localized: "Remember these values for next time (saved in commands.json)", bundle: .ygbxResources))
-                        .font(Theme.mono(10.5))
+            if !fields.isEmpty {
+                Button {
+                    remember.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: remember ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 11))
+                        Text(String(localized: "Remember these values for next time (saved in commands.json)", bundle: .ygbxResources))
+                            .font(Theme.mono(10.5))
+                    }
+                    .foregroundStyle(Theme.chromeMuted)
                 }
-                .foregroundStyle(Theme.chromeMuted)
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+                .padding(.top, 12)
             }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
-            .padding(.top, 12)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(localized: "result", bundle: .ygbxResources))
                     .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
-                Text(verbatim: assembled)
+                Text(verbatim: keyPreview)
                     .font(Theme.mono(11.5))
                     .foregroundStyle(Theme.chromeForeground)
                     .fixedSize(horizontal: false, vertical: true)
@@ -590,7 +680,7 @@ private struct FillCommandVariablesView: View {
                 Button {
                     confirm()
                 } label: {
-                    Text(String(localized: "Type into input line", bundle: .ygbxResources))
+                    Text(confirmLabel)
                         .font(Theme.mono(11.5, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 10)
@@ -603,6 +693,14 @@ private struct FillCommandVariablesView: View {
                 .disabled(!complete)
             }
             .padding(.top, 20)
+
+            if let planError {
+                Text(planError.message)
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(Theme.activityFailure)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+            }
         }
         .padding(.vertical, 22)
         .padding(.horizontal, 26)

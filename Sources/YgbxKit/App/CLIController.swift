@@ -391,7 +391,7 @@ final class YgbxCLIController {
             // the controller is an AppDelegate property that outlives the
             // ⌘Q drain.
             guard let self, !self.isShuttingDown() else {
-                completion(.failure("yguangbxiu-cli is shutting down"))
+                completion(.failure("YguangbxiuCli is shutting down"))
                 return
             }
             guard let (exists, canonical) = resolution else {
@@ -503,7 +503,7 @@ final class YgbxCLIController {
                 host = fallback.context
                 builtWindow = fallback.builtWindow
             } else {
-                return refuse("yguangbxiu-cli is shutting down")
+                return refuse("YguangbxiuCli is shutting down")
             }
             // One call, one tab: when this has to create the WORKSPACE,
             // `localSpawn` makes its seed tab the launch instead of leaving
@@ -586,7 +586,7 @@ final class YgbxCLIController {
             }
             resume(agentId, conversationId, cwd, isCallerWaiting) { [weak self] outcome in
                 guard let self else {
-                    completion(.failure("yguangbxiu-cli is shutting down"))
+                    completion(.failure("YguangbxiuCli is shutting down"))
                     return
                 }
                 switch outcome {

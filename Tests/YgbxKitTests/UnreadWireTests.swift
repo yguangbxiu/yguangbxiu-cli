@@ -12,7 +12,7 @@ final class UnreadWireTests: XCTestCase {
 
     func testTargetsSortByYAndKeepEveryRow() {
         let geometry = UnreadWireGeometry(
-            rowFrames: [
+            plainRowFrames: [
                 (id: UUID(), frame: frame(26, 200)),
                 (id: UUID(), frame: frame(26, 100)),
                 (id: UUID(), frame: frame(26, 150)),
@@ -27,7 +27,7 @@ final class UnreadWireTests: XCTestCase {
         // `filter(it => it.y > 8)` — a row overlapping the head is part of the
         // exit, not a branch.
         let geometry = UnreadWireGeometry(
-            rowFrames: [
+            plainRowFrames: [
                 (id: UUID(), frame: frame(26, -3, 120, 22)),   // midY = 8, drop = 8
                 (id: UUID(), frame: frame(26, 0, 120, 16)),    // midY = 8, drop = 8
             ],
@@ -41,7 +41,7 @@ final class UnreadWireTests: XCTestCase {
         // The branch stops at the task well's left edge, never at the row's
         // own leading edge — that is what keeps the dot clear of the icon.
         let geometry = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(2, 100))],
+            plainRowFrames: [(id: UUID(), frame: frame(2, 100))],
             headBottom: 0
         )
         XCTAssertEqual(geometry.targets.first?.endX, SidebarUnreadWire.landingX)
@@ -50,21 +50,21 @@ final class UnreadWireTests: XCTestCase {
     func testCornerRadiusFollowsThePrototypeFormula() {
         // r = clamp(round(min(drop - 1, landingX - trunkX) * 0.42), 3, 14)
         let shortHop = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(26, 100))],
+            plainRowFrames: [(id: UUID(), frame: frame(26, 100))],
             headBottom: 0
         )
         // min(112.5, 11) * 0.42 = 4.62 → round 5
         XCTAssertEqual(shortHop.targets.first?.cornerRadius, 5)
 
         let deepRow = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(260, 400))],
+            plainRowFrames: [(id: UUID(), frame: frame(260, 400))],
             headBottom: 0
         )
         // The fixed 11pt gutter run caps the corner at 5 even for a far row.
         XCTAssertEqual(deepRow.targets.first?.cornerRadius, 5)
 
         let tinyRow = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(26, -5))],
+            plainRowFrames: [(id: UUID(), frame: frame(26, -5))],
             headBottom: 0
         )
         // min(7.5, 11) * 0.42 = 3.15 → round 3
@@ -73,7 +73,7 @@ final class UnreadWireTests: XCTestCase {
 
     func testPathLiftsOncePerBranchAndEndsOnTheLastRow() throws {
         let geometry = UnreadWireGeometry(
-            rowFrames: [
+            plainRowFrames: [
                 (id: UUID(), frame: frame(26, 100)),
                 (id: UUID(), frame: frame(26, 200)),
             ],
@@ -102,7 +102,7 @@ final class UnreadWireTests: XCTestCase {
 
     func testSparkStartsAtTheFolderExitAndEndsOnTheLastLanding() {
         let geometry = UnreadWireGeometry(
-            rowFrames: [
+            plainRowFrames: [
                 (id: UUID(), frame: frame(26, 100)),
                 (id: UUID(), frame: frame(60, 300)),
             ],
@@ -125,7 +125,7 @@ final class UnreadWireTests: XCTestCase {
 
     func testSparkFractionIsClamped() {
         let geometry = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(26, 100))],
+            plainRowFrames: [(id: UUID(), frame: frame(26, 100))],
             headBottom: 0
         )
         XCTAssertEqual(geometry.point(at: -3), geometry.point(at: 0))
@@ -134,7 +134,7 @@ final class UnreadWireTests: XCTestCase {
 
     func testLengthMatchesTheDrawnPolyline() {
         let geometry = UnreadWireGeometry(
-            rowFrames: [(id: UUID(), frame: frame(26, 100))],
+            plainRowFrames: [(id: UUID(), frame: frame(26, 100))],
             headBottom: 0
         )
         // Straight drop of 113.5 - r, an arc of ~r, then 11pt across.
@@ -145,7 +145,7 @@ final class UnreadWireTests: XCTestCase {
     }
 
     func testEmptyInputDrawsNothing() {
-        let geometry = UnreadWireGeometry(rowFrames: [], headBottom: 0)
+        let geometry = UnreadWireGeometry(plainRowFrames: [], headBottom: 0)
         XCTAssertTrue(geometry.isEmpty)
         XCTAssertEqual(geometry.length, 0)
         XCTAssertTrue(geometry.samples.isEmpty)
@@ -183,11 +183,163 @@ final class UnreadWireTests: XCTestCase {
 
     func testPreferenceReduceKeepsTheNewestFramePerRow() {
         let id = UUID()
-        var merged: [UUID: CGRect] = [id: frame(26, 100)]
+        var merged: [UUID: WireRowFrame] = [
+            id: WireRowFrame(frame: frame(26, 100), kind: .unread)
+        ]
         UnreadRowFramePreference.reduce(
             value: &merged,
-            nextValue: { [id: frame(26, 200)] }
+            nextValue: { [id: WireRowFrame(frame: frame(26, 200), kind: .running)] }
         )
-        XCTAssertEqual(merged[id]?.origin.y, 200)
+        XCTAssertEqual(merged[id]?.frame.origin.y, 200)
+        XCTAssertEqual(merged[id]?.kind, .running)
+    }
+
+    // MARK: - Wire targets (running joins unread / blocked)
+
+    func testRunningRowAlwaysReportsEvenWhenSelected() {
+        // A live terminal keeps its flowing wire even on the current row:
+        // watching a run does not settle it the way reading a result does.
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: true, hasUnread: false, isAttention: false, isSelected: false
+        ))
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: true, hasUnread: false, isAttention: false, isSelected: true
+        ))
+    }
+
+    func testOnlyUnreadDropsOffTheSelectedRow() {
+        // 未读 is the only state settled by looking. 待确认/待输入/失败 are not
+        // answered by a click, so they keep flowing on the current row too.
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: false, hasUnread: true, isAttention: false, isSelected: false
+        ))
+        XCTAssertFalse(SidebarUnreadWire.reportsWire(
+            isRunning: false, hasUnread: true, isAttention: false, isSelected: true
+        ))
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: false, hasUnread: false, isAttention: true, isSelected: true
+        ))
+        XCTAssertEqual(
+            StatusFlowKind.forRow(
+                isRunning: false, isAttention: true, isInput: true, isSelected: true
+            ), .input
+        )
+        XCTAssertEqual(
+            StatusFlowKind.forRow(
+                isRunning: false, isAttention: false, hasFailure: true, isSelected: true
+            ), .failure
+        )
+    }
+
+    func testIdleRowReportsNoWire() {
+        XCTAssertFalse(SidebarUnreadWire.reportsWire(
+            isRunning: false, hasUnread: false, isAttention: false, isSelected: false
+        ))
+    }
+
+    func testRunningRowWithADebtWinsOverSelection() {
+        // A row can be running and still owe an unread result; the live signal
+        // keeps the wire regardless of where the selection sits.
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: true, hasUnread: true, isAttention: false, isSelected: true
+        ))
+    }
+
+    // MARK: - Folder signal precedence
+
+    func testSignalPrecedenceMatchesTheFolderHeadBadge() {
+        // blocked > unread > running, the same order the head's capsule uses.
+        XCTAssertEqual(
+            SidebarUnreadWire.Signal.dominant(attention: 1, unread: 3, running: 5), .attention
+        )
+        XCTAssertEqual(
+            SidebarUnreadWire.Signal.dominant(attention: 0, unread: 1, running: 5), .unread
+        )
+        XCTAssertEqual(
+            SidebarUnreadWire.Signal.dominant(attention: 0, unread: 0, running: 2), .running
+        )
+        XCTAssertNil(SidebarUnreadWire.Signal.dominant(attention: 0, unread: 0, running: 0))
+    }
+
+    // MARK: - Five-state flow language (prototype parity)
+
+    func testFiveStatesHaveDistinctSpeeds() {
+        // Each state owns a speed; approval/failure are the urgent pair,
+        // unread/running the calm pair, input in between.
+        let running = StatusFlowKind.running.dashSpeed
+        let approval = StatusFlowKind.attention.dashSpeed
+        let input = StatusFlowKind.input.dashSpeed
+        let unread = StatusFlowKind.unread.dashSpeed
+        let failure = StatusFlowKind.failure.dashSpeed
+        XCTAssertGreaterThan(approval, input)
+        XCTAssertGreaterThan(input, running)
+        XCTAssertEqual(running, unread)
+        XCTAssertGreaterThan(failure, unread)
+        XCTAssertGreaterThan(SidebarUnreadWire.trunkSpeed, 0)
+        XCTAssertLessThan(SidebarUnreadWire.trunkSpeed, running)
+    }
+
+    func testUrgentStatesStepWhileCalmStatesGlide() {
+        XCTAssertEqual(StatusFlowKind.attention.stepCount, 4)
+        XCTAssertEqual(StatusFlowKind.failure.stepCount, 5)
+        XCTAssertNil(StatusFlowKind.running.stepCount)
+        XCTAssertNil(StatusFlowKind.input.stepCount)
+        XCTAssertNil(StatusFlowKind.unread.stepCount)
+    }
+
+    func testSteppedPhaseAdvancesInQuantisedJumps() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let kind = StatusFlowKind.attention
+        let period = kind.dash.reduce(0, +)   // 16
+        let quantum = period / CGFloat(kind.stepCount!)  // 4
+        let phases = stride(from: 0.0, to: 0.5, by: 0.02).map {
+            SidebarUnreadWire.dashPhase(at: start.addingTimeInterval($0), for: kind)
+        }
+        // Every observed phase is a whole multiple of the quantum, and never
+        // positive — the light still travels folder → task, just in knocks.
+        for phase in phases {
+            XCTAssertLessThanOrEqual(phase, 0)
+            XCTAssertEqual(phase, (phase / quantum).rounded() * quantum, accuracy: 0.0001)
+        }
+        // Over enough time the knock visits more than one quantum.
+        XCTAssertGreaterThan(Set(phases).count, 1)
+    }
+
+    func testBorderKnocksOnlyForUrgentStates() {
+        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.19, steps: 4), 0)
+        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.26, steps: 4), 0.25)
+        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.19, steps: nil), 0.19)
+    }
+
+    func testEveryDashPatternSumsToWholePeriodsOfThirtyTwo() {
+        for kind in [StatusFlowKind.running, .attention, .input, .unread, .failure] {
+            let period = kind.dash.reduce(0, +)
+            // One -32 keyframe must cover a whole number of pattern periods,
+            // otherwise the seam between loops shows a jump.
+            XCTAssertEqual(32.truncatingRemainder(dividingBy: period), 0, "kind \(kind)")
+        }
+    }
+
+    func testOnlyUnreadCarriesTheDeliveryBead() {
+        XCTAssertTrue(StatusFlowKind.unread.showsSpark)
+        for kind in [StatusFlowKind.running, .attention, .input, .failure] {
+            XCTAssertFalse(kind.showsSpark, "kind \(kind)")
+        }
+    }
+
+    func testGeometryKeepsEachBranchsKindAndANeutralTrunk() {
+        let a = UUID(), b = UUID()
+        let geometry = UnreadWireGeometry(
+            rowFrames: [
+                (id: a, frame: frame(26, 100), kind: .running),
+                (id: b, frame: frame(26, 200), kind: .unread),
+            ],
+            headBottom: 0
+        )
+        XCTAssertEqual(geometry.targets.map(\.kind), [.running, .unread])
+        XCTAssertEqual(geometry.branchPaths.count, 2)
+        XCTAssertFalse(geometry.trunkPath.isEmpty)
+        // The trunk stops at the last branch — no dangling tail below it.
+        XCTAssertEqual(geometry.trunkPath.cgPath.boundingBox.maxY, 213.5, accuracy: 0.001)
     }
 }

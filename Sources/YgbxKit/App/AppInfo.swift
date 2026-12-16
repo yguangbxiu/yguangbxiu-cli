@@ -4,7 +4,7 @@ import Foundation
 /// Help menu, and window title. Bump `displayVersion` on every release so the
 /// About panel matches the latest CHANGELOG `vX.Y` tag.
 ///
-/// Fork note: this tree is `yguangbxiu-cli`, a downstream fork of kooky. The
+/// Fork note: this tree is `YguangbxiuCli`, a downstream fork of kooky. The
 /// product name and the upstream author stay as they are — they are the
 /// attribution the MIT license asks for — while the three URLs below point at
 /// the fork. That matters beyond bookkeeping: the update checker reads
@@ -13,7 +13,7 @@ import Foundation
 enum YgbxApp {
     /// The fork's product name. Shows up in the app menu, window title, About
     /// panel and Dock — everywhere a user names this build.
-    static let name = "yguangbxiu-cli"
+    static let name = "YguangbxiuCli"
     static let displayVersion = "0.52.1"
     static let tagline = "A minimal modern terminal for AI coding"
     static let author = "Corey Chiu"

@@ -1,6 +1,6 @@
 /* Language */
-"Changes take effect after restarting yguangbxiu-cli." = "更改将在重启 yguangbxiu-cli 后生效。";
-"Restart yguangbxiu-cli" = "重启 yguangbxiu-cli";
+"Changes take effect after restarting YguangbxiuCli." = "更改将在重启 YguangbxiuCli 后生效。";
+"Restart YguangbxiuCli" = "重启 YguangbxiuCli";
 "Changes take effect after restarting %@." = "更改将在重启 %@ 后生效。";
 "Restart %@" = "重启 %@";
 "Open %@" = "打开 %@";
@@ -76,7 +76,7 @@
 "Auto: stay awake while agents or SSH work even lid closed.\nAlways: always stay awake." = "自动：智能体或 SSH 工作时保持唤醒，合盖也不休眠。\n始终：始终保持唤醒。";
 "Theme reloads existing panes. Font and cursor changes may need restart." = "主题会在现有窗格中立即更新；字体和光标变更可能需要重启。";
 "Scales text in the left sidebar only — terminal font has its own setting above." = "仅缩放左侧侧边栏中的文字；终端字号请在上方「终端」区域单独设置。";
-"restart yguangbxiu-cli" = "重启 yguangbxiu-cli";
+"restart YguangbxiuCli" = "重启 YguangbxiuCli";
 "open in new tab" = "在新标签页中打开";
 "Edit the raw JSON for any key not exposed above. Comments (`//`, `/* */`) are accepted." = "可直接编辑原始 JSON 来配置上方未提供的选项；支持注释（`//`、`/* */`）。";
 "+ add custom agent" = "+ 添加自定义智能体";
@@ -101,14 +101,14 @@
 "Unavailable (%@)" = "不可用（%@）";
 
 /* Native application menus */
-"About yguangbxiu-cli" = "关于 yguangbxiu-cli";
+"About YguangbxiuCli" = "关于 YguangbxiuCli";
 "Check for Updates…" = "检查更新…";
 "Settings…" = "设置…";
 "Settings" = "设置";
-"Hide yguangbxiu-cli" = "隐藏 yguangbxiu-cli";
+"Hide YguangbxiuCli" = "隐藏 YguangbxiuCli";
 "Hide Others" = "隐藏其他应用";
 "Show All" = "全部显示";
-"Quit yguangbxiu-cli" = "退出 yguangbxiu-cli";
+"Quit YguangbxiuCli" = "退出 YguangbxiuCli";
 "File" = "文件";
 "New Tab" = "新建标签页";
 "New Task" = "新建任务";
@@ -122,6 +122,7 @@
 "Open Folder…" = "打开文件夹…";
 "Open Recent" = "最近打开";
 "Close Tab" = "关闭标签页";
+"Close Window" = "关闭窗口";
 "Reopen Closed Tab" = "重新打开已关闭的标签页";
 "Close Workspace" = "关闭工作区";
 "Rename Tab…" = "重命名标签页…";
@@ -183,15 +184,15 @@
 "Checking for Updates…" = "正在检查更新…";
 "Open Folder" = "打开文件夹";
 "Choose a folder to open as a workspace." = "选择要作为工作区打开的文件夹。";
-"Welcome to yguangbxiu-cli" = "欢迎使用 yguangbxiu-cli";
-"We found your existing ghostty configuration. Would you like to import it into ygbx?\n\nYou can change settings any time via Help → Open Settings." = "检测到现有的 ghostty 配置。要将它导入 yguangbxiu-cli 吗？\n\n之后可随时通过“帮助”→“打开设置”修改。";
+"Welcome to YguangbxiuCli" = "欢迎使用 YguangbxiuCli";
+"We found your existing ghostty configuration. Would you like to import it into YguangbxiuCli?\n\nYou can change settings any time via Help → Open Settings." = "检测到现有的 ghostty 配置。要将它导入 YguangbxiuCli 吗？\n\n之后可随时通过“帮助”→“打开设置”修改。";
 "Use ghostty settings" = "使用 ghostty 设置";
 "Start fresh" = "全新开始";
 
 /* Menu bar agent overview */
 "No agents running" = "没有正在运行的智能体";
 "Recent Agents" = "最近的智能体";
-"Open yguangbxiu-cli" = "打开 yguangbxiu-cli";
+"Open YguangbxiuCli" = "打开 YguangbxiuCli";
 "Keep Awake" = "保持唤醒";
 "%d agent active" = "%d 个智能体正在运行";
 "%d agents active" = "%d 个智能体正在运行";
@@ -725,3 +726,90 @@
 "Running processes are terminated too." = "正在运行的进程会被一并终止。";
 "This is the worktree's last task; deleting it leaves the worktree empty — close it whenever you like." = "这是工作树的最后一个任务，删除后工作树会留空，可稍后再关闭。";
 "This is the last task in “%@”; the folder stays, empty." = "这是「%@」的最后一个任务，删除后文件夹会留空保留。";
+
+/* Replay last command — sidebar row right-click */
+"Replay last command" = "重放上一条命令";
+"Dangerous command" = "危险命令";
+"Replay this command?" = "重放这条命令？";
+"This command matches a destructive pattern. Replaying runs it immediately, without stopping at the input line." = "这条命令命中破坏性模式。重放会立即执行，不会停在输入行。";
+"Replay anyway" = "仍要重放";
+
+/* Replay finding reasons */
+"Fork bomb" = "分叉炸弹（无限复制进程）";
+"Recursive forced deletion" = "强制递归删除";
+"Discards uncommitted changes" = "丢弃未提交的改动";
+"Deletes untracked files" = "删除未跟踪的文件";
+"Runs with administrator privileges" = "以管理员权限运行";
+"Writes directly to a disk" = "直接写入磁盘设备";
+"Downloads and runs remote code" = "下载并执行远程代码";
+"Shuts down the computer" = "关闭计算机";
+"Kills all your processes" = "终止你的全部进程";
+
+/* Replay feedback */
+"Replay queued — it will run when the shell returns to the prompt." = "重放已排队，终端回到提示符后会自动执行。";
+"Replay cannot run in a remote shell." = "远程终端无法重放命令。";
+"Replay needs shell integration in this terminal." = "该终端未安装 shell 集成，无法重放。";
+
+/* Saved-command key variables */
+"Key repetition must be between 1 and 20 (got %d for {{%@}})." = "按键重复次数须在 1 到 20 之间（{{%@}} 填了 %d）。";
+"{{enter}} must be the last item in the command." = "{{enter}} 必须是命令的最后一项。";
+"{{enter}} cannot be repeated — one command submits once." = "{{enter}} 不能重复——一条命令只提交一次。";
+"Invalid repeat for {{%@:%@}} — use a number from 1 to 20, e.g. {{%@:3}}; or just {{%@}} to press once." = "{{%@:%@}} 的次数不合法——请写 1 到 20 的数字，如 {{%@:3}}；只按一次就写 {{%@}}。";
+"Unknown variable {{%@}} — did you mean the key {{%@}}?" = "未知变量 {{%@}}——你想写的是按键 {{%@}} 吗？";
+"This command presses keys — ⏎ submits it for you." = "这条命令会替你按键——⏎ 会替你提交。";
+"This command also presses keys for you:" = "这条命令还会替你按键：";
+" — including Return, which runs the command." = " — 含回车，会替你执行命令。";
+"Type and submit" = "填入并提交";
+"Type and press keys" = "填入并按键";
+"Keys to press: " = "将按下这些键：";
+"Keys to press: %@" = "将按下这些键：%@";
+" — {{enter}} will run the command for you." = " — {{enter}} 会替你执行命令。";
+" — pressed on the input line, nothing runs." = " — 只作用在输入行，不会执行命令。";
+
+/* Saved-command variable toolbox */
+"Available variables & replay" = "可用变量与试看";
+"Fill — asked when you insert" = "填空变量 · 激活时问你";
+"Keys — reserved, no input box" = "按键变量 · 保留字，不弹输入框";
+"Repeat with {{delete:3}} (1–20 times). {{enter}} must be last." = "连按写 {{delete:3}}（1–20 次）。{{enter}} 必须写在最后。";
+"Insert" = "插入";
+"Append to the command" = "追加到命令末尾";
+"Copied" = "已复制";
+"Replay · step by step" = "试看 · 逐步回放";
+"Play" = "播放";
+"Pause" = "暂停";
+"Next" = "下一步";
+"Reset" = "重置";
+"Step %d of %d" = "第 %d 步 / 共 %d 步";
+"(input line cleared)" = "（输入行已清空）";
+
+/* Variable cheat-sheet hints */
+"fillVariableHint" = "每次激活时填一个值";
+"fillDefaultVariableHint" = "带默认值，填充时仍可改";
+"keyHintEnter" = "回车 · 提交命令";
+"keyHintTab" = "Tab · 触发补全";
+"keyHintBackspace" = "退格 · 删左边一个字";
+"keyHintDelete" = "删除 · 删右边一个字";
+"keyHintLeft" = "左移光标";
+"keyHintRight" = "右移光标";
+"keyHintUp" = "翻上一条历史";
+"keyHintDown" = "翻下一条历史";
+"keyHintHome" = "跳到行首";
+"keyHintEnd" = "跳到行尾";
+"keyHintEsc" = "取消当前输入行";
+"keyHintCtrlC" = "中断当前输入";
+
+/* Replay step text */
+"replayInvalidCommand %@" = "不合法：%@";
+"replayFixHint" = "改好后试看会自动更新";
+"replayTyped %@" = "键入文本 %@";
+"replayTypedNote" = "把这段文本打进输入行";
+"replayFilled %@ = %@" = "填入 %@ = %@";
+"replayFilledNote" = "激活前由填充表单填好";
+"replaySubmit %@" = "按 %@ 提交";
+"replaySubmitNote" = "这一步会真的把输入行交给 shell";
+"replayDone" = "命令已提交，输入行清空";
+"replayKeyPress %@ %@ %@" = "按 {{%@}} 第 %@ / %@ 次";
+"replayCompletionNote" = "触发补全，结果由 shell 决定";
+"replayChangedLineNote" = "输入行发生变化";
+"replayNothing" = "没有变量也没有按键，只是一条纯文本";
+"replayNothingNote" = "这条命令只会被填进输入行";

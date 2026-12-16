@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 编译「一键重启」图形外壳到 dist/重启 yguangbxiu-cli.app。
+# 编译「一键重启」图形外壳到 dist/重启 YguangbxiuCli.app。
 #
 # 为什么单独一步：dist/ 是构建产物（也在 .gitignore 里），换个 clone 就没有
 # 这个 .app 了；源文件 scripts/restart-app.applescript 才是可版本化的那一半。
@@ -11,10 +11,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-NAME="重启 yguangbxiu-cli"
+NAME="重启 YguangbxiuCli"
 OUT="$ROOT/dist/$NAME.app"
 SOURCE="$ROOT/scripts/restart-app.applescript"
-PRODUCT_ICON="$ROOT/dist/yguangbxiu-cli.app/Contents/Resources/AppIcon.icns"
+PRODUCT_ICON="$ROOT/dist/YguangbxiuCli.app/Contents/Resources/AppIcon.icns"
 
 [ -f "$SOURCE" ] || { echo "make-restart-app.sh: 缺少 $SOURCE" >&2; exit 1; }
 

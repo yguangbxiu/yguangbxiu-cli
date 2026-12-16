@@ -70,27 +70,27 @@ final class YgbxSettingsModelTests: XCTestCase {
         let chineseBundle = YgbxAppLanguage.simplifiedChinese.previewBundle
         XCTAssertEqual(
             String(
-                localized: "Changes take effect after restarting yguangbxiu-cli.",
+                localized: "Changes take effect after restarting YguangbxiuCli.",
                 bundle: chineseBundle
             ),
-            "更改将在重启 yguangbxiu-cli 后生效。"
+            "更改将在重启 YguangbxiuCli 后生效。"
         )
         XCTAssertEqual(
-            String(localized: "Restart yguangbxiu-cli", bundle: chineseBundle),
-            "重启 yguangbxiu-cli"
+            String(localized: "Restart YguangbxiuCli", bundle: chineseBundle),
+            "重启 YguangbxiuCli"
         )
 
         let englishBundle = YgbxAppLanguage.english.previewBundle
         XCTAssertEqual(
             String(
-                localized: "Changes take effect after restarting yguangbxiu-cli.",
+                localized: "Changes take effect after restarting YguangbxiuCli.",
                 bundle: englishBundle
             ),
-            "Changes take effect after restarting yguangbxiu-cli."
+            "Changes take effect after restarting YguangbxiuCli."
         )
         XCTAssertEqual(
-            String(localized: "Restart yguangbxiu-cli", bundle: englishBundle),
-            "Restart yguangbxiu-cli"
+            String(localized: "Restart YguangbxiuCli", bundle: englishBundle),
+            "Restart YguangbxiuCli"
         )
     }
 

@@ -2,6 +2,11 @@ import SwiftUI
 
 /// `.flow-wire` — the folder → task wire, ported from `prototype-gui-v3.html`.
 ///
+/// A wire now also flows into *running* tasks, not just rows that owe you a
+/// look: a live terminal is work in progress, so the pipe is lit while it runs.
+/// The prototype only wired unread (finished) rows; the app keeps that rule
+/// and adds running as a lower-priority signal (see `Signal`).
+///
 /// The prototype draws one path per folder: a trunk running straight down the
 /// folder gutter (`x = 9`), a quarter-round `Q` corner into each unread
 /// row, a short run to the task well's left edge, then the pen lifts back to
@@ -15,7 +20,47 @@ import SwiftUI
 /// once per 4.2s — the dash says "this pipe always carries flow", the spark
 /// says "this particular result just arrived".
 enum SidebarUnreadWire {
-    /// `.wire-track { stroke: rgba(255,204,122,.42); stroke-width: 1.6 }`
+    /// Which state the folder's wire is speaking for — the same precedence the
+    /// folder head's badge uses (`blocked > unread > running`, see
+    /// `SidebarWorkspaceRow.fullBody`). One wire per folder, so a folder with
+    /// both a running task and an unread result shows the higher-priority hue;
+    /// a running-only folder finally gets its own blue pipe.
+    enum Signal: Equatable {
+        case attention
+        case unread
+        case running
+
+        static func dominant(attention: Int, unread: Int, running: Int) -> Signal? {
+            if attention > 0 { return .attention }
+            if unread > 0 { return .unread }
+            if running > 0 { return .running }
+            return nil
+        }
+    }
+
+    /// Whether a row earns a branch from the folder's wire. Delegates to the
+    /// same `StatusFlowKind.forRow` the row border reads, so the wire and the
+    /// border can never disagree about which state a row is speaking.
+    static func reportsWire(
+        isRunning: Bool, hasUnread: Bool, isAttention: Bool, isSelected: Bool
+    ) -> Bool {
+        StatusFlowKind.forRow(
+            isRunning: isRunning,
+            isAttention: isAttention,
+            hasUnread: hasUnread,
+            isSelected: isSelected
+        ) != nil
+    }
+
+    /// `.wire-track` — the shared route. Neutral in both themes: it is the
+    /// bus, not a state, so no single hue may own it.
+    static let trackTint = Color.primary.opacity(0.20)
+    static let trunkTint = Color.primary.opacity(0.10)
+    static let trunkFlowTint = Color.primary.opacity(0.16)
+    /// The bus flows slowest of all — 32pt every 1.8s — so a running branch's
+    /// quicker conveyor reads as movement *on top of* a live route.
+    static let trunkDash: [CGFloat] = [26, 6]
+    static let trunkSpeed: CGFloat = 32 / 1.8
     static let trackLineWidth: CGFloat = 1.6
     static let trackOpacity: Double = 0.42
 
@@ -64,8 +109,26 @@ enum SidebarUnreadWire {
     /// over time moves the dashes along the path, folder → task. Derived from the
     /// date (not a per-view counter) so every wire in the sidebar shares a phase.
     static func dashPhase(at date: Date) -> CGFloat {
-        let travelled = CGFloat(date.timeIntervalSinceReferenceDate) * dashSpeed
-        return -travelled.truncatingRemainder(dividingBy: dashPeriod)
+        dashPhase(at: date, speed: dashSpeed, period: dashPeriod, steps: nil)
+    }
+
+    /// Per-kind phase. `steps` emulates CSS `steps(n, end)`: the light advances
+    /// in discrete jumps rather than gliding, which is what makes 待确认 read
+    /// as a knock and 失败 as an alarm instead of just "a faster normal".
+    static func dashPhase(
+        at date: Date, speed: CGFloat, period: CGFloat, steps: Int?
+    ) -> CGFloat {
+        let travelled = CGFloat(date.timeIntervalSinceReferenceDate) * speed
+        let raw = travelled.truncatingRemainder(dividingBy: period)
+        guard let steps, steps > 0 else { return -raw }
+        // The whole travel spans exactly one pattern period; n steps means n
+        // equal quanta. Snap the raw offset down to the nearest quantum.
+        let quantum = period / CGFloat(steps)
+        return -(raw / quantum).rounded(.down) * quantum
+    }
+
+    static func dashPhase(at date: Date, for kind: StatusFlowKind) -> CGFloat {
+        dashPhase(at: date, speed: kind.dashSpeed, period: kind.dash.reduce(0, +), steps: kind.stepCount)
     }
 
     /// Spark position along its cycle, as `0..<1`. Mirrors the SMIL
@@ -97,13 +160,24 @@ struct UnreadWireTarget: Equatable, Identifiable {
     let drop: CGFloat
     let endX: CGFloat
     let cornerRadius: CGFloat
+    /// Which state this branch speaks for. The trunk stays neutral; each
+    /// branch is drawn in its own colour, dash and cadence.
+    var kind: StatusFlowKind = .unread
 }
 
 /// Pure geometry: frames in → path out. Everything the view needs is derived
 /// here so the numbers can be asserted without rendering a pixel.
 struct UnreadWireGeometry {
     let targets: [UnreadWireTarget]
+    /// Combined path — trunk + every branch, pen lifted between branches.
+    /// Kept for the spark, which rides the whole route from the folder exit.
     let path: Path
+    /// The neutral bus: one straight run down the gutter to the last branch.
+    /// Drawn on its own so it can flow slowly without borrowing any state's hue.
+    let trunkPath: Path
+    /// One path per branch, index-aligned with `targets`. Each is stroked in
+    /// that target's own colour / dash / cadence.
+    let branchPaths: [Path]
     /// Flattened polyline with cumulative distance — how the spark knows where
     /// "60% along the wire" is. `M` jumps contribute nothing, so the spark glides
     /// from a branch end back onto the trunk instead of teleporting.
@@ -113,11 +187,20 @@ struct UnreadWireGeometry {
 
     var isEmpty: Bool { targets.isEmpty }
 
+    /// Convenience for callers/tests that treat every row as an unread debt.
+    init(plainRowFrames: [(id: UUID, frame: CGRect)], headBottom: CGFloat) {
+        self.init(
+            rowFrames: plainRowFrames.map { (id: $0.id, frame: $0.frame, kind: StatusFlowKind.unread) },
+            headBottom: headBottom
+        )
+    }
+
     /// - Parameters:
-    ///   - rowFrames: unread rows only, frames in the host's coordinate space.
+    ///   - rowFrames: wire-target rows, each with the state its branch speaks
+    ///     for, frames in the host's coordinate space.
     ///   - headBottom: the folder head's bottom edge in that same space. The
     ///     trunk starts there; it is the folder's exit.
-    init(rowFrames: [(id: UUID, frame: CGRect)], headBottom: CGFloat) {
+    init(rowFrames: [(id: UUID, frame: CGRect, kind: StatusFlowKind)], headBottom: CGFloat) {
         var built: [UnreadWireTarget] = []
         for item in rowFrames {
             let drop = item.frame.midY - headBottom
@@ -130,15 +213,31 @@ struct UnreadWireGeometry {
                 SidebarUnreadWire.cornerRange.upperBound,
                 max(SidebarUnreadWire.cornerRange.lowerBound, raw)
             )
-            built.append(UnreadWireTarget(id: item.id, y: item.frame.midY, drop: drop, endX: endX, cornerRadius: radius))
+            built.append(UnreadWireTarget(
+                id: item.id, y: item.frame.midY, drop: drop, endX: endX,
+                cornerRadius: radius, kind: item.kind
+            ))
         }
         built.sort { $0.y < $1.y }
 
         let targets = built
         var path = Path()
+        var trunkPath = Path()
+        var branchPaths: [Path] = []
         if !targets.isEmpty {
+            trunkPath.move(to: CGPoint(x: SidebarUnreadWire.trunkX, y: headBottom))
+            trunkPath.addLine(to: CGPoint(x: SidebarUnreadWire.trunkX, y: targets[targets.count - 1].y))
             path.move(to: CGPoint(x: SidebarUnreadWire.trunkX, y: headBottom))
             for (index, target) in targets.enumerated() {
+                var branch = Path()
+                branch.move(to: CGPoint(x: SidebarUnreadWire.trunkX, y: target.y - target.cornerRadius))
+                branch.addQuadCurve(
+                    to: CGPoint(x: SidebarUnreadWire.trunkX + target.cornerRadius, y: target.y),
+                    control: CGPoint(x: SidebarUnreadWire.trunkX, y: target.y)
+                )
+                branch.addLine(to: CGPoint(x: target.endX, y: target.y))
+                branchPaths.append(branch)
+
                 path.addLine(to: CGPoint(x: SidebarUnreadWire.trunkX, y: target.y - target.cornerRadius))
                 path.addQuadCurve(
                     to: CGPoint(x: SidebarUnreadWire.trunkX + target.cornerRadius, y: target.y),
@@ -192,6 +291,8 @@ struct UnreadWireGeometry {
 
         self.targets = targets
         self.path = path
+        self.trunkPath = trunkPath
+        self.branchPaths = branchPaths
         self.samples = samples
         self.distances = distances
         self.length = running
@@ -221,79 +322,107 @@ struct UnreadWireGeometry {
 
 // MARK: - Views
 
-/// Reports unread row frames up to the tree, so the wire is drawn against the
-/// rows' *actual* laid-out positions. A row that is folded, filtered out or not
-/// realized simply never reports, and its wire is never drawn — which is exactly
-/// the prototype's "folded folders get no wires" rule, obtained for free.
+/// One wire target: where the row is and which state its branch speaks.
+struct WireRowFrame: Equatable {
+    let frame: CGRect
+    let kind: StatusFlowKind
+}
+
+/// Reports wire-target row frames up to the tree, so the wire is drawn against
+/// the rows' *actual* laid-out positions. A row that is folded, filtered out or
+/// not realized simply never reports, and its wire is never drawn — which is
+/// exactly the prototype's "folded folders get no wires" rule, obtained free.
 struct UnreadRowFramePreference: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+    static let defaultValue: [UUID: WireRowFrame] = [:]
+    static func reduce(value: inout [UUID: WireRowFrame], nextValue: () -> [UUID: WireRowFrame]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
 
-/// `.flow-wire` — draws the track, the flowing dash, the landing dots and the
-/// travelling spark for one folder.
+/// `.flow-wire` — neutral trunk, one dashed branch per state, landing dots and
+/// the unread-only delivery bead. No folder-level tint: a running branch is
+/// blue next to a gold unread branch in the same folder, and neither wins.
 struct ProjectUnreadWire: View {
     let geometry: UnreadWireGeometry
-    /// The wire speaks in the folder's signal colour: gold for "results are
-    /// waiting", orange for "a task is blocked on you". `tint` is the track,
-    /// `beam` the travelling dash, `spark` the delivery dot — the same three
-    /// roles the theme gives the unread pair.
-    var tint: Color = Theme.taskUnread
-    var beam: Color = Theme.unreadWire
-    var sparkColor: Color = Theme.unreadWireSpark
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if geometry.isEmpty {
             Color.clear
         } else if reduceMotion {
-            // The prototype's reduced-motion rule: the route stays (it is the
-            // information), the flow and the spark go (a frozen dash offset is
-            // just an odd-looking pattern, and a stopped spark is a stray dot).
-            canvas(dashPhase: 0, spark: nil)
+            // Routes stay (they are the information); flow and bead go.
+            canvas(date: nil, spark: nil)
         } else {
             TimelineView(.animation(minimumInterval: SidebarUnreadGuide.frameInterval)) { context in
                 let instant = context.date.timeIntervalSinceReferenceDate
                 let cycleFraction = instant.truncatingRemainder(dividingBy: SidebarUnreadWire.sparkCycle)
                     / SidebarUnreadWire.sparkCycle
                 let opacity = SidebarUnreadWire.sparkOpacity(cycleFraction: cycleFraction)
+                // Only unread rows carry a bead — a live terminal's flow is
+                // already continuous, a bead would announce a false delivery.
+                let sparkTarget = geometry.targets.first(where: { $0.kind.showsSpark })
                 canvas(
-                    dashPhase: SidebarUnreadWire.dashPhase(at: context.date),
-                    spark: opacity > 0
+                    date: context.date,
+                    spark: sparkTarget != nil && opacity > 0
                         ? (point: geometry.point(at: SidebarUnreadWire.sparkProgress(cycleFraction: cycleFraction)),
-                           opacity: opacity)
+                           opacity: opacity, tint: sparkTarget!.kind.beam, color: sparkTarget!.kind.sparkColor)
                         : nil
                 )
             }
         }
     }
 
-    private func canvas(dashPhase: CGFloat, spark: (point: CGPoint, opacity: Double)?) -> some View {
+    private func canvas(
+        date: Date?,
+        spark: (point: CGPoint, opacity: Double, tint: Color, color: Color)?
+    ) -> some View {
         Canvas { context, _ in
-            // Track: always there, so the route is readable at any phase.
+            // Neutral bus: a slow, dim dash that says "this folder carries
+            // flow" without claiming any one state's colour.
             context.stroke(
-                geometry.path,
-                with: .color(tint.opacity(SidebarUnreadWire.trackOpacity)),
+                geometry.trunkPath,
+                with: .color(SidebarUnreadWire.trunkTint),
                 style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
             )
-            // Flow: the same path, dashed and lit.
-            context.drawLayer { layer in
-                layer.addFilter(.shadow(color: tint.opacity(0.8), radius: 3))
-                layer.stroke(
-                    geometry.path,
-                    with: .color(beam.opacity(SidebarUnreadWire.flowOpacity)),
+            if let date {
+                context.stroke(
+                    geometry.trunkPath,
+                    with: .color(SidebarUnreadWire.trunkFlowTint),
                     style: StrokeStyle(
-                        lineWidth: SidebarUnreadWire.flowLineWidth,
+                        lineWidth: SidebarUnreadWire.flowLineWidth * 0.7,
                         lineCap: .round,
-                        dash: SidebarUnreadWire.dash,
-                        dashPhase: dashPhase
+                        dash: SidebarUnreadWire.trunkDash,
+                        dashPhase: SidebarUnreadWire.dashPhase(
+                            at: date, speed: SidebarUnreadWire.trunkSpeed,
+                            period: SidebarUnreadWire.trunkDash.reduce(0, +), steps: nil
+                        )
                     )
                 )
             }
-            // Landing dots, pressed onto each row's rail.
-            for target in geometry.targets {
+
+            // One branch per target, in that state's own voice.
+            for (target, branch) in zip(geometry.targets, geometry.branchPaths) {
+                let kind = target.kind
+                context.stroke(
+                    branch,
+                    with: .color(SidebarUnreadWire.trackTint.opacity(SidebarUnreadWire.trackOpacity)),
+                    style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
+                )
+                if let date {
+                    context.drawLayer { layer in
+                        layer.addFilter(.shadow(color: kind.beam.opacity(0.8), radius: 3))
+                        layer.stroke(
+                            branch,
+                            with: .color(kind.beam.opacity(SidebarUnreadWire.flowOpacity)),
+                            style: StrokeStyle(
+                                lineWidth: SidebarUnreadWire.flowLineWidth,
+                                lineCap: .round,
+                                dash: kind.dash,
+                                dashPhase: SidebarUnreadWire.dashPhase(at: date, for: kind)
+                            )
+                        )
+                    }
+                }
                 let rect = CGRect(
                     x: target.endX - SidebarUnreadWire.dotRadius,
                     y: target.y - SidebarUnreadWire.dotRadius,
@@ -301,10 +430,11 @@ struct ProjectUnreadWire: View {
                     height: SidebarUnreadWire.dotRadius * 2
                 )
                 context.drawLayer { layer in
-                    layer.addFilter(.shadow(color: tint.opacity(0.9), radius: 5))
-                    layer.fill(Path(ellipseIn: rect), with: .color(beam))
+                    layer.addFilter(.shadow(color: kind.beam.opacity(0.9), radius: 5))
+                    layer.fill(Path(ellipseIn: rect), with: .color(kind.beam))
                 }
             }
+
             if let spark {
                 let rect = CGRect(
                     x: spark.point.x - SidebarUnreadWire.sparkRadius,
@@ -313,8 +443,8 @@ struct ProjectUnreadWire: View {
                     height: SidebarUnreadWire.sparkRadius * 2
                 )
                 context.drawLayer { layer in
-                    layer.addFilter(.shadow(color: tint.opacity(0.95), radius: 6))
-                    layer.fill(Path(ellipseIn: rect), with: .color(sparkColor.opacity(spark.opacity)))
+                    layer.addFilter(.shadow(color: spark.tint.opacity(0.95), radius: 6))
+                    layer.fill(Path(ellipseIn: rect), with: .color(spark.color.opacity(spark.opacity)))
                 }
             }
         }

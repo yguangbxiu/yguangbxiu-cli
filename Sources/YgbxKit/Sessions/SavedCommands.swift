@@ -166,6 +166,14 @@ enum SavedCommandVariables {
             guard match.numberOfRanges > 1,
                   let nameRange = Range(match.range(at: 1), in: command) else { continue }
             let name = String(command[nameRange])
+            // Key variables are RESERVED: `{{tab}}`, `{{delete:3}}`, … are
+            // keystrokes, not fill fields. Excluding them here keeps the fill
+            // form from drawing an input box for a key (and keeps
+            // `hasVariables` from popping a form for a key-only command).
+            // The name rule itself comes from the shared predicate so the fill
+            // form and `SavedCommandPlan` can never disagree on what a name is.
+            guard SavedCommandKey(rawValue: name) == nil,
+                  SavedCommandPlan.isValidVariableName(name) else { continue }
             if seen.insert(name).inserted {
                 var defaultValue: String?
                 if match.numberOfRanges > 2, let defaultRange = Range(match.range(at: 2), in: command) {
@@ -195,8 +203,11 @@ enum SavedCommandVariables {
         return pattern.matches(in: command, range: range).reversed().reduce(command) { partial, match in
             guard match.numberOfRanges > 1,
                   let nameRange = Range(match.range(at: 1), in: partial),
-                  let tokenRange = Range(match.range(at: 0), in: partial),
-                  let value = values[String(partial[nameRange])]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let tokenRange = Range(match.range(at: 0), in: partial) else { return partial }
+            let name = String(partial[nameRange])
+            // Key tokens stay literal for the delivery layer to interpret.
+            guard SavedCommandKey(rawValue: name) == nil else { return partial }
+            guard let value = values[name]?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !value.isEmpty else { return partial }
             return partial.replacingCharacters(in: tokenRange, with: value)
         }
@@ -230,6 +241,7 @@ enum SavedCommandVariables {
 enum SavedCommandStoreError: Error, Equatable {
     case emptyCommand
     case multilineCommand
+    case invalidKeys(SavedCommandPlanError)
     case duplicate(UUID)
     case full
 
@@ -240,6 +252,8 @@ enum SavedCommandStoreError: Error, Equatable {
             return String(localized: "Command cannot be empty.", bundle: .ygbxResources)
         case .multilineCommand:
             return String(localized: "Join multi-line commands with && to keep them on one line.", bundle: .ygbxResources)
+        case .invalidKeys(let error):
+            return error.message
         case .duplicate(let id):
             let name = SavedCommandStore.shared.commands.first(where: { $0.id == id })?.displayTitle
             return String.localizedStringWithFormat(
@@ -502,6 +516,11 @@ final class SavedCommandStore {
         // `insertCommand` already refuses newlines — a saved command must be
         // known-runnable-by-typing, not a small script.
         guard !trimmed.contains(where: \.isNewline) else { throw SavedCommandStoreError.multilineCommand }
+        // Key variables must parse: enter last, repeats 1…20, no repeated
+        // submit. Applies to hand-edited imports too, not just the form.
+        if case .failure(let keyError) = SavedCommandPlan.parse(trimmed) {
+            throw SavedCommandStoreError.invalidKeys(keyError)
+        }
         if let existing = duplicate(command: trimmed, scope: scope, excluding: id) {
             throw SavedCommandStoreError.duplicate(existing.id)
         }

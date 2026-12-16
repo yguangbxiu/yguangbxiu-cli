@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 #
 # Downloads and extracts a prebuilt GhosttyKit.xcframework into Vendor/.
-# The v0.50.5 asset includes kooky-libghostty-issue53.patch. The BSDIFF40
-# delta replaces its libghostty_zcu.o with the one rebuilt from the same
-# sources plus kooky-libghostty-url-continuation.patch (Zig 0.16.0,
-# native XCFramework, ReleaseFast, sentry off). All other objects come
-# from the pinned asset.
+# The v0.50.5 asset includes kooky-libghostty-issue53.patch. The first
+# BSDIFF40 delta replaces its libghostty_zcu.o with the one rebuilt from the
+# same sources plus kooky-libghostty-url-continuation.patch (Zig 0.16.0,
+# native XCFramework, ReleaseFast, sentry off). The second delta stacks the
+# vendored library rebuilt from the same pinned sources with
+# ygbx-libghostty-coretext-null.patch (upstream ghostty daeed25 backport:
+# CoreText creation can return NULL, never enqueue it for CFRelease on the
+# cf_release_thread). All other objects come from the pinned asset.
 
 set -euo pipefail
 
@@ -17,9 +20,9 @@ set -euo pipefail
 # tarball are named after kooky, not after us. Renaming the string here would
 # not rename the asset; it would only desynchronise the stamp from the thing
 # it describes. Left verbatim on purpose.
-GHOSTTY_SHA="88c3325dc9698d887da7e07ee0f9b79c53020be2-kooky53r1-links2"
+GHOSTTY_SHA="88c3325dc9698d887da7e07ee0f9b79c53020be2-kooky53r1-links2-ygbx1"
 EXPECTED_SHA256="fba19a549811a85323677660b35afa2e72cc81c58053669db94081e194c1e27e"
-LIBRARY_SHA256="9d087ec23e1171a61075656229059b0808c3cffa3b560367ccf4c94a59be6330"
+LIBRARY_SHA256="087e7f17b3935c3a69bcc47cf0718325f18cdbb287cf13e7644b4286e4c8e102"
 ARCHIVE_URL="https://github.com/iAmCorey/kooky/releases/download/v0.50.5/GhosttyKit.xcframework.tar.gz"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -66,8 +69,10 @@ if [[ ! -d "$EXTRACT_DIR/GhosttyKit.xcframework" ]]; then
 fi
 
 LIBRARY="$EXTRACT_DIR/GhosttyKit.xcframework/macos-arm64/libghostty-internal.a"
+URL_FIXED_LIBRARY="$TMP_DIR/libghostty-internal.url.a"
 FIXED_LIBRARY="$TMP_DIR/libghostty-internal.a"
-/usr/bin/bspatch "$LIBRARY" "$FIXED_LIBRARY" "$REPO_ROOT/scripts/ygbx-libghostty-url-continuation.bsdiff"
+/usr/bin/bspatch "$LIBRARY" "$URL_FIXED_LIBRARY" "$REPO_ROOT/scripts/ygbx-libghostty-url-continuation.bsdiff"
+/usr/bin/bspatch "$URL_FIXED_LIBRARY" "$FIXED_LIBRARY" "$REPO_ROOT/scripts/ygbx-libghostty-coretext-null.bsdiff"
 printf '%s  %s\n' "$LIBRARY_SHA256" "$FIXED_LIBRARY" | shasum -a 256 -c -
 mv "$FIXED_LIBRARY" "$LIBRARY"
 

@@ -75,6 +75,13 @@ final class TestEngine: TerminalEngine {
         sentInputs.append(text)
     }
 
+    /// Records virtual key presses separately so saved-command key tests can
+    /// assert on order/count without depending on the ANSI byte encoding.
+    private(set) var sentVirtualKeys: [(key: SavedCommandKey, count: Int)] = []
+    func sendVirtualKey(_ key: SavedCommandKey, count: Int) {
+        sentVirtualKeys.append((key, count))
+    }
+
     private(set) var pastedTexts: [String] = []
     func paste(_ text: String) {
         pastedTexts.append(text)

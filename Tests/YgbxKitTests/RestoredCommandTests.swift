@@ -245,6 +245,31 @@ final class RestoredCommandTests: XCTestCase {
         XCTAssertEqual(session.rerunnableShellCommand, "npm run build")
     }
 
+    /// 重启恢复后，新 shell 还没跑完任何命令，右键的「重放」只能靠落盘的那条。
+    func testSidebarReplaySourceSurvivesRelaunch() {
+        let session = shellSession()
+        session.restoredCommand = .init(
+            command: "npm run build",
+            exit: 0,
+            at: nil
+        )
+        XCTAssertEqual(session.saveableCommand, "npm run build")
+    }
+
+    /// 重启后用户敲了第一个键（dismiss 掉「上次」条）、但新命令还没完成时，
+    /// 「重放上条命令」仍应指向落盘的那条 —— 此时运行时快照还没产生。
+    func testSidebarReplaySourceSurvivesFirstKeystrokeAfterRelaunch() {
+        let session = shellSession()
+        session.restoredCommand = .init(
+            command: "npm run build",
+            exit: 0,
+            at: nil
+        )
+        session.dismissRestoredCommand()
+        XCTAssertNil(session.lastCompletedCommand)
+        XCTAssertEqual(session.saveableCommand, "npm run build")
+    }
+
     // MARK: - 填入终端（不执行）
 
     /// 用户明确要求：命令只放进输入行，回车自己按。所以必须走 `sendInput`
@@ -298,5 +323,100 @@ final class RestoredCommandTests: XCTestCase {
 
         XCTAssertFalse(session.insertCommand("rm -rf build\nrm -rf dist"))
         XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    // MARK: - 智能体前台填入
+
+    /// 常用命令是任意文本，智能体 TUI 占着前台时它的输入框同样是可编辑的
+    /// 输入行——「只填不跑、回车用户自己按」在智能体对话里照样成立。
+    func testSavedCommandTypesIntoAgentForeground() {
+        let engine = TestEngine()
+        let session = Session(
+            engine: engine,
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.shellControlPID = 42
+        engine.foregroundPid = 7
+        session.foregroundAgentDetector = { $0 == 7 }
+
+        XCTAssertTrue(CommandInsert.fill("请继续", on: session, allowingAgentForeground: true))
+        XCTAssertEqual(engine.sentInputs, ["请继续"])
+        XCTAssertFalse(engine.sentInputs.contains(ShellCommandIntegration.keySequence))
+    }
+
+    /// 状态胶囊 / 上次命令条 / 重新执行这类 shell 命令仍走严格 gate：
+    /// 不能把 `nvm use 18` 之类敲进智能体的一句话里。
+    func testShellCommandFillStillRefusesAgentForeground() {
+        let engine = TestEngine()
+        let session = Session(
+            engine: engine,
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.shellControlPID = 42
+        engine.foregroundPid = 7
+        session.foregroundAgentDetector = { $0 == 7 }
+
+        XCTAssertFalse(CommandInsert.fill("nvm use 18", on: session))
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    /// 前台是普通命令 / 未知程序时，常用命令也不能塞进去——那会把文本喂给
+    /// 一个会直接处理它的程序。
+    func testSavedCommandRefusesUnknownForegroundProgram() {
+        let engine = TestEngine()
+        let session = Session(
+            engine: engine,
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.shellControlPID = 42
+        engine.foregroundPid = 7
+        session.foregroundAgentDetector = { _ in false }
+
+        XCTAssertFalse(CommandInsert.fill("请继续", on: session, allowingAgentForeground: true))
+        XCTAssertFalse(session.insertCommand("请继续", allowingAgentForeground: true))
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    /// 带变量 / 按键的常用命令（`deliver`）共用同一道 `canTypeIntoTerminal`
+    /// gate：智能体前台下文本与按键照常送达，未知程序前全拒。
+    func testSavedCommandDeliverRespectsAgentForeground() {
+        let engine = TestEngine()
+        let session = Session(
+            engine: engine,
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.shellControlPID = 42
+        engine.foregroundPid = 7
+        session.foregroundAgentDetector = { $0 == 7 }
+
+        XCTAssertTrue(CommandInsert.deliver(
+            "git checkout {{branch}}{{tab}}",
+            values: ["branch": "main"],
+            on: session
+        ))
+        XCTAssertEqual(engine.sentInputs, ["git checkout main"])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.key), [.tab])
+
+        // 换成未知前台程序：同一段文本与按键一个字节都不能发出去。
+        let blockedEngine = TestEngine()
+        let blocked = Session(
+            engine: blockedEngine,
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        blocked.shellControlPID = 42
+        blockedEngine.foregroundPid = 7
+        blocked.foregroundAgentDetector = { _ in false }
+        XCTAssertFalse(CommandInsert.deliver(
+            "git checkout {{branch}}{{tab}}",
+            values: ["branch": "main"],
+            on: blocked
+        ))
+        XCTAssertTrue(blockedEngine.sentInputs.isEmpty)
+        XCTAssertTrue(blockedEngine.sentVirtualKeys.isEmpty)
     }
 }

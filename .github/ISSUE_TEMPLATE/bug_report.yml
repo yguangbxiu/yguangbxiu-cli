@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in yguangbxiu-cli is broken or behaving wrong
+description: Something in YguangbxiuCli is broken or behaving wrong
 labels: ["bug"]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
     attributes:
       label: What happened?
       description: What went wrong, and what did you expect instead?
-      placeholder: When I …, yguangbxiu-cli … — I expected …
+      placeholder: When I …, YguangbxiuCli … — I expected …
     validations:
       required: true
   - type: textarea
@@ -27,8 +27,8 @@ body:
   - type: input
     id: ygbx-version
     attributes:
-      label: yguangbxiu-cli version
-      description: yguangbxiu-cli menu → About yguangbxiu-cli
+      label: YguangbxiuCli version
+      description: YguangbxiuCli menu → About YguangbxiuCli
       placeholder: "0.26.1"
     validations:
       required: true

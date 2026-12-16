@@ -139,47 +139,148 @@ enum SidebarUnreadGuide {
     static func showsRowCount(_ count: Int) -> Bool { count > 1 }
 }
 
-/// Which debt a row's flowing border is announcing. The tint, cycle and dash
-/// length differ so neighbouring rows do not merge into one continuous band.
+/// The one flow language shared by the folder → task wire and the row border.
+/// Five states, each with its own speed, rhythm and display rule — ported from
+/// `prototype-gui-v3-quote-breathe.html`'s `flowKind()`. Colour says *which*;
+/// speed, cadence and the delivery bead say *what kind* of signal it is:
+///   • running  — a steady conveyor, mid-speed long dashes, smooth.
+///   • attention — a knock, the fastest short dashes in a stepped cadence.
+///   • input    — a softer ask, medium even dashes, smooth.
+///   • unread   — a delivery, slow dashes plus one bead that rides the wire
+///                once per cycle; looking at the row settles it.
+///   • failure  — an alarm, fastest dotted dashes in a stepped cadence.
 enum StatusFlowKind: Equatable {
-    case unread
+    case running
     case attention
+    case input
+    case unread
     case failure
 
+    /// The single decision both surfaces read. Live states (running / waiting
+    /// on you / failed) are not settled by looking, so they flow on the current
+    /// row too; only unread drops off it — that debt is paid by a click.
+    /// Precedence matches `AgentStatusPresentation.ring`: attention > failure
+    /// > running, with unread as the fallback debt.
+    static func forRow(
+        isRunning: Bool,
+        isAttention: Bool,
+        isInput: Bool = false,
+        hasFailure: Bool = false,
+        hasUnread: Bool = false,
+        isSelected: Bool = false
+    ) -> StatusFlowKind? {
+        if isAttention { return isInput ? .input : .attention }
+        if hasFailure { return .failure }
+        if isRunning { return .running }
+        if hasUnread && !isSelected { return .unread }
+        return nil
+    }
+
+    /// The row border's ink. Deepened on light chrome by the Theme tokens.
     @MainActor
     var tint: Color {
         switch self {
-        case .unread:   return Theme.taskUnread
+        case .running:   return Theme.activityRunningInk
         case .attention: return Theme.activityAttentionInk
+        case .input:     return Theme.sidebarAccentText
+        case .unread:    return Theme.taskUnreadInk
         case .failure:   return Theme.activityFailureInk
         }
     }
 
+    /// The wire's travelling light — same hue family, tuned to glow on the
+    /// dark gutter and stay legible on light chrome.
+    @MainActor
+    var beam: Color {
+        switch self {
+        case .running:   return Theme.runningWire
+        case .attention: return Theme.activityAttentionBeam
+        case .input:     return Theme.inputWire
+        case .unread:    return Theme.unreadWire
+        case .failure:   return Theme.failureWire
+        }
+    }
+
+    /// Border outline cycle — the near view of the same cadence as the wire.
     var cycle: TimeInterval {
         switch self {
-        case .unread:   return 3.6
-        case .attention: return 2.5
-        case .failure:   return 2.1
+        case .running:   return 2.6
+        case .attention: return 1.7
+        case .input:     return 2.2
+        case .unread:    return 3.6
+        case .failure:   return 1.1
         }
     }
 
     /// Fraction of the perimeter one travelling dash covers.
     var segmentLength: Double {
         switch self {
-        case .unread:   return 0.12
-        case .attention: return 0.08
-        case .failure:   return 0.06
+        case .running:   return 0.38
+        case .attention: return 0.20
+        case .input:     return 0.26
+        case .unread:    return 0.34
+        case .failure:   return 0.14
         }
     }
 
     /// Wall-clock offset, so adjacent states are never breathing on the same beat.
     var phaseOffset: Double {
         switch self {
-        case .unread:   return 0
-        case .attention: return 0.31
-        case .failure:   return 0.67
+        case .running:   return 0.42
+        case .attention: return 0.17
+        case .input:     return 0.67
+        case .unread:    return 0
+        case .failure:   return 0.83
         }
     }
+
+    /// `stroke-dasharray` — every pattern sums to 32 or 16, so one -32 keyframe
+    /// covers a whole number of periods and the loop has no visible seam.
+    var dash: [CGFloat] {
+        switch self {
+        case .running:   return [22, 10]
+        case .attention: return [6, 10]
+        case .input:     return [16, 16]
+        case .unread:    return [17, 15]
+        case .failure:   return [4, 12]
+        }
+    }
+
+    /// Pixels per second — the prototype moves 32 units per `--flow-speed`.
+    var dashSpeed: CGFloat {
+        switch self {
+        case .running:   return 32 / 1.05
+        case .attention: return 32 / 0.40
+        case .input:     return 32 / 0.72
+        case .unread:    return 32 / 1.05
+        case .failure:   return 32 / 0.45
+        }
+    }
+
+    /// CSS `steps(n, end)` cadence; nil means a smooth linear glide. The knock
+    /// and the alarm step, so they read as urgency rather than "faster normal".
+    var stepCount: Int? {
+        switch self {
+        case .attention: return 4
+        case .failure:   return 5
+        default:         return nil
+        }
+    }
+
+    /// The one-shot delivery bead's core. Quiet colours reuse their beam —
+    /// only unread ever draws a bead, so the others are never consulted.
+    @MainActor
+    var sparkColor: Color {
+        switch self {
+        case .unread: return Theme.unreadWireSpark
+        case .running: return Theme.runningWireSpark
+        default: return beam
+        }
+    }
+
+    /// Only unread carries the one-shot delivery bead. A live terminal's flow
+    /// is already continuous; a bead would falsely announce a result.
+    var showsSpark: Bool { self == .unread }
 
     static func phase(at date: Date, cycle: TimeInterval, offset: Double = 0) -> Double {
         let raw = date.timeIntervalSinceReferenceDate / cycle + offset
@@ -189,6 +290,15 @@ enum StatusFlowKind: Equatable {
     /// 0 at the quiet end of the breath, 1 at the bright end.
     static func breath(phase: Double) -> Double {
         (1 - cos(phase * 2 * Double.pi)) / 2
+    }
+
+    /// Quantise a `0..<1` phase to `steps` equal buckets — the SwiftUI form of
+    /// CSS `steps(n, end)`. Used only for the dash position; the outline's
+    /// breath stays smooth so a knock reads as urgency, not a strobe.
+    static func stepped(phase: Double, steps: Int?) -> Double {
+        guard let steps, steps > 0 else { return phase }
+        let quantum = 1.0 / Double(steps)
+        return (phase / quantum).rounded(.down) * quantum
     }
 
     static func trims(phase: Double, length: Double, count: Int = 4) -> [StatusFlowTrim] {
@@ -531,10 +641,13 @@ struct StatusFlowBorder: View {
                         offset: kind.phaseOffset
                     )
                     let breath = StatusFlowKind.breath(phase: phase)
+                    // Urgent states knock: the dashes advance in steps while
+                    // the outline keeps breathing smoothly.
+                    let dashPhase = StatusFlowKind.stepped(phase: phase, steps: kind.stepCount)
                     ZStack {
                         RoundedRectangle(cornerRadius: cornerRadius)
                             .strokeBorder(tint.opacity(0.16 + 0.14 * breath), lineWidth: 1)
-                        ForEach(StatusFlowKind.trims(phase: phase, length: kind.segmentLength), id: \.self) { trim in
+                        ForEach(StatusFlowKind.trims(phase: dashPhase, length: kind.segmentLength), id: \.self) { trim in
                             RoundedRectangle(cornerRadius: cornerRadius)
                                 .trim(from: CGFloat(trim.from), to: CGFloat(trim.to))
                                 .stroke(

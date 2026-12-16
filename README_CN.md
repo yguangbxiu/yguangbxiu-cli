@@ -1,4 +1,4 @@
-# yguangbxiu-cli
+# YguangbxiuCli
 
 [![License](https://img.shields.io/github/license/yguangbxiu/yguangbxiu-cli?style=flat-square)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/yguangbxiu/yguangbxiu-cli?style=flat-square)](https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest)
@@ -7,11 +7,11 @@
 
 🇨🇳 中文  ·  🇬🇧 [English](README.md)  ·  🇯🇵 [日本語](README_JA.md)
 
-![yguangbxiu-cli](img/screenshot-1.png)
+![YguangbxiuCli](img/screenshot-1.png)
 
 专为 AI coding 优化的极简 macOS 终端。侧边栏把每个项目、每个任务都列出来 —— `⌘F` 就地搜索，按住 ⌘ 还会亮出 `⌘1…⌘9` 的行号；水平 / 垂直分屏；一键启动 agent；每个任务的状态直接写在行首那一枚标记上；pane 底部实时显示 Git、Node、Python 等工作区状态；应用内自动更新。开源，MIT 许可；不需要账号，不做遥测，应用状态都留在本机。GPU 渲染基于 [libghostty](https://github.com/ghostty-org/ghostty)。
 
-> **关于本仓库。** yguangbxiu-cli 是 [kooky](https://github.com/iAmCorey/kooky)（MIT）的下游分支。上游版权声明与全部第三方声明都保留在 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md) 中——这是许可证的强制条件，不是可选的礼貌。
+> **关于本仓库。** YguangbxiuCli 是 [kooky](https://github.com/iAmCorey/kooky)（MIT）的下游分支。上游版权声明与全部第三方声明都保留在 [LICENSE](LICENSE) 和 [NOTICE.md](NOTICE.md) 中——这是许可证的强制条件，不是可选的礼貌。
 
 **[下载最新版](https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest)**  ·  [更新日志](CHANGELOG.md)
 
@@ -33,7 +33,7 @@
 
 **让 workspace 一眼可分。** 右键任意 workspace 给它一个颜色 —— 七个预设，或者 **Custom Tag…** 自己选颜色、起个名字。它会在行的左边缘画一条竖条，再点一次当前颜色就取消。标签也会带到 agent 面板里，于是同一个项目的所有 agent 在那个按「谁最需要你」排序的列表里自然聚成一组（可以在 Settings → Appearance 里关掉）。hover 一个 workspace 会显示它的标题、`#标签`、正在跑哪些 agent，以及它在哪。
 
-**一键启动各种 agent。** `+` 菜单里选一个,agent 会在第一个 prompt 出现前启动。十五个 agent 全都能跨 yguangbxiu-cli 重启自动 resume,用的是每个 CLI 自己的 session ID,关掉 tab 再打开能从离开的地方接上。
+**一键启动各种 agent。** `+` 菜单里选一个,agent 会在第一个 prompt 出现前启动。十五个 agent 全都能跨 YguangbxiuCli 重启自动 resume,用的是每个 CLI 自己的 session ID,关掉 tab 再打开能从离开的地方接上。
 
 | Agent | 命令 | 等你处理 | 工具 pill | 会话历史 |
 | --- | --- | :---: | :---: | :---: |
@@ -61,11 +61,11 @@
 
 **Git worktree。** 右键任意 git workspace → "Create Worktree…",在新 branch 上(或 checkout 已有 branch)起一个 worktree。Worktree 在 sidebar 里缩进显示在源 repo 下面,有自己的 tab + agent —— 让 Claude 在 feature branch 上跑活,不打扰 main 上正在跑的进程。命令行 `git worktree add` 建的 worktree,用同一个面板里的 adopt 模式随时收进 sidebar;目录已经没了的条目会在启动时自动清理。
 
-**SSH workspace。** File → New SSH Workspace…(或 ⌘P)创建一个"住"在远程机器上的 workspace:之后每个新 tab、分屏、重启恢复的 tab 都自动重连同一台主机。开 agent tab 时 agent 直接在远端启动 —— 远端自己的 shell 配置加载完才启动,nvm 装的工具都找得到。往里粘贴本地文件或截图时,yguangbxiu-cli 先上传再粘贴远端路径,对面的 agent 才真的打得开。同一主机的连接是共享的:后续 tab 秒连,密码登录的主机也全程可用,包括粘贴上传。
+**SSH workspace。** File → New SSH Workspace…(或 ⌘P)创建一个"住"在远程机器上的 workspace:之后每个新 tab、分屏、重启恢复的 tab 都自动重连同一台主机。开 agent tab 时 agent 直接在远端启动 —— 远端自己的 shell 配置加载完才启动,nvm 装的工具都找得到。往里粘贴本地文件或截图时,YguangbxiuCli 先上传再粘贴远端路径,对面的 agent 才真的打得开。同一主机的连接是共享的:后续 tab 秒连,密码登录的主机也全程可用,包括粘贴上传。
 
-**防睡眠(keep-awake)。** agent 干活时 Mac 不会睡过去。顶部一颗会呼吸的指示灯,点击在三档间循环:Off;Auto —— agent 干活或 SSH 连接期间保持清醒,合盖也不睡(首次需一次管理员授权),活一干完就恢复正常作息;Always —— 看得见的 caffeinate,机器一直醒着直到你调回来。在 yguangbxiu-cli 之外改了系统禁睡(`sudo pmset`、别的工具)也没关系,几秒内档位自动跟上,双向同步。
+**防睡眠(keep-awake)。** agent 干活时 Mac 不会睡过去。顶部一颗会呼吸的指示灯,点击在三档间循环:Off;Auto —— agent 干活或 SSH 连接期间保持清醒,合盖也不睡(首次需一次管理员授权),活一干完就恢复正常作息;Always —— 看得见的 caffeinate,机器一直醒着直到你调回来。在 YguangbxiuCli 之外改了系统禁睡(`sudo pmset`、别的工具)也没关系,几秒内档位自动跟上,双向同步。
 
-**最近项目。** yguangbxiu-cli 自动记住你开过 workspace 的每个文件夹 —— 不用配置、不用手动添加。File → Open Recent 里直接选,或者 ⌘P 输项目名回车重开:关掉的项目会以「recent」条目出现。删掉的文件夹自动隐藏,worktree / SSH 目录不会混进列表。
+**最近项目。** YguangbxiuCli 自动记住你开过 workspace 的每个文件夹 —— 不用配置、不用手动添加。File → Open Recent 里直接选,或者 ⌘P 输项目名回车重开:关掉的项目会以「recent」条目出现。删掉的文件夹自动隐藏,worktree / SSH 目录不会混进列表。
 
 **右键选中 → "Ask <agent>"。** 在 terminal 里选中一段 error / 日志 / 文件路径,右键挑任意 agent,新 tab 一打开,selection 已经作为第一条 prompt 发出去了,直接开始回答 —— 不用 ⌘C / ⌘V 来回切。
 
@@ -77,7 +77,7 @@
 
 **输入顺手。** 选中即复制：在终端里选中文本，松开鼠标那一刻就已经进了系统剪贴板，不用再按 ⌘C——不管本机 Ghostty 配置怎么写，每台机器都生效（可在 Settings → General → Clipboard 里关掉）。按住 ⌘ 点击 `/path/file.swift:42` 这样的本地文件路径，就能用指定的编辑器打开；网页链接也能指定浏览器（Settings → General → Open With）。在 zsh 提示行点哪儿光标就跳哪儿(不用按 modifier,跟 ghostty.app 一致)。从 Finder 把文件或文件夹拖到任意 pane,绝对路径会自动 escape 后插到光标位置。 按住 ⌘ 悬停任意 URL(或 OSC 8 超链接),角标会先揭示真实指向再让你点。鼠标中键即粘贴。想把 Option 当 Alt/Meta 用(zellij、Emacs 快捷键)?在 settings.json 里配 `macos-option-as-alt`(`true` / `"left"` / `"right"`),不配则保留 macOS 原生特殊字符输入。分屏时开启 `focus-follows-mouse`,鼠标滑到哪个 pane 键盘焦点就跟到哪;`mouse-hide-while-typing` 让指针在打字时自动隐藏。
 
-**剪贴板与输入安全。** 粘贴的内容如果落地就可能执行(未受括号粘贴保护的多行文本),会先弹出带内容预览的确认框——从网页复制的带陷阱 `curl … | sh` 无法借 ⌘V 直接执行。远程程序通过 OSC 52 读你的剪贴板(tmux、SSH 里的 nvim)需要你先授权,`clipboard-write = ask` 同样把守写入。输入 sudo / ssh 密码时,yguangbxiu-cli 持有 macOS 安全键盘输入,其他进程无法监听按键。
+**剪贴板与输入安全。** 粘贴的内容如果落地就可能执行(未受括号粘贴保护的多行文本),会先弹出带内容预览的确认框——从网页复制的带陷阱 `curl … | sh` 无法借 ⌘V 直接执行。远程程序通过 OSC 52 读你的剪贴板(tmux、SSH 里的 nvim)需要你先授权,`clipboard-write = ask` 同样把守写入。输入 sudo / ssh 密码时,YguangbxiuCli 持有 macOS 安全键盘输入,其他进程无法监听按键。
 
 **Prompt composer (⌘L)。** pane 底部升起一个聊天式输入框，让你安心写长的、多行的 prompt——不会手一抖回车就发出去。回车发给当前 agent（或 shell），Shift+回车换行，Esc 取消并保留草稿。⌘L 或 pane 底部状态栏的 compose 按钮打开。
 
@@ -85,19 +85,19 @@
 
 **zsh、bash、fish 都支持。** 手输 agent 识别、cwd 跟踪、状态栏插槽、一键启动 agent，在三种 shell 下表现一致——即使开着 Fig / Amazon Q / kiro 这类 shell 自动补全工具也照常工作。
 
-**通知。** 你没在看的某个 tab 里 agent 开始等你处理、或那里命令失败时，yguangbxiu-cli 会发一条 macOS 系统通知——每一类都能在 Settings → Notifications 里单独开关。顶栏还有个铃铛（⇧⌘I），把这些提醒跨窗口收进一个收件箱——谁在等你、什么失败了、什么跑完了——有没读的就亮红点。点一条直接跳到对应 tab；切到那个 tab，它的提醒会自己清掉。 终端程序也能自己发通知(OSC 9/777,`printf '\e]9;done\a'`):tab 不可见时弹横幅,无论如何都会进收件箱。终端响铃(`\a`)默认请求 Dock 注意;`bell-features` 可加系统提示音或自定义音频。
+**通知。** 你没在看的某个 tab 里 agent 开始等你处理、或那里命令失败时，YguangbxiuCli 会发一条 macOS 系统通知——每一类都能在 Settings → Notifications 里单独开关。顶栏还有个铃铛（⇧⌘I），把这些提醒跨窗口收进一个收件箱——谁在等你、什么失败了、什么跑完了——有没读的就亮红点。点一条直接跳到对应 tab；切到那个 tab，它的提醒会自己清掉。 终端程序也能自己发通知(OSC 9/777,`printf '\e]9;done\a'`):tab 不可见时弹横幅,无论如何都会进收件箱。终端响铃(`\a`)默认请求 Dock 注意;`bell-features` 可加系统提示音或自定义音频。
 
 ![跨窗口收集的通知中心](img/screenshot-3.png)
 
 **Agent 面板。** 顶栏有个开关（跟左边栏一样，只有打开 / 收起两态）能拉出右侧边栏，把所有窗口里的 agent 一次性列出来，按谁最需要你排序：等你处理、失败、运行中、空闲。点任意一行直接跳到对应 tab。
 
-**会话历史。** 把 agent 面板翻到第二页（底部的时钟图标），大部分内置 agent（见上表）的历史对话按最近排序全在这里——在 yguangbxiu-cli 外面开的也算。按标题或项目搜索、按 agent 过滤或只看当前工作区（仅本地工作区——SSH 工作区的会话在远端），点一行就接着聊：yguangbxiu-cli 会在那个对话原来的目录里开一个新 tab，用 agent 自己的会话 ID 把上下文完整恢复回来。
+**会话历史。** 把 agent 面板翻到第二页（底部的时钟图标），大部分内置 agent（见上表）的历史对话按最近排序全在这里——在 YguangbxiuCli 外面开的也算。按标题或项目搜索、按 agent 过滤或只看当前工作区（仅本地工作区——SSH 工作区的会话在远端），点一行就接着聊：YguangbxiuCli 会在那个对话原来的目录里开一个新 tab，用 agent 自己的会话 ID 把上下文完整恢复回来。
 
 ![搜索并恢复任意一条 Claude Code / Codex 历史对话](img/screenshot-5.webp)
 
 **会话信息。** 把 agent 面板翻到第三页（底部的 ⓘ 图标），当前 tab 的一切都在这里：workspace、目录、远程主机、git 分支 / 仓库 / diff、Python venv、Node 版本、代理，一棵实时进程树带着 CPU、内存和监听端口，还有上一条完成的命令连同退出码和耗时（zsh / fish），以及终端标题。而且不只是看：悬停字段一键复制完整值，点端口直接在浏览器打开，右键进程可以复制 PID 或结束它，本地会话里失败的命令还会冒出 **Ask AI** 按钮——命令、退出码、目录原样递给你的 agent 新开一个 tab。折叠状态重启也记得，内容随操作实时更新；命令行只存在内存里，绝不写盘。
 
-**菜单栏 Agent 概览。** macOS 菜单栏里可以显示一个 yguangbxiu-cli 图标，只有存在 agent 时才带上实时数量。点开即可查看所有活跃 agent 的 tab 标题和项目路径，并直接跳转；菜单还提供 Open yguangbxiu-cli、Settings、Keep Awake 三档切换和 Quit。可在 Settings → General → `show-in-menu-bar` 中开关。
+**菜单栏 Agent 概览。** macOS 菜单栏里可以显示一个 YguangbxiuCli 图标，只有存在 agent 时才带上实时数量。点开即可查看所有活跃 agent 的 tab 标题和项目路径，并直接跳转；菜单还提供 Open YguangbxiuCli、Settings、Keep Awake 三档切换和 Quit。可在 Settings → General → `show-in-menu-bar` 中开关。
 
 **在编辑器或终端里打开。** 顶栏一个分体按钮，把当前 tab 所在目录交给别的 app 打开。点图标用上次的 app 重新打开，点小箭头从你 Mac 上装了的所有支持 app 里选：VS Code · Cursor · Windsurf · Zed · Sublime Text · Antigravity · Trae · Kiro · Xcode · IntelliJ IDEA · PyCharm · WebStorm · Terminal · iTerm · Ghostty · Warp · Finder。可在 Settings → Open in 里排序或隐藏。
 
@@ -105,21 +105,21 @@
 
 **SwiftUI 原生开发，简约风格。** Onest + JetBrains Mono 字体。自定义 About 面板、带快捷键提示的原生菜单,中日韩 IME 输入完整支持。
 
-**Light + Dark 双主题。** Light 和 Dark 可以各选一套 terminal 配色，再单独选择 System / Light / Dark 外观模式。System 会实时跟随 macOS，同时切换 terminal 和整个窗口。40 多套内置配色包括 **Ghostty Dark**、Ayu、Catppuccin、Everforest、GitHub、Gruvbox、Material、Night Owl、Nord、Rosé Pine，以及 Codex Desktop 也在使用的其他开源主题；放在 `~/.config/ghostty/themes` 的自定义主题会按背景颜色自动出现在对应的 Light 或 Dark 下拉框。内置主题设置使用 `ygbx:` 命名空间，因此升级后也不会覆盖同名的 Ghostty 自定义主题。老用户升级时仍保留原本的 Default 行为：如果以前没有选过主题，yguangbxiu-cli 会继续继承 Ghostty 配置，直到你主动修改 Appearance。 终端里的程序询问「现在是暗色吗」(nvim 的 background 自动检测、delta)会得到你当前 yguangbxiu-cli 主题的答案;继承的 Ghostty 配置里 `theme = light:X,dark:Y` 条件主题也能正确解析。
+**Light + Dark 双主题。** Light 和 Dark 可以各选一套 terminal 配色，再单独选择 System / Light / Dark 外观模式。System 会实时跟随 macOS，同时切换 terminal 和整个窗口。40 多套内置配色包括 **Ghostty Dark**、Ayu、Catppuccin、Everforest、GitHub、Gruvbox、Material、Night Owl、Nord、Rosé Pine，以及 Codex Desktop 也在使用的其他开源主题；放在 `~/.config/ghostty/themes` 的自定义主题会按背景颜色自动出现在对应的 Light 或 Dark 下拉框。内置主题设置使用 `ygbx:` 命名空间，因此升级后也不会覆盖同名的 Ghostty 自定义主题。老用户升级时仍保留原本的 Default 行为：如果以前没有选过主题，YguangbxiuCli 会继续继承 Ghostty 配置，直到你主动修改 Appearance。 终端里的程序询问「现在是暗色吗」(nvim 的 background 自动检测、delta)会得到你当前 YguangbxiuCli 主题的答案;继承的 Ghostty 配置里 `theme = light:X,dark:Y` 条件主题也能正确解析。
 
 **可配置。** Settings 面板（`⌘,`）还可以调字体、光标、背景透明度（搭配 liquid-glass 或数字 `background-blur`,任何 macOS 版本都能拥有传统毛玻璃）、默认新 tab 行为、Terminal 预设、agents、Open in 和 pane 底部状态栏。开启 `confirm-close-surface` 后,关闭有进程在跑的 tab 会先确认。外观修改会立即同步到所有已打开的窗口。
 
 **更新自己送上门。** 应用每天向 GitHub 问一次，菜单里的 Check for Updates… 随时手动跑同一次检查。发现新版本时，Sparkle 的标准窗口说明改了什么、下载 DMG、校验 EdDSA 签名、替换应用并重启 —— 全程都要你确认，不会背着你装。第一个带 Sparkle 的版本仍需从下面的 DMG 手动装一次；从那以后升级是自动的，而且签名证书始终不变，你给过的隐私授权也不会因为升级再问一遍。
 
-**深层链接。** 其他应用可以在 yguangbxiu-cli 里重新打开一个 agent 会话：`ygbx-cli://resume?agent=<agent>&id=<会话id>[&cwd=<路径>]` 在会话已打开时直接跳到对应 tab，否则在会话自己的项目目录里新开一个 tab 恢复（`agent` 与 History 面板使用同一套 id：`claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` 等）。可选的 `cwd` 让链接也能恢复超出会话扫描保留范围的更早会话。会话 id 严格校验，链接无法携带 prompt 或命令；被拒绝的链接会用弹窗说明原因。`cwd` 里的空格必须编码为 `%20`（`+` 不会被解码）。
+**深层链接。** 其他应用可以在 YguangbxiuCli 里重新打开一个 agent 会话：`ygbx-cli://resume?agent=<agent>&id=<会话id>[&cwd=<路径>]` 在会话已打开时直接跳到对应 tab，否则在会话自己的项目目录里新开一个 tab 恢复（`agent` 与 History 面板使用同一套 id：`claude-code`、`codex`、`copilot`、`cursor`、`opencode`、`kiro`、`gemini` 等）。可选的 `cwd` 让链接也能恢复超出会话扫描保留范围的更早会话。会话 id 严格校验，链接无法携带 prompt 或命令；被拒绝的链接会用弹窗说明原因。`cwd` 里的空格必须编码为 `%20`（`+` 不会被解码）。
 
-**默认本地。** 不需要账号，不做遥测，没有云同步。yguangbxiu-cli 的状态都留在本机。
+**默认本地。** 不需要账号，不做遥测，没有云同步。YguangbxiuCli 的状态都留在本机。
 
 **基于 libghostty。** 使用和 ghostty 同源的 GPU 终端渲染引擎，渲染跟随屏幕刷新率，在 120Hz / ProMotion 屏上滚动顺滑、不撕裂。
 
 ## CLI
 
-`ygbx-cli` 让脚本和其他本地应用驱动正在运行的 yguangbxiu-cli——开 tab 跑命令、恢复 agent 会话、查询 / 聚焦 / 关闭 tab：
+`ygbx-cli` 让脚本和其他本地应用驱动正在运行的 YguangbxiuCli——开 tab 跑命令、恢复 agent 会话、查询 / 聚焦 / 关闭 tab：
 
 ```sh
 ygbx-cli open --cwd ~/Github/vibex -e "npx @deepseek-ai/dsh web"   # 新 tab：cd 过去并执行命令
@@ -135,36 +135,36 @@ ygbx-cli rename --tab <session-uuid> --title <标题>                # 设置 ta
 ygbx-cli status                                                    # 版本与健康状态；未运行时退出码 1
 ```
 
-除 `status` 外，每个命令都会在 yguangbxiu-cli 未运行时先把它拉起。退出码 0 表示请求已受理；任何失败都在 stderr 打印一行原因。`--agent` 接受与 Settings → Agents 相同的模板 id（内置、自定义和 Terminal 预设）。`--cwd` 是可选的：不给时 tab 开在当前 workspace 所在目录，Terminal 预设则用它自带的固定目录——两种情况都可以传 `--cwd` 覆盖。`--title` 的优先级高于自动标题，效果与手动重命名 tab 完全一致；`--no-focus` 后台打开：yguangbxiu-cli 不会被带到前台（包括由 CLI 拉起 yguangbxiu-cli 的场景），你正在看的内容也不会被切走——tab 已经在后台跑起来了，想看的时候用 `focus` 把它带到前面。
+除 `status` 外，每个命令都会在 YguangbxiuCli 未运行时先把它拉起。退出码 0 表示请求已受理；任何失败都在 stderr 打印一行原因。`--agent` 接受与 Settings → Agents 相同的模板 id（内置、自定义和 Terminal 预设）。`--cwd` 是可选的：不给时 tab 开在当前 workspace 所在目录，Terminal 预设则用它自带的固定目录——两种情况都可以传 `--cwd` 覆盖。`--title` 的优先级高于自动标题，效果与手动重命名 tab 完全一致；`--no-focus` 后台打开：YguangbxiuCli 不会被带到前台（包括由 CLI 拉起 YguangbxiuCli 的场景），你正在看的内容也不会被切走——tab 已经在后台跑起来了，想看的时候用 `focus` 把它带到前面。
 
-二进制随 app 打包在 `yguangbxiu-cli.app/Contents/MacOS/ygbx-cli`，yguangbxiu-cli 每次启动还会把它刷新到稳定路径 `~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli` —— 外部工具建议指向后者：这个路径跨版本更新不变，而且 macOS Gatekeeper 会杀掉从 `/Applications` 内部 exec 的未公证辅助二进制，Application Support 的拷贝不受影响。想加进 PATH？做个 symlink：
+二进制随 app 打包在 `YguangbxiuCli.app/Contents/MacOS/ygbx-cli`，YguangbxiuCli 每次启动还会把它刷新到稳定路径 `~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli` —— 外部工具建议指向后者：这个路径跨版本更新不变，而且 macOS Gatekeeper 会杀掉从 `/Applications` 内部 exec 的未公证辅助二进制，Application Support 的拷贝不受影响。想加进 PATH？做个 symlink：
 
 ```sh
 ln -s ~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli /usr/local/bin/ygbx-cli
 ```
 
-命令只经由 yguangbxiu-cli 本地的、仅属主可访问的 socket 传递——`ygbx-cli://` URL 仍然无法携带命令。
+命令只经由 YguangbxiuCli 本地的、仅属主可访问的 socket 传递——`ygbx-cli://` URL 仍然无法携带命令。
 
 ## 安装
 
-从 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases) 下载最新的 `.dmg`，打开后把 `yguangbxiu-cli.app` 拖进 `Applications` 文件夹。
+从 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases) 下载最新的 `.dmg`，打开后把 `YguangbxiuCli.app` 拖进 `Applications` 文件夹。
 
-**第一次启动会被 Gatekeeper 拦下来**，因为每个构建都用仓库自己的固定证书签名，而不是 Apple Developer ID。这个签名是**故意固定**的 —— 只有它不变，装在机器上的副本才认得出自己的升级，你给过的隐私授权也不必每次发版重批 —— 但 macOS 从没见过这张证书，所以第一次启动照样被拒。你会看到 *"yguangbxiu-cli cannot be opened because Apple cannot check it for malicious software"* 或者 *"is damaged and cannot be opened"* 这两类报错。下面三种方法任选一个即可：
+**第一次启动会被 Gatekeeper 拦下来**，因为每个构建都用仓库自己的固定证书签名，而不是 Apple Developer ID。这个签名是**故意固定**的 —— 只有它不变，装在机器上的副本才认得出自己的升级，你给过的隐私授权也不必每次发版重批 —— 但 macOS 从没见过这张证书，所以第一次启动照样被拒。你会看到 *"YguangbxiuCli cannot be opened because Apple cannot check it for malicious software"* 或者 *"is damaged and cannot be opened"* 这两类报错。下面三种方法任选一个即可：
 
 <details>
 <summary><b>方法 A —— 走系统设置 <i>(推荐)</i></b></summary>
 
-1. 先双击一次 `yguangbxiu-cli.app`，macOS 会弹警告，把警告窗口关掉。
+1. 先双击一次 `YguangbxiuCli.app`，macOS 会弹警告，把警告窗口关掉。
 2. 打开 **系统设置 → 隐私与安全性**，往下翻到 **安全性** 这一段。
-3. 看到 *"yguangbxiu-cli was blocked to protect your Mac"* 后，点旁边的 **Open Anyway**，输入密码。
-4. 再双击一次 `yguangbxiu-cli.app`，这次会有 **Open** 按钮，点它即可。
+3. 看到 *"YguangbxiuCli was blocked to protect your Mac"* 后，点旁边的 **Open Anyway**，输入密码。
+4. 再双击一次 `YguangbxiuCli.app`，这次会有 **Open** 按钮，点它即可。
 </details>
 
 <details>
 <summary><b>方法 B —— 终端一行命令</b></summary>
 
 ```sh
-xattr -d com.apple.quarantine /Applications/yguangbxiu-cli.app
+xattr -d com.apple.quarantine /Applications/YguangbxiuCli.app
 ```
 </details>
 
@@ -176,11 +176,11 @@ xattr -d com.apple.quarantine /Applications/yguangbxiu-cli.app
 ```sh
 sudo spctl --global-disable      # macOS 15+；老系统用 --master-disable
 # 系统设置 → 隐私与安全性 → "Allow applications from" 选 Anywhere
-# 双击 yguangbxiu-cli.app，这次应该可以启动
-sudo spctl --global-enable       # yguangbxiu-cli 跑过一次之后，立刻把 Gatekeeper 打开
+# 双击 YguangbxiuCli.app，这次应该可以启动
+sudo spctl --global-enable       # YguangbxiuCli 跑过一次之后，立刻把 Gatekeeper 打开
 ```
 
-注意：这是**系统级开关**。关着的时候，macOS 会允许任何未签名 app 启动。yguangbxiu-cli 跑过一次就把它重新打开；系统会单独记住已经信任过 yguangbxiu-cli，以后不会再拦。
+注意：这是**系统级开关**。关着的时候，macOS 会允许任何未签名 app 启动。YguangbxiuCli 跑过一次就把它重新打开；系统会单独记住已经信任过 YguangbxiuCli，以后不会再拦。
 </details>
 
 macOS **只拦第一次启动**。之后从 Spotlight、Dock、Finder 启动都跟普通 app 一样 —— 而且这也是你最后一次手动安装：之后的版本由应用自己的更新器送达，签名证书不变，也不用再批一遍权限。
@@ -197,8 +197,8 @@ swift run                            # 开发模式直接跑
 swift test                           # 1400+ 个单测
 ./scripts/bench.sh                   # 性能基准（release 构建，结果记录在 bench-history.jsonl）
 
-./scripts/build-app.sh               # 产出 dist/yguangbxiu-cli.app
-./scripts/build-dmg.sh --build       # 产出 dist/yguangbxiu-cli-vX.Y.Z.dmg
+./scripts/build-app.sh               # 产出 dist/YguangbxiuCli.app
+./scripts/build-dmg.sh --build       # 产出 dist/YguangbxiuCli-vX.Y.Z.dmg
 ```
 
 两个 setup 脚本都可以反复跑，`build-app.sh` 也会替你跑 —— 但 `Package.swift` 把这两个 framework 声明成 binary target，所以新克隆的仓库想直接 `swift build` / `swift test`，得先把它们下下来。`Vendor/` 和 `dist/` 都在 `.gitignore` 里。
@@ -207,7 +207,7 @@ swift test                           # 1400+ 个单测
 
 `.github/workflows/package.yml` 在 GitHub Actions 上跑的就是上面这套本地打包脚本：
 
-- 推送到 `main`：跑测试、构建 `.app`，把 `yguangbxiu-cli-vX.Y.Z.dmg` 和 `.sha256` 作为 workflow artifact 挂到本次运行上。
+- 推送到 `main`：跑测试、构建 `.app`，把 `YguangbxiuCli-vX.Y.Z.dmg` 和 `.sha256` 作为 workflow artifact 挂到本次运行上。
 - 推送 `vX.Y.Z` 标签，或在 Actions 里手动指定一个已有标签：同样构建，并把这两个文件**连同 `appcast.xml`** 发布到 [Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases)。那份 feed 就是已安装副本读取的东西，所以发布完还要把线上 appcast 下回来校验一遍，才算发完。
 
 签名是流水线的一部分，不是本地细节：CI 导入仓库自己的固定证书，标签构建缺它就拒绝发布（ad-hoc 构建可以当 `main` 的 artifact，绝不当 release），并钉住证书的 leaf —— 同名但不对的证书会让构建失败；每条 appcast 记录用 EdDSA 私钥签名，生成的 feed 在发布前要对着它描述的那个 DMG 校验通过。两个凭据都不能轮换：证书决定 designated requirement 保持稳定，EdDSA 私钥是已安装副本验签的依据 —— 所以两份都做了备份，规则写在 [`docs/自动更新-运维配置.md`](docs/自动更新-运维配置.md)。
@@ -223,7 +223,7 @@ git push origin vX.Y.Z
 
 ## Star 趋势
 
-[![Star History Chart](https://api.star-history.com/chart?repos=yguangbxiu/yguangbxiu-cli&type=date&legend=top-left&sealed_token=ZX5h8laOXIE38b__FRNpP7ae52yRupThIRrcgidF7RI0OOzVcsKIo1iJ_iDp6UcMoxzNCL99N3RY__N7TFUszIgxzljBSBRRiAPYPt9QC9lKf7X3ShAQJg)](https://www.star-history.com/?type=date&repos=yguangbxiu%2Fyguangbxiu-cli)
+[![Star History Chart](https://api.star-history.com/chart?repos=yguangbxiu/yguangbxiu-cli&type=date&legend=top-left&sealed_token=ZX5h8laOXIE38b__FRNpP7ae52yRupThIRrcgidF7RI0OOzVcsKIo1iJ_iDp6UcMoxzNCL99N3RY__N7TFUszIgxzljBSBRRiAPYPt9QC9lKf7X3ShAQJg)](https://www.star-history.com/?type=date&repos=yguangbxiu%2FYguangbxiuCli)
 
 ## 许可证
 

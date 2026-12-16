@@ -438,6 +438,38 @@ enum Theme {
             : Color(.sRGB, red: 1.0, green: 0.957, blue: 0.863, opacity: 1)
     }
 
+    /// The running wire's moving light and spark — the cool-blue counterpart
+    /// of the two above. A running folder has no result waiting, so its pipe
+    /// speaks in the activity blue instead of the unread gold; the head's live
+    /// badge uses the same hue, which keeps the light leaving the head and the
+    /// light arriving at the rows in agreement. Same light-theme rule: a
+    /// near-white dash vanishes on chrome, so it drops to the deep running ink.
+    static var runningWire: Color {
+        resolved.isLight
+            ? activityRunningInk
+            : Color(.sRGB, red: 0.68, green: 0.87, blue: 1.0, opacity: 1)
+    }
+
+    static var runningWireSpark: Color {
+        resolved.isLight
+            ? activityRunningInk
+            : Color(.sRGB, red: 0.88, green: 0.95, blue: 1.0, opacity: 1)
+    }
+
+    /// 待输入 (the violet "question" ask) and 失败 (the red alarm) wire lights.
+    /// Same rule as the pair above: a step lighter than their fill on dark
+    /// chrome, deepened on light chrome so the dash stays a signal, not a smudge.
+    static var inputWire: Color {
+        resolved.isLight
+            ? sidebarAccentText
+            : Color(.sRGB, red: 0.78, green: 0.71, blue: 1.0, opacity: 1)
+    }
+    static var failureWire: Color {
+        resolved.isLight
+            ? activityFailureInk
+            : Color(.sRGB, red: 1.0, green: 0.66, blue: 0.70, opacity: 1)
+    }
+
     /// The prototype's idle dot: a neutral chip that reads as "not doing
     /// anything", distinct from the lit states above.
     static let taskIdleDot = Color(.sRGB, red: 0.36, green: 0.38, blue: 0.45, opacity: 1)

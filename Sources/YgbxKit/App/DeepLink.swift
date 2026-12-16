@@ -29,7 +29,7 @@ enum YgbxDeepLink: Equatable {
     case resumeSession(agentId: String, conversationId: String, cwd: String?)
     case invalid(reason: String)
 
-    /// Abbreviated names stay at least `ygbx-cli` (full: `yguangbxiu-cli`),
+    /// Abbreviated names stay at least `ygbx-cli` (full: `YguangbxiuCli`),
     /// so the scheme is not the bare `ygbx` it was before this rename. Links
     /// written against the old scheme no longer resolve — the app registers
     /// exactly one scheme, and `scripts/build-app.sh` must list the same one.

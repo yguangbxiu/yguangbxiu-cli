@@ -1454,7 +1454,7 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         }
 
         // Any other Cmd+combo: hand off to AppKit's responder chain so menu
-        // key equivalents (Cmd+W close, Cmd+T new tab — when M4 wires them)
+        // key equivalents (Cmd+W close window, Cmd+T new tab — when M4 wires them)
         // can fire instead of being swallowed by the PTY.
         if cmd {
             super.keyDown(with: event)
@@ -1647,6 +1647,54 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         // Includes the shell-control trigger key and composer Return;
         // sendInputBytes fires onUserInput to clear the old command's dot.
         sendInputBytes(text, to: surface)
+    }
+
+    /// Saved-command key variables take the same path a physical keystroke
+    /// would: Return and the arrows go through `ghostty_surface_key` so the
+    /// core picks CSI vs SS3 (DECCKM) and honours kitty keyboard mode and the
+    /// user's own keybinds. Everything else uses the proven hand-written byte
+    /// table. `count` is 1…20, validated upstream by `SavedCommandPlan`.
+    func sendVirtualKey(_ key: SavedCommandKey, count: Int) {
+        guard let surface else { return }
+        let (keyCode, mods) = Self.virtualKeyInfo(for: key)
+        // One virtual keypress starts the next command, same as a real one.
+        onUserInput?()
+        for _ in 0..<max(0, count) {
+            if Self.shouldForwardModeAwareKeyToLibghostty(keyCode: keyCode, modifierFlags: mods) {
+                var event = ghostty_input_key_s()
+                event.action = GHOSTTY_ACTION_PRESS
+                event.keycode = UInt32(keyCode)
+                event.mods = Self.mapModifiers(mods)
+                // Ctrl is deliberately not "consumed" by text translation —
+                // mirrors makeKeyEvent(for:) and keeps Ctrl+letter encoding
+                // owned by libghostty's ctrlSeq table.
+                event.consumed_mods = Self.mapModifiers(mods.subtracting([.control, .command]))
+                if Self.send(event, text: nil, to: surface) { continue }
+            }
+            sendInputBytes(key.bytes, to: surface)
+        }
+    }
+
+    /// macOS virtual keycodes for the saved-command key vocabulary. Only
+    /// Return and the arrows are mode-aware today (see
+    /// `shouldForwardModeAwareKeyToLibghostty`); the rest carry their bytes.
+    nonisolated private static func virtualKeyInfo(
+        for key: SavedCommandKey
+    ) -> (keyCode: UInt16, mods: NSEvent.ModifierFlags) {
+        switch key {
+        case .enter: return (36, [])
+        case .tab: return (48, [])
+        case .backspace: return (51, [])
+        case .delete: return (117, [])
+        case .left: return (123, [])
+        case .right: return (124, [])
+        case .down: return (125, [])
+        case .up: return (126, [])
+        case .home: return (115, [])
+        case .end: return (119, [])
+        case .esc: return (53, [])
+        case .ctrlC: return (8, [.control])   // key "c"
+        }
     }
 
     /// Physical keys whose output depends on libghostty's terminal mode state,

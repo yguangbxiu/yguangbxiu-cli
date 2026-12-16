@@ -247,7 +247,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // (the second persistence flush would write the phantom tab).
         hookServer.onCLIRequest = { [weak self] request, isCallerWaiting, completion in
             guard let self, !self.isTerminating else {
-                completion(.failure("yguangbxiu-cli is shutting down"))
+                completion(.failure("YguangbxiuCli is shutting down"))
                 return
             }
             self.cliController.handle(
@@ -712,7 +712,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 spawnCwd = ((await callerProbe.value) ?? nil) ?? record?.cwd
             }
             guard let self, !self.isTerminating else {
-                completion(.dropped("yguangbxiu-cli is shutting down"))
+                completion(.dropped("YguangbxiuCli is shutting down"))
                 return
             }
             // Before ANY side effect below — the reveal fronts a window, and
@@ -754,7 +754,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 return
             }
             guard let landing = self.deepLinkController() else {
-                completion(.dropped("yguangbxiu-cli is shutting down"))
+                completion(.dropped("YguangbxiuCli is shutting down"))
                 return
             }
             let controller = landing.controller
@@ -884,7 +884,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // the same synchronous tick, and resumeSession re-checks after
             // its async hop (the load-bearing one).
             guard let self else {
-                completion(.dropped("yguangbxiu-cli is shutting down"))
+                completion(.dropped("YguangbxiuCli is shutting down"))
                 return
             }
             self.resumeSession(
@@ -1224,7 +1224,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         for controller in windowControllers {
             controller.store.flushPersistence()
         }
-        NSLog("yguangbxiu-cli: flushed %ld window(s) on SIGTERM/SIGINT, exiting",
+        NSLog("YguangbxiuCli: flushed %ld window(s) on SIGTERM/SIGINT, exiting",
               windowControllers.count)
         exit(0)
     }
@@ -1280,7 +1280,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Open Folder…", #selector(handleOpenFolder), "o"),
             .sub(openRecentMenu),
             .separator,
-            selfRow("Close Tab", #selector(handleCloseTab), action: .closeTab),
+            selfRow("Close Window", #selector(handleCloseWindow), action: .closeWindow),
             selfRow("Reopen Closed Tab", #selector(handleReopenClosedTab), "t", modifiers: [.command, .shift]),
             selfRow("Close Workspace", #selector(handleCloseWorkspace), "w", modifiers: [.command, .shift]),
             .separator,
@@ -1827,10 +1827,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// text, the user presses Return. Variables get their own small form
     /// first, because a half-substituted command is not the saved command.
     private func fillSavedCommand(_ command: SavedCommand, on session: Session) -> Bool {
-        if SavedCommandVariables.hasVariables(command.command) {
+        if command.needsFillSheet {
             DispatchQueue.main.async {
-                SavedCommandSheetPresenter.presentVariables(command: command) { filled in
-                    guard CommandInsert.fill(filled, on: session) else {
+                SavedCommandSheetPresenter.presentVariables(command: command) { filled, values in
+                    guard CommandInsert.deliver(filled, values: values, on: session) else {
                         NSSound.beep()
                         return
                     }
@@ -1839,7 +1839,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             }
             return true
         }
-        guard CommandInsert.fill(command.command, on: session) else { return false }
+        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else { return false }
         SavedCommandStore.shared.noteUse(id: command.id)
         return true
     }
@@ -1871,9 +1871,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
-    @objc private func handleCloseTab() {
+    /// ⌘W belongs to the window, never to a tab: `closeTab` deletes the task
+    /// and, on a folder's last tab, cascades into an archived workspace — none
+    /// of which is what the key means in every other macOS app. `performClose`
+    /// takes AppKit's own window path: `windowShouldClose` hides the last
+    /// window with its sessions intact, and really closes one of several.
+    @objc private func handleCloseWindow() {
         if let aux = keyAuxiliaryWindow {
-            // ⌘W closes the auxiliary window itself, never a terminal tab
+            // ⌘W closes the auxiliary window itself, never a terminal window
             // hidden behind it. Floating panels dismiss via their
             // controllers (orderOut, not close); sheets cancel through
             // their owning UI (open panel directly, sidebar sheets via the
@@ -1890,9 +1895,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             }
             return
         }
-        guard let store = activeStore, let workspace = store.active,
-              let session = workspace.activeSession else { return }
-        ConfirmCloseTab.request(session, in: workspace, store: store)
+        activeController?.window?.performClose(nil)
     }
 
     @objc private func handleReopenClosedTab() {
@@ -2015,14 +2018,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// key-equivalent routing, which keeps the responder boundary in one
     /// native validation hook instead of duplicating guards in every action.
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItemMatches(menuItem, #selector(handleCloseTab)) {
+        if menuItemMatches(menuItem, #selector(handleCloseWindow)) {
             if let auxiliary = keyAuxiliaryWindow {
                 return auxiliary.windowController is DismissablePanel
                     || auxiliary is NSSavePanel
                     || auxiliary.sheetParent != nil
                     || auxiliary.styleMask.contains(.closable)
             }
-            return activeStore?.active?.activeSession != nil
+            // An empty terminal window is still a window worth closing;
+            // ⌘W no longer depends on a live tab being present.
+            return activeController?.window != nil
         }
 
         let terminalWindowIsKey = keyAuxiliaryWindow == nil

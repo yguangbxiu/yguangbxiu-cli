@@ -574,6 +574,7 @@ private struct SavedCommandDetail: View {
     @State private var saveTask: Task<Void, Never>?
     @State private var statusTask: Task<Void, Never>?
     @FocusState private var focus: Field?
+    @State private var showVariableTools = false
 
     private enum Field: Hashable {
         case command
@@ -597,6 +598,10 @@ private struct SavedCommandDetail: View {
                         aliasesField
                     }
                     previewField
+                    SavedCommandVariableTools(
+                        command: $draft.command,
+                        isExpanded: $showVariableTools
+                    )
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 15)
@@ -834,6 +839,15 @@ private struct SavedCommandDetail: View {
 
     private var commandHint: String {
         let fields = SavedCommandVariables.fields(in: draft.command)
+        // Key-only commands have nothing to fill. Show the keys instead of
+        // telling the user to write a `{{name}}` that is not there.
+        if fields.isEmpty, case .success(let plan) = SavedCommandPlan.parse(draft.command),
+           plan.hasKeys {
+            return String.localizedStringWithFormat(
+                String(localized: "Keys to press: %@", bundle: .ygbxResources),
+                plan.keyPresses.map(\.symbol).joined()
+            )
+        }
         guard !fields.isEmpty else {
             return String(localized: "Use {{name}} for a value you fill in each time.", bundle: .ygbxResources)
         }
@@ -1093,6 +1107,8 @@ private struct SavedCommandDetail: View {
             return String(localized: "command is empty", bundle: .ygbxResources)
         case .multilineCommand:
             return String(localized: "commands are one line", bundle: .ygbxResources)
+        case .invalidKeys(let error):
+            return error.message
         case .duplicate:
             return String(localized: "already saved in this scope", bundle: .ygbxResources)
         case .full:

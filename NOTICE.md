@@ -2,16 +2,16 @@
 
 ## Upstream
 
-yguangbxiu-cli is a downstream fork of **kooky**
+YguangbxiuCli is a downstream fork of **kooky**
 (<https://github.com/iAmCorey/kooky>), released under the MIT license. The
 original notice — `Copyright (c) 2026 kooky contributors` — is retained
 verbatim in [LICENSE](LICENSE), because the MIT terms require it in every copy
 and substantial portion of the software, modified or not. Changes made since
 the fork are Copyright (c) 2026 yguangbxiu.
 
-yguangbxiu-cli bundles or links the following third-party projects. Each
+YguangbxiuCli bundles or links the following third-party projects. Each
 retains its upstream license; nothing here is dual-licensed under
-yguangbxiu-cli's MIT.
+YguangbxiuCli's MIT.
 
 ## Bundled in the source tree
 

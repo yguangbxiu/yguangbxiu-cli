@@ -3,7 +3,7 @@
 # 一键：停止旧实例 → release 打包 → 打开新包。
 #
 # 用法（任选一种）：
-#   双击 dist/「重启 yguangbxiu-cli.app」   ← 推荐，不弹终端窗口
+#   双击 dist/「重启 YguangbxiuCli.app」   ← 推荐，不弹终端窗口
 #   ./scripts/restart.command               # 打包 + 重启 + 打开（终端里看输出）
 #   ./scripts/restart.command --no-build    # 只重启，不重新编译
 #   ./scripts/restart.command --dry-run     # 只打印将要做什么，不动任何东西
@@ -25,7 +25,7 @@ set -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-APP_NAME="yguangbxiu-cli"
+APP_NAME="YguangbxiuCli"
 APP="$ROOT/dist/$APP_NAME.app"
 EXE="$APP/Contents/MacOS/$APP_NAME"
 RUN="$ROOT/scripts/run.sh"
@@ -159,6 +159,6 @@ say "已启动：$NEW_MTIME 构建的包，用时 $(( $(date +%s) - START_TS ))s
 echo "    日志：$LOG"
 # 图形外壳已经把窗口交出去了，这里补一条通知当作"构建成功"的回执。
 if [ "${RESTART_UI:-0}" = "1" ]; then
-    osascript -e "display notification \"已重启，用的是 $NEW_MTIME 构建的包\" with title \"yguangbxiu-cli\"" >/dev/null 2>&1 || true
+    osascript -e "display notification \"已重启，用的是 $NEW_MTIME 构建的包\" with title \"YguangbxiuCli\"" >/dev/null 2>&1 || true
 fi
 exit 0

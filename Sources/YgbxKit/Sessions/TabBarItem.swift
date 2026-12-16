@@ -56,7 +56,9 @@ struct TabBarItem: View {
         .overlay(MiddleClickCatcher { onClose() })
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
-                YgbxMenuRow(title: "Close Tab", shortcut: ShortcutAction.closeTab.currentHint) {
+                // ⌘W closes the window now; this row stays reachable by click
+                // and middle-click, so it must not advertise that key.
+                YgbxMenuRow(title: "Close Tab") {
                     isContextMenuOpen = false
                     onClose()
                 }

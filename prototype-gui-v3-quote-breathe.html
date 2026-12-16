@@ -628,7 +628,12 @@
   body.force-motion .task-row.flow-loop, body.force-motion .conv-item.flow-loop { animation: flow-row-hit var(--flow-cycle) linear infinite !important; }
   body.force-motion .flow-sweep > i { animation: flow-x var(--flow-cycle) linear infinite !important; }
   body.force-motion .task-row .flow-sweep > i, body.force-motion .conv-item .flow-sweep > i { animation-name: flow-x-row !important; }
-  body.force-motion .wire-flow { animation: wire-flow .5s linear infinite !important; }
+  /* 强制动效只负责「把动画重新打开」，不能抹掉每状态的速度/节奏 ——
+     否则待确认的 steps 顿挫和失败的警报节奏会被压回同一种 .5s linear。
+     这里用 inherit 之外的方式：只 !important 声明 animation-name，其余沿用状态变量。 */
+  body.force-motion .wire-flow { animation-name: wire-flow !important; }
+  body.force-motion .wire-flow.wire-approval,
+  body.force-motion .wire-flow.wire-failed { animation-timing-function: steps(4, end) !important; }
   body.force-motion .task-row.flow-loop .unread-pip .pip-halo, body.force-motion .conv-item.flow-loop .unread-pip .pip-halo { animation: pip-halo-loop var(--flow-cycle) linear infinite !important; }
   /* 运行中的行：冷蓝底 + 标题提亮 + 右侧实时计时，一眼能挑出来 */
   .task-row.run {
@@ -783,7 +788,21 @@
          3.44–3.95s  行尾未读点 光晕收一次
      3.6s 与 4.2s 不是整数倍 → 合成周期 25.2s，看不出是死循环。
      销账（打开任务）后这些 class 被摘掉，动效立即停止。 */
-  :root { --flow-cycle: 4.2s; }
+  /* ===== 状态流语言：五种信号，一张表管住 =====
+     颜色只回答「哪一种」，真正把状态分开的是三件事：
+       ① 速度  dash 走完一个周期的时长 —— 越急越快
+       ② 节奏  平滑 linear / 顿挫 steps（失败是「卡住」，不是「更快」）
+       ③ 语义  未读有「一次送达」的光珠；运行中是不停的传送带；
+               待确认是敲门（双峰）；失败是警报（三连闪）
+     --wire-* 给连线用，--frame-* 给行边框用，两者共用同一组颜色。 */
+  :root {
+    --flow-cycle: 4.2s;
+    --flow-running: #6ea8fe;
+    --flow-approval: #f0a35e;
+    --flow-input: #a78bfa;
+    --flow-unread: #ffcc7a;
+    --flow-failed: #ff6b81;
+  }
   .flow-sweep {
     position: absolute; inset: 0; overflow: hidden; pointer-events: none;
     border-radius: inherit; z-index: 3;
@@ -986,38 +1005,70 @@
   .task-row.flow-loop .task-title { color: #ffe6bf; }
   .task-title { transition: color .18s; }
 
-  /* ===== 文件夹 → 任务的连线：SVG 路径 + 圆角拐弯 + 全线持续流动 =====
-     用一条真正的 path：竖直下行 → 二次贝塞尔圆角 → 横向接入任务行导轨。
-     流动不是「跑一趟就停」，而是让一段亮线沿着整条路径循环位移
-     （stroke-dashoffset），所以线上永远有光在往前走，弧线里也在走。 */
+  /* ===== 文件夹 → 任务的连线：一根中性主干 + 每状态一支自己的流 =====
+     主干是「共享总线」，保持中性灰，谁都不占；每支沿自己的状态染色 / 变速，
+     所以同一个文件夹可以同时挂着运行中的蓝、未读的金、失败的红，互不串味。
+     流动 = stroke-dashoffset 循环位移；不同状态不只是换色，而是换「速度 + 节奏」。 */
   .flow-wire {
     position: absolute; z-index: 4; overflow: visible; pointer-events: none;
   }
-  /* 常驻轨道：任何时候都能看到这条路径，不必等光扫到才看得见 */
+  /* 常驻轨道：路径一直在，不必等光扫到才看得见。主干压淡、分支略实。 */
   .wire-track {
-    fill: none; stroke: rgba(255,204,122,.42); stroke-width: 1.6;
+    fill: none; stroke: rgba(255,255,255,.13); stroke-width: 1.5;
     stroke-linecap: round;
   }
-  /* 流动亮线：dash 17、间隔 15（周期 32），offset 每 0.5s 走一个周期，
-     约 64px/s，方向始终顺着「文件夹 → 任务」 */
+  .wire-trunk.wire-track { stroke: rgba(255,255,255,.10); }
+  .wire-branch.wire-track { stroke: rgba(255,255,255,.20); }
+  /* 主干的中性流动：比分支慢、比分支淡，只负责「总线一直在运」的方向感 */
+  .wire-flow.wire-trunk-flow {
+    --flow-c: #b9c6e6; --flow-dash: 26 6; --flow-speed: 1.8s;
+    stroke-width: 1.2; opacity: .55;
+  }
+
+  /* 颜色 token 挂在 .wire-<state> 本身，流动线 / 落点光点 / 导轨共用同一变量，
+     否则光点会退回默认金色，和它那支的线不同色。 */
+  .wire-running  { --flow-c: var(--flow-running); }
+  .wire-approval { --flow-c: var(--flow-approval); }
+  .wire-input    { --flow-c: var(--flow-input); }
+  .wire-unread   { --flow-c: var(--flow-unread); }
+  .wire-failed   { --flow-c: var(--flow-failed); }
+
+  /* 流动亮线共用一份几何，靠 --flow-* 变量分状态：
+     dash 周期 = seg+gap，动画时长决定速度；steps() 让它顿挫而非更快。
+     所有周期都是 32 的整数倍（32 或 16），这样 -32 走整数个周期，
+     循环边界不会「跳一下」—— 否则一次不完整的 dash 会在接缝处可见地错位。 */
   .wire-flow {
-    fill: none; stroke: #ffe6b8; stroke-width: 1.8;
-    stroke-linecap: round; stroke-dasharray: 17 15;
-    animation: wire-flow .5s linear infinite;
-    filter: drop-shadow(0 0 3px rgba(255,204,122,.8));
+    fill: none; stroke-width: 1.9; stroke-linecap: round;
+    stroke: var(--flow-c, var(--flow-unread));
+    stroke-dasharray: var(--flow-dash, 17 15);
+    animation: wire-flow var(--flow-speed, 1.05s) linear infinite;
+    filter: drop-shadow(0 0 3px var(--flow-c, var(--flow-unread)));
   }
   @keyframes wire-flow {
     from { stroke-dashoffset: 0; }
     to   { stroke-dashoffset: -32; }
   }
-  /* 层次：主干是「通道」，压淡一点；分支才是「指向某个任务」的，实一点。
-     这样任一个文件夹挂 4、5 条未读时，读起来仍是一根主干分出去几支，而不是一团线 */
-  .wire-trunk.wire-track { stroke: rgba(255,204,122,.22); }
-  .wire-branch.wire-track { stroke: rgba(255,204,122,.46); }
-  .wire-flow.wire-branch { stroke-width: 1.8; }
-  /* 分支末端不再画独立亮点：它现在停在任务卡片的左边缘（标记在行内，线进不去） */
-  /* 顺着连线走的那颗光珠：每 4.2s 从文件夹出口出发走一趟、走到就熄。
-     和虚线流动分工——虚线说「管线一直有流」，这颗说「这一次传递」 */
+
+  /* —— 运行中：中速、平滑、长 dash。是「持续在跑的传送带」，不敲门、不销账 —— */
+  .wire-flow.wire-running { --flow-dash: 22 10; --flow-speed: 1.05s; }
+  /* —— 待确认：最快、短 dash、顿挫。敲门（16 的周期，两拍走完一屏） —— */
+  .wire-flow.wire-approval {
+    --flow-dash: 6 10; --flow-speed: .4s;
+    animation-timing-function: steps(4, end);
+  }
+  /* —— 待输入：中速偏慢、等长 dash，柔和不催 —— */
+  .wire-flow.wire-input { --flow-dash: 16 16; --flow-speed: .72s; }
+  /* —— 未读：慢、长 dash + 一颗一次送达的光珠；看一眼即销账 —— */
+  .wire-flow.wire-unread { --flow-dash: 17 15; --flow-speed: 1.05s; }
+  /* —— 失败：最快 + 顿挫点 dash，警报不是「更快的正常」 —— */
+  .wire-flow.wire-failed {
+    --flow-dash: 4 12; --flow-speed: .45s;
+    animation-timing-function: steps(5, end);
+  }
+  /* 分支末端的光点：落到任务卡的左缘，就是这一行状态节点的颜色 */
+  .wire-dot { fill: var(--flow-c, var(--flow-unread)); filter: drop-shadow(0 0 5px var(--flow-c)); }
+  /* 只有未读有「这一次送达」的光珠：4.2s 一趟，走到即熄。
+     运行中/待确认的「一直有流」已经由 dash 说了，不需要再来一颗。 */
   .wire-spark {
     fill: #fff4dc;
     filter: drop-shadow(0 0 6px rgba(255,204,122,.95));
@@ -1025,8 +1076,8 @@
   /* 常驻导轨：扫描的间隙里也一眼能看出「就是这一行」 */
   .flow-rail {
     position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px; border-radius: 2px;
-    background: linear-gradient(180deg, rgba(255,224,168,.95), rgba(255,204,122,.34));
-    box-shadow: 0 0 6px rgba(255,204,122,.32);
+    background: linear-gradient(180deg, var(--flow-c, var(--flow-unread)), color-mix(in srgb, var(--flow-c) 34%, transparent));
+    box-shadow: 0 0 6px color-mix(in srgb, var(--flow-c) 32%, transparent);
     pointer-events: none; z-index: 2;
   }
   /* 未读点在循环末尾收一次光圈，正好被任务那道扫光「送到」 */
@@ -2382,31 +2433,43 @@
       box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--frame-color) 14%, transparent);
     }
   }
+  /* 行边框是连线的「近景」：速度/节奏与连线同一套语言，只是放大到一行看得清。
+     运行中常驻（含选中行）；未读看一眼就销账（选中行不画）；待确认/输入/失败
+     不会被点击「回答」，所以选中行也照常流。 */
+  .flow-frame.frame-running {
+    --frame-color: var(--flow-running); --frame-cycle: 2.6s; --breathe-cycle: 2.6s;
+    --frame-delay: -0.4s; --seg-w: 38%;
+  }
   .flow-frame.frame-unread {
-    --frame-color: var(--unread); --frame-cycle: 3.6s; --breathe-cycle: 2.8s;
+    --frame-color: var(--flow-unread); --frame-cycle: 3.6s; --breathe-cycle: 2.8s;
     --frame-delay: 0s; --seg-w: 34%;
   }
   .flow-frame.frame-approval {
-    --frame-color: var(--orange); --frame-cycle: 2.5s; --breathe-cycle: 2.1s;
-    --frame-delay: -.7s; --seg-w: 22%;
+    --frame-color: var(--flow-approval); --frame-cycle: 1.7s; --breathe-cycle: 1.4s;
+    --frame-delay: -.7s; --seg-w: 20%;
   }
   .flow-frame.frame-input {
-    --frame-color: var(--violet); --frame-cycle: 3s; --breathe-cycle: 2.5s;
-    --frame-delay: -1.4s; --seg-w: 28%;
+    --frame-color: var(--flow-input); --frame-cycle: 2.2s; --breathe-cycle: 2.5s;
+    --frame-delay: -1.4s; --seg-w: 26%;
   }
   .flow-frame.frame-failed {
-    --frame-color: var(--red); --frame-cycle: 2.2s; --breathe-cycle: 1.8s;
-    --frame-delay: -2.1s; --seg-w: 18%;
+    --frame-color: var(--flow-failed); --frame-cycle: 1.1s; --breathe-cycle: 1s;
+    --frame-delay: -2.1s; --seg-w: 14%;
   }
-  /* 旧的三层引导收起：状态只由流边 + 静态底子说话 */
-  .flow-sweep, .flow-rail, .head-scan, .proj-scan, .head-pulse, .flow-wire { display: none !important; }
+  /* 待确认与失败用顿挫：敲门 / 警报，不是平滑地快一点 */
+  .flow-frame.frame-approval::after, .flow-frame.frame-failed::after {
+    animation-timing-function: steps(4, end), ease-in-out;
+  }
+  /* 面层（整行扫描 / 出口脉冲）和行内导轨收起：连线的「线」+ 行边框的「近景」
+     已经够说清状态，再叠一层扫描只会互相打架。连线本身保留并分区状态。 */
+  .flow-sweep, .flow-rail, .head-scan, .proj-scan, .head-pulse { display: none !important; }
   .task-row.flow-loop, .conv-item.flow-loop,
   .project-head.flow-loop, .project-head.flow-loop .head-glow,
   .project-head.flow-loop .proj-unread,
   .task-row.flow-loop .unread-pip .pip-halo,
   .conv-item.flow-loop .unread-pip .pip-halo { animation: none !important; }
   .task-row.frame-flow::after, .conv-item.frame-flow::after { display: none !important; }
-  body.flow-off .flow-frame { display: none; }
+  body.flow-off .flow-frame, body.flow-off .flow-wire { display: none; }
   @media (prefers-reduced-motion: reduce) {
     .flow-frame::before { animation: none !important; opacity: .8; }
     .flow-frame::after { animation: none !important; opacity: .5; }
@@ -2437,9 +2500,10 @@
     <button class="demo-btn" id="demoSwitch">切到别的任务</button>
     <button class="demo-btn" id="demoNext">跳到下一个未读 ⌘J</button>
     <button class="demo-btn" id="demoClear">全部销账</button>
+    <button class="demo-btn" id="demoStates">状态流对照</button>
     <button class="demo-btn on" id="flowToggle">引导 · 常驻</button>
     <button class="demo-btn" id="forceMotion" hidden>强制动效</button>
-    <span class="demo-hint">本次改动：项目角标保留数量；单条未读不写 1（看「梳理命令参数与帮助信息」）；边框是「流动短线 + 呼吸」，琥珀未读 / 橙待审批 / 紫待输入 / 红失败，相邻行错相位。</span>
+    <span class="demo-hint">状态流语言：运行中＝中速平滑长 dash（传送带，选中也流）；待确认＝最快顿挫短 dash（敲门）；待输入＝中速等长 dash；未读＝慢 dash ＋ 一颗一次送达的光珠（看一眼即销账，选中不画）；失败＝最快顿挫点 dash（警报）。主干中性，每支各染各色，同夹多状态互不串味。</span>
     <span class="demo-warn" id="reduceNotice" hidden>系统开了「减弱动态效果」，动画被浏览器关掉了 —— 点右侧「强制动效」</span>
   </div>
 
@@ -2539,7 +2603,7 @@
         <section class="term" id="termSection">
           <div class="term-head">
             <div class="term-dots" aria-hidden="true"><i></i><i></i><i></i></div>
-            <span class="term-title" id="termTitle">yguangbxiu-cli</span>
+            <span class="term-title" id="termTitle">YguangbxiuCli</span>
             <span class="split-chip" id="splitChip" hidden></span>
             <button class="split-btn" id="splitBtn" title="分屏新建子任务（⌘D）：在这个页面里再分出一块">＋ 分屏</button>
             <div class="view-toggle" id="viewToggle" role="group" aria-label="终端输出形态">
@@ -2761,7 +2825,7 @@
   const DATA = {
     projects: [
       {
-        id: 'cli', name: 'yguangbxiu-cli', pinned: true, collapsed: false,
+        id: 'cli', name: 'YguangbxiuCli', pinned: true, collapsed: false,
         updated: ago(2), created: ago(1440 * 26),
         tasks: [
           {
@@ -3141,10 +3205,9 @@
     const flash = state.statusFlash && state.statusFlash.id === task.id
       ? ' st-flash st-' + state.statusFlash.status
       : '';
-    const needsAction = ['approval', 'input', 'failed'].indexOf(task.status) !== -1;
-    const flowKind = !selected ? (needsAction ? task.status : (task.unseen ? 'unread' : '')) : '';
-    const flowFrame = flowKind
-      ? '<span class="flow-frame frame-' + flowKind + '" aria-hidden="true"></span>'
+    const kind = flowKind(task, selected);
+    const flowFrame = kind
+      ? '<span class="flow-frame frame-' + kind + '" aria-hidden="true"></span>'
       : '';
     const kids = (task.children || []).filter((k) => !k.archived);
     const showKids = kids.length > 0;
@@ -3325,10 +3388,9 @@
         const sel = e.task.id === state.selectedTaskId ? ' selected' : '';
         const st = STATUS[e.task.status] || STATUS.queued;
         const running = e.task.status === 'running';
-        const needsAction = ['approval', 'input', 'failed'].indexOf(e.task.status) !== -1;
-        const frameKind = !sel ? (needsAction ? e.task.status : (e.task.unseen ? 'unread' : '')) : '';
-        const frameHTML = frameKind
-          ? '<span class="flow-frame frame-' + frameKind + '" aria-hidden="true"></span>'
+        const kind = flowKind(e.task, !!sel);
+        const frameHTML = kind
+          ? '<span class="flow-frame frame-' + kind + '" aria-hidden="true"></span>'
           : '';
         const ended = endTimeOf(e.task);
         const liveTime = running
@@ -3385,7 +3447,7 @@
     }
     if (t.status === 'approval') {
       return '<div class="term-line"><span class="prompt">❯</span> <span class="dim">继续执行配置初始化：需要运行测试</span></div>' +
-        '<div class="tool-call"><span class="tool-name">Bash</span> <span class="dim">npm test -- --runInBand</span><br><span class="dim">cwd: ~/project/yguangbxiu-cli</span></div>' +
+        '<div class="tool-call"><span class="tool-name">Bash</span> <span class="dim">npm test -- --runInBand</span><br><span class="dim">cwd: ~/project/YguangbxiuCli</span></div>' +
         '<div class="term-line dim">运行测试会读取 node_modules，并可能写入 .cache/。是否允许？</div>' +
         permCard('npm test -- --runInBand', '预计 40s · 只读项目文件 + 写入测试缓存');
     }
@@ -4262,7 +4324,7 @@
     ],
     'package.json': [
       '{',
-      '  <span class="code-key">"name"</span>: <span class="code-str">"yguangbxiu-cli"</span>,',
+      '  <span class="code-key">"name"</span>: <span class="code-str">"YguangbxiuCli"</span>,',
       '  <span class="code-key">"version"</span>: <span class="code-str">"0.3.0"</span>,',
       '  <span class="code-key">"private"</span>: <span class="code-num">true</span>',
       '}'
@@ -5141,6 +5203,26 @@
     if (toastTitle) showToast(toastTitle, toastBody, tone || 'ok');
   }
 
+  /* ===== 状态流语言：每个任务的「流」由状态决定，选中与否只决定画不画 =====
+     flowKind 是唯一的真相 —— 连线、行边框、会话视图都读它，三者不会各说一套：
+       running  运行中 = 传送带，一直流；看一眼不会停 → 选中行也画
+       approval 待确认 = 敲门，最快；点开不等于回答       → 选中行也画
+       input    待输入 = 中等提示；同理                    → 选中行也画
+       failed   失败   = 警报，顿挫；不因查看而消          → 选中行也画
+       unread   未读   = 一次送达 + 慢流；看一眼即销账     → 选中行不画
+     一个任务可能同时「运行中」且欠未读：状态优先于欠账（正在跑的事更实时）。
+     优先级 running/approval/input/failed > unread 只用于这一行本身；文件夹的
+     主干保持中性，每支自己说话，所以不存在「整夹一种颜色」的互相覆盖。 */
+  function flowKind(task, selected) {
+    if (selected) {
+      /* 未读是唯一会被「看一眼」结清的债；其余状态查看并不改变它 */
+      return ['running', 'approval', 'input', 'failed'].indexOf(task.status) !== -1 ? task.status : '';
+    }
+    if (['running', 'approval', 'input', 'failed'].indexOf(task.status) !== -1) return task.status;
+    if (task.unseen > 0) return 'unread';
+    return '';
+  }
+
   /* ===== 未读演示：一个标准事件入口 + 一次性信标 ===== */
   function beacon(id) {
     const nodes = [];
@@ -5170,19 +5252,15 @@
      分支的动画相位跟着主干走（-y/64s），所以光沿主干往下流、到分叉口就顺势拐进那一行，
      整条路径看起来是「一根主干持续流动、不断有支流接进任务」，而不是每行各跑各的。 */
   function commitWires(sec, head, rows) {
+    /* rows: [{ el, kind }] —— kind 来自 flowKind()，决定这一支的颜色与速度 */
     if (!rows.length) return;
     const pr = sec.getBoundingClientRect();
     const hr = head.getBoundingClientRect();
-    const list = sec.querySelector('.project-tasks');
-    const wellX = list ? Math.round(list.getBoundingClientRect().left - hr.left) : 18;
-    const items = rows.map(function (row) {
-      const rr = row.getBoundingClientRect();
-      /* 落点 = 这一行状态节点的左缘再退 2px（留出描边）。
-         以前固定取列表左边缘 wellX+2，线就停在行外的空白里，离图标 13px，
-         嵌套行缩进后更远到 30px —— 看起来像根断线。 */
-      /* 一枚标记在行内，线进不去卡片，只能停在卡片左边缘。
-         这是"一枚标记"方案 swap 出去的代价：落点从"标记上"退成"卡片边"。 */
+    const items = rows.map(function (entry) {
+      const rr = entry.el.getBoundingClientRect();
       return {
+        el: entry.el,
+        kind: entry.kind,
         y: Math.round(rr.top + rr.height / 2 - hr.bottom),
         h: rr.height,
         xEnd: Math.round(rr.left - hr.left) - 1
@@ -5203,89 +5281,100 @@
     svg.style.left = Math.round(hr.left - pr.left) + 'px';
     svg.style.top = Math.round(hr.bottom - pr.top) + 'px';
 
-    /* 一条路径画完「主干 + 全部分支」：从文件夹下来，每到一个分叉点就弯进任务，
-       然后抬笔回到主干继续向下。终点落在最后一条分支的横向末端，
-       所以主干不会在最后一条下面留出一截悬空的竖线。 */
-    const items2 = items;
-    let d = 'M ' + xLine + ' 0';
-    items2.forEach(function (it, i) {
+    /* 主干：一根中性总线，从文件夹出口走到最后一个分叉点。它不染任何状态色，
+       所以同夹里同时有运行/未读/失败时，读起来是「一根总线分出几支」，不是一团彩线。 */
+    const trunkD = 'M ' + xLine + ' 0 L ' + xLine + ' ' + lastY;
+    const trunk = document.createElementNS(NS, 'path');
+    trunk.setAttribute('class', 'wire-track wire-trunk');
+    trunk.setAttribute('d', trunkD);
+    svg.appendChild(trunk);
+    /* 主干也流：中性淡蓝、慢速长 dash，读成「总线一直在运东西」。
+       它不抢分支的状态色；真正区分状态的是每支自己的颜色/速度/节奏。
+       有了这一层，运行中那行从文件夹出口一路到行都是动的，而不是只有末端一小截。 */
+    const trunkFlow = document.createElementNS(NS, 'path');
+    trunkFlow.setAttribute('class', 'wire-flow wire-trunk-flow');
+    trunkFlow.setAttribute('d', trunkD);
+    svg.appendChild(trunkFlow);
+
+    /* 每支独立成 path：M 从主干分叉点起笔 → 圆角 → 接入任务行左缘。
+       分状态给 class，颜色/速度/节奏全由 CSS 的 --flow-* 决定。
+       一支一 path 而不是合成一条，正是为了同一文件夹里不同状态各走各的。 */
+    items.forEach(function (it) {
       const r = Math.min(14, Math.max(3, Math.round(Math.min(it.y - 1, it.xEnd - xLine) * 0.42)));
-      d += ' L ' + xLine + ' ' + (it.y - r) +
-           ' Q ' + xLine + ' ' + it.y + ' ' + (xLine + r) + ' ' + it.y +
-           ' L ' + it.xEnd + ' ' + it.y;
-      /* 抬笔回到主干同一个点，下一段从这里继续往下 */
-      if (i < items2.length - 1) d += ' M ' + xLine + ' ' + it.y;
+      const d = 'M ' + xLine + ' ' + it.y +
+                ' Q ' + xLine + ' ' + it.y + ' ' + (xLine + r) + ' ' + it.y +
+                ' L ' + it.xEnd + ' ' + it.y;
+      const track = document.createElementNS(NS, 'path');
+      track.setAttribute('class', 'wire-track wire-branch');
+      track.setAttribute('d', d);
+      svg.appendChild(track);
+      const flow = document.createElementNS(NS, 'path');
+      flow.setAttribute('class', 'wire-flow wire-branch wire-' + it.kind);
+      flow.setAttribute('d', d);
+      svg.appendChild(flow);
+      /* 落点光点用本支的状态色：线停在哪、那是哪一种状态，一眼可读 */
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('class', 'wire-dot wire-' + it.kind);
+      dot.setAttribute('r', 2);
+      dot.setAttribute('cx', it.xEnd);
+      dot.setAttribute('cy', it.y);
+      svg.appendChild(dot);
+
+      /* 只有未读有「这一次送达」的光珠：沿整根主干下行、到本支行末熄灭。
+         运行中/待确认的持续流由 dash 自己说，不需要再叠一颗误导为「结果到了」。 */
+      if (it.kind === 'unread') {
+        const ride = 'M ' + xLine + ' 0 L ' + xLine + ' ' + (it.y - r) +
+                     ' Q ' + xLine + ' ' + it.y + ' ' + (xLine + r) + ' ' + it.y +
+                     ' L ' + it.xEnd + ' ' + it.y;
+        const spark = document.createElementNS(NS, 'circle');
+        spark.setAttribute('class', 'wire-spark');
+        spark.setAttribute('r', 2.4);
+        const move = document.createElementNS(NS, 'animateMotion');
+        move.setAttribute('dur', '4.2s');
+        move.setAttribute('repeatCount', 'indefinite');
+        move.setAttribute('path', ride);
+        move.setAttribute('keyPoints', '0;1;1');
+        move.setAttribute('keyTimes', '0;0.42;1');
+        move.setAttribute('calcMode', 'linear');
+        const fade = document.createElementNS(NS, 'animate');
+        fade.setAttribute('attributeName', 'opacity');
+        fade.setAttribute('dur', '4.2s');
+        fade.setAttribute('repeatCount', 'indefinite');
+        fade.setAttribute('values', '0;1;1;0;0');
+        fade.setAttribute('keyTimes', '0;0.03;0.38;0.44;1');
+        spark.appendChild(move);
+        spark.appendChild(fade);
+        svg.appendChild(spark);
+      }
     });
-
-    const track = document.createElementNS(NS, 'path');
-    track.setAttribute('class', 'wire-track');
-    track.setAttribute('d', d);
-    svg.appendChild(track);
-
-    const flow = document.createElementNS(NS, 'path');
-    flow.setAttribute('class', 'wire-flow');
-    flow.setAttribute('d', d);
-    svg.appendChild(flow);
-
-    /* 分支末端不再另外画一颗亮点：落点上坐着的就是那一行的状态节点，
-       线走到它左缘即止 —— 状态点本身就是这条路与这一行的交点。 */
-
-    /* 顺着这条路径走一趟的光珠：每 4.2s 一颗，从文件夹出口出发、走到末端熄灭。
-       用 SMIL 的 animateMotion（keyPoints 让它走完就停住，不是来回跑）；
-       底下的虚线仍在持续流动，所以「常驻的流」和「这一次的传递」两种语义并存。 */
-    const spark = document.createElementNS(NS, 'circle');
-    spark.setAttribute('class', 'wire-spark');
-    spark.setAttribute('r', 2.4);
-    const move = document.createElementNS(NS, 'animateMotion');
-    move.setAttribute('dur', '4.2s');
-    move.setAttribute('repeatCount', 'indefinite');
-    move.setAttribute('path', d);
-    move.setAttribute('keyPoints', '0;1;1');
-    move.setAttribute('keyTimes', '0;0.42;1');
-    move.setAttribute('calcMode', 'linear');
-    const fade = document.createElementNS(NS, 'animate');
-    fade.setAttribute('attributeName', 'opacity');
-    fade.setAttribute('dur', '4.2s');
-    fade.setAttribute('repeatCount', 'indefinite');
-    fade.setAttribute('values', '0;1;1;0;0');
-    fade.setAttribute('keyTimes', '0;0.03;0.38;0.44;1');
-    spark.appendChild(move);
-    spark.appendChild(fade);
-    svg.appendChild(spark);
 
     sec.appendChild(svg);
   }
 
   function syncFlowGuides() {
     if (state.flowLoop === false) return;
-    const unreadIds = unreadEntries().map(function (e) { return e.task.id; });
-    if (!unreadIds.length) return;
-    /* 会话视图没有文件夹层级，就直接在会话行上流 */
-    if (state.view !== 'project') {
-      unreadIds.forEach(function (id) {
-        const item = document.querySelector('.conv-item[data-conv-id="' + id + '"]');
-        if (!item || item.classList.contains('selected')) return;
-        item.classList.add('flow-loop');
-        const s = document.createElement('span');
-        s.className = 'flow-sweep is-loop';
-        s.innerHTML = '<i></i>';
-        item.appendChild(s);
-        const r = document.createElement('span');
-        r.className = 'flow-rail';
-        item.appendChild(r);
-      });
-      return;
-    }
+    /* 目标清单 = flowKind 的结果：运行/待确认/待输入/失败/未读都在内，
+       每个都带着自己的 kind。行边框已经由 taskRow 按同一个 kind 画好，
+       这里只负责文件夹 → 行的连线（项目视图）。 */
+    const targets = allEntries()
+      .filter(function (e) { return !e.task.archived; })
+      .map(function (e) {
+        return { id: e.task.id, kind: flowKind(e.task, e.task.id === state.selectedTaskId) };
+      })
+      .filter(function (t) { return !!t.kind; });
+    if (!targets.length) return;
+    /* 会话视图没有文件夹层级，行边框已足够，不另画连线 */
+    if (state.view !== 'project') return;
+
     const groups = [];
     DATA.projects.forEach(function (p) {
-      const ids = entriesOfProject(p)
-        .filter(function (e) { return !e.task.archived && (e.task.unseen || 0) > 0; })
-        .map(function (e) { return e.task.id; });
+      const ids = targets.filter(function (t) {
+        return entriesOfProject(p).some(function (e) { return e.task.id === t.id; });
+      });
       if (ids.length) {
-        /* 任务被折叠（项目收起 / 父任务收起）时行是裁掉的，画线会串到别的项目上，
-           这种情况只保留头部徽标与扫光，不连线 */
-        const hidden = p.collapsed || pathOf(ids[0]).some(function (t) { return t.collapsed; });
-        groups.push({ pid: p.id, ids: ids, hidden: hidden });
+        /* 折叠起来时行是裁掉的，画线会串到别的项目上：只留头部徽标，不连线 */
+        const hidden = p.collapsed || ids.some(function (t) { return pathOf(t.id).some(function (x) { return x.collapsed; }); });
+        groups.push({ pid: p.id, targets: ids, hidden: hidden });
       }
     });
     groups.forEach(function (g) {
@@ -5293,43 +5382,14 @@
       if (!sec) return;
       const head = sec.querySelector('.project-head');
       if (!head) return;
+      /* 文件夹头只做静态提示（暖底 + 计数），不做整行扫描；
+         每种状态由自己那一支连线的颜色/速度说话。 */
       head.classList.add('flow-loop');
-      /* 文件夹头：整行左→右连续扫描（详见 .head-scan 的注释）。
-         ① 暖底  ② 两条错相扫描带  ③ 出口脉冲（光从这里出发顺连线走） */
-      const glow = document.createElement('span');
-      glow.className = 'head-glow';
-      head.appendChild(glow);
-      const scan = document.createElement('span');
-      scan.className = 'head-scan';
-      scan.innerHTML = '<i></i><i></i>';
-      head.appendChild(scan);
-      /* 同一道光继续扫过整个文件夹块（头 + 任务列表）：很淡，只做回响，
-         让"文件夹在扫"这件事有体积，而不是只有一条 33px 的窄条在闪 */
-      const projScan = document.createElement('span');
-      projScan.className = 'proj-scan';
-      projScan.innerHTML = '<i></i><i></i>';
-      sec.appendChild(projScan);
-      const pulse = document.createElement('span');
-      pulse.className = 'head-pulse';
-      /* 光源必须坐在主干上：commitWires 的主干 xLine = 9，
-         原来偏到 17，光晕是从主干右边 8px 冒出来的，不在线上 */
-      pulse.style.left = Math.round(head.getBoundingClientRect().left - sec.getBoundingClientRect().left + 9) + 'px';
-      pulse.style.top = Math.round(head.getBoundingClientRect().bottom - sec.getBoundingClientRect().top) + 'px';
-      sec.appendChild(pulse);
-      /* 先把每一条未读行标出来（扫光 + 常驻导轨），再画连线：
-         顺序不能反，连线要读每一行的实际位置与缩进 */
       const rows = [];
-      g.ids.forEach(function (id) {
-        const row = sec.querySelector('.task-row[data-task-id="' + id + '"]');
-        if (!row || row.classList.contains('selected')) return;
-        row.classList.add('flow-loop');
-        const s = document.createElement('span');
-        s.className = 'flow-sweep is-loop';
-        s.innerHTML = '<i></i>';
-        row.appendChild(s);
-        /* 项目视图不再加行内导轨：分支弧已经精确落在行中线并带亮点，
-           导轨是从行顶贯到行底的，会在弧的下方多探出一小截（最后一条尤其明显） */
-        rows.push(row);
+      g.targets.forEach(function (t) {
+        const row = sec.querySelector('.task-row[data-task-id="' + t.id + '"]');
+        if (!row) return;
+        rows.push({ el: row, kind: t.kind });
       });
       /* 折叠的项目不画线：行被裁掉，线会串到下一个项目上 */
       commitWires(sec, head, g.hidden ? [] : rows);
@@ -5399,6 +5459,31 @@
     selectTask(state.selectedTaskId === 'cli-1' ? 'web-1' : 'cli-1', { reveal: true });
   });
   $('#demoNext').addEventListener('click', jumpNextUnread);
+  /* 状态流对照：把同一个文件夹里的几条任务摆成五种状态，并选中一条「运行中」——
+     因运行中/待确认选中也流，未读选中才停，正好一屏看清五种语言各自的速度与节奏。 */
+  $('#demoStates').addEventListener('click', function () {
+    const arrange = [
+      ['cli-1', 'running'],      // 选中：证明运行中选中也流
+      ['cli-2', 'approval'],     // 敲门：最快 + 顿挫
+      ['cli-1-1', 'input'],      // 待输入：中速等长
+      ['cli-3', 'done'],         // 已完成：由 unseen 造未读，慢 + 光珠
+      ['tool-3', 'failed']       // 失败：最快顿挫点 dash
+    ];
+    arrange.forEach(function (pair) {
+      const e = findEntry(pair[0]);
+      if (!e) return;
+      e.task.status = pair[1];
+      e.task.unseen = pair[0] === 'cli-3' ? 2 : 0;
+      e.task.updated = Date.now();
+    });
+    const p = findProject('cli');
+    if (p) p.collapsed = false;
+    state.selectedTaskId = 'cli-1';
+    state.filter = 'all';
+    state.query = '';
+    renderAll();
+    showToast('状态流对照', '运行中 / 待确认 / 待输入 / 未读 / 失败同屏；选中运行中那行验证「看一眼不会停」。', 'ok');
+  });
   $('#demoClear').addEventListener('click', () => {
     allEntries().forEach((e) => { e.task.unseen = 0; });
     renderAll();

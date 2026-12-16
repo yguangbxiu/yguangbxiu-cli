@@ -418,6 +418,58 @@ struct YgbxRenameField: View {
     }
 }
 
+/// The「重放上一条命令」row on BOTH the sidebar task menu and the terminal
+/// pane menu. Two lines on purpose: the verb, then the literal command that
+/// will run — a replay doesn't stop at the input line, so the preview is the
+/// only chance to see exactly what a click submits. `YgbxMenuRow` is
+/// single-line by design; this mirrors `SavedCommandMenuRow`'s name-over-
+/// literal shape. A destructive command inks the preview in the failure
+/// colour so the pending confirmation is visible before the click; the click
+/// itself still routes through `ConfirmReplayCommand.replay`, which owns the
+/// second confirmation.
+struct ReplayCommandMenuRow: View {
+    let command: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var isRisky: Bool { ShellCommandRisk.assess(command) != nil }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: Theme.space2) {
+                MenuRowGlyph(
+                    systemName: "arrow.clockwise",
+                    tint: isRisky ? Theme.activityFailure : Theme.chromeMuted
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "Replay last command", bundle: .ygbxResources))
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.chromeForeground)
+                        .lineLimit(1)
+                    Text(verbatim: command)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(isRisky ? Theme.activityFailure : Theme.chromeMuted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(command)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.space2 + 2)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .menuRowHover(isHovered)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .onHover { isHovered = $0 }
+        .help(command)
+    }
+}
+
 extension View {
     /// Draws a workspace's colour tag as a stripe down the leading edge. Used
     /// by the sidebar row and both agent-panel row shapes, so the width,

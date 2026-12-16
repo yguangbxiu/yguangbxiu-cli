@@ -6,7 +6,7 @@ import GhosttyKit
 /// libghostty. JSONC-tolerant (line + block comments stripped before parse).
 ///
 /// The schema has two layers:
-///   - yguangbxiu-cli-specific keys (`agent`, `sidebar`, `tab`, …) — parsed by
+///   - YguangbxiuCli-specific keys (`agent`, `sidebar`, `tab`, …) — parsed by
 ///     the app, currently mostly template placeholders until each is
 ///     individually wired
 ///   - `terminal.*` — flattened to ghostty's key=value format and pushed via
@@ -16,7 +16,7 @@ enum YgbxSettings {
     static let pairedThemeSchemaVersion = 2
 
     /// Settings home. Abbreviated names must stay at least `ygbx-cli` (the
-    /// full product name is `yguangbxiu-cli`), which is why this is not
+    /// full product name is `YguangbxiuCli`), which is why this is not
     /// `~/.ygbx`; `YgbxLegacyMigration` carries a pre-rename file over.
     static let directoryName = ".ygbx-cli"
 
@@ -407,8 +407,8 @@ enum YgbxOnboarding {
 
     private static func promptGhosttyImport(from path: URL) {
         let alert = NSAlert()
-        alert.messageText = String(localized: "Welcome to yguangbxiu-cli", bundle: .ygbxResources)
-        alert.informativeText = String(localized: "We found your existing ghostty configuration. Would you like to import it into ygbx?\n\nYou can change settings any time via Help → Open Settings.", bundle: .ygbxResources)
+        alert.messageText = String(localized: "Welcome to YguangbxiuCli", bundle: .ygbxResources)
+        alert.informativeText = String(localized: "We found your existing ghostty configuration. Would you like to import it into YguangbxiuCli?\n\nYou can change settings any time via Help → Open Settings.", bundle: .ygbxResources)
         alert.addButton(withTitle: String(localized: "Use ghostty settings", bundle: .ygbxResources))
         alert.addButton(withTitle: String(localized: "Start fresh", bundle: .ygbxResources))
 

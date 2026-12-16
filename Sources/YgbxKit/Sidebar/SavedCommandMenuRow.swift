@@ -30,6 +30,16 @@ struct SavedCommandMenuRow: View {
                         .help(command.command)
                 }
                 Spacer(minLength: 0)
+                if let badge = command.keyBadge {
+                    Text(verbatim: badge)
+                        .font(Theme.mono(11, weight: .medium))
+                        .foregroundStyle(
+                            badge == SavedCommandKey.enter.symbol
+                                ? Theme.activityFailure
+                                : Theme.chromeMuted
+                        )
+                        .help(String(localized: "This command presses keys — ⏎ submits it for you.", bundle: .ygbxResources))
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)

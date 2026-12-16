@@ -2,7 +2,7 @@
 set -euo pipefail
 
 MODE="${1:-run}"
-APP_NAME="yguangbxiu-cli"
+APP_NAME="YguangbxiuCli"
 BUNDLE_ID="com.yguangbxiu.cli"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

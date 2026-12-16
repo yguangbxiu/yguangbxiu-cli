@@ -1399,7 +1399,7 @@ private struct PaneContextMenu: View {
         let hasSelection = !selection.isEmpty
         let pasteAvailable = YgbxShellIntegration.pasteboardHasTerminalPasteContent(.general)
         let askRows = hasSelection ? buildAskRows() : []
-        return YgbxMenuList(width: 240, maxHeight: 480) {
+        return YgbxMenuList(width: 280, maxHeight: 480) {
             YgbxMenuRow(
                 title: hasSelection ? "Quote Selection" : "Quote Recent Output",
                 shortcut: ShortcutAction.quoteSelection.currentHint
@@ -1446,6 +1446,16 @@ private struct PaneContextMenu: View {
                     plainText: .viaCore({ engine.pasteFromClipboardViaCore() }),
                     deliver: { engine.paste($0) }
                 )
+            }
+            // The pane's own「重放」row — same two-line preview, same shared
+            // action, same honest feedback as the sidebar task menu, driven by
+            // THIS pane's session. It can queue behind a running agent and
+            // asks first for a destructive command; no prompt gate hides it.
+            if let command = session.saveableCommand {
+                ReplayCommandMenuRow(command: command) {
+                    isPresented = false
+                    ConfirmReplayCommand.replay(command: command, on: session)
+                }
             }
             // The other half of 「另存为常用命令」: take one back off the
             // shelf and type it into THIS pane. Reuses the sidebar's drill-down
@@ -1594,10 +1604,10 @@ private struct PaneContextMenu: View {
     /// with placeholders raises the fill form first — a half-substituted
     /// command is not the saved command.
     private func insertSavedCommand(_ command: SavedCommand) {
-        if SavedCommandVariables.hasVariables(command.command) {
+        if command.needsFillSheet {
             DispatchQueue.main.async {
-                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled in
-                    guard CommandInsert.fill(filled, on: session) else {
+                SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled, values in
+                    guard CommandInsert.deliver(filled, values: values, on: session) else {
                         NSSound.beep()
                         return
                     }
@@ -1606,7 +1616,7 @@ private struct PaneContextMenu: View {
             }
             return
         }
-        guard CommandInsert.fill(command.command, on: session) else {
+        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else {
             NSSound.beep()
             return
         }

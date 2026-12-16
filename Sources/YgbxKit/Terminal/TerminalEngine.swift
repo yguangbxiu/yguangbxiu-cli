@@ -184,6 +184,12 @@ protocol TerminalEngine: AnyObject {
     /// deliberate exception, reserved for the CLI / hook control path where an
     /// automated caller really does mean "run it now".
     func sendInput(_ text: String)
+    /// Presses a key `count` times as if the user typed it. Saved-command key
+    /// variables (`{{tab}}`, `{{enter}}`, arrows, …) go through here instead of
+    /// `sendInput`: a mode-aware engine must encode arrows/Return through its
+    /// key-event path so DECCKM and the kitty keyboard protocol stay correct.
+    /// `count` is always 1…20 (validated in `SavedCommandPlan`).
+    func sendVirtualKey(_ key: SavedCommandKey, count: Int)
     /// Routes `text` through the engine's paste path — wrapped in
     /// bracketed-paste sequences when the shell has enabled them so
     /// `zsh` line-editor multi-line guards and `vim` paste mode behave
@@ -211,4 +217,10 @@ extension TerminalEngine {
     func setOnScreen(_ onScreen: Bool) {}
     func readRecentOutput(maxRows: Int) -> String? { nil }
     func clearSelection() {}
+    /// Non-ghostty engines (and test doubles) fall back to the key's ANSI
+    /// bytes. Keeps the protocol additive: existing conformers compile and
+    /// saved-command keys still work, just without mode-aware encoding.
+    func sendVirtualKey(_ key: SavedCommandKey, count: Int) {
+        for _ in 0..<count { sendInput(key.bytes) }
+    }
 }

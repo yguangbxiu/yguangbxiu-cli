@@ -558,11 +558,39 @@ final class Session: Identifiable {
     var shellControlPID: pid_t?
     private var shellCommandRunning = false
     @ObservationIgnored private var pendingShellCommand: (command: String, deadline: ContinuousClock.Instant)?
+    /// A 「重放」 the user asked for while the shell was busy (an agent or a
+    /// command owned the foreground). Held in a single slot: replay means "run
+    /// that one again", so the newest intent wins and we never fire a stack of
+    /// stale commands minutes later. Released the moment the shell reports it
+    /// is back at the prompt. Runtime-only, like the pending slot.
+    @ObservationIgnored private var queuedReplayCommand: String?
 
     var canRunShellCommand: Bool {
         guard let shellControlPID, effectiveRemoteHost == nil, !shellCommandRunning,
               pendingShellCommand.map({ ContinuousClock.now >= $0.deadline }) ?? true else { return false }
         return engine.foregroundPid == shellControlPID
+    }
+
+    /// How `canTypeIntoTerminal` recognises an agent TUI holding the
+    /// foreground. Injectable so tests can name a foreground agent without
+    /// spawning a real process.
+    @ObservationIgnored
+    var foregroundAgentDetector: @MainActor (pid_t) -> Bool = { pid in
+        AgentProcessSniffer.identify(pid: pid, templates: AgentTemplate.all) != nil
+    }
+
+    /// Whether plain text can be typed at whatever currently owns the
+    /// terminal: the shell sitting at its prompt, OR a known agent TUI
+    /// holding the foreground (its composer is an input line of its own).
+    /// Saved commands use this instead of `canRunShellCommand`: "type the
+    /// text, the user presses Return" holds just as well inside an agent
+    /// conversation. A plain foreground command / unknown program stays
+    /// refused so the text is never fed into something that would act on it.
+    var canTypeIntoTerminal: Bool {
+        if canRunShellCommand { return true }
+        guard effectiveRemoteHost == nil, !shellCommandRunning,
+              let foregroundPid = engine.foregroundPid, foregroundPid > 0 else { return false }
+        return foregroundAgentDetector(foregroundPid)
     }
 
     @discardableResult
@@ -586,9 +614,57 @@ final class Session: Identifiable {
     /// `normalizedShellCommand` also guarantees no newline survives, so the
     /// insertion can never execute on arrival — a multi-line paste would.
     @discardableResult
-    func insertCommand(_ command: String) -> Bool {
-        guard canRunShellCommand, let command = YgbxHookKit.normalizedShellCommand(command) else { return false }
+    func insertCommand(_ command: String, allowingAgentForeground: Bool = false) -> Bool {
+        guard let command = YgbxHookKit.normalizedShellCommand(command) else { return false }
+        guard allowingAgentForeground ? canTypeIntoTerminal : canRunShellCommand else { return false }
         engine.sendInput(command)
+        return true
+    }
+
+    /// Result of a 「重放」 request, so the UI can tell the user what actually
+    /// happened — an empty menu click is worse than an honest "queued" hint.
+    enum ReplayDisposition: Equatable {
+        /// The shell was at the prompt and the command was sent immediately.
+        case executedNow
+        /// The shell was busy; the command waits for the next prompt.
+        case queued
+        /// No shell integration installed (no hook can fetch the command).
+        case unavailable
+    }
+
+    /// Run `command` now if the shell is at the prompt, otherwise hold it until
+    /// the shell reports `available` again. This is the one path that presses
+    /// Return on the user's behalf — callers must have already cleared any
+    /// destructive-command confirmation (see `ShellCommandRisk`).
+    ///
+    /// Remote shells are refused: the control protocol deliberately rejects
+    /// injected commands there, so queueing would only strand one that can
+    /// never be fetched.
+    @discardableResult
+    func requestReplay(_ command: String) -> ReplayDisposition {
+        guard shellControlPID != nil, effectiveRemoteHost == nil,
+              let normalized = YgbxHookKit.normalizedShellCommand(command) else { return .unavailable }
+        if canRunShellCommand {
+            return runShellCommand(normalized) ? .executedNow : .unavailable
+        }
+        // Agent owns the foreground / a command is still running. Hold the
+        // raw-normalized command and let the prompt marker release it.
+        queuedReplayCommand = normalized
+        return .queued
+    }
+
+    /// True when a replay is waiting for the shell to come back to the prompt.
+    /// Read-only view for the UI and for tests — never mutates.
+    var hasQueuedReplay: Bool { queuedReplayCommand != nil }
+
+    /// Release a queued replay when the shell reaches a prompt. Called from the
+    /// `.available` marker handler. Safe to call repeatedly: a successful send
+    /// clears the slot, so a second marker is a no-op.
+    @discardableResult
+    private func drainQueuedReplay() -> Bool {
+        guard let queued = queuedReplayCommand, canRunShellCommand else { return false }
+        guard runShellCommand(queued) else { return false }
+        queuedReplayCommand = nil
         return true
     }
 
@@ -616,15 +692,26 @@ final class Session: Identifiable {
         return restoredRerunCommand
     }
 
-    /// The text a 「保存为常用命令」 action may shelf. Same sources as
-    /// `rerunnableShellCommand` but WITHOUT the shell-at-prompt gate: saving is
-    /// not running, so it works while an agent owns the foreground.
+    /// The text the sidebar「重放」row runs and 「保存为常用命令」shelves.
+    /// Same first source as `rerunnableShellCommand` but WITHOUT the
+    /// shell-at-prompt gate: replay can queue while an agent owns the
+    /// foreground, and saving never needs a prompt at all.
+    ///
+    /// The relaunch fallback deliberately does NOT go through
+    /// `restoredRerunCommand`. A relaunch drops the live snapshot, so the
+    /// verbatim line from state.json is the only honest "last command" left;
+    /// gating it on `isDismissed` would silently remove both menu rows the
+    /// moment the user types the first key into the new shell — before the next
+    /// command has completed and repopulated `lastCompletedCommand`. Dismissing
+    /// is about retiring the terminal's 「上次」 bar (it would otherwise read as
+    /// current state), not about forgetting which command actually ran last.
     var saveableCommand: String? {
         if let text = lastCompletedCommand?.text,
            let command = YgbxHookKit.normalizedShellCommand(text) {
             return command
         }
-        return restoredRerunCommand
+        guard let restored = restoredCommand else { return nil }
+        return YgbxHookKit.normalizedShellCommand(restored.command)
     }
 
     func takeShellCommand(shellPID: pid_t, now: ContinuousClock.Instant = .now) -> String? {
@@ -645,6 +732,10 @@ final class Session: Identifiable {
             if shellControlPID != marker.pid || shellCommandRunning { pendingShellCommand = nil }
             shellControlPID = marker.pid
             shellCommandRunning = false
+            // Shell is back at the prompt: release a replay queued while an
+            // agent/command held the foreground. `drainQueuedReplay` re-checks
+            // `canRunShellCommand`, including the foreground-pid match.
+            _ = drainQueuedReplay()
         case .finished:
             if marker.pid == shellControlPID {
                 pendingShellCommand = nil

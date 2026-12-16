@@ -8,7 +8,7 @@
 -- 结果由脚本自己报：成功＝新窗口自己打开（脚本最后 open 包）；失败＝脚本弹
 -- 一个带日志尾巴的系统对话框，并把还能用的旧包开回来。
 --
--- 编译：scripts/make-restart-app.sh → dist/重启 yguangbxiu-cli.app
+-- 编译：scripts/make-restart-app.sh → dist/重启 YguangbxiuCli.app
 
 on run
     set bundlePOSIX to POSIX path of (path to me)
@@ -30,7 +30,7 @@ on run
         return
     end try
 
-    display notification "正在打包并重启，完成后新窗口会自己打开…" with title "yguangbxiu-cli" subtitle "一键重启"
+    display notification "正在打包并重启，完成后新窗口会自己打开…" with title "YguangbxiuCli" subtitle "一键重启"
 
     try
         -- 输出已经由脚本自己 tee 进 ~/Library/Logs/yguangbxiu-cli/restart.log。

@@ -78,13 +78,23 @@ final class ShortcutsTests: XCTestCase {
         XCTAssertEqual(ShortcutAction.locateCurrentTask.defaultBinding, binding("l", [.command]))
         XCTAssertEqual(ShortcutAction.quickOpen.defaultBinding, binding("p", [.command]))
         XCTAssertEqual(ShortcutAction.savedCommands.defaultBinding, binding("p", [.command, .shift]))
-        XCTAssertEqual(ShortcutAction.closeTab.defaultBinding, binding("w", [.command]))
+        XCTAssertEqual(ShortcutAction.closeWindow.defaultBinding, binding("w", [.command]))
         XCTAssertEqual(ShortcutAction.zoomPane.defaultBinding, binding("e", [.command, .shift]))
     }
 
     func testEveryDefaultIsDistinct() {
         let displays = ShortcutAction.allCases.map(\.defaultBinding.display)
         XCTAssertEqual(Set(displays).count, displays.count, "shipped defaults must not collide: \(displays)")
+    }
+
+    func testCloseWindowKeepsTheOldSettingsIdAndLabel() {
+        // ⌘W used to close a tab; the settings.json key must survive the remap
+        // so a user who rebound it doesn't silently get the shipped key back.
+        XCTAssertEqual(ShortcutAction(rawValue: "closeTab"), .closeWindow)
+        XCTAssertEqual(ShortcutAction.closeWindow.titleKey, "Close Window")
+        let table = ShortcutTable(stored: ["closeTab": "⌃⌥⌘W"])
+        XCTAssertEqual(table.binding(for: .closeWindow), binding("w", [.control, .option, .command]))
+        XCTAssertEqual(table.stored, ["closeTab": "⌃⌥⌘W"])
     }
 
     // MARK: - Table
@@ -113,7 +123,7 @@ final class ShortcutsTests: XCTestCase {
 
     func testRebindingToTheShippedKeyIsNotAnOverride() {
         var table = ShortcutTable()
-        table.set(ShortcutAction.closeTab.defaultBinding, for: .closeTab)
+        table.set(ShortcutAction.closeWindow.defaultBinding, for: .closeWindow)
         XCTAssertTrue(table.isEmpty, "typing the default back must not grow settings.json")
     }
 
@@ -137,34 +147,34 @@ final class ShortcutsTests: XCTestCase {
 
     func testConflictFindsTheOtherCommand() {
         let table = ShortcutTable()
-        // ⌘W belongs to Close Tab; asking from another command must say so.
+        // ⌘W belongs to Close Window; asking from another command must say so.
         XCTAssertEqual(
             table.conflict(for: binding("w", [.command]), excluding: .toggleProjectFiles),
-            .closeTab
+            .closeWindow
         )
-        // Asking from Close Tab itself is not a conflict.
-        XCTAssertNil(table.conflict(for: binding("w", [.command]), excluding: .closeTab))
+        // Asking from Close Window itself is not a conflict.
+        XCTAssertNil(table.conflict(for: binding("w", [.command]), excluding: .closeWindow))
     }
 
     func testConflictFollowsOverrides() {
         var table = ShortcutTable()
-        table.set(binding("e", [.command]), for: .closeTab)
-        // Close Tab no longer owns ⌘W, so ⌘W is free for another command…
+        table.set(binding("e", [.command]), for: .closeWindow)
+        // Close Window no longer owns ⌘W, so ⌘W is free for another command…
         XCTAssertNil(table.conflict(for: binding("w", [.command]), excluding: .toggleProjectFiles))
         // …and ⌘E is taken now.
         XCTAssertEqual(
             table.conflict(for: binding("e", [.command]), excluding: .toggleProjectFiles),
-            .closeTab
+            .closeWindow
         )
     }
 
     func testResetAllDropsEveryOverride() {
         var table = ShortcutTable()
-        table.set(binding("j", [.command]), for: .closeTab)
+        table.set(binding("j", [.command]), for: .closeWindow)
         table.set(binding("k", [.command]), for: .quickOpen)
         table.resetAll()
         XCTAssertTrue(table.isEmpty)
-        XCTAssertEqual(table.binding(for: .closeTab), ShortcutAction.closeTab.defaultBinding)
+        XCTAssertEqual(table.binding(for: .closeWindow), ShortcutAction.closeWindow.defaultBinding)
     }
 
     // MARK: - Menu lookup

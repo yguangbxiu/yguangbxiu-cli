@@ -1712,7 +1712,7 @@ struct YgbxSettingsView: View {
                 .font(Theme.mono(11.5))
                 .foregroundStyle(Theme.chromeMuted)
             Spacer()
-            BracketButton("restart yguangbxiu-cli", action: restartApp)
+            BracketButton("restart YguangbxiuCli", action: restartApp)
         }
         .padding(.horizontal, 28)
         .padding(.top, 22)

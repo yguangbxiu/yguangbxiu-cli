@@ -24,7 +24,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="yguangbxiu-cli"
+APP_NAME="YguangbxiuCli"
 DIST_APP="$ROOT/dist/${APP_NAME}.app"
 INSTALL_DIR="${INSTALL_DIR:-/Applications}"
 INSTALLED_APP="${INSTALL_DIR}/${APP_NAME}.app"
@@ -59,11 +59,11 @@ fi
 # Stop by PROCESS NAME, never by path. `pgrep -f <path>` also matches any
 # process whose command line merely mentions that path — an editor, a `tail`,
 # this script's own arguments — and killing one of those is much worse than
-# missing an instance. Every bundle runs as `yguangbxiu-cli`; `swift run` runs
+# missing an instance. Every bundle runs as `YguangbxiuCli`; `swift run` runs
 # the SwiftPM product, whose process name is the target name `Ygbx`. Restricting
 # to those two names also catches both /Applications and dist copies at once,
 # which is what "no old copy survives the deploy" means.
-STOP_NAMES=("$APP_NAME" "Ygbx")
+STOP_NAMES=("$APP_NAME" "Ygbx" "yguangbxiu-cli")  # 最后一个是改名前的旧进程名，过渡期一并停掉
 
 running_pids() {
     pgrep -x "$1" 2>/dev/null | tr '\n' ' ' || true
