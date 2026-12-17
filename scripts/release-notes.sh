@@ -43,6 +43,9 @@ notes="$(awk -v heading="$heading" '
     found && /^## v/ { exit }
     found { print }
 ' CHANGELOG.md)"
-[[ -n "${notes//[[:space:]]/}" ]] || fail "the v${version} section in CHANGELOG.md is empty"
+# `${var//[[:space:]]/}` is quadratic in bash and hangs once release notes grow
+# past a few KB (the fork's first section is ~60 KB). `grep -q '[^[:space:]]'`
+# answers the same "is there any non-blank content" question in linear time.
+grep -q '[^[:space:]]' <<<"$notes" || fail "the v${version} section in CHANGELOG.md is empty"
 
 printf '%s\n' "$notes"
