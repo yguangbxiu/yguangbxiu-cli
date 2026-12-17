@@ -147,34 +147,6 @@ struct BulkMarquee: View {
     }
 }
 
-// MARK: - Row tint
-
-/// The gathered-row fill, as a shape both lists can drop into their own
-/// background stack (above running / selected / unread, below the text).
-/// Without a per-row tick this fill is the whole "gathered" statement, so it
-/// sits a step stronger than the quiet hover washes.
-struct BulkRowFill: View {
-    var cornerRadius: CGFloat = 6
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(Theme.bulkSelect.opacity(0.16))
-            .allowsHitTesting(false)
-    }
-}
-
-/// The leading 2pt bar. Same slot as selection / unread: a row only wears one,
-/// and "you gathered this" is what the mode is about.
-struct BulkRowBar: View {
-    var body: some View {
-        Rectangle()
-            .fill(Theme.bulkSelectInk.opacity(0.9))
-            .frame(width: 2)
-            .clipShape(RoundedRectangle(cornerRadius: 1))
-            .allowsHitTesting(false)
-    }
-}
-
 /// The header's 批量选择 glyph, drawn rather than borrowed from SF Symbols.
 /// `checklist` renders one ticked BOX plus two bars; the prototype is two
 /// ticks plus two bars. At 15pt that difference is the entire silhouette, and

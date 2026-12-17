@@ -61,16 +61,6 @@ enum Theme {
     /// permanently pressed button.
     static var chromeSelection: Color { resolved.chromeSelection }
 
-    /// Recessed well that holds one folder's task rows. Dark chrome gets a
-    /// true inset (black wash); light chrome keeps the same hierarchy with a
-    /// faint shadow instead of turning the panel grey.
-    static var sidebarTaskWellFill: Color {
-        resolvedAppearanceIsDark ? Color.black.opacity(0.30) : Color.black.opacity(0.035)
-    }
-    static var sidebarTaskWellStroke: Color {
-        chromeHairline.opacity(resolvedAppearanceIsDark ? 0.55 : 0.9)
-    }
-
     /// Color libghostty draws inside the terminal surface. Exposed as NSColor
     /// so AppKit code (engines, etc.) can reach it without bridging.
     static var terminalSurface: NSColor { resolved.backgroundColor }
@@ -418,8 +408,8 @@ enum Theme {
     /// "blocked on you" and "owes you a look" stay two colours even mid-sweep.
     static var activityAttentionBeam: Color {
         resolved.isLight
-            ? activityAttentionInk
-            : Color(.sRGB, red: 1.0, green: 0.855, blue: 0.667, opacity: 1)
+            ? Color(.sRGB, red: 0.652, green: 0.427, blue: 0.196, opacity: 1)
+            : Color(.sRGB, red: 0.855, green: 0.635, blue: 0.443, opacity: 1)
     }
 
     /// The wire's moving light (`#ffe6b8`) and its spark (`#fff4dc`). Both are
@@ -428,14 +418,14 @@ enum Theme {
     /// theme a near-white dash is invisible, so both drop to the deep amber ink.
     static var unreadWire: Color {
         resolved.isLight
-            ? taskUnreadInk
-            : Color(.sRGB, red: 1.0, green: 0.902, blue: 0.722, opacity: 1)
+            ? Color(.sRGB, red: 0.600, green: 0.447, blue: 0.204, opacity: 1)
+            : Color(.sRGB, red: 0.843, green: 0.694, blue: 0.471, opacity: 1)
     }
 
     static var unreadWireSpark: Color {
         resolved.isLight
-            ? taskUnreadInk
-            : Color(.sRGB, red: 1.0, green: 0.957, blue: 0.863, opacity: 1)
+            ? Color(.sRGB, red: 0.660, green: 0.510, blue: 0.270, opacity: 1)
+            : Color(.sRGB, red: 0.957, green: 0.882, blue: 0.757, opacity: 1)
     }
 
     /// The running wire's moving light and spark — the cool-blue counterpart
@@ -446,14 +436,14 @@ enum Theme {
     /// near-white dash vanishes on chrome, so it drops to the deep running ink.
     static var runningWire: Color {
         resolved.isLight
-            ? activityRunningInk
-            : Color(.sRGB, red: 0.68, green: 0.87, blue: 1.0, opacity: 1)
+            ? Color(.sRGB, red: 0.231, green: 0.435, blue: 0.714, opacity: 1)
+            : Color(.sRGB, red: 0.522, green: 0.682, blue: 0.910, opacity: 1)
     }
 
     static var runningWireSpark: Color {
         resolved.isLight
-            ? activityRunningInk
-            : Color(.sRGB, red: 0.88, green: 0.95, blue: 1.0, opacity: 1)
+            ? Color(.sRGB, red: 0.231, green: 0.435, blue: 0.714, opacity: 1)
+            : Color(.sRGB, red: 0.839, green: 0.914, blue: 1.0, opacity: 1)
     }
 
     /// 待输入 (the violet "question" ask) and 失败 (the red alarm) wire lights.
@@ -461,13 +451,13 @@ enum Theme {
     /// chrome, deepened on light chrome so the dash stays a signal, not a smudge.
     static var inputWire: Color {
         resolved.isLight
-            ? sidebarAccentText
-            : Color(.sRGB, red: 0.78, green: 0.71, blue: 1.0, opacity: 1)
+            ? Color(.sRGB, red: 0.416, green: 0.333, blue: 0.702, opacity: 1)
+            : Color(.sRGB, red: 0.639, green: 0.592, blue: 0.882, opacity: 1)
     }
     static var failureWire: Color {
         resolved.isLight
-            ? activityFailureInk
-            : Color(.sRGB, red: 1.0, green: 0.66, blue: 0.70, opacity: 1)
+            ? Color(.sRGB, red: 0.698, green: 0.267, blue: 0.318, opacity: 1)
+            : Color(.sRGB, red: 0.863, green: 0.549, blue: 0.596, opacity: 1)
     }
 
     /// The prototype's idle dot: a neutral chip that reads as "not doing
@@ -483,17 +473,6 @@ enum Theme {
             ? Color(.sRGB, red: 0.847, green: 0.800, blue: 1.0, opacity: 1)
             : Color(.sRGB, red: 0.36, green: 0.27, blue: 0.70, opacity: 1)
     }
-    static var sidebarChipAccent: Color {
-        chromeColorScheme == .dark
-            ? Color(.sRGB, red: 0.431, green: 0.659, blue: 0.996, opacity: 1)
-            : Color(.sRGB, red: 0.16, green: 0.40, blue: 0.78, opacity: 1)
-    }
-    static var sidebarChipText: Color {
-        chromeColorScheme == .dark
-            ? Color(.sRGB, red: 0.718, green: 0.827, blue: 1.0, opacity: 1)
-            : Color(.sRGB, red: 0.12, green: 0.30, blue: 0.65, opacity: 1)
-    }
-
     /// Git diff colors for the pane's bottom-right status — green for
     /// insertions, red for deletions. Dark chrome reuses the activity hues;
     /// light chrome needs deeper variants because those luminous colors fall
@@ -584,8 +563,8 @@ enum Theme {
     static let space5: CGFloat = 24
 
     // MARK: Sidebar grid — shared by project heads, task rows and archive rows.
-    static let sidebarRowHeight: CGFloat = 40
-    static let sidebarFolderRowHeight: CGFloat = 48
+    static let sidebarRowHeight: CGFloat = 48
+    static let sidebarFolderRowHeight: CGFloat = 44
     static let sidebarArchiveRowHeight: CGFloat = 36
     /// The row's one leading mark: agent glyph inside a circle whose ring is
     /// the state. 26 rather than 24 because the ring needs a little air around
@@ -595,14 +574,12 @@ enum Theme {
     static let sidebarArchiveMarkSize: CGFloat = 22
     /// The chevron's own lane at the row's leading edge. The mark starts after
     /// it, so a nesting arrow never sits on top of the agent glyph.
-    static let sidebarChevronLane: CGFloat = 14
-    static let sidebarMetaColumnWidth: CGFloat = 44
+    static let sidebarChevronLane: CGFloat = 8
+    static let sidebarMetaColumnWidth: CGFloat = 50
     static let sidebarIndentStep: CGFloat = 8
     /// The folder owns a card; its tasks live in a well 18pt inside it.
-    static let sidebarTaskWellGutter: CGFloat = 18
-    static let sidebarTaskWellInset: CGFloat = 10
-    static let sidebarSelectionBarWidth: CGFloat = 3
-
+    static let sidebarTaskWellGutter: CGFloat = 14
+    static let sidebarTaskWellInset: CGFloat = 8
     // MARK: Chrome controls
 
     /// Main-window control families. Global toolbar actions use a 28pt hit

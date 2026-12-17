@@ -625,10 +625,12 @@ struct SidebarView: View {
         // the two callbacks don't each stat the same ancestor chain.
         let canCreate = canCreateWorktree(from: parent)
 
-        // One container per folder so the unread veil can cover the folder as a
-        // whole — head, tasks, worktrees — instead of only its head. The 3pt
-        // spacing matches the list's own, so wrapping changes no rhythm.
-        VStack(alignment: .leading, spacing: 3) {
+        // One folder block per workspace (v4): neutral rounded container that
+        // holds the header strip and the flat task list. The whole container
+        // carries the activity chrome (breathing border + body sheen) when
+        // anything inside is running / blocked / unread / failed.
+        let folderActive = parent.sidebarFolderActive
+        VStack(alignment: .leading, spacing: 0) {
             DraggableWorkspaceRow(
                 workspace: parent,
                 store: store,
@@ -642,7 +644,8 @@ struct SidebarView: View {
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
                 onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
-                keyLabel: keyLabel
+                keyLabel: keyLabel,
+                folderActive: folderActive
             )
 
             if !isCollapsed {
@@ -690,17 +693,11 @@ struct SidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // `.proj-scan` — the head's sweep carried down the folder at a fifth of
-        // the strength, so the light crosses one folder block instead of a strip
-        // of chrome on its head. Skipped entirely when nothing inside needs the
-        // user; tinted orange when the thing that needs them is a blocked task
-        // rather than an unread result.
-        .overlay {
-            let blocked = parent.attentionTaskCount
-            if parent.unseenResultCount > 0 || blocked > 0 {
-                ProjectUnreadVeil(tint: blocked > 0 ? Theme.activityAttention : Theme.taskUnread)
-            }
-        }
+        // `.project` (v4) — neutral container fill + 1px outline + breathing
+        // cool glow and a full-height body sheen when active. Clipped to the
+        // 12pt radius; header and rows live inside it.
+        .sidebarFolderChrome(active: folderActive)
+        .padding(.bottom, 5)
     }
 
     private func toggleCollapsed(_ id: UUID) {
@@ -801,6 +798,7 @@ private struct DraggableWorkspaceRow: View {
     /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
     /// rather than entries in the folder list the keys count.
     var keyLabel: String? = nil
+    var folderActive: Bool = false
 
     @State private var isTargeted = false
 
@@ -866,7 +864,8 @@ private struct DraggableWorkspaceRow: View {
             bulkCount: store.bulkCount(for: workspace),
             bulkSelecting: store.isBulkSelecting,
             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace),
-            keyLabel: keyLabel
+            keyLabel: keyLabel,
+            folderActive: folderActive
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }

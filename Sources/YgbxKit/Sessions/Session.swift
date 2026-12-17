@@ -558,6 +558,23 @@ final class Session: Identifiable {
     var shellControlPID: pid_t?
     private var shellCommandRunning = false
     @ObservationIgnored private var pendingShellCommand: (command: String, deadline: ContinuousClock.Instant)?
+    /// True while the shell's line editor is actually reading keys. zsh
+    /// announces that from a `zle-line-init` widget (the `zle` marker). The
+    /// `available` marker fires in `precmd`, BEFORE the prompt is drawn and
+    /// before ZLE switches the tty to raw mode: the trigger written in that
+    /// gap is echoed by the line discipline as a literal `^X^_` and then
+    /// dropped when ZLE changes modes, so the replay showed `^X^_` and ran
+    /// nothing. Runtime-only.
+    @ObservationIgnored private var shellZleReady = false
+    /// Whether this shell has ever sent the `zle` marker. zsh with the
+    /// zle-line-init hook does; bash, fish and an older wrapper rc never will,
+    /// and for them `available` stays the only gate (the old behaviour).
+    @ObservationIgnored private var shellAnnouncesZle = false
+    /// How many times the shell's widget successfully fetched a pending
+    /// command over the hook socket. This is the replay receipt: a trigger
+    /// that never bumps it never reached the shell (dead socket, missing
+    /// binding, …), so the UI can say so instead of leaving the click silent.
+    @ObservationIgnored private(set) var shellCommandFetchCount = 0
     /// A 「重放」 the user asked for while the shell was busy (an agent or a
     /// command owned the foreground). Held in a single slot: replay means "run
     /// that one again", so the newest intent wins and we never fire a stack of
@@ -568,6 +585,10 @@ final class Session: Identifiable {
     var canRunShellCommand: Bool {
         guard let shellControlPID, effectiveRemoteHost == nil, !shellCommandRunning,
               pendingShellCommand.map({ ContinuousClock.now >= $0.deadline }) ?? true else { return false }
+        // A shell that announces ZLE is only ready once ZLE is reading keys;
+        // between `available` (precmd) and `zle` (line-init) the tty is still
+        // cooked and the trigger would be echoed and swallowed.
+        if shellAnnouncesZle, !shellZleReady { return false }
         return engine.foregroundPid == shellControlPID
     }
 
@@ -721,6 +742,7 @@ final class Session: Identifiable {
         pendingShellCommand = nil
         guard let pending, now < pending.deadline else { return nil }
         shellCommandRunning = true
+        shellCommandFetchCount += 1
         return pending.command
     }
 
@@ -732,17 +754,37 @@ final class Session: Identifiable {
             if shellControlPID != marker.pid || shellCommandRunning { pendingShellCommand = nil }
             shellControlPID = marker.pid
             shellCommandRunning = false
-            // Shell is back at the prompt: release a replay queued while an
-            // agent/command held the foreground. `drainQueuedReplay` re-checks
-            // `canRunShellCommand`, including the foreground-pid match.
+            // `precmd` runs before the prompt is drawn and before ZLE reads
+            // keys: the shell is at the prompt but not ready for the trigger.
+            shellZleReady = false
+            // Shells that never announce ZLE (bash, fish, an older wrapper
+            // rc) have only this marker, so keep the old release point.
+            if !shellAnnouncesZle { _ = drainQueuedReplay() }
+        case .zle:
+            guard marker.pid == shellControlPID else { break }
+            shellAnnouncesZle = true
+            shellZleReady = true
+            // ZLE is reading keys now: release a replay queued while an
+            // agent/command held the foreground. `drainQueuedReplay`
+            // re-checks `canRunShellCommand`, including the foreground pid.
             _ = drainQueuedReplay()
         case .finished:
             if marker.pid == shellControlPID {
                 pendingShellCommand = nil
                 shellCommandRunning = false
+                // The widget returned to ZLE, which resumes reading keys.
+                shellZleReady = true
             }
         }
         return true
+    }
+
+    /// The shell's `preexec` reported a submitted command line (the
+    /// `ygbx-command:` title). ZLE has stopped reading keys, so the trigger
+    /// must wait for the next `zle` marker instead of landing in the window
+    /// between Enter and the child taking the foreground.
+    func noteShellCommandStarted() {
+        shellZleReady = false
     }
 
     /// The host this session's shell is on, when remote: the spawn-pinned

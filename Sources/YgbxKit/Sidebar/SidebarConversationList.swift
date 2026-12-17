@@ -132,7 +132,7 @@ private struct SidebarConversationRow: View {
     @State private var rowRect: CGRect = .zero
 
     private var titleFont: Font {
-        Theme.sidebarDisplay(13, weight: isSelected || activity.isRunning || hasUnread ? .medium : .regular)
+        Theme.sidebarDisplay(13.5, weight: isSelected || activity.isRunning || hasUnread ? .medium : .regular)
     }
 
     private var session: Session { entry.row.session }
@@ -144,6 +144,14 @@ private struct SidebarConversationRow: View {
     /// Blocked on the user — the same "someone has to answer this" state the
     /// tree's rows show, so the flat list cannot quietly drop it.
     private var isAttention: Bool { activity.state == .attention }
+
+    /// v4 single state decision shared by the glyph, the word and the tile.
+    private var rowStatus: SidebarRowStatus { SidebarRowStatus(session: session) }
+    private var agentName: String {
+        session.displayAgent.isShell
+            ? String(localized: "Command line", bundle: .ygbxResources)
+            : session.displayAgent.title
+    }
 
     /// 批量选择 — same store-backed membership as a tree row, so switching
     /// dimensions mid-gather keeps every tick where it was.
@@ -161,12 +169,15 @@ private struct SidebarConversationRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 13) {
-            // The same composite mark a task row uses: agent glyph in a weak
-            // rounded square + separated status pip, so both dimensions read
-            // identically. The gather box borrows this slot in 批量 mode.
-            AgentStatusMark(session: session, size: Theme.sidebarPrimaryMarkSize)
-                .opacity(isBulkSelecting ? 0 : 1)
+        HStack(alignment: .top, spacing: 12) {
+            // v4: the same neutral glass avatar tile a task row uses; the
+            // gather box borrows this slot in 批量 mode.
+            AgentAvatarTile(
+                session: session,
+                size: Theme.sidebarPrimaryMarkSize,
+                isSelected: isSelected
+            )
+            .opacity(isBulkSelecting ? 0 : 1)
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
@@ -180,9 +191,9 @@ private struct SidebarConversationRow: View {
                     Text(title)
                         .font(titleFont)
                         .foregroundStyle(
-                            isSelected || activity.isRunning || hasUnread
+                            isSelected
                                 ? Theme.chromeForeground
-                                : Theme.chromeForeground.opacity(isHovered ? 0.85 : 0.74)
+                                : Theme.chromeForeground.opacity(isHovered ? 0.88 : 0.78)
                         )
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -200,7 +211,8 @@ private struct SidebarConversationRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(14)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 11)
         .background {
             if isBulkSelecting {
                 GeometryReader { proxy in
@@ -218,54 +230,25 @@ private struct SidebarConversationRow: View {
             SidebarTitleHint.shared.follow(owner: entry.row.id, anchor: rect)
         }
         .background {
-            // Same two layers as a tree row: the state's fill, then the band.
-            // The band rides an overlay below (above the text, like the tree)
-            // so only the fill is built here.
+            // v4: flat rows. The selected row wears the same quiet cool-slate
+            // card as the task tree (radius 10, 1px hairline), a gathered row
+            // gets the quiet fill, and hover is a neutral lightening — no
+            // violet bar, no state wash, no flowing frame.
             ZStack {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(fill)
-                if isAttention {
-                    AttentionRowWash()
-                } else if hasUnread, !isSelected {
-                    UnreadRowWash()
+                if isSelected {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.sidebarSelectedCardFill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+                        )
+                } else if isBulkChecked {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.sidebarSelectedCardFill)
+                } else if isHovered {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Theme.chromeForeground.opacity(0.035))
                 }
-                if isBulkChecked {
-                    BulkRowFill()
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        // Same border rhythm as the tree rows: short dashes around the card,
-        // breathing tint instead of a fill sweep that merged neighbouring rows.
-        .overlay {
-            Group {
-                if isAttention {
-                    StatusFlowBorder(kind: .attention)
-                } else if activity.hasFailure {
-                    StatusFlowBorder(kind: .failure)
-                } else if hasUnread, !isSelected {
-                    StatusFlowBorder(kind: .unread)
-                }
-            }
-            .allowsHitTesting(false)
-        }
-        .overlay(
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(
-                    isSelected ? Theme.taskSelection.opacity(0.5) : .clear,
-                    lineWidth: 1
-                )
-        )
-        .overlay(alignment: .leading) {
-            if isBulkChecked {
-                BulkRowBar()
-            } else if isSelected {
-                Rectangle()
-                    .fill(Theme.taskSelection)
-                    .frame(width: Theme.sidebarSelectionBarWidth)
-                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
-            } else if hasUnread {
-                UnreadRowBar()
             }
         }
         // Same 14pt box as a tree row, on the dot's slot.
@@ -285,14 +268,14 @@ private struct SidebarConversationRow: View {
             }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
                 .allowsHitTesting(false)
                 .animation(isFlashing ? nil : .easeOut(duration: 1.05), value: isFlashing)
         }
         // `.st-flash` — a status change flashes this row in its new state's
         // colour, exactly like the task rows it mirrors.
-        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 6)
+        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 10)
         .contentShape(Rectangle())
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
@@ -358,29 +341,29 @@ private struct SidebarConversationRow: View {
             .joined(separator: " · ")
     }
 
-    /// Selection wins (it is where you are), then the running wash — the same
-    /// reading order as a task row.
-    private var fill: Color {
-        if isSelected { return Theme.taskSelection.opacity(0.18) }
-        if activity.isRunning {
-            return Theme.activityRunning.opacity(isHovered ? 0.13 : 0.09)
-        }
-        if hasUnread { return Theme.taskUnread.opacity(isHovered ? 0.14 : 0.10) }
-        if isHovered { return Theme.chromeForeground.opacity(0.045) }
-        return .clear
-    }
-
     private var meta: some View {
         HStack(spacing: 5) {
+            // v4: stateful rows lead with glyph + word; idle/queued rows skip
+            // the redundant label and just show the folder.
+            if rowStatus != .idle {
+                HStack(spacing: 4) {
+                    SidebarStatusGlyph(status: rowStatus)
+                    Text(rowStatus.label)
+                        .font(Theme.sidebarDisplay(10.5, weight: .medium))
+                        .foregroundStyle(rowStatus.tint)
+                }
+                .frame(minWidth: 0)
+            }
+
             HStack(spacing: 4) {
                 Image(systemName: "folder")
-                    .font(Theme.sidebarSystem(size: 11))
+                    .font(Theme.sidebarSystem(size: 10.5))
                 Text(entry.workspace.title)
                     .font(Theme.sidebarMono(10.5))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            .foregroundStyle(Theme.taskSelection.opacity(0.75))
+            .foregroundStyle(Theme.chromeFaint)
             .frame(minWidth: 0)
 
             Spacer(minLength: 4)

@@ -32,6 +32,19 @@ final class ShellReplayTests: XCTestCase {
         XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
     }
 
+    func testSuccessfulFetchIsTheReplayReceipt() {
+        // The UI watches this count to tell "the shell ran it" from "the
+        // trigger never reached the shell" — only a completed fetch counts.
+        let (session, _) = fixture()
+        XCTAssertEqual(session.shellCommandFetchCount, 0)
+        XCTAssertEqual(session.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+        XCTAssertEqual(session.shellCommandFetchCount, 1)
+        // No pending command left: a refused fetch must not count as a receipt.
+        XCTAssertNil(session.takeShellCommand(shellPID: 123))
+        XCTAssertEqual(session.shellCommandFetchCount, 1)
+    }
+
     // MARK: - Queue while busy
 
     func testReplayQueuesWhenAgentOwnsTheForeground() {
@@ -139,6 +152,88 @@ final class ShellReplayTests: XCTestCase {
         let (session, _) = fixture()
         XCTAssertEqual(session.requestReplay("npm test\u{0}"), .unavailable)
         XCTAssertEqual(session.requestReplay("\n\n"), .unavailable)
+    }
+
+    // MARK: - ZLE ready marker (zsh)
+
+    func testZleMarkerIsParsedAndScopedToTheShell() {
+        XCTAssertEqual(ShellCommandIntegration.parseTitle("ygbx-shell-control:zle:123")?.event, .zle)
+        XCTAssertEqual(ShellCommandIntegration.parseTitle("ygbx-shell-control:zle:123")?.pid, 123)
+        XCTAssertNil(ShellCommandIntegration.parseTitle("ygbx-shell-control:zle:0"))
+    }
+
+    func testZleShellDoesNotTriggerBetweenAvailableAndZle() {
+        // The bug: `available` fires in precmd, before the prompt is drawn and
+        // before ZLE switches the tty to raw mode. A trigger written there is
+        // echoed as a literal `^X^_` and dropped when ZLE changes modes, so the
+        // replay did nothing and left `^X^_` on screen.
+        let (session, engine) = fixture()
+        // Learn that this shell announces ZLE (first prompt's line-init).
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+
+        // New prompt cycle: precmd's `available`, zle-line-init not yet run.
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertEqual(session.requestReplay("npm run dev:first -- --env test"), .queued)
+        XCTAssertTrue(engine.sentInputs.isEmpty, "must not write ^X^_ while the tty is still cooked")
+        XCTAssertTrue(session.hasQueuedReplay)
+        // Also blocks the direct path (pills / CLI verbs).
+        XCTAssertFalse(session.runShellCommand("npm test"))
+
+        // zle-line-init: tty is raw, ZLE is reading keys → safe to trigger.
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertFalse(session.hasQueuedReplay)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm run dev:first -- --env test")
+    }
+
+    func testZleShellRunsImmediatelyOnceZleIsReady() {
+        let (session, engine) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertEqual(session.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+    }
+
+    func testSubmittedCommandClosesTheZleWindow() {
+        // preexec reported the submitted line; until the next zle-line-init a
+        // replay must wait instead of landing between Enter and the child
+        // taking the foreground.
+        let (session, engine) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        session.noteShellCommandStarted()
+        XCTAssertEqual(session.requestReplay("npm test"), .queued)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertTrue(engine.sentInputs.isEmpty, "available alone is precmd, not ready")
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+    }
+
+    func testWidgetReturningRestoresZleReady() {
+        // The widget prints `finished` and returns to ZLE, which resumes
+        // reading keys — no new line-init fires, so `finished` re-opens it.
+        let (session, engine) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertEqual(session.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+        _ = session.consumeShellControlTitle("ygbx-shell-control:finished:123")
+        XCTAssertEqual(session.requestReplay("npm run dev"), .executedNow)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence, ShellCommandIntegration.keySequence])
+    }
+
+    func testShellWithoutZleMarkerKeepsTheAvailableFallback() {
+        // bash / fish / an older wrapper rc never send `zle`; they must keep
+        // working exactly as before (`available` releases the queue).
+        let (session, engine) = fixture()
+        engine.foregroundPid = 456
+        XCTAssertEqual(session.requestReplay("npm test"), .queued)
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertFalse(session.hasQueuedReplay)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
     }
 
     // MARK: - Idle queue

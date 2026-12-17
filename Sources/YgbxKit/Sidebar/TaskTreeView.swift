@@ -38,6 +38,9 @@ struct TaskTreeView: View {
     /// running, waiting on you, failed or unread — reported by the rows
     /// themselves in `SidebarUnreadWire.rowSpaceName`. See `folderWire`.
     @State private var wireRowFrames: [UUID: WireRowFrame] = [:]
+    /// The selected (or search-cursor) row's rect in the same space — drives
+    /// the single quiet full-width card drawn behind the rows and the wire.
+    @State private var selectedRowFrame: CGRect = .zero
 
     /// Where the trunk starts, in this view's space: the top edge. The folder
     /// head sits one 3pt stack gap plus a 5pt well offset above it; starting at
@@ -93,36 +96,41 @@ struct TaskTreeView: View {
             addTaskRow
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // `.project-tasks` — a recessed well, not another flat strip. The
-        // padding here is inside the panel; the gutter added after the
-        // background is outside it, so the wire can run down the gutter.
+        // `.project-tasks` (v4) — flat list: the single folder container in
+        // `SidebarView` is the surface, tasks sit straight on it below the
+        // head. The leading padding only reserves the gutter for the trunk.
         .padding(.leading, Theme.sidebarTaskWellInset)
-        .padding(.vertical, 5)
-        .background {
-            RoundedRectangle(cornerRadius: 9)
-                .fill(Theme.sidebarTaskWellFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9)
-                        .strokeBorder(Theme.sidebarTaskWellStroke, lineWidth: 1)
-                )
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(Theme.taskSelection.opacity(0.2))
-                        .frame(width: 1)
-                }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .padding(.bottom, 6)
         .padding(.leading, Theme.sidebarTaskWellGutter)
-        .padding(.top, 5)
         // Rows report their frames here so the wire is drawn against real
         // laid-out positions. Declared on each project's tree, so a `.named`
         // lookup resolves to the nearest one — every folder gets its own space.
         .coordinateSpace(.named(SidebarUnreadWire.rowSpaceName))
         .onPreferenceChange(UnreadRowFramePreference.self) { frames in
-            // Only wire-target rows report, and a row that stops needing the
-            // wire (read, answered, finished) stops reporting, so the
-            // dictionary is already the wire's target list.
             if frames != wireRowFrames { wireRowFrames = frames }
+        }
+        .onPreferenceChange(SidebarSelectedRowFramePreference.self) { rect in
+            if rect != selectedRowFrame { selectedRowFrame = rect }
+        }
+        // The one quiet full-width card (v4): spans the folder container's
+        // inner width and wraps the trunk, the rounded branch and the landing
+        // into the tile — drawn behind the rows and the wire, above the
+        // container fill.
+        .background {
+            GeometryReader { proxy in
+                if selectedRowFrame.height > 2 {
+                    let cardHeight = max(0, selectedRowFrame.height - 2)
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(Theme.sidebarSelectedCardFill)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+                        )
+                        .frame(width: max(0, proxy.size.width - 10), height: cardHeight)
+                        .offset(x: 5, y: selectedRowFrame.minY + 1)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         // Keep the `⌘N` registry in step with what is actually drawn: this runs
         // whenever the visible set changes (更多 N, a folded side task, a new
@@ -165,7 +173,7 @@ struct TaskTreeView: View {
     /// Sorted by y inside the geometry, so dictionary order never leaks in.
     private var folderWire: UnreadWireGeometry {
         UnreadWireGeometry(
-            rowFrames: wireRowFrames.map { (id: $0.key, frame: $0.value.frame, kind: $0.value.kind) },
+            wireFrames: Array(wireRowFrames.values),
             headBottom: Self.headBottomOffset
         )
     }
@@ -444,7 +452,13 @@ private struct TaskRowView: View {
     /// to measure the face the title is actually drawn in, including the
     /// medium weight a selected / running / unread row takes.
     private var titleFont: Font {
-        Theme.sidebarDisplay(13, weight: showsSelection || isRunningRow || hasUnread ? .medium : .regular)
+        Theme.sidebarDisplay(13, weight: .medium)
+    }
+
+    /// Title ink: the prototype lifts task titles slightly off pure foreground
+    /// so rows read calm, not poster-black (still full contrast in dark).
+    private var titleColor: Color {
+        Theme.chromeForeground.opacity(0.94)
     }
 
     /// Search / filter force children open; the row click leaves the fold
@@ -515,18 +529,49 @@ private struct TaskRowView: View {
         )
     }
 
-    /// The row's rect in the tree's space, handed to the folder's wire.
+    /// Leading padding before the avatar tile: chevron lane + depth indent.
+    private var leadingInset: CGFloat {
+        Theme.sidebarChevronLane + CGFloat(depth) * Theme.sidebarIndentStep
+    }
+
+    /// v4 status for this row: drives the avatar tile, the second-line glyph +
+    /// word and the branch flow kind. One decision, no per-surface drift.
+    private var rowStatus: SidebarRowStatus { SidebarRowStatus(session: session) }
+    private var isShellAgent: Bool { session.displayAgent.isShell }
+    private var agentName: String {
+        isShellAgent
+            ? String(localized: "Command line", bundle: .ygbxResources)
+            : session.displayAgent.title
+    }
+
+    /// The row's rect in the tree's space, handed to the folder's wire. Every
+    /// row reports (v4: wires are always drawn; idle rows get a static branch
+    /// with `kind == nil`). The branch's end is this row's avatar tile left.
     /// Pulled out of `body` as its own view: inlined, the `GeometryReader` plus
     /// `preference(key:value:)` inside a body that already carries twenty
     /// modifiers tips the type checker over its time budget.
     private var wireFrameReport: some View {
         GeometryReader { proxy in
-            Color.clear.preference(
+            let rect = proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName))
+            return Color.clear.preference(
                 key: UnreadRowFramePreference.self,
                 value: [row.id: WireRowFrame(
-                    frame: proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName)),
-                    kind: rowFlowKind ?? .unread
+                    id: row.id,
+                    frame: rect,
+                    kind: rowFlowKind,
+                    tileLeft: rect.minX + leadingInset
                 )]
+            )
+        }
+    }
+
+    /// The selected row's rect — draws the single quiet full-width card behind
+    /// the rows and the wire. Empty for every other row.
+    private var selectedFrameReport: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: SidebarSelectedRowFramePreference.self,
+                value: showsSelection ? proxy.frame(in: .named(SidebarUnreadWire.rowSpaceName)) : .zero
             )
         }
     }
@@ -590,67 +635,59 @@ private struct TaskRowView: View {
     /// while showing another state's glyph.
     private var isAttentionRow: Bool { activity.state == .attention }
 
-    /// Which rows the folder's wire points at — the same `rowFlowKind` the
-    /// row border paints. Unread is the only state settled by looking, so it
-    /// alone drops off the current row; running / waiting / failed keep flowing
-    /// even there.
-    private var reportsWireFrame: Bool { rowFlowKind != nil }
-
     /// The row's fill — also the colour the hover controls fade in over.
+    /// v4: unselected rows are flat (no state wash, no border). Selection is
+    /// the single full-width card drawn by `TaskTreeView`; a gathered row gets
+    /// the same quiet slate fill so "picked for archiving" stays legible.
     private var fill: Color {
-        if showsSelection { return Theme.taskSelection.opacity(0.16) }
-        if isRunningRow { return Theme.activityRunning.opacity(0.14) }
-        if isHovered { return Theme.chromeForeground.opacity(0.045) }
+        if showsSelection { return .clear }
+        if isBulkChecked { return Theme.sidebarSelectedCardFill }
+        if isHovered { return Theme.chromeForeground.opacity(0.035) }
         return .clear
     }
 
-    /// Background precedence: running (live) → selected (you are here) →
-    /// unread (owes you) → hover. Unread's wash is a gradient anchored on the
-    /// leading edge so it reads as the same light as the folder's, only dimmer.
     @ViewBuilder
     private var rowBackground: some View {
-        ZStack {
-            if isRunningRow {
-                runningTint
-            } else if isAttentionRow {
-                AttentionRowWash()
-            } else if showsUnreadMarks {
-                UnreadRowWash()
-            } else {
-                fill
-            }
-            // Gathered wins the fill: a running or unread row can also be
-            // picked for archiving, and the mode's whole job is to show what
-            // the next click will act on.
+        if !showsSelection {
             if isBulkChecked {
-                BulkRowFill()
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Theme.sidebarSelectedCardFill)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Theme.chromeForeground.opacity(0.035))
             }
         }
     }
 
-    /// The row's state voice: short dashes travel around the *border* and the
-    /// outline breathes. Replaces the old fill sweep, which blurred into one
-    /// continuous wash when several need-attention rows sat together.
-    /// Attention and failure are not settled by clicking, so they keep flowing
-    /// even on the current row; an unread debt is settled, so it does not.
-    @ViewBuilder
-    private var rowFlow: some View {
-        if let kind = rowFlowKind {
-            StatusFlowBorder(kind: kind)
+    /// Second line: state glyph + word + `·` + who is running it. Mirrors the
+    /// prototype's `.task-meta` — the only place a state's name is spelled out.
+    /// Second line (v4 refined): idle / queued rows name only who runs the
+    /// task (quiet mono); stateful rows show glyph + state word + `·` + agent.
+    /// Mirrors the prototype's `.task-meta` / `.task-meta.quiet`.
+    private var statusMetaLine: some View {
+        Group {
+            if rowStatus == .idle {
+                Text(agentName)
+                    .font(Theme.sidebarMono(10))
+                    .foregroundStyle(Theme.chromeFaint.opacity(0.86))
+            } else {
+                HStack(spacing: 5) {
+                    SidebarStatusGlyph(status: rowStatus)
+                    Text(rowStatus.label)
+                        .font(Theme.sidebarDisplay(10.5, weight: .medium))
+                        .foregroundStyle(rowStatus.tint)
+                    Text(verbatim: "·")
+                        .font(Theme.sidebarDisplay(10.5))
+                        .foregroundStyle(Theme.chromeFaint.opacity(0.35))
+                    Text(agentName)
+                        .font(Theme.sidebarMono(9.5))
+                        .foregroundStyle(Theme.chromeFaint)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
         }
-    }
-
-    /// `.task-row.run` — a cool wash anchored on the leading edge, so a running
-    /// row is separable from a merely selected one at a glance.
-    private var runningTint: LinearGradient {
-        LinearGradient(
-            colors: [
-                Theme.activityRunning.opacity(isHovered ? 0.20 : 0.14),
-                Theme.activityRunning.opacity(isHovered ? 0.06 : 0.03),
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        .lineLimit(1)
     }
 
     /// ⌘-hold: the row trades its clock / unread pip / action cluster for the
@@ -661,69 +698,69 @@ private struct TaskRowView: View {
     }
 
     var body: some View {
-        HStack(spacing: 7) {
-            statusMark
+        HStack(alignment: .center, spacing: 9) {
+            // v4: neutral glass avatar tile answers only "who is running";
+            // state moved to the second line (glyph + word + · + agent).
+            AgentAvatarTile(
+                session: session,
+                size: Theme.sidebarPrimaryMarkSize,
+                isSelected: showsSelection
+            )
 
-            // `.task-title { flex: 1 }` — the title takes the slack so the
-            // time column rides the trailing edge instead of hugging the text.
-            // A running row lifts its title to the foreground tier so "this
-            // one is alive" survives even before the clock is read.
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(titleFont)
-                    .foregroundStyle(
-                        showsSelection || isRunningRow || hasUnread
-                            ? Theme.chromeForeground
-                            : Theme.chromeForeground.opacity(0.74)
-                    )
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    // The same string is laid out twice: `Text` keeps the width
-                    // it was given, the probe reports the width it wanted. The
-                    // hover card only appears when the two disagree.
-                    .background {
-                        SidebarTitleWidthProbe(title: title, font: titleFont)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    HStack(spacing: 4) {
+                        Text(title)
+                            .font(titleFont)
+                            .foregroundStyle(titleColor)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            // The same string is laid out twice: `Text` keeps
+                            // the width it was given, the probe reports the
+                            // width it wanted. The hover card only appears when
+                            // the two disagree.
+                            .background {
+                                SidebarTitleWidthProbe(title: title, font: titleFont)
+                            }
+                            .onPreferenceChange(SidebarTitleWidthPreference.self) { widths in
+                                if widths != titleWidths { titleWidths = widths }
+                            }
+
+                        // `.task-pin` — follows the title instead of sitting at
+                        // a fixed leading offset.
+                        if row.session.isPinned && !isBulkSelecting {
+                            Image(systemName: "pin")
+                                .font(Theme.sidebarSystem(size: 9, weight: .medium))
+                                .foregroundStyle(Theme.taskSelection)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    .onPreferenceChange(SidebarTitleWidthPreference.self) { widths in
-                        if widths != titleWidths { titleWidths = widths }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    // The numeral is only worth its space when more than one
+                    // result is waiting; the folder badge keeps the count.
+                    if showsUnreadMarks, SidebarUnreadGuide.showsRowCount(session.unseenResultCount) {
+                        UnreadCountChip(count: session.unseenResultCount)
+                            .opacity(isHovered || showsKeyHint ? 0 : 1)
+                            .animation(.easeOut(duration: 0.12), value: isHovered)
                     }
 
-                // `.task-pin` — follows the title instead of sitting at a fixed
-                // leading offset. A pinned row must not push its title out of
-                // the shared column, and the pin belongs to the words it marks.
-                if row.session.isPinned && !isBulkSelecting {
-                    Image(systemName: "pin")
-                        .font(Theme.sidebarSystem(size: 9, weight: .medium))
-                        .foregroundStyle(Theme.taskSelection)
-                        .accessibilityHidden(true)
+                    // `.task-time` — one fixed column at the trailing edge:
+                    // the 已运行 stopwatch for a live row, 结束多久 otherwise.
+                    timeSlot
+                        .opacity((isHovered && !isBulkSelecting) || showsKeyHint ? 0 : 1)
+                        .animation(.easeOut(duration: 0.12), value: isHovered)
                 }
+                statusMetaLine
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            // The row's flowing border already says "this one". The numeral is
-            // only worth its space when more than one result is waiting; the
-            // folder badge keeps the count either way.
-            if showsUnreadMarks, SidebarUnreadGuide.showsRowCount(session.unseenResultCount) {
-                UnreadCountChip(count: session.unseenResultCount)
-                    .opacity(isHovered || showsKeyHint ? 0 : 1)
-                    .animation(.easeOut(duration: 0.12), value: isHovered)
-            }
-
-            // `.task-time` — the row's one time, in a fixed 46pt column at the
-            // trailing edge: 结束多久 for a quiet row, the 已运行 stopwatch for
-            // a live one. Selection no longer replaces it with a 当前 pill —
-            // the leading 2pt bar and the fill already say "you are here", and
-            // the row you are sitting on is exactly the one you want a time for.
-            timeSlot
-                .opacity((isHovered && !isBulkSelecting) || showsKeyHint ? 0 : 1)
-                .animation(.easeOut(duration: 0.12), value: isHovered)
         }
         // `.task-row` — the chevron owns its own lane at the leading edge, and
-        // the mark starts after it. Before this the chevron was painted on top
+        // the tile starts after it. Before this the chevron was painted on top
         // of the agent glyph, which read as "two things in 24pt".
-        .padding(.leading, Theme.sidebarChevronLane + CGFloat(depth) * Theme.sidebarIndentStep)
-        .padding(.trailing, 5)
-        .padding(.vertical, 5)
+        .padding(.leading, leadingInset)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
         .frame(minHeight: Theme.sidebarRowHeight)
         .background { rowBackground }
         // Marquee target while gathering: the row's own box, in the list's
@@ -744,40 +781,12 @@ private struct TaskRowView: View {
             if rect != rowRect { rowRect = rect }
             SidebarTitleHint.shared.follow(owner: row.id, anchor: rect)
         }
-        // The band, above the content and clipped to the row's rounded shape.
-        // Selection does not silence it: unlike a debt, being blocked on an
-        // answer is not settled by clicking the row.
-        .overlay { rowFlow }
-        // Report this row's rect while it needs the user, so the folder's wire
-        // has a real landing point. A background GeometryReader, not an
-        // `anchorPreference`: it reports the row's own box in the tree's space,
-        // which is what the prototype reads off `getBoundingClientRect`.
-        .background {
-            if reportsWireFrame { wireFrameReport }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        // `.task-row.selected`'s inset 2pt bar, and — same geometry — the
-        // unread bar. One slot, one meaning: selection is where you are, unread
-        // is where you are owed, and selecting a row settles the debt anyway.
-        .overlay(alignment: .leading) {
-            if isBulkChecked {
-                BulkRowBar()
-            } else if showsSelection {
-                Rectangle()
-                    .fill(Theme.taskSelection)
-                    .frame(width: Theme.sidebarSelectionBarWidth)
-                    .clipShape(RoundedRectangle(cornerRadius: 1.5))
-            } else if showsUnreadMarks {
-                UnreadRowBar()
-            }
-        }
-        // The ring is drawn above every state wash, so a running or unread row
-        // still reads as the current task at a glance.
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(Theme.taskSelection.opacity(showsSelection ? 0.5 : 0), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        // Report this row's rect so the folder's wire always has a branch
+        // (v4: static for idle rows, flowing for stateful ones), and report the
+        // selection rect for the single quiet card drawn in `TaskTreeView`.
+        .background { wireFrameReport }
+        .background { selectedFrameReport }
+        .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(alignment: .trailing) {
             hoverActions.revealed(isHovered && !isBulkSelecting && !showsKeyHint)
         }
@@ -793,11 +802,18 @@ private struct TaskRowView: View {
         // title: a pinned row must not push its title out of the shared column.
         .overlay(alignment: .leading) {
             if !isBulkSelecting, hasChildren {
+                let showsChevron = isHovered || isKidsCollapsed
                 Image(systemName: "chevron.right")
                     .font(Theme.sidebarSystem(size: 9, weight: .semibold))
                     .rotationEffect(.degrees(isKidsCollapsed ? 0 : 90))
                     .foregroundStyle(Theme.chromeMuted)
-                    .frame(width: 12, height: 12)
+                    .frame(width: 12, height: 14)
+                    .background(
+                        showsChevron
+                            ? RoundedRectangle(cornerRadius: 3).fill(Theme.chromeBackground.opacity(0.92))
+                            : nil
+                    )
+                    .opacity(showsChevron ? 1 : 0)
                     .padding(.leading, CGFloat(depth) * Theme.sidebarIndentStep)
                     .allowsHitTesting(false)
             }
@@ -823,7 +839,7 @@ private struct TaskRowView: View {
         // `.task-row.flash` — a green inset ring that fades out after the
         // locate jump. Kept as an overlay so it never nudges the layout.
         .overlay {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
                 .allowsHitTesting(false)
                 // Appear at full strength, then fade — the prototype's
@@ -833,7 +849,7 @@ private struct TaskRowView: View {
         // `.st-flash` — status transitions get their own one-second ring in
         // the colour of the state the row just became, so the change is
         // findable even when the user is looking at another pane.
-        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 6)
+        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 10)
         .opacity(isContext ? 0.62 : 1)
         .contentShape(Rectangle())
         // The whole row is the disclosure target: clicking anywhere except the
@@ -895,14 +911,6 @@ private struct TaskRowView: View {
         .help(tooltip)
     }
 
-    /// One leading mark instead of a status dot + agent badge: the agent's
-    /// glyph fills a 30pt rounded square and the state sits in a separated
-    /// pip at its bottom-right. Shell tabs have no agent identity and fall
-    /// back to the plain `ActivityMark` inside the same 30pt slot.
-    private var statusMark: some View {
-        AgentStatusMark(session: session, size: Theme.sidebarPrimaryMarkSize)
-    }
-
     /// The live cluster's tooltip — the clock is the only thing here that
     /// needs wording; the bar has none by design.
     private var runningHelp: String { activity.label }
@@ -913,11 +921,11 @@ private struct TaskRowView: View {
     private var timeSlot: some View {
         Group {
             if isRunningRow {
-                RunningClock(since: session.runningSince, size: 11)
+                RunningClock(since: session.runningSince, size: 10.5)
                     .frame(width: Theme.sidebarMetaColumnWidth, alignment: .trailing)
                     .help(runningHelp)
             } else {
-                RelativeTimeLabel(date: SidebarListRules.endTime(of: session), width: Theme.sidebarMetaColumnWidth, size: 11)
+                RelativeTimeLabel(date: SidebarListRules.endTime(of: session), width: Theme.sidebarMetaColumnWidth, size: 10.5)
                     .help(timeHelp)
             }
         }

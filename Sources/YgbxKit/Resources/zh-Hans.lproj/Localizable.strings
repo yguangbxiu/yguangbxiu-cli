@@ -749,6 +749,7 @@
 "Replay queued — it will run when the shell returns to the prompt." = "重放已排队，终端回到提示符后会自动执行。";
 "Replay cannot run in a remote shell." = "远程终端无法重放命令。";
 "Replay needs shell integration in this terminal." = "该终端未安装 shell 集成，无法重放。";
+"Replay did not reach the shell. Try again, or restart YguangbxiuCli." = "重放没能送达 shell，请重试或重启 YguangbxiuCli。";
 
 /* Saved-command key variables */
 "Key repetition must be between 1 and 20 (got %d for {{%@}})." = "按键重复次数须在 1 到 20 之间（{{%@}} 填了 %d）。";
@@ -813,3 +814,7 @@
 "replayChangedLineNote" = "输入行发生变化";
 "replayNothing" = "没有变量也没有按键，只是一条纯文本";
 "replayNothingNote" = "这条命令只会被填进输入行";
+"Pending approval" = "待审批";
+"Waiting for input" = "待输入";
+"Unread result" = "待查看";
+"Command line" = "命令行";

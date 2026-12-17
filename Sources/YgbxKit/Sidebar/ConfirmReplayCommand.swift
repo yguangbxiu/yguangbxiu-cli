@@ -21,7 +21,11 @@ enum ConfirmReplayCommand {
             guard let session else { return }
             switch session.requestReplay(command) {
             case .executedNow:
-                break // the command is already running in the terminal
+                // The trigger is in the PTY; the shell fetches the text over
+                // the hook socket a beat later. Confirm that receipt — a
+                // widget whose fetch fails (socket gone, binding stripped)
+                // leaves the click completely silent otherwise.
+                confirmReplayFetched(on: session, submittedAt: session.shellCommandFetchCount)
             case .queued:
                 ReplayNotice.show(String(
                     localized: "Replay queued — it will run when the shell returns to the prompt.",
@@ -41,6 +45,22 @@ enum ConfirmReplayCommand {
             request(command: command, finding: finding, onConfirm: run)
         } else {
             run()
+        }
+    }
+
+    /// Watches one immediate dispatch for the shell's receipt. A successful
+    /// fetch bumps `shellCommandFetchCount` inside the pending command's 1s
+    /// deadline; still flat after 1.5s means the widget never got the text,
+    /// so report the honest outcome instead of a silent no-op.
+    private static func confirmReplayFetched(on session: Session, submittedAt count: Int) {
+        Task { @MainActor [weak session] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let session, session.shellCommandFetchCount == count else { return }
+            NSSound.beep()
+            ReplayNotice.show(String(
+                localized: "Replay did not reach the shell. Try again, or restart YguangbxiuCli.",
+                bundle: .ygbxResources
+            ))
         }
     }
 

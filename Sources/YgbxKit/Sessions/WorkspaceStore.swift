@@ -3933,6 +3933,9 @@ final class WorkspaceStore {
             // labels — see `CommandMarker`.
             if let command = CommandMarker.parseTitle(title) {
                 session.lastCommandText = command
+                // ZLE stopped reading keys the moment the line was submitted;
+                // a replay triggered now would land in the cooked tty window.
+                session.noteShellCommandStarted()
                 // The shell's preexec fired: a command just started. Light the
                 // row on this keystroke instead of waiting up to 1.5s for the
                 // CPU probe's next tick. The probe still owns the "working vs

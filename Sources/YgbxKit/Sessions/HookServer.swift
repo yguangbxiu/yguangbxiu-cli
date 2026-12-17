@@ -99,6 +99,10 @@ final class HookServer {
     private let path: String
     private var listenFd: Int32 = -1
     private var source: DispatchSourceRead?
+    /// True once this server bound `path`; `stop()` only unlinks a path it
+    /// owns, so a server that declined to take over a live socket can never
+    /// delete the live owner's path.
+    private var ownsSocketPath = false
 
     /// Set before `start()`. Nil (never wired) answers CLI requests with a
     /// refusal rather than silence, so a misassembled build still fails loud.
@@ -124,9 +128,41 @@ final class HookServer {
         return path
     }()
 
+    /// Whether some live server is already accepting connections on `path`.
+    /// A non-blocking connect probe: success (or a full backlog) means an
+    /// owner exists; a stale socket file left by a dead process answers
+    /// ECONNREFUSED and a missing path ENOENT. Never blocks launch.
+    private nonisolated static func hasLiveListener(at path: String) -> Bool {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        let flags = fcntl(fd, F_GETFL)
+        _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        // Capture errno inside the closure: connect() sets it, but reading it
+        // after Swift unwinds withUnsafePointer/withMemoryRebound risks seeing
+        // a different syscall's errno. Tuple fields evaluate left-to-right.
+        let probe = YgbxHookKit.withUnixSocketAddress(path: path, { addr, len in
+            let result = connect(fd, addr, len)
+            return (result, errno)
+        })
+        guard let probe else { return false }
+        // A listener whose backlog is temporarily full still owns the path.
+        return probe.0 == 0 || probe.1 == EINPROGRESS || probe.1 == EAGAIN
+    }
+
     func start() {
         Self.handleSIGPIPEOnce()
         let path = self.path
+        // One socket path is shared by every copy of the app. A second copy
+        // must never unlink a live server's socket: doing so orphans the
+        // running instance (its listen fd keeps a path that no longer
+        // resolves) and every hook, CLI verb and replay fetch from then on
+        // fails silently — and when the second copy quits, its `stop()`
+        // removes the path for good. Only a stale file is replaced.
+        if Self.hasLiveListener(at: path) {
+            NSLog("ygbx-cli: HookServer: %@ already has a live listener; not taking it over", path)
+            return
+        }
         try? FileManager.default.removeItem(atPath: path)
 
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -147,6 +183,7 @@ final class HookServer {
             close(fd)
             return
         }
+        ownsSocketPath = true
         // Owner-only: the socket is a local control surface (the CLI can
         // open tabs and run commands through it), so don't leave it at the
         // umask default 0755 even though the parent dir is already 0700.
@@ -154,6 +191,8 @@ final class HookServer {
         guard listen(fd, 8) == 0 else {
             NSLog("ygbx-cli: HookServer listen() failed errno=\(errno)")
             close(fd)
+            try? FileManager.default.removeItem(atPath: path)
+            ownsSocketPath = false
             return
         }
 
@@ -211,7 +250,12 @@ final class HookServer {
             close(listenFd)
             listenFd = -1
         }
-        try? FileManager.default.removeItem(atPath: path)
+        // Only unlink a path this server bound: one that never got the socket
+        // (another live instance owns it) must not delete that path on exit.
+        if ownsSocketPath {
+            try? FileManager.default.removeItem(atPath: path)
+            ownsSocketPath = false
+        }
     }
 
     private func acceptOne() {

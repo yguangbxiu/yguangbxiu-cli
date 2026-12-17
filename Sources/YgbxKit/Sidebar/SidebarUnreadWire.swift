@@ -54,19 +54,25 @@ enum SidebarUnreadWire {
 
     /// `.wire-track` — the shared route. Neutral in both themes: it is the
     /// bus, not a state, so no single hue may own it.
-    static let trackTint = Color.primary.opacity(0.20)
-    static let trunkTint = Color.primary.opacity(0.10)
-    static let trunkFlowTint = Color.primary.opacity(0.16)
-    /// The bus flows slowest of all — 32pt every 1.8s — so a running branch's
-    /// quicker conveyor reads as movement *on top of* a live route.
-    static let trunkDash: [CGFloat] = [26, 6]
-    static let trunkSpeed: CGFloat = 32 / 1.8
-    static let trackLineWidth: CGFloat = 1.6
+    static let trackTint = Color.primary.opacity(0.13)
+    static let trunkTint = Color.primary.opacity(0.09)
+    /// Branch track: stateful branch / idle row's static structural branch.
+    static let branchTrack = Color.primary.opacity(0.13)
+    static let idleBranchTrack = Color.primary.opacity(0.11)
+    /// The shared bus now carries an icy-blue moving dash whenever any row in
+    /// the folder is stateful — visible across the whole folder (v4).
+    @MainActor
+    static var trunkFlowColor: Color { Theme.sidebarIce }
+    static let trunkDash: [CGFloat] = [18, 14]
+    static let trunkSpeed: CGFloat = 32 / 1.6
+    static let trunkFlowWidth: CGFloat = 1.25
+    static let trunkFlowOpacity: Double = 0.46
+    static let trackLineWidth: CGFloat = 1.4
     static let trackOpacity: Double = 0.42
 
-    /// `.wire-flow` — 1.8pt so the moving light sits proud of its own track.
-    static let flowLineWidth: CGFloat = 1.8
-    static let flowOpacity: Double = 1
+    /// `.wire-flow` — thin travelling light over a dim structural track.
+    static let flowLineWidth: CGFloat = 1.45
+    static let flowOpacity: Double = 0.85
 
     /// `stroke-dasharray: 17 15` — period 32, and 32/0.5s is the prototype's
     /// 64px/s. Same numbers, so a wire's pulse rate matches the HTML exactly.
@@ -76,7 +82,7 @@ enum SidebarUnreadWire {
 
     /// `.wire-dot { r: 2 }`, `.wire-spark { r: 2.4 }`.
     static let dotRadius: CGFloat = 2
-    static let sparkRadius: CGFloat = 2.4
+    static let sparkRadius: CGFloat = 2.1
 
     /// The spark's own cycle: leaves the folder exit at 0, reaches the end by
     /// 42% of the cycle, holds, gone by 44%. The rest of the cycle is dark —
@@ -90,14 +96,15 @@ enum SidebarUnreadWire {
     /// `.flow-wire` geometry, mirrored from `commitWires`. The trunk lives in
     /// the 18pt gutter between a folder card and its task well; the branch
     /// stops at the well's left edge, well clear of the agent glyph.
-    static let trunkX: CGFloat = 9
-    /// Literal rather than `Theme.sidebarTaskWellGutter + 2`: this enum is
-    /// nonisolated while Theme is @MainActor. Keep the two numbers in sync.
+    static let trunkX: CGFloat = 10
+    /// Legacy landing x for callers that only pass row frames (tests /
+    /// plain frames). Live rows always carry their tile's leading edge, so the
+    /// branch plugs into the avatar tile itself.
     static let landingX: CGFloat = 20
     static let minimumEndX: CGFloat = landingX
     static let minimumDrop: CGFloat = 8
-    static let cornerRange: ClosedRange<CGFloat> = 3...14
-    static let cornerFactor: CGFloat = 0.42
+    static let cornerRange: ClosedRange<CGFloat> = 5...9
+    static let cornerFactor: CGFloat = 0.30
 
     /// Named space every unread row reports its frame in. One name is enough:
     /// a `.named` space resolves to the *nearest* ancestor that declares it, and
@@ -160,9 +167,10 @@ struct UnreadWireTarget: Equatable, Identifiable {
     let drop: CGFloat
     let endX: CGFloat
     let cornerRadius: CGFloat
-    /// Which state this branch speaks for. The trunk stays neutral; each
-    /// branch is drawn in its own colour, dash and cadence.
-    var kind: StatusFlowKind = .unread
+    /// Which state this branch speaks for — nil for an idle / finished row,
+    /// whose branch is a static structural track (the route always exists in
+    /// v4; only stateful rows flow). The trunk stays neutral.
+    var kind: StatusFlowKind? = .unread
 }
 
 /// Pure geometry: frames in → path out. Everything the view needs is derived
@@ -197,17 +205,45 @@ struct UnreadWireGeometry {
 
     /// - Parameters:
     ///   - rowFrames: wire-target rows, each with the state its branch speaks
-    ///     for, frames in the host's coordinate space.
+    ///     for, frames in the host's coordinate space. Legacy shape: the
+    ///     branch ends at `landingX`.
     ///   - headBottom: the folder head's bottom edge in that same space. The
     ///     trunk starts there; it is the folder's exit.
     init(rowFrames: [(id: UUID, frame: CGRect, kind: StatusFlowKind)], headBottom: CGFloat) {
+        self.init(
+            resolvedRows: rowFrames.map { ($0.id, $0.frame, $0.kind, SidebarUnreadWire.landingX) },
+            headBottom: headBottom
+        )
+    }
+
+    /// Live v4 signature: every row carries its avatar tile's leading edge so
+    /// the branch plugs straight into the tile.
+    init(wireFrames: [WireRowFrame], headBottom: CGFloat) {
+        self.init(
+            resolvedRows: wireFrames.map { row in
+                let endX: CGFloat
+                if let tileLeft = row.tileLeft {
+                    endX = max(SidebarUnreadWire.trunkX + 4, tileLeft - 1)
+                } else {
+                    endX = SidebarUnreadWire.landingX
+                }
+                return (row.id, row.frame, row.kind, endX)
+            },
+            headBottom: headBottom
+        )
+    }
+
+    private init(
+        resolvedRows: [(id: UUID, frame: CGRect, kind: StatusFlowKind?, endX: CGFloat)],
+        headBottom: CGFloat
+    ) {
         var built: [UnreadWireTarget] = []
-        for item in rowFrames {
+        for item in resolvedRows {
             let drop = item.frame.midY - headBottom
             // `filter(it => it.y > 8)` — a row that overlaps the head is not a
             // destination, it is part of the exit.
             guard drop > SidebarUnreadWire.minimumDrop else { continue }
-            let endX = SidebarUnreadWire.landingX
+            let endX = item.endX
             let raw = (min(drop - 1, endX - SidebarUnreadWire.trunkX) * SidebarUnreadWire.cornerFactor).rounded()
             let radius = min(
                 SidebarUnreadWire.cornerRange.upperBound,
@@ -324,8 +360,14 @@ struct UnreadWireGeometry {
 
 /// One wire target: where the row is and which state its branch speaks.
 struct WireRowFrame: Equatable {
+    let id: UUID
     let frame: CGRect
-    let kind: StatusFlowKind
+    /// nil = idle / finished row: still gets a static branch (v4 default wire),
+    /// but no flow, no dot, no spark.
+    let kind: StatusFlowKind?
+    /// Leading edge of this row's avatar tile, in the same tree space. When
+    /// present the branch ends here (-1pt) instead of the legacy `landingX`.
+    var tileLeft: CGFloat? = nil
 }
 
 /// Reports wire-target row frames up to the tree, so the wire is drawn against
@@ -360,12 +402,13 @@ struct ProjectUnreadWire: View {
                 let opacity = SidebarUnreadWire.sparkOpacity(cycleFraction: cycleFraction)
                 // Only unread rows carry a bead — a live terminal's flow is
                 // already continuous, a bead would announce a false delivery.
-                let sparkTarget = geometry.targets.first(where: { $0.kind.showsSpark })
+                let sparkTarget = geometry.targets.first(where: { $0.kind?.showsSpark == true })
+                let sparkKind = sparkTarget?.kind
                 canvas(
                     date: context.date,
-                    spark: sparkTarget != nil && opacity > 0
+                    spark: sparkKind != nil && opacity > 0
                         ? (point: geometry.point(at: SidebarUnreadWire.sparkProgress(cycleFraction: cycleFraction)),
-                           opacity: opacity, tint: sparkTarget!.kind.beam, color: sparkTarget!.kind.sparkColor)
+                           opacity: opacity, tint: sparkKind!.beam, color: sparkKind!.sparkColor)
                         : nil
                 )
             }
@@ -384,54 +427,62 @@ struct ProjectUnreadWire: View {
                 with: .color(SidebarUnreadWire.trunkTint),
                 style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
             )
-            if let date {
-                context.stroke(
-                    geometry.trunkPath,
-                    with: .color(SidebarUnreadWire.trunkFlowTint),
-                    style: StrokeStyle(
-                        lineWidth: SidebarUnreadWire.flowLineWidth * 0.7,
-                        lineCap: .round,
-                        dash: SidebarUnreadWire.trunkDash,
-                        dashPhase: SidebarUnreadWire.dashPhase(
-                            at: date, speed: SidebarUnreadWire.trunkSpeed,
-                            period: SidebarUnreadWire.trunkDash.reduce(0, +), steps: nil
-                        )
-                    )
-                )
-            }
-
-            // One branch per target, in that state's own voice.
-            for (target, branch) in zip(geometry.targets, geometry.branchPaths) {
-                let kind = target.kind
-                context.stroke(
-                    branch,
-                    with: .color(SidebarUnreadWire.trackTint.opacity(SidebarUnreadWire.trackOpacity)),
-                    style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
-                )
-                if let date {
-                    context.drawLayer { layer in
-                        layer.addFilter(.shadow(color: kind.beam.opacity(0.8), radius: 3))
-                        layer.stroke(
-                            branch,
-                            with: .color(kind.beam.opacity(SidebarUnreadWire.flowOpacity)),
-                            style: StrokeStyle(
-                                lineWidth: SidebarUnreadWire.flowLineWidth,
-                                lineCap: .round,
-                                dash: kind.dash,
-                                dashPhase: SidebarUnreadWire.dashPhase(at: date, for: kind)
+            // The shared bus only flows when at least one branch in this
+            // folder is stateful — an all-idle folder keeps a static track.
+            if let date, geometry.targets.contains(where: { $0.kind != nil }) {
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: SidebarUnreadWire.trunkFlowColor.opacity(0.35), radius: 2))
+                    layer.stroke(
+                        geometry.trunkPath,
+                        with: .color(SidebarUnreadWire.trunkFlowColor.opacity(SidebarUnreadWire.trunkFlowOpacity)),
+                        style: StrokeStyle(
+                            lineWidth: SidebarUnreadWire.trunkFlowWidth,
+                            lineCap: .round,
+                            dash: SidebarUnreadWire.trunkDash,
+                            dashPhase: SidebarUnreadWire.dashPhase(
+                                at: date, speed: SidebarUnreadWire.trunkSpeed,
+                                period: SidebarUnreadWire.trunkDash.reduce(0, +), steps: nil
                             )
                         )
-                    }
+                    )
                 }
-                let rect = CGRect(
-                    x: target.endX - SidebarUnreadWire.dotRadius,
-                    y: target.y - SidebarUnreadWire.dotRadius,
-                    width: SidebarUnreadWire.dotRadius * 2,
-                    height: SidebarUnreadWire.dotRadius * 2
-                )
-                context.drawLayer { layer in
-                    layer.addFilter(.shadow(color: kind.beam.opacity(0.9), radius: 5))
-                    layer.fill(Path(ellipseIn: rect), with: .color(kind.beam))
+            }
+
+            // One branch per target. Every row gets a branch (v4: the route
+            // is always visible); only rows with a live state carry the moving
+            // light, in that state's own colour / speed / cadence. An idle
+            // branch is just the quiet structural track.
+            for (target, branch) in zip(geometry.targets, geometry.branchPaths) {
+                if let kind = target.kind {
+                    context.stroke(
+                        branch,
+                        with: .color(SidebarUnreadWire.branchTrack),
+                        style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
+                    )
+                    if let date {
+                        context.drawLayer { layer in
+                            layer.addFilter(.shadow(
+                                color: kind.beam.opacity(0.45 * SidebarUnreadWire.flowOpacity),
+                                radius: 2
+                            ))
+                            layer.stroke(
+                                branch,
+                                with: .color(kind.beam.opacity(SidebarUnreadWire.flowOpacity)),
+                                style: StrokeStyle(
+                                    lineWidth: SidebarUnreadWire.flowLineWidth,
+                                    lineCap: .round,
+                                    dash: kind.dash,
+                                    dashPhase: SidebarUnreadWire.dashPhase(at: date, for: kind)
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    context.stroke(
+                        branch,
+                        with: .color(SidebarUnreadWire.idleBranchTrack),
+                        style: StrokeStyle(lineWidth: SidebarUnreadWire.trackLineWidth, lineCap: .round)
+                    )
                 }
             }
 
@@ -443,7 +494,7 @@ struct ProjectUnreadWire: View {
                     height: SidebarUnreadWire.sparkRadius * 2
                 )
                 context.drawLayer { layer in
-                    layer.addFilter(.shadow(color: spark.tint.opacity(0.95), radius: 6))
+                    layer.addFilter(.shadow(color: spark.tint.opacity(0.55), radius: 4))
                     layer.fill(Path(ellipseIn: rect), with: .color(spark.color.opacity(spark.opacity)))
                 }
             }

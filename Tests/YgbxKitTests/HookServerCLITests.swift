@@ -202,6 +202,50 @@ final class HookServerCLITests: XCTestCase {
         XCTAssertEqual(info.st_mode & 0o777, 0o600, "the CLI control socket must be owner-only")
     }
 
+    func testSecondServerDoesNotTakeOverLiveSocket() throws {
+        // Two copies of the app share one socket path. A second copy's
+        // start() used to unlink the live server's path, and its stop()
+        // deleted the path the first copy still needed — severing every
+        // hook, CLI verb and replay fetch from the live instance.
+        startServer(onCLIRequest: { _, _, completion in
+            completion(YgbxCLIResponse(ok: true, appVersion: "live"))
+        })
+        let challenger = HookServer(socketPath: socketPath) { _ in }
+        challenger.onCLIRequest = { _, _, completion in
+            completion(YgbxCLIResponse(ok: true, appVersion: "challenger"))
+        }
+        challenger.start()
+
+        let line = try XCTUnwrap(YgbxCLIRequest(verb: .status).encodedLine())
+        XCTAssertEqual(try decodeReply(roundTrip(line)).appVersion, "live",
+                       "the live server must keep serving its socket")
+
+        challenger.stop()
+        XCTAssertEqual(try decodeReply(roundTrip(line)).appVersion, "live",
+                       "a challenger's stop() must not unlink the live socket")
+        var info = stat()
+        XCTAssertEqual(stat(socketPath, &info), 0)
+    }
+
+    func testStaleSocketFileIsReplaced() throws {
+        // A socket file left behind by a crashed process answers
+        // ECONNREFUSED; the next server must still take it over.
+        let staleFd = socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(staleFd, 0)
+        let bound = YgbxHookKit.withUnixSocketAddress(path: socketPath) { addr, len in
+            Darwin.bind(staleFd, addr, len)
+        }
+        XCTAssertEqual(bound, 0)
+        close(staleFd)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: socketPath))
+
+        startServer(onCLIRequest: { _, _, completion in
+            completion(YgbxCLIResponse(ok: true, appVersion: "fresh"))
+        })
+        let line = try XCTUnwrap(YgbxCLIRequest(verb: .status).encodedLine())
+        XCTAssertEqual(try decodeReply(roundTrip(line)).appVersion, "fresh")
+    }
+
     func testConnectToNothingFailsFast() throws {
         // No server started — the transport must fail with connectFailed
         // (this is the CLI's "ygbx is not running" signal), quickly.

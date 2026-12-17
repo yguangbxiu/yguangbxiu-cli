@@ -4,7 +4,14 @@ enum ShellCommandIntegration {
     static let keySequence = "\u{18}\u{1F}"
     static let titlePrefix = "ygbx-shell-control:"
 
-    enum Event: String { case available, finished }
+    /// `available` fires in `precmd` — BEFORE the prompt is drawn and before
+    /// ZLE switches the tty to raw mode. Trigger bytes written in that gap are
+    /// echoed by the line discipline as a literal `^X^_` and then discarded
+    /// when ZLE changes modes, so the widget never runs. `zle` fires from
+    /// `zle-line-init`, when the tty is already `-icanon -echo` and ZLE is
+    /// about to read keys: that is the only moment the trigger is safe.
+    /// `finished` is printed by the widget itself before it returns to ZLE.
+    enum Event: String { case available, zle, finished }
 
     static func parseTitle(_ title: String) -> (event: Event, pid: pid_t)? {
         guard title.hasPrefix(titlePrefix) else { return nil }
@@ -50,6 +57,14 @@ enum ShellCommandIntegration {
         bindkey -M "$_ygbx_keymap" '^X^_' _ygbx_shell_control
     done
     unset _ygbx_keymap
+    _ygbx_shell_control_ready() { printf '\e]2;ygbx-shell-control:zle:%s\a' "$$"; }
+    # `zle-line-init` runs once ZLE has taken the tty (raw mode, no echo) and
+    # is about to read keys. Keep the user's own line-init widgets intact:
+    # add-zle-hook-widget chains instead of replacing `zle-line-init`.
+    if (( ! $+functions[add-zle-hook-widget] )); then
+        autoload -Uz add-zle-hook-widget 2>/dev/null
+    fi
+    (( $+functions[add-zle-hook-widget] )) && add-zle-hook-widget line-init _ygbx_shell_control_ready
     autoload -Uz add-zsh-hook
     add-zsh-hook precmd _ygbx_shell_control_available
     """#

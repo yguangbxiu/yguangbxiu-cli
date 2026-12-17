@@ -184,11 +184,11 @@ final class UnreadWireTests: XCTestCase {
     func testPreferenceReduceKeepsTheNewestFramePerRow() {
         let id = UUID()
         var merged: [UUID: WireRowFrame] = [
-            id: WireRowFrame(frame: frame(26, 100), kind: .unread)
+            id: WireRowFrame(id: id, frame: frame(26, 100), kind: .unread)
         ]
         UnreadRowFramePreference.reduce(
             value: &merged,
-            nextValue: { [id: WireRowFrame(frame: frame(26, 200), kind: .running)] }
+            nextValue: { [id: WireRowFrame(id: id, frame: frame(26, 200), kind: .running)] }
         )
         XCTAssertEqual(merged[id]?.frame.origin.y, 200)
         XCTAssertEqual(merged[id]?.kind, .running)
@@ -305,12 +305,6 @@ final class UnreadWireTests: XCTestCase {
         XCTAssertGreaterThan(Set(phases).count, 1)
     }
 
-    func testBorderKnocksOnlyForUrgentStates() {
-        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.19, steps: 4), 0)
-        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.26, steps: 4), 0.25)
-        XCTAssertEqual(StatusFlowKind.stepped(phase: 0.19, steps: nil), 0.19)
-    }
-
     func testEveryDashPatternSumsToWholePeriodsOfThirtyTwo() {
         for kind in [StatusFlowKind.running, .attention, .input, .unread, .failure] {
             let period = kind.dash.reduce(0, +)
@@ -336,10 +330,125 @@ final class UnreadWireTests: XCTestCase {
             ],
             headBottom: 0
         )
-        XCTAssertEqual(geometry.targets.map(\.kind), [.running, .unread])
+        XCTAssertEqual(geometry.targets.map(\.kind), [StatusFlowKind?.some(.running), .some(.unread)])
         XCTAssertEqual(geometry.branchPaths.count, 2)
         XCTAssertFalse(geometry.trunkPath.isEmpty)
         // The trunk stops at the last branch — no dangling tail below it.
         XCTAssertEqual(geometry.trunkPath.cgPath.boundingBox.maxY, 213.5, accuracy: 0.001)
+    }
+
+    // MARK: - v4: default wires, avatar-tile landing, row status
+
+    func testIdleRowsStillGetAStaticBranchWithNoKind() {
+        let id = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [WireRowFrame(id: id, frame: frame(26, 100), kind: nil, tileLeft: 42)],
+            headBottom: 0
+        )
+        XCTAssertEqual(geometry.targets.count, 1)
+        XCTAssertNil(geometry.targets.first?.kind)
+        XCTAssertEqual(geometry.branchPaths.count, 1)
+        XCTAssertFalse(geometry.branchPaths[0].isEmpty)
+    }
+
+    func testBranchEndsOnTheAvatarTilesLeadingEdge() {
+        let id = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [WireRowFrame(id: id, frame: frame(26, 100), kind: .running, tileLeft: 42)],
+            headBottom: 0
+        )
+        // Ends 1pt before the tile's leading edge, not at the row's edge.
+        XCTAssertEqual(geometry.targets.first?.endX, 41)
+        // Corner radius uses the horizontal run (41 - 11 = 30) * 0.30 = 9,
+        // clamped to the tight 5...9 arc.
+        XCTAssertEqual(geometry.targets.first?.cornerRadius, 9)
+    }
+
+    func testWireFramesWithoutTileFallBackToTheLandingX() {
+        let id = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [WireRowFrame(id: id, frame: frame(26, 100), kind: .running)],
+            headBottom: 0
+        )
+        XCTAssertEqual(geometry.targets.first?.endX, SidebarUnreadWire.landingX)
+    }
+
+    func testRowStatusPrecedenceAndFlowKinds() {
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: true, attentionIsQuestion: true, hasFailure: true,
+                isRunning: true, hasUnread: true, isDone: true
+            ),
+            .input
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: true, attentionIsQuestion: false, hasFailure: false,
+                isRunning: false, hasUnread: false, isDone: false
+            ),
+            .approval
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: false, attentionIsQuestion: false, hasFailure: true,
+                isRunning: true, hasUnread: false, isDone: false
+            ),
+            .failure
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: false, attentionIsQuestion: false, hasFailure: false,
+                isRunning: true, hasUnread: true, isDone: false
+            ),
+            .running
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: false, attentionIsQuestion: false, hasFailure: false,
+                isRunning: false, hasUnread: true, isDone: true
+            ),
+            .unread
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: false, attentionIsQuestion: false, hasFailure: false,
+                isRunning: false, hasUnread: false, isDone: true
+            ),
+            .done
+        )
+        XCTAssertEqual(
+            SidebarRowStatus(
+                isAttention: false, attentionIsQuestion: false, hasFailure: false,
+                isRunning: false, hasUnread: false, isDone: false
+            ),
+            .idle
+        )
+        // Only stateful rows flow; done / idle keep a static structural branch.
+        XCTAssertEqual(SidebarRowStatus.running.flowKind, .running)
+        XCTAssertEqual(SidebarRowStatus.approval.flowKind, .attention)
+        XCTAssertEqual(SidebarRowStatus.input.flowKind, .input)
+        XCTAssertEqual(SidebarRowStatus.unread.flowKind, .unread)
+        XCTAssertEqual(SidebarRowStatus.failure.flowKind, .failure)
+        XCTAssertNil(SidebarRowStatus.done.flowKind)
+        XCTAssertNil(SidebarRowStatus.idle.flowKind)
+    }
+
+    func testFolderChromePhasesWrapAndEnvelopeFadesAtTheEnds() {
+        let cycle = FolderHeaderBackdrop.glintCycle
+        XCTAssertEqual(FolderHeaderBackdrop.phase(Date(timeIntervalSinceReferenceDate: 0), cycle: cycle), 0, accuracy: 0.0001)
+        XCTAssertEqual(
+            FolderHeaderBackdrop.phase(Date(timeIntervalSinceReferenceDate: cycle / 2), cycle: cycle),
+            0.5, accuracy: 0.0001
+        )
+        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(0), 0, accuracy: 0.0001)
+        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(0.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(1), 0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(0), 0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(0.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(1), 0, accuracy: 0.0001)
+        // Whole-folder breaths are slower than the urgent state knock.
+        XCTAssertGreaterThan(FolderHeaderBackdrop.sheenCycle, FolderHeaderBackdrop.glintCycle)
+        XCTAssertGreaterThan(SidebarFolderChrome.bodyCycle, SidebarFolderChrome.borderCycle)
+        XCTAssertEqual(SidebarFolderChrome.borderCycle, FolderHeaderBackdrop.sheenCycle)
     }
 }

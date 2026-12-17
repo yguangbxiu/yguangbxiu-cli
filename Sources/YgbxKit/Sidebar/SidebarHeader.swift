@@ -310,7 +310,7 @@ private struct SidebarSearchField: View {
             .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(Theme.chromeForeground.opacity(0.045))
+                    .fill(Theme.chromeForeground.opacity(0.032))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 7)
@@ -417,31 +417,34 @@ private struct SidebarSearchField: View {
     }
 }
 
-/// `.filter-chips` — 23pt pills on a 4pt grid, wrapping like the prototype's
-/// `flex-wrap` (at the 220pt sidebar width four chips can land on one line
-/// or spill onto a second, depending on the language's glyph widths).
+/// `.filter-chips` (v4 refined): one quiet horizontal row of 24pt neutral
+/// pills — the active chip is a faint white capsule, not a blue pill; numbers
+/// are small muted mono counts and the running chip carries a 5pt dot.
 private struct SidebarFilterChips: View {
     let selection: SidebarTaskFilter
     let counts: [SidebarTaskFilter: Int]
     let onSelect: (SidebarTaskFilter) -> Void
 
     var body: some View {
-        ChipFlowLayout(spacing: 4, lineSpacing: 4) {
-            ForEach(SidebarTaskFilter.allCases) { filter in
-                // Only the two actionable chips report a number; 全部 and
-                // 已完成 stay quiet so the row reads as "what needs doing".
-                let counted = filter == .running || filter == .attention
-                let count = counted ? (counts[filter] ?? 0) : 0
-                SidebarChip(
-                    filter: filter,
-                    isOn: filter == selection,
-                    count: count,
-                    showsLiveGlyph: filter == .running && count > 0,
-                    countTint: filter == .attention ? Theme.activityAttentionInk : Theme.sidebarChipAccent
-                ) {
-                    onSelect(filter)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(SidebarTaskFilter.allCases) { filter in
+                    // Only the two actionable chips report a number; 全部 and
+                    // 已完成 stay quiet so the row reads as "what needs doing".
+                    let counted = filter == .running || filter == .attention
+                    let count = counted ? (counts[filter] ?? 0) : 0
+                    SidebarChip(
+                        filter: filter,
+                        isOn: filter == selection,
+                        count: count,
+                        showsLiveGlyph: filter == .running && count > 0,
+                        countTint: filter == .attention ? Theme.sidebarMetaApproval : Theme.chromeMuted
+                    ) {
+                        onSelect(filter)
+                    }
                 }
             }
+            .padding(.vertical, 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -452,10 +455,9 @@ private struct SidebarChip: View {
     let isOn: Bool
     /// Shown only for the actionable chips — see `SidebarHeader.filterCounts`.
     var count: Int = 0
-    /// 运行中 carries the same spinning arc the rows use, so the chip reads
-    /// as "work in flight" before its number is read.
+    /// 运行中 carries a small cool dot so the chip reads as "work in flight".
     var showsLiveGlyph = false
-    var countTint: Color = Theme.sidebarChipAccent
+    var countTint: Color = Theme.chromeMuted
     let action: () -> Void
 
     @State private var isHovered = false
@@ -464,32 +466,38 @@ private struct SidebarChip: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 if showsLiveGlyph {
-                    ActivitySpinner(side: 7)
+                    Circle()
+                        .fill(Theme.runningWire)
+                        .frame(width: 5, height: 5)
                 }
                 Text(filter.title)
                 if count > 0 {
                     Text(verbatim: "\(count)")
-                        .font(Theme.sidebarMono(9, weight: .bold))
+                        .font(Theme.sidebarMono(9.5, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(countTint)
                 }
             }
-            .font(Theme.sidebarDisplay(10.5))
+            .font(Theme.sidebarDisplay(11))
             .foregroundStyle(
                 isOn
-                    ? Theme.sidebarChipText
+                    ? Theme.chromeForeground
                     : (isHovered ? Theme.chromeMuted : Theme.chromeFaint)
             )
-            .padding(.horizontal, 8)
-            .frame(height: 22)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
             .background(
-                Capsule().fill(isOn ? Theme.sidebarChipAccent.opacity(0.12) : .clear)
+                Capsule().fill(
+                    isOn
+                        ? Theme.chromeForeground.opacity(0.085)
+                        : (isHovered ? Theme.chromeForeground.opacity(0.035) : .clear)
+                )
             )
             .overlay(
                 Capsule().strokeBorder(
                     isOn
-                        ? Theme.sidebarChipAccent.opacity(0.35)
-                        : (isHovered ? Theme.chromeForeground.opacity(0.14) : Theme.chromeHairline),
+                        ? Theme.chromeForeground.opacity(0.15)
+                        : Theme.chromeForeground.opacity(isHovered ? 0.11 : 0.07),
                     lineWidth: 1
                 )
             )
@@ -609,61 +617,5 @@ private struct SidebarSortMenuRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// Left-aligned flow layout used by the chip row. SwiftUI has no wrapping
-/// HStack; this keeps the chips on as many lines as the sidebar width needs
-/// instead of clipping the fourth pill.
-private struct ChipFlowLayout: Layout {
-    let spacing: CGFloat
-    let lineSpacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        var widest: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > maxWidth {
-                x = 0
-                y += lineHeight + lineSpacing
-                lineHeight = 0
-            }
-            x += size.width + spacing
-            widest = max(widest, x - spacing)
-            lineHeight = max(lineHeight, size.height)
-        }
-        return CGSize(width: proposal.width ?? widest, height: y + lineHeight)
-    }
-
-    func placeSubviews(
-        in bounds: CGRect,
-        proposal: ProposedViewSize,
-        subviews: Subviews,
-        cache: inout ()
-    ) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var lineHeight: CGFloat = 0
-
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX, x + size.width > bounds.maxX {
-                x = bounds.minX
-                y += lineHeight + lineSpacing
-                lineHeight = 0
-            }
-            subview.place(
-                at: CGPoint(x: x, y: y),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(size)
-            )
-            x += size.width + spacing
-            lineHeight = max(lineHeight, size.height)
-        }
     }
 }

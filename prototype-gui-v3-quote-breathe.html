@@ -1012,13 +1012,16 @@
   .flow-wire {
     position: absolute; z-index: 4; overflow: visible; pointer-events: none;
   }
-  /* 常驻轨道：路径一直在，不必等光扫到才看得见。主干压淡、分支略实。 */
+  /* 常驻轨道：每条可见任务行都有——「文件夹 → 任务」的连接是默认就存在的，
+     空闲 / 已完成行也画一根静态灰线，只是没有流动。有状态的分支才叠流光。
+     主干压淡、分支略实；静音分支再淡一档，让有状态的那一支跳出来。 */
   .wire-track {
     fill: none; stroke: rgba(255,255,255,.13); stroke-width: 1.5;
     stroke-linecap: round;
   }
-  .wire-trunk.wire-track { stroke: rgba(255,255,255,.10); }
-  .wire-branch.wire-track { stroke: rgba(255,255,255,.20); }
+  .wire-trunk.wire-track { stroke: rgba(255,255,255,.15); }
+  .wire-branch.wire-track { stroke: rgba(255,255,255,.24); }
+  .wire-branch.wire-idle.wire-track { stroke: rgba(255,255,255,.13); }
   /* 主干的中性流动：比分支慢、比分支淡，只负责「总线一直在运」的方向感 */
   .wire-flow.wire-trunk-flow {
     --flow-c: #b9c6e6; --flow-dash: 26 6; --flow-speed: 1.8s;
@@ -2503,7 +2506,7 @@
     <button class="demo-btn" id="demoStates">状态流对照</button>
     <button class="demo-btn on" id="flowToggle">引导 · 常驻</button>
     <button class="demo-btn" id="forceMotion" hidden>强制动效</button>
-    <span class="demo-hint">状态流语言：运行中＝中速平滑长 dash（传送带，选中也流）；待确认＝最快顿挫短 dash（敲门）；待输入＝中速等长 dash；未读＝慢 dash ＋ 一颗一次送达的光珠（看一眼即销账，选中不画）；失败＝最快顿挫点 dash（警报）。主干中性，每支各染各色，同夹多状态互不串味。</span>
+    <span class="demo-hint">连线默认就有：每条可见任务行都从文件夹牵一根静态灰线。只有有状态的行才流动——运行中＝中速平滑长 dash（传送带，选中也流）；待确认＝最快顿挫短 dash（敲门）；待输入＝中速等长 dash；未读＝慢 dash ＋ 一颗一次送达的光珠（看一眼即销账，选中不画）；失败＝最快顿挫点 dash（警报）。空闲 / 已完成行保持静态；主干仅在夹内有状态时轻流。</span>
     <span class="demo-warn" id="reduceNotice" hidden>系统开了「减弱动态效果」，动画被浏览器关掉了 —— 点右侧「强制动效」</span>
   </div>
 
@@ -5248,11 +5251,11 @@
      分层原则：文件夹用「整行扫描」（面）、路径用「流动」（线）、目标用一次扫光（点）。
      位移量级也是分开的：扫描约 140px/s，连线 64px/s —— 一个在扫面，一个在运东西。
      销账后 unseen 归零 → 下次渲染不再挂，动效自然停。 */
-  /* 一根主干 + 每条未读一行一支：都从主干分叉，用弧线拐进各自的任务行。
-     分支的动画相位跟着主干走（-y/64s），所以光沿主干往下流、到分叉口就顺势拐进那一行，
-     整条路径看起来是「一根主干持续流动、不断有支流接进任务」，而不是每行各跑各的。 */
+  /* 一根主干 + 每条可见任务一行一支：连线默认就在，是文件夹与任务的层级关系；
+     kind 为空（空闲 / 已完成 / 选中已销账的未读）时只留静态灰线，
+     kind 非空才叠对应状态的流动、落点光点和未读专属的送达光珠。 */
   function commitWires(sec, head, rows) {
-    /* rows: [{ el, kind }] —— kind 来自 flowKind()，决定这一支的颜色与速度 */
+    /* rows: [{ el, kind }] —— kind 来自 flowKind()；'' 表示这一行只画静态轨道 */
     if (!rows.length) return;
     const pr = sec.getBoundingClientRect();
     const hr = head.getBoundingClientRect();
@@ -5288,26 +5291,32 @@
     trunk.setAttribute('class', 'wire-track wire-trunk');
     trunk.setAttribute('d', trunkD);
     svg.appendChild(trunk);
-    /* 主干也流：中性淡蓝、慢速长 dash，读成「总线一直在运东西」。
-       它不抢分支的状态色；真正区分状态的是每支自己的颜色/速度/节奏。
-       有了这一层，运行中那行从文件夹出口一路到行都是动的，而不是只有末端一小截。 */
-    const trunkFlow = document.createElementNS(NS, 'path');
-    trunkFlow.setAttribute('class', 'wire-flow wire-trunk-flow');
-    trunkFlow.setAttribute('d', trunkD);
-    svg.appendChild(trunkFlow);
+    /* 主干流光只在夹内确有状态时出现：全是空闲行时「连线在、但不流动」。
+       它是中性淡蓝慢 dash，不抢任何分支的状态色。 */
+    if (items.some(function (it) { return !!it.kind; })) {
+      const trunkFlow = document.createElementNS(NS, 'path');
+      trunkFlow.setAttribute('class', 'wire-flow wire-trunk-flow');
+      trunkFlow.setAttribute('d', trunkD);
+      svg.appendChild(trunkFlow);
+    }
 
-    /* 每支独立成 path：M 从主干分叉点起笔 → 圆角 → 接入任务行左缘。
-       分状态给 class，颜色/速度/节奏全由 CSS 的 --flow-* 决定。
-       一支一 path 而不是合成一条，正是为了同一文件夹里不同状态各走各的。 */
+    /* 每支独立成 path：先从主干上方 y-r 处带一小段竖线下来，再用 Q 拐一个
+       四分之一圆角，最后水平接入任务行左缘——不是 T 字直角。
+       起点抬到 y-r 才能真正出弧度（起点与终点都落在 y 上的 Q 会退化成直线）。
+       所有分支都有 track（默认连线）；只有 kind 非空才叠流动层与光点，
+       颜色/速度/节奏由 CSS 的 --flow-* 决定。 */
     items.forEach(function (it) {
-      const r = Math.min(14, Math.max(3, Math.round(Math.min(it.y - 1, it.xEnd - xLine) * 0.42)));
-      const d = 'M ' + xLine + ' ' + it.y +
+      /* 圆角半径：随水平段长度和本行高度缩放，夹到 4..12 之间；太小的行也不小于 4 */
+      const r = Math.min(12, Math.max(4, Math.round(Math.min(it.y, it.xEnd - xLine) * 0.45)));
+      const yStart = Math.max(0, it.y - r);
+      const d = 'M ' + xLine + ' ' + yStart +
                 ' Q ' + xLine + ' ' + it.y + ' ' + (xLine + r) + ' ' + it.y +
                 ' L ' + it.xEnd + ' ' + it.y;
       const track = document.createElementNS(NS, 'path');
-      track.setAttribute('class', 'wire-track wire-branch');
+      track.setAttribute('class', 'wire-track wire-branch' + (it.kind ? '' : ' wire-idle'));
       track.setAttribute('d', d);
       svg.appendChild(track);
+      if (!it.kind) return;   /* 空闲行：连线到此为止，不加流动 / 光点 */
       const flow = document.createElementNS(NS, 'path');
       flow.setAttribute('class', 'wire-flow wire-branch wire-' + it.kind);
       flow.setAttribute('d', d);
@@ -5353,15 +5362,14 @@
 
   function syncFlowGuides() {
     if (state.flowLoop === false) return;
-    /* 目标清单 = flowKind 的结果：运行/待确认/待输入/失败/未读都在内，
-       每个都带着自己的 kind。行边框已经由 taskRow 按同一个 kind 画好，
-       这里只负责文件夹 → 行的连线（项目视图）。 */
+    /* 连线目标 = 所有可见任务行（默认就有连线），每行带自己的 kind：
+       运行/待确认/待输入/失败/未读 → 该支流动；'' → 静态灰线。
+       行边框已由 taskRow 按同一个 kind 画好，这里只画文件夹 → 行的连线。 */
     const targets = allEntries()
       .filter(function (e) { return !e.task.archived; })
       .map(function (e) {
         return { id: e.task.id, kind: flowKind(e.task, e.task.id === state.selectedTaskId) };
-      })
-      .filter(function (t) { return !!t.kind; });
+      });
     if (!targets.length) return;
     /* 会话视图没有文件夹层级，行边框已足够，不另画连线 */
     if (state.view !== 'project') return;
@@ -5374,7 +5382,9 @@
       if (ids.length) {
         /* 折叠起来时行是裁掉的，画线会串到别的项目上：只留头部徽标，不连线 */
         const hidden = p.collapsed || ids.some(function (t) { return pathOf(t.id).some(function (x) { return x.collapsed; }); });
-        groups.push({ pid: p.id, targets: ids, hidden: hidden });
+        /* 头的暖底 / 计数提示只在夹内确有状态时才亮，别让全空闲的文件夹也亮起来 */
+        const active = ids.some(function (t) { return !!t.kind; });
+        groups.push({ pid: p.id, targets: ids, hidden: hidden, active: active });
       }
     });
     groups.forEach(function (g) {
@@ -5384,7 +5394,7 @@
       if (!head) return;
       /* 文件夹头只做静态提示（暖底 + 计数），不做整行扫描；
          每种状态由自己那一支连线的颜色/速度说话。 */
-      head.classList.add('flow-loop');
+      if (g.active) head.classList.add('flow-loop');
       const rows = [];
       g.targets.forEach(function (t) {
         const row = sec.querySelector('.task-row[data-task-id="' + t.id + '"]');
