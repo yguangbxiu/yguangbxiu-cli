@@ -175,7 +175,10 @@ enum SessionProcessScanner {
 
     // MARK: - Kernel
 
-    private static func controllingTerminal(of pid: pid_t) -> dev_t? {
+    /// Controlling terminal device of `pid`, or nil when it has none. Shared
+    /// with `ForegroundActivityProbe`, which reads the tty's line-discipline
+    /// mode to tell an interactive prompt from a quiet command.
+    static func controllingTerminal(of pid: pid_t) -> dev_t? {
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         var proc = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride

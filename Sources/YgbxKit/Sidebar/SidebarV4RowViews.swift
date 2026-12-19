@@ -70,8 +70,9 @@ enum SidebarRowStatus: Equatable {
         return isDone ? .done : .idle
     }
 
-    /// Every non-idle state owns a flowing ring, done included (the tile's
-    /// calm green loop); idle keeps only its static border.
+    /// Every non-idle state owns a ring shape; the caller still gates whether
+    /// the ring is flowing (`flowActive`) — settled done keeps only its static
+    /// border.
     var showsStateRing: Bool { flowKind != nil }
 
     /// Branch flow kind for the wire. Done flows as its own calm green kind;
@@ -266,6 +267,9 @@ struct AgentAvatarTile: View {
     var isSelected = false
     var status: SidebarRowStatus = .idle
     var isHovered = false
+    /// Whether live state effects (ring / pulse / flicker) may animate. False
+    /// for a settled 已完成 row: green border stays, every animation stops.
+    var flowActive = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulse = false
@@ -275,7 +279,8 @@ struct AgentAvatarTile: View {
         size: CGFloat = Theme.sidebarPrimaryMarkSize,
         isSelected: Bool = false,
         status: SidebarRowStatus = .idle,
-        isHovered: Bool = false
+        isHovered: Bool = false,
+        flowActive: Bool = true
     ) {
         self.agent = session.displayAgent
         self.hasAgent = !session.displayAgent.isShell
@@ -283,6 +288,7 @@ struct AgentAvatarTile: View {
         self.isSelected = isSelected
         self.status = status
         self.isHovered = isHovered
+        self.flowActive = flowActive
     }
 
     init(
@@ -290,7 +296,8 @@ struct AgentAvatarTile: View {
         size: CGFloat = Theme.sidebarPrimaryMarkSize,
         isSelected: Bool = false,
         status: SidebarRowStatus = .idle,
-        isHovered: Bool = false
+        isHovered: Bool = false,
+        flowActive: Bool = true
     ) {
         self.agent = agent
         self.hasAgent = !agent.isShell
@@ -298,6 +305,7 @@ struct AgentAvatarTile: View {
         self.isSelected = isSelected
         self.status = status
         self.isHovered = isHovered
+        self.flowActive = flowActive
     }
 
     private var radius: CGFloat { size <= 22 ? 7 : 8 }
@@ -305,12 +313,12 @@ struct AgentAvatarTile: View {
     private var isHighlighted: Bool { isSelected || isHovered }
 
     private var pulsesOpacity: Bool {
-        status == .approval || status == .input || status == .done
+        flowActive && (status == .approval || status == .input || status == .done)
     }
 
     var body: some View {
         Group {
-            if status == .failure, !reduceMotion {
+            if status == .failure, flowActive, !reduceMotion {
                 // `tile-fail 1s steps(2, end)`: a hard two-frame flicker.
                 TimelineView(.periodic(from: Date(), by: 0.5)) { context in
                     let step = Int(context.date.timeIntervalSinceReferenceDate / 0.5)
@@ -323,6 +331,7 @@ struct AgentAvatarTile: View {
         }
         .onAppear { restartPulse() }
         .onChange(of: status) { _, _ in restartPulse() }
+        .onChange(of: flowActive) { _, _ in restartPulse() }
         .onChange(of: reduceMotion) { _, _ in restartPulse() }
     }
 
@@ -356,7 +365,7 @@ struct AgentAvatarTile: View {
         .overlay { stateBorder }
         .overlay { stateGlowRing }
         .overlay {
-            if status.showsStateRing {
+            if flowActive, status.showsStateRing {
                 SidebarTileStateRing(status: status, tileSize: size)
             }
         }
@@ -387,7 +396,7 @@ struct AgentAvatarTile: View {
     /// Running breathes between the 5px/16% and 10px/30% keyframes; every
     /// other state stays a single static glow.
     private var stateGlowRing: some View {
-        let running = status == .running && !reduceMotion
+        let running = status == .running && flowActive && !reduceMotion
         let ring: Double = isHighlighted
             ? Theme.sidebarTileRingHighlight
             : (running && pulse ? Theme.sidebarTileRingHighlight - 0.02 : Theme.sidebarTileRingBase)
@@ -407,7 +416,7 @@ struct AgentAvatarTile: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { pulse = false }
-        guard !reduceMotion else { return }
+        guard flowActive, !reduceMotion else { return }
         let animation: Animation?
         switch status {
         case .running:  animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
@@ -768,17 +777,17 @@ struct SidebarGlassButton: View {
 }
 
 extension Workspace {
-    /// True when the folder holds any task that is alive, finished, or owes
-    /// the user something (running / blocked on an answer / unread / failed /
-    /// freshly completed). Drives the folder-level scan and the trunk flow;
-    /// an empty / never-run folder stays completely still.
+    /// True when the folder holds a live/actionable state or a task that is
+    /// still inside its short 已完成 celebration window. A settled done task
+    /// is static and does NOT keep the folder active — otherwise every folder
+    /// ever used would hold running animations forever.
     var sidebarFolderActive: Bool {
         if runningTaskCount > 0 || attentionTaskCount > 0 || unseenResultCount > 0 {
             return true
         }
         return taskRows.contains { row in
             let readout = SessionActivityReadout(session: row.session)
-            return readout.hasFailure || readout.isDone
+            return readout.hasFailure || readout.showsDoneFlow
         }
     }
 }

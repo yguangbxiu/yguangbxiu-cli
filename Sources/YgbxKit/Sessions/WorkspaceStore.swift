@@ -3208,9 +3208,11 @@ final class WorkspaceStore {
             // in `syncRunningStamp` because a `.done` can land on a tab that
             // was already idle — that path never crosses the transition.
             session.lastTurnEndedAt = ended
+            session.celebrateDone()
             noteTurnResultReady(for: session)
         } else if event.activityState == .running {
             session.lastTurnCompletedAt = nil
+            session.clearDoneCelebration()
         }
         if session.activityState != event.activityState {
             session.activityState = event.activityState
@@ -4062,6 +4064,11 @@ final class WorkspaceStore {
                     duration: duration,
                     finishedAt: Date()
                 )
+                if exit == 0 {
+                    session.celebrateDone()
+                } else {
+                    session.clearDoneCelebration()
+                }
             }
             // A non-zero exit on a backgrounded tab is worth a nudge;
             // AppDelegate gates on visibility + the notifications setting.
@@ -4112,9 +4119,11 @@ final class WorkspaceStore {
                 session.lastTurnEndedAt = ended
                 // A TUI that declares its own turn end is reporting a result
                 // exactly like a hook `done` is — same booking, same badge.
+                session.celebrateDone()
                 self?.noteTurnResultReady(for: session)
             case .some(.working):
                 session.lastTurnCompletedAt = nil
+                session.clearDoneCelebration()
             default:
                 break
             }
@@ -4259,9 +4268,11 @@ final class WorkspaceStore {
             // in `syncRunningStamp` because a `.done` can land on a tab that
             // was already idle — that path never crosses the transition.
             session.lastTurnEndedAt = ended
+            session.celebrateDone()
             noteTurnResultReady(for: session)
         } else if event.activityState == .running {
             session.lastTurnCompletedAt = nil
+            session.clearDoneCelebration()
         }
         if session.activityState != event.activityState {
             session.activityState = event.activityState

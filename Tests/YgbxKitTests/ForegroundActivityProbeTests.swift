@@ -1,4 +1,5 @@
 import XCTest
+import Darwin
 @testable import YgbxKit
 
 /// The CLI-agnostic liveness path: a shell tab whose program posts no hooks
@@ -595,6 +596,28 @@ final class ForegroundActivityProbeTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testCommandFinishWiringDrivesBoundedCelebration() {
+        let (session, engine) = makeWiredSession()
+
+        engine.emitCommandFinished(exit: 0, duration: 1.0)
+        XCTAssertEqual(session.lastCompletedCommand?.exit, 0)
+        XCTAssertTrue(session.doneFlowActive)
+        XCTAssertTrue(SessionActivityReadout(session: session).showsDoneFlow)
+
+        // The next command's preexec cancels the previous celebration at once.
+        engine.emitTitle(CommandMarker.titlePrefix + "npm run dev")
+        XCTAssertFalse(session.doneFlowActive)
+
+        engine.emitCommandFinished(exit: 0, duration: 0.5)
+        XCTAssertTrue(session.doneFlowActive)
+
+        // A failed command must clear it and must not leave a green ✓.
+        engine.emitCommandFinished(exit: 2, duration: 0.5)
+        XCTAssertFalse(session.doneFlowActive)
+        XCTAssertFalse(SessionActivityReadout(session: session).isDone)
+    }
+
     func testPreexecOpensAndFinishClosesTheShellCommandBoundary() {
         let (session, engine) = makeWiredSession()
         XCTAssertTrue(session.displayAgent.isShell)
@@ -608,6 +631,79 @@ final class ForegroundActivityProbeTests: XCTestCase {
         XCTAssertFalse(session.shellCommandActive)
         XCTAssertEqual(session.displayActivityState, .idle)
         XCTAssertNil(session.runningSince)
+    }
+
+    // MARK: - Interactive prompt vs quiet command (tty mode + output hold)
+
+    func testWaitingAtPromptOnlyYieldsForQuietNonCanonicalTTY() {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000)
+        // `sleep`, a server, a build, a network wait: canonical tty → stays working.
+        XCTAssertFalse(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: true, cpuWorking: false, terminalNonCanonical: false,
+            lastOutputAt: nil, now: now
+        ))
+        // vim / less / python REPL idle at its prompt: non-canonical + no CPU + no output.
+        XCTAssertTrue(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: true, cpuWorking: false, terminalNonCanonical: true,
+            lastOutputAt: nil, now: now
+        ))
+        // A redrawing TUI (top/htop) with fresh output stays working between frames.
+        XCTAssertFalse(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: true, cpuWorking: false, terminalNonCanonical: true,
+            lastOutputAt: now.addingTimeInterval(-0.5), now: now
+        ))
+        // Once the output settles, the prompt goes quiet.
+        XCTAssertTrue(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: true, cpuWorking: false, terminalNonCanonical: true,
+            lastOutputAt: now.addingTimeInterval(-(ForegroundActivityProbe.interactiveOutputHold + 0.2)),
+            now: now
+        ))
+        // Burning CPU always wins; no command boundary means the legacy CPU gate applies.
+        XCTAssertFalse(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: true, cpuWorking: true, terminalNonCanonical: true,
+            lastOutputAt: nil, now: now
+        ))
+        XCTAssertFalse(ForegroundActivityProbe.isWaitingAtPrompt(
+            commandInFlight: false, cpuWorking: false, terminalNonCanonical: true,
+            lastOutputAt: nil, now: now
+        ))
+    }
+
+    func testTerminalModeReadingDistinguishesCanonicalFromRawTTY() throws {
+        var master: Int32 = 0
+        var slave: Int32 = 0
+        XCTAssertEqual(openpty(&master, &slave, nil, nil, nil), 0)
+        defer {
+            close(master)
+            close(slave)
+        }
+        guard let rawName = ttyname(slave) else {
+            XCTFail("openpty slave has no tty name")
+            return
+        }
+        let path = String(cString: rawName)
+        XCTAssertFalse(
+            ForegroundActivityProbe.terminalIsNonCanonical(ttyPath: path),
+            "a fresh pty starts canonical (cooked)"
+        )
+        var attributes = termios()
+        XCTAssertEqual(tcgetattr(slave, &attributes), 0)
+        attributes.c_lflag &= ~tcflag_t(ICANON)
+        XCTAssertEqual(tcsetattr(slave, TCSANOW, &attributes), 0)
+        XCTAssertTrue(
+            ForegroundActivityProbe.terminalIsNonCanonical(ttyPath: path),
+            "clearing ICANON is what ZLE / readline / vim do while reading keys"
+        )
+    }
+
+    @MainActor
+    func testPTYOutputTimestampIsRecordedAndResetOnNewCommand() {
+        let session = makeSession()
+        XCTAssertNil(session.lastPTYOutputAt)
+        session.notePTYOutput()
+        XCTAssertNotNil(session.lastPTYOutputAt)
+        session.noteShellCommandStarted()
+        XCTAssertNil(session.lastPTYOutputAt, "a new command must not inherit the previous output stamp")
     }
 
     /// No foreground pid (the shell owns the PTY, or the program exited) reads

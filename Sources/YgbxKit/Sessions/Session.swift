@@ -98,6 +98,15 @@ final class Session: Identifiable {
     /// Not persisted — a relaunch starts every tab at "no turn yet".
     var lastTurnCompletedAt: Date?
 
+    /// Runtime-only: the short celebration window for the 已完成 flow. True
+    /// only for `Self.doneCelebrationDuration` after a fresh completion (or a
+    /// successful shell command); once it lapses the row keeps its static green
+    /// ✓ / border but stops every animation, so completed history cannot pile
+    /// up running Core Animation layers in the sidebar. `lastTurnCompletedAt`
+    /// (a stamp, not a timer) still answers "is this finished?" afterwards.
+    var doneFlowActive = false
+    @ObservationIgnored private var doneFlowResetTask: Task<Void, Never>?
+
     /// When the last turn actually *ended* — the agent reported done, stopped to
     /// ask for input, or the run simply went quiet. This is the one honest
     /// answer to "when did this conversation last finish", and unlike
@@ -174,6 +183,11 @@ final class Session: Identifiable {
     /// `displayActivityState`, so a dsh-tui sitting at its prompt reads idle.
     var shellCommandActive = false
 
+    /// Runtime-only: last PTY output burst (updated by `notePTYOutput`). Lets
+    /// `ForegroundActivityProbe` keep a redrawing TUI (top/htop) working while
+    /// letting a truly silent prompt (vim / REPL at input) settle to idle.
+    @ObservationIgnored var lastPTYOutputAt: Date?
+
     /// Runtime-only: the latest OSC 21337 declaration from the program in the
     /// PTY (dsh-tui). A declaration outranks CPU observation — the CLI knows its
     /// own phase — but never outranks a hook event (`activityState`). nil when
@@ -208,6 +222,7 @@ final class Session: Identifiable {
               programStatusPhase == nil,
               tabStatusPhase == nil
         else { return }
+        lastPTYOutputAt = Date()
         if !foregroundBusy {
             foregroundBusy = true
             syncRunningStamp()
@@ -281,7 +296,10 @@ final class Session: Identifiable {
     /// process probe, the optimistic ssh launch, command-finished.
     func syncRunningStamp() {
         if displayActivityState == .running {
-            if runningSince == nil { runningSince = Date() }
+            if runningSince == nil {
+                runningSince = Date()
+                clearDoneCelebration()
+            }
             return
         }
         guard runningSince != nil else { return }
@@ -294,6 +312,34 @@ final class Session: Identifiable {
         if runWasUserDriven { lastTurnEndedAt = Date() }
         runWasUserDriven = false
         runningSince = nil
+    }
+
+    /// 5s: enough for a completing run to show its calm green lap (the done
+    /// loop is 3.8–4.0s), then every moving layer for that row/folder unmounts.
+    /// Bounded on purpose: a completion is an event, not a permanent state.
+    static let doneCelebrationDuration: TimeInterval = 5.0
+
+    /// Start (or restart) the short 已完成 celebration window. The visible
+    /// state stays 已完成 afterwards — only the flowing effects time out.
+    func celebrateDone(duration: TimeInterval = Session.doneCelebrationDuration) {
+        doneFlowResetTask?.cancel()
+        if !doneFlowActive { doneFlowActive = true }
+        let delay = max(0, duration)
+        doneFlowResetTask = Task { @MainActor [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.doneFlowActive = false
+            self.doneFlowResetTask = nil
+        }
+    }
+
+    /// A new run / command start cancels the previous celebration at once.
+    func clearDoneCelebration() {
+        doneFlowResetTask?.cancel()
+        doneFlowResetTask = nil
+        if doneFlowActive { doneFlowActive = false }
     }
 
     /// A keystroke (or a submitted prompt) on this tab: the run it starts is a
@@ -406,7 +452,8 @@ final class Session: Identifiable {
                 let reading = (self.agent.isShell || !self.usesHookLifecycle)
                     ? ForegroundActivityProbe.readWorking(
                         foregroundPid: self.engine.foregroundPid,
-                        commandInFlight: commandInFlight
+                        commandInFlight: commandInFlight,
+                        lastOutputAt: self.lastPTYOutputAt
                     )
                     : .quiet
                 switch reading {
@@ -823,6 +870,8 @@ final class Session: Identifiable {
     /// between Enter and the child taking the foreground.
     func noteShellCommandStarted() {
         shellZleReady = false
+        lastPTYOutputAt = nil
+        clearDoneCelebration()
     }
 
     /// The host this session's shell is on, when remote: the spawn-pinned

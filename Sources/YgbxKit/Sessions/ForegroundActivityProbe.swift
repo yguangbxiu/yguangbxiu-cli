@@ -91,13 +91,48 @@ enum ForegroundActivityProbe {
         return share >= (wasWorking ? holdShare : startShare)
     }
 
+    /// How long fresh PTY output keeps an interactive foreground program in
+    /// the working state. Covers redrawing dashboards (`top`/`htop`) whose CPU
+    /// share can dip under the hold threshold between two refreshes.
+    static let interactiveOutputHold: TimeInterval = 1.8
+
+    /// Decide whether a quiet command is really an interactive program parked
+    /// at its input prompt. Only true when:
+    ///   • the shell command boundary is open (`commandInFlight`),
+    ///   • the process burned no CPU this tick (`!cpuWorking`),
+    ///   • its controlling tty is in non-canonical mode — every line editor /
+    ///     full-screen TUI (zsh ZLE, readline/REPLs, vim, less, htop, fzf)
+    ///     turns `ICANON` off while reading keys; `sleep`, servers, builds and
+    ///     network waits leave it on,
+    ///   • no PTY output arrived within `interactiveOutputHold`.
+    /// Pure so the boundary can be unit-tested without a tty.
+    static func isWaitingAtPrompt(
+        commandInFlight: Bool,
+        cpuWorking: Bool,
+        terminalNonCanonical: Bool,
+        lastOutputAt: Date?,
+        now: Date
+    ) -> Bool {
+        guard commandInFlight, !cpuWorking, terminalNonCanonical else { return false }
+        guard let lastOutputAt else { return true }
+        return now.timeIntervalSince(lastOutputAt) >= interactiveOutputHold
+    }
+
     /// `commandInFlight` — the interactive shell reported a command start
     /// (preexec) and has not reported OSC 133;D yet. While that boundary is
     /// open a non-shell foreground process is executing that command even at
     /// 0% CPU (`sleep`, a server, a network wait), so the CPU gate must not
-    /// clear it. Declared TUIs bypass this via their own OSC phase.
+    /// clear it — EXCEPT when the foreground process is an interactive
+    /// program parked at its prompt (non-canonical tty, no CPU, no output).
+    /// Declared TUIs still bypass this via their own OSC phase.
+    ///
+    /// `lastOutputAt` is the newest PTY output burst for this session; recent
+    /// output keeps a redrawing TUI working between CPU samples.
     static func readWorking(
-        foregroundPid: pid_t?, commandInFlight: Bool = false, now: Date = Date()
+        foregroundPid: pid_t?,
+        commandInFlight: Bool = false,
+        lastOutputAt: Date? = nil,
+        now: Date = Date()
     ) -> Work {
         // No foreground pid means no program is holding the PTY — the tab is
         // back to "nothing is working", exactly as before the CPU gate.
@@ -137,10 +172,48 @@ enum ForegroundActivityProbe {
             wall: now.timeIntervalSince(previous.at),
             wasWorking: previous.working
         )
-        let working = commandInFlight || cpuWorking
+        // Avoid the tty syscall on ordinary busy ticks; only a quiet command
+        // can be an interactive prompt waiting for keys.
+        let terminalNonCanonical = commandInFlight && !cpuWorking
+            ? terminalIsNonCanonical(forPid: pid)
+            : false
+        let waitingAtPrompt = isWaitingAtPrompt(
+            commandInFlight: commandInFlight,
+            cpuWorking: cpuWorking,
+            terminalNonCanonical: terminalNonCanonical,
+            lastOutputAt: lastOutputAt,
+            now: now
+        )
+        let working = (commandInFlight || cpuWorking) && !waitingAtPrompt
         samples[pid] = Sample(cpuNanos: cpu, at: now, working: working)
         prune(now)
         return working ? .working : .quiet
+    }
+
+    /// True when `pid`'s controlling tty is in non-canonical mode (`ICANON`
+    /// off). A failure to resolve/open the tty answers false — the safe
+    /// direction is to keep the command boundary's "working" verdict.
+    static func terminalIsNonCanonical(forPid pid: pid_t) -> Bool {
+        guard let device = SessionProcessScanner.controllingTerminal(of: pid) else { return false }
+        var nameBuffer = [CChar](repeating: 0, count: 128)
+        let deviceName: String? = nameBuffer.withUnsafeMutableBufferPointer { buffer in
+            guard let pointer = buffer.baseAddress,
+                  let name = devname_r(device, mode_t(S_IFCHR), pointer, Int32(buffer.count))
+            else { return nil }
+            return String(cString: name)
+        }
+        guard let deviceName, !deviceName.isEmpty else { return false }
+        return terminalIsNonCanonical(ttyPath: "/dev/" + deviceName)
+    }
+
+    /// Test seam for the termios probe: true when `ttyPath` has `ICANON` off.
+    static func terminalIsNonCanonical(ttyPath: String) -> Bool {
+        let fd = ttyPath.withCString { open($0, O_RDONLY | O_NOCTTY | O_NONBLOCK) }
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var attributes = termios()
+        guard tcgetattr(fd, &attributes) == 0 else { return false }
+        return (attributes.c_lflag & tcflag_t(ICANON)) == 0
     }
 
     /// Cumulative CPU time of the process, user + system, in nanoseconds.

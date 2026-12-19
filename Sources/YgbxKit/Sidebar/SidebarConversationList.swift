@@ -182,7 +182,8 @@ private struct SidebarConversationRow: View {
                 size: Theme.sidebarPrimaryMarkSize,
                 isSelected: isSelected,
                 status: rowStatus,
-                isHovered: isHovered
+                isHovered: isHovered,
+                flowActive: rowStatus == .done ? activity.showsDoneFlow : rowStatus != .idle
             )
             .opacity(isBulkSelecting ? 0 : 1)
 

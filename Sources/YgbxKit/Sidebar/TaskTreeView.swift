@@ -531,7 +531,7 @@ private struct TaskRowView: View {
             hasFailure: activity.hasFailure,
             hasUnread: hasUnread,
             isSelected: showsSelection,
-            isDone: activity.isDone
+            isDone: activity.showsDoneFlow
         )
     }
 
@@ -715,7 +715,8 @@ private struct TaskRowView: View {
                 size: Theme.sidebarPrimaryMarkSize,
                 isSelected: showsSelection,
                 status: rowStatus,
-                isHovered: isHovered
+                isHovered: isHovered,
+                flowActive: rowFlowKind != nil
             )
 
             VStack(alignment: .leading, spacing: 1) {

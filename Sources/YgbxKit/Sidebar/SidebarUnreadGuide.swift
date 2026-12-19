@@ -37,8 +37,9 @@ enum StatusFlowKind: Equatable {
     case unread
     case failure
     /// 已完成 — a run that just finished while you were watching it (no
-    /// unseen debt). Keeps a calm green loop alive so effects don't vanish
-    /// the instant a terminal command returns to the prompt.
+    /// unseen debt). Flows for `Session.doneCelebrationDuration` (5s) so the
+    /// effects don't vanish the instant a command returns to the prompt, then
+    /// settles to a static green ✓ / border with zero running animations.
     case done
 
     /// The single decision both surfaces read. Live states (running / waiting

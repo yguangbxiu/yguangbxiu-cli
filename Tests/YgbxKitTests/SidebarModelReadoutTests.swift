@@ -169,6 +169,88 @@ final class SidebarModelReadoutTests: XCTestCase {
         XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .done), 3.6, accuracy: 0.0001)
     }
 
+    @MainActor
+    func testDoneFlowSettlesAfterBoundedCelebrationWindow() async {
+        let session = Session(
+            engine: TestEngine(),
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.lastCompletedCommand = .init(
+            text: "npm test", exit: 0, duration: 1.0, finishedAt: Date()
+        )
+        session.celebrateDone(duration: 0.05)
+
+        let celebrating = SessionActivityReadout(session: session)
+        XCTAssertTrue(celebrating.isDone)
+        XCTAssertTrue(celebrating.showsDoneFlow)
+        XCTAssertEqual(
+            StatusFlowKind.forRow(
+                isRunning: false, isAttention: false, hasFailure: false,
+                hasUnread: false, isSelected: true, isDone: celebrating.showsDoneFlow
+            ),
+            .done
+        )
+
+        try? await Task.sleep(nanoseconds: 350_000_000)
+
+        let settled = SessionActivityReadout(session: session)
+        // The green ✓ / static border stay forever; only the flow stops.
+        XCTAssertTrue(settled.isDone)
+        XCTAssertFalse(settled.showsDoneFlow, "settled done must stop mounting animated layers")
+        XCTAssertEqual(SidebarRowStatus(session: session), .done)
+        XCTAssertNil(StatusFlowKind.forRow(
+            isRunning: false, isAttention: false, hasFailure: false,
+            hasUnread: false, isSelected: true, isDone: settled.showsDoneFlow
+        ))
+    }
+
+    @MainActor
+    func testNewRunCancelsDoneCelebrationImmediately() {
+        let session = Session(
+            engine: TestEngine(),
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.lastCompletedCommand = .init(
+            text: "npm test", exit: 0, duration: 1.0, finishedAt: Date()
+        )
+        session.celebrateDone(duration: 60)
+        XCTAssertTrue(SessionActivityReadout(session: session).showsDoneFlow)
+
+        session.clearDoneCelebration()
+        let readout = SessionActivityReadout(session: session)
+        XCTAssertFalse(readout.showsDoneFlow)
+        XCTAssertTrue(readout.isDone, "cancelling the flow must not erase the finished state")
+    }
+
+    @MainActor
+    func testSettledDoneFolderDropsOutOfActiveAnimationSet() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-done-settle-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = makeTestStore()
+        let workspace = store.addWorkspace(workingDirectory: root)
+        let session = try XCTUnwrap(workspace.taskRows.first?.session)
+        session.lastCompletedCommand = .init(
+            text: "npm test", exit: 0, duration: 1.0, finishedAt: Date()
+        )
+        session.celebrateDone(duration: 0.05)
+        XCTAssertTrue(workspace.sidebarFolderActive, "the celebration window drives folder motion")
+
+        try? await Task.sleep(nanoseconds: 350_000_000)
+
+        XCTAssertTrue(SessionActivityReadout(session: session).isDone)
+        XCTAssertFalse(SessionActivityReadout(session: session).showsDoneFlow)
+        XCTAssertFalse(
+            workspace.sidebarFolderActive,
+            "a settled done folder must unmount folder/row/trunk animations"
+        )
+        XCTAssertEqual(SidebarRowStatus(session: session), .done)
+    }
+
     func testStepCadenceQuantisesApprovalAndFailure() {
         XCTAssertEqual(
             SidebarFlowMotion.flowProgress(0.12, steps: nil),

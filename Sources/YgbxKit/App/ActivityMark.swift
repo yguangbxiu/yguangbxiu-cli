@@ -13,6 +13,9 @@ struct SessionActivityReadout {
     /// When the last turn reported *done* — the difference between "finished"
     /// and "nothing ever happened here".
     let completedAt: Date?
+    /// True only during the short 已完成 celebration window; the green ✓ and
+    /// static green border stay afterwards, but flowing effects stop.
+    let doneFlowActive: Bool
     /// A program-declared hint for the attention state (OSC 7501 `blocked`
     /// message, e.g. "等待回答：…"). Tooltip-only — never drives state or tint.
     let detail: String?
@@ -28,6 +31,7 @@ struct SessionActivityReadout {
             command.exit == 0 ? command.finishedAt : nil
         }
         completedAt = session.lastTurnCompletedAt ?? shellDone
+        doneFlowActive = session.doneFlowActive
         detail = state == .attention ? session.programStatusMessage : nil
     }
 
@@ -38,6 +42,11 @@ struct SessionActivityReadout {
     /// Quiet *and* something finished: the green ✓. Attention and failure
     /// still outrank it, so a broken or blocked tab never wears the check.
     var isDone: Bool { state == .idle && !hasFailure && completedAt != nil }
+
+    /// The flowing 已完成 effects (tile ring / row border + scan / wire flow /
+    /// folder scan) only for the bounded celebration window. Settled done
+    /// keeps the green ✓ and static border and mounts no animated layers.
+    var showsDoneFlow: Bool { isDone && doneFlowActive }
 
     var tint: Color {
         if state == .attention { return Theme.activityAttentionInk }
