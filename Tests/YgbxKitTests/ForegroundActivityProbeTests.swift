@@ -567,6 +567,49 @@ final class ForegroundActivityProbeTests: XCTestCase {
         )
     }
 
+    /// A command the user submitted is still running after the CPU settles
+    /// (server, build, `sleep`, waiting on the network): the open OSC 133 /
+    /// preexec boundary keeps it working until the shell reports D.
+    func testOpenCommandBoundaryKeepsAQuietForegroundProgramRunning() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["5"]
+        try child.run()
+        defer { child.terminate() }
+
+        let pid = child.processIdentifier
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, commandInFlight: true, now: Date()),
+            .working
+        )
+        Thread.sleep(forTimeInterval: 0.4)
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, commandInFlight: true, now: Date()),
+            .working,
+            "a quiet command inside an open boundary is still running"
+        )
+        // Without an open boundary the same reading is quiet (TUI at prompt).
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, now: Date().addingTimeInterval(0.5)),
+            .quiet
+        )
+    }
+
+    func testPreexecOpensAndFinishClosesTheShellCommandBoundary() {
+        let (session, engine) = makeWiredSession()
+        XCTAssertTrue(session.displayAgent.isShell)
+        XCTAssertFalse(session.shellCommandActive)
+
+        engine.emitTitle(CommandMarker.titlePrefix + "npm run dev")
+        XCTAssertTrue(session.shellCommandActive)
+        XCTAssertEqual(session.displayActivityState, .running)
+
+        engine.emitCommandFinished(exit: 0, duration: 5.0)
+        XCTAssertFalse(session.shellCommandActive)
+        XCTAssertEqual(session.displayActivityState, .idle)
+        XCTAssertNil(session.runningSince)
+    }
+
     /// No foreground pid (the shell owns the PTY, or the program exited) reads
     /// as quiet — never as "still working".
     func testNoForegroundPidReadsQuiet() {

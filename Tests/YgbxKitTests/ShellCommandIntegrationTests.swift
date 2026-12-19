@@ -7,6 +7,9 @@ final class ShellCommandIntegrationTests: XCTestCase {
         let engine = TestEngine()
         engine.foregroundPid = 123
         let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        // Pin the legacy key path so the PTY assertions below stay meaningful;
+        // the FIFO wake path is covered separately.
+        session.shellWakeSender = { _ in false }
         session.consumeShellControlTitle("ygbx-shell-control:available:123")
         return (session, engine)
     }
@@ -96,11 +99,56 @@ final class ShellCommandIntegrationTests: XCTestCase {
         XCTAssertEqual(ShellCommandIntegration.parseTitle("ygbx-shell-control:available:123")?.pid, 123)
     }
 
+    // MARK: - zle -F FIFO wake (root-cause fix for the stray ^X^_ replay)
+
+    func testFIFOWakeWritesNothingToThePTY() {
+        let engine = TestEngine()
+        engine.foregroundPid = 123
+        let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        var woken: [pid_t] = []
+        session.shellWakeSender = { pid in woken.append(pid); return true }
+        session.consumeShellControlTitle("ygbx-shell-control:available:123")
+
+        XCTAssertTrue(session.runShellCommand("npm test"))
+        XCTAssertEqual(woken, [123])
+        XCTAssertTrue(engine.sentInputs.isEmpty, "no control key may reach the PTY")
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+    }
+
+    func testFallbackKeyIsUsedWhenFIFOWakeFails() {
+        let engine = TestEngine()
+        engine.foregroundPid = 123
+        let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        session.shellWakeSender = { _ in false }
+        session.consumeShellControlTitle("ygbx-shell-control:available:123")
+
+        XCTAssertTrue(session.runShellCommand("npm test"))
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+    }
+
+    func testControlFIFOPathIsPerUIDAndShell() {
+        let path = ShellCommandIntegration.controlFIFOPath(shellPID: 123)
+        XCTAssertTrue(path.hasSuffix("ygbx-control-\(getuid())-123"), path)
+    }
+
+    func testWakeReturnsFalseWithoutAListener() {
+        XCTAssertFalse(ShellCommandIntegration.wake(shellPID: pid_t.max))
+    }
+
+    func testZshBridgeRegistersZleFDListenerAndKeepsKeyFallback() {
+        let rc = ShellCommandIntegration.zsh
+        XCTAssertTrue(rc.contains("zle -F"), "zsh must install the fd wake listener")
+        XCTAssertTrue(rc.contains("mkfifo"), "zsh must create the matching FIFO")
+        XCTAssertTrue(rc.contains("ygbx-control-"), "FIFO path must match the app side")
+        XCTAssertTrue(rc.contains("bindkey"), "legacy key stays as a fallback")
+    }
+
     func testStoreRoutesFetchAndControlMarkersWithoutChangingTabTitle() throws {
         let store = makeTestStore()
         defer { store.terminate() }
         let session = try XCTUnwrap(store.active?.activeSession)
         let engine = try XCTUnwrap(session.engine as? TestEngine)
+        session.shellWakeSender = { _ in false }
         engine.foregroundPid = 123
         engine.emitTitle("ygbx-shell-control:available:123")
         XCTAssertTrue(session.runShellCommand("nvm use v22"))

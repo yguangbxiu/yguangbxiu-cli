@@ -144,7 +144,12 @@ enum SidebarListRules {
     private static func matches(needle: String, title: String, session: Session) -> Bool {
         guard !needle.isEmpty else { return true }
         if title.lowercased().contains(needle) { return true }
-        return session.displayAgent.title.lowercased().contains(needle)
+        if session.displayAgent.title.lowercased().contains(needle) { return true }
+        if let readout = session.modelReadout {
+            if readout.model.lowercased().contains(needle) { return true }
+            if let effort = readout.effort?.lowercased(), effort.contains(needle) { return true }
+        }
+        return false
     }
 
     /// Project-level search: the project name, any live task title, or any
@@ -168,6 +173,7 @@ enum SidebarListRules {
         guard !needle.isEmpty else { return true }
         var hay = [entry.row.session.title, entry.workspace.title]
         if let parentTitle = entry.parentTitle { hay.append(parentTitle) }
+        if let readout = entry.row.session.modelReadout { hay.append(readout.text) }
         return hay.joined(separator: " ").lowercased().contains(needle)
     }
 
@@ -211,21 +217,89 @@ enum SidebarListRules {
 
     // MARK: - Sorting
 
-    /// The one time a row's tail shows, and the one time 最近结束 sorts by:
-    /// when the last turn *ended*. A live run has no end yet, so it answers
-    /// with its latest activity — the event stream keeps that fresh, which is
-    /// what holds a running task at the top of the list where it belongs.
+    /// The clock the time column shows, and the one the conversation day
+    /// buckets use. A live run has no end yet, so it answers with its latest
+    /// activity — the event stream keeps that fresh, which reads as "now" and
+    /// lands the row in Today's bucket.
     ///
-    /// Display and ordering deliberately share this function: two clocks that
-    /// disagree would make the column look wrong even when both are right.
+    /// Ordering deliberately does NOT use this clock: see `recencyKey`. A
+    /// fresh `lastActivityAt` on every hook event would make two folders that
+    /// are both running swap places on every tool call. Display can afford
+    /// that freshness; a list's order cannot.
     static func endTime(of session: Session) -> Date {
         if session.displayActivityState == .running {
             // The probe can flip a TUI to running without an agent event
             // landing on `lastActivityAt`, so take whichever stamp is newer:
-            // a live row belongs at the top of the list either way.
+            // a live row reads "now" either way.
             return max(session.lastActivityAt, session.runningSince ?? .distantPast)
         }
         return session.lastTurnEndedAt ?? session.lastActivityAt
+    }
+
+    /// The stable sort key behind 最近结束. Both fields are chosen so a busy
+    /// event stream can never reorder the list under the user's cursor:
+    /// - `tier` holds a live run ahead of quiet work in ↓ (and behind it in ↑,
+    ///   the way `endTime ≈ now` used to place it). "What is happening now"
+    ///   stays on top without borrowing the volatile display clock.
+    /// - `anchor` is a stable clock: a run's `runningSince`, which
+    ///   `syncRunningStamp()` sets once and keeps for the whole run (re-fired
+    ///   `.running` hooks are idempotent), instead of the event-driven
+    ///   `lastActivityAt`. Two concurrently running folders therefore hold
+    ///   their relative order across every tool call and only move at a real
+    ///   turn boundary — a start or an end, both rare and explainable.
+    struct RecencyKey {
+        /// 1 = running, 0 = quiet.
+        let tier: Int
+        let anchor: Date
+    }
+
+    static func recencyKey(of session: Session) -> RecencyKey {
+        let running = session.displayActivityState == .running
+        return RecencyKey(
+            tier: running ? 1 : 0,
+            anchor: running
+                ? (session.runningSince ?? session.lastActivityAt)
+                : (session.lastTurnEndedAt ?? session.lastActivityAt)
+        )
+    }
+
+    /// A project counts as running when any task in it runs; its anchor is the
+    /// newest run start, so a quiet task finishing cannot drag a running
+    /// project down the list.
+    static func recencyKey(of project: Workspace) -> RecencyKey {
+        var newestRun: Date?
+        var newestQuiet: Date?
+        for row in project.taskRows {
+            let key = recencyKey(of: row.session)
+            if key.tier == 1 {
+                newestRun = max(newestRun ?? .distantPast, key.anchor)
+            } else {
+                newestQuiet = max(newestQuiet ?? .distantPast, key.anchor)
+            }
+        }
+        if let newestRun { return RecencyKey(tier: 1, anchor: newestRun) }
+        return RecencyKey(tier: 0, anchor: newestQuiet ?? project.createdAt)
+    }
+
+    /// Tier first, then the stable anchor, then the caller's original order.
+    /// The tie-break never flips with direction, so toggling the sort arrow
+    /// on equal keys cannot reshuffle the rows either.
+    private static func orderedByRecency<Element>(
+        _ list: [Element],
+        key: (Element) -> RecencyKey,
+        ascending: Bool
+    ) -> [Element] {
+        list.enumerated().sorted { lhs, rhs in
+            let left = key(lhs.element)
+            let right = key(rhs.element)
+            if left.tier != right.tier {
+                return ascending ? left.tier < right.tier : left.tier > right.tier
+            }
+            if left.anchor != right.anchor {
+                return ascending ? left.anchor < right.anchor : left.anchor > right.anchor
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
     }
 
     /// Sort one sibling list. Pinned rows always lead, then the chosen key;
@@ -241,14 +315,14 @@ enum SidebarListRules {
             return ordered(pinned, date: { $0.session.createdAt }, ascending: sort.ascending)
                 + ordered(rest, date: { $0.session.createdAt }, ascending: sort.ascending)
         case .updated:
-            return ordered(pinned, date: { endTime(of: $0.session) }, ascending: sort.ascending)
-                + ordered(rest, date: { endTime(of: $0.session) }, ascending: sort.ascending)
+            return orderedByRecency(pinned, key: { recencyKey(of: $0.session) }, ascending: sort.ascending)
+                + orderedByRecency(rest, key: { recencyKey(of: $0.session) }, ascending: sort.ascending)
         }
     }
 
     /// Sort projects inside one already-chosen group (已置顶 / 全部项目).
     /// Manual leaves the drag order alone; the other keys move rows by the
-    /// project's creation or its newest ended turn.
+    /// project's creation or its stable recency key.
     static func sortProjects(_ list: [Workspace], sort: SidebarSort) -> [Workspace] {
         switch sort.key {
         case .manual:
@@ -256,13 +330,7 @@ enum SidebarListRules {
         case .created:
             return ordered(list, date: \.createdAt, ascending: sort.ascending)
         case .updated:
-            return ordered(
-                list,
-                date: { project in
-                    project.taskRows.map { endTime(of: $0.session) }.max() ?? project.createdAt
-                },
-                ascending: sort.ascending
-            )
+            return orderedByRecency(list, key: { recencyKey(of: $0) }, ascending: sort.ascending)
         }
     }
 
@@ -508,8 +576,8 @@ enum SidebarListRules {
             return ordered(pinned, date: { $0.row.session.createdAt }, ascending: effective.ascending)
                 + ordered(rest, date: { $0.row.session.createdAt }, ascending: effective.ascending)
         case .updated, .manual:
-            return ordered(pinned, date: { endTime(of: $0.row.session) }, ascending: effective.ascending)
-                + ordered(rest, date: { endTime(of: $0.row.session) }, ascending: effective.ascending)
+            return orderedByRecency(pinned, key: { recencyKey(of: $0.row.session) }, ascending: effective.ascending)
+                + orderedByRecency(rest, key: { recencyKey(of: $0.row.session) }, ascending: effective.ascending)
         }
     }
 

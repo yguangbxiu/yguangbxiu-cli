@@ -818,3 +818,10 @@
 "Waiting for input" = "待输入";
 "Unread result" = "待查看";
 "Command line" = "命令行";
+
+/* Sidebar v5 worktree mark */
+"No worktree" = "无独立工作树";
+"Worktree · %@" = "独立工作树 · %@";
+"Worktree · branch %@ · %@" = "独立工作树 · 分支 %@ · %@";
+"Click to remove worktree" = "点击移除工作树";
+"Worktree no longer exists — removed from sidebar: %@" = "独立工作树已不存在，已从侧栏移除：%@";

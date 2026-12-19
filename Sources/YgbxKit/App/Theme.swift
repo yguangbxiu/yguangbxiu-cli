@@ -406,59 +406,25 @@ enum Theme {
 
     /// Same core for an attention row's sweep: the orange's own highlight, so
     /// "blocked on you" and "owes you a look" stay two colours even mid-sweep.
-    static var activityAttentionBeam: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.652, green: 0.427, blue: 0.196, opacity: 1)
-            : Color(.sRGB, red: 0.855, green: 0.635, blue: 0.443, opacity: 1)
-    }
+    static var activityAttentionBeam: Color { sidebarFlowApproval }
 
     /// The wire's moving light (`#ffe6b8`) and its spark (`#fff4dc`). Both are
     /// deliberately a step *lighter* than `taskUnread`: the track already sits
     /// at that hue, and a dash the same colour would smear into it. On a light
     /// theme a near-white dash is invisible, so both drop to the deep amber ink.
-    static var unreadWire: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.600, green: 0.447, blue: 0.204, opacity: 1)
-            : Color(.sRGB, red: 0.843, green: 0.694, blue: 0.471, opacity: 1)
-    }
+    static var unreadWire: Color { sidebarFlowUnread }
 
-    static var unreadWireSpark: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.660, green: 0.510, blue: 0.270, opacity: 1)
-            : Color(.sRGB, red: 0.957, green: 0.882, blue: 0.757, opacity: 1)
-    }
+    static var unreadWireSpark: Color { sidebarFlowSparkCore }
 
-    /// The running wire's moving light and spark — the cool-blue counterpart
-    /// of the two above. A running folder has no result waiting, so its pipe
-    /// speaks in the activity blue instead of the unread gold; the head's live
-    /// badge uses the same hue, which keeps the light leaving the head and the
-    /// light arriving at the rows in agreement. Same light-theme rule: a
-    /// near-white dash vanishes on chrome, so it drops to the deep running ink.
-    static var runningWire: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.231, green: 0.435, blue: 0.714, opacity: 1)
-            : Color(.sRGB, red: 0.522, green: 0.682, blue: 0.910, opacity: 1)
-    }
+    /// The running wire's moving light — same hue as the avatar tile's
+    /// running border, so the state cannot disagree between the two surfaces.
+    static var runningWire: Color { sidebarFlowRunning }
 
-    static var runningWireSpark: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.231, green: 0.435, blue: 0.714, opacity: 1)
-            : Color(.sRGB, red: 0.839, green: 0.914, blue: 1.0, opacity: 1)
-    }
+    static var runningWireSpark: Color { sidebarFlowSparkCore }
 
-    /// 待输入 (the violet "question" ask) and 失败 (the red alarm) wire lights.
-    /// Same rule as the pair above: a step lighter than their fill on dark
-    /// chrome, deepened on light chrome so the dash stays a signal, not a smudge.
-    static var inputWire: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.416, green: 0.333, blue: 0.702, opacity: 1)
-            : Color(.sRGB, red: 0.639, green: 0.592, blue: 0.882, opacity: 1)
-    }
-    static var failureWire: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.698, green: 0.267, blue: 0.318, opacity: 1)
-            : Color(.sRGB, red: 0.863, green: 0.549, blue: 0.596, opacity: 1)
-    }
+    /// 待输入 (slate blue) and 失败 (rose) wire lights, shared with their tiles.
+    static var inputWire: Color { sidebarFlowInput }
+    static var failureWire: Color { sidebarFlowFailure }
 
     /// The prototype's idle dot: a neutral chip that reads as "not doing
     /// anything", distinct from the lit states above.

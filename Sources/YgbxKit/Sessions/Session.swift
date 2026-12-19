@@ -140,6 +140,12 @@ final class Session: Identifiable {
     /// findable; a relaunch is not a read.
     var unseenResultCount = 0
 
+    /// Runtime-only concrete model + thinking level parsed from the launch
+    /// command/options (e.g. `deepseek-v4.1-flash max`). Not persisted —
+    /// restored tabs re-derive it in `spawnSession` from the same template +
+    /// saved options; nil means the sidebar keeps showing the agent name.
+    var modelReadout: SidebarModelReadout?
+
     /// Runtime-only: this shell tab currently has activity worth showing as
     /// 运行中. Two writers, deliberately sharing one flag:
     ///
@@ -158,6 +164,15 @@ final class Session: Identifiable {
     /// Hook-backed agents never read this: `displayActivityState` consults the
     /// probe path only for shell tabs with no remote host.
     var foregroundBusy = false
+
+    /// Runtime-only: an interactive-shell command is in flight — set when the
+    /// preexec marker arrives (`ygbx-command:*`) and cleared on OSC 133;D.
+    /// While open, a quiet foreground process is still a *running command*
+    /// (a server, a build, `sleep`, a waiting CLI): the CPU probe's quiet
+    /// sample must not drop it back to idle mid-command. TUI agents that
+    /// declare their own phase (OSC 7501 / 21337) still outrank this flag in
+    /// `displayActivityState`, so a dsh-tui sitting at its prompt reads idle.
+    var shellCommandActive = false
 
     /// Runtime-only: the latest OSC 21337 declaration from the program in the
     /// PTY (dsh-tui). A declaration outranks CPU observation — the CLI knows its
@@ -385,8 +400,14 @@ final class Session: Identifiable {
                 // running/quiet for it, and without the probe it would sit at
                 // whatever state the launch left behind.
                 self.refreshDshSessionId()
+                let commandInFlight = self.agent.isShell
+                    && self.shellCommandActive
+                    && self.effectiveRemoteHost == nil
                 let reading = (self.agent.isShell || !self.usesHookLifecycle)
-                    ? ForegroundActivityProbe.readWorking(foregroundPid: self.engine.foregroundPid)
+                    ? ForegroundActivityProbe.readWorking(
+                        foregroundPid: self.engine.foregroundPid,
+                        commandInFlight: commandInFlight
+                    )
                     : .quiet
                 switch reading {
                 case .working where !self.foregroundBusy:
@@ -592,6 +613,15 @@ final class Session: Identifiable {
         return engine.foregroundPid == shellControlPID
     }
 
+    /// How a shell replay wakes the line editor. Production writes to the
+    /// shell's `zle -F` FIFO (no PTY bytes, so no cooked-mode echo); false
+    /// means no listener and the caller falls back to the legacy key sequence.
+    /// Injectable so tests can pin either path without touching real FIFOs.
+    @ObservationIgnored
+    var shellWakeSender: @MainActor (pid_t) -> Bool = { pid in
+        ShellCommandIntegration.wake(shellPID: pid)
+    }
+
     /// How `canTypeIntoTerminal` recognises an agent TUI holding the
     /// foreground. Injectable so tests can name a foreground agent without
     /// spawning a real process.
@@ -616,9 +646,17 @@ final class Session: Identifiable {
 
     @discardableResult
     func runShellCommand(_ command: String, now: ContinuousClock.Instant = .now) -> Bool {
-        guard canRunShellCommand, let command = YgbxHookKit.normalizedShellCommand(command) else { return false }
+        guard let shellControlPID, canRunShellCommand,
+              let command = YgbxHookKit.normalizedShellCommand(command) else { return false }
         pendingShellCommand = (command, now + .seconds(1))
-        engine.sendInput(ShellCommandIntegration.keySequence)
+        // Wake the line editor over its fd listener first: nothing is written
+        // to the PTY, so the cooked/precmd window can no longer echo a literal
+        // ^X^_ onto the input line. Only shells without the listener (bash,
+        // fish, an older wrapper rc) fall back to the control-key trigger,
+        // where the existing available/zle marker gate still applies.
+        if !shellWakeSender(shellControlPID) {
+            engine.sendInput(ShellCommandIntegration.keySequence)
+        }
         return true
     }
 

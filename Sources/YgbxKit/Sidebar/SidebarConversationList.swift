@@ -146,7 +146,12 @@ private struct SidebarConversationRow: View {
     private var isAttention: Bool { activity.state == .attention }
 
     /// v4 single state decision shared by the glyph, the word and the tile.
-    private var rowStatus: SidebarRowStatus { SidebarRowStatus(session: session) }
+    private var rowStatus: SidebarRowStatus {
+        SidebarRowStatus(session: session).resolvedForSelection(
+            isSelected: isSelected,
+            isDone: activity.isDone
+        )
+    }
     private var agentName: String {
         session.displayAgent.isShell
             ? String(localized: "Command line", bundle: .ygbxResources)
@@ -175,7 +180,9 @@ private struct SidebarConversationRow: View {
             AgentAvatarTile(
                 session: session,
                 size: Theme.sidebarPrimaryMarkSize,
-                isSelected: isSelected
+                isSelected: isSelected,
+                status: rowStatus,
+                isHovered: isHovered
             )
             .opacity(isBulkSelecting ? 0 : 1)
 
@@ -336,23 +343,30 @@ private struct SidebarConversationRow: View {
     }
 
     private var titleHintMeta: String {
-        [entry.workspace.title, session.displayAgent.title, activity.label]
+        [entry.workspace.title, session.displayAgent.title, session.modelReadout?.text ?? "", activity.label]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
 
     private var meta: some View {
         HStack(spacing: 5) {
-            // v4: stateful rows lead with glyph + word; idle/queued rows skip
-            // the redundant label and just show the folder.
-            if rowStatus != .idle {
-                HStack(spacing: 4) {
-                    SidebarStatusGlyph(status: rowStatus)
-                    Text(rowStatus.label)
-                        .font(Theme.sidebarDisplay(10.5, weight: .medium))
-                        .foregroundStyle(rowStatus.tint)
+            // v5: the state moved to the avatar tile's border; the meta line
+            // leads with the worktree mark (has / has-not) before the project.
+            SidebarWorktreeMark(
+                detail: entry.workspace.sidebarWorktreeDetail,
+                onTap: entry.workspace.worktreeParentId != nil && !isBulkSelecting
+                    ? { suppressRowTap(); store.requestCloseWorkspace(entry.workspace) }
+                    : nil,
+                onHoverChange: { hovering in
+                    SidebarWorktreeHover.update(workspace: entry.workspace, store: store, hovering: hovering)
                 }
-                .frame(minWidth: 0)
+            )
+            .opacity(isBulkSelecting ? 0 : 1)
+            .allowsHitTesting(!isBulkSelecting)
+
+            if let readout = session.modelReadout {
+                SidebarModelReadoutView(readout: readout)
+                    .opacity(isBulkSelecting ? 0 : 1)
             }
 
             HStack(spacing: 4) {

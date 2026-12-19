@@ -9,6 +9,9 @@ final class ShellReplayTests: XCTestCase {
         let engine = TestEngine()
         engine.foregroundPid = 123
         let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        // Replay queueing is independent of how the shell is woken; pin the
+        // legacy key path so the existing PTY assertions stay meaningful.
+        session.shellWakeSender = { _ in false }
         _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
         return (session, engine)
     }

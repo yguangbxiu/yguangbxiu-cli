@@ -152,12 +152,12 @@ final class UnreadWireTests: XCTestCase {
     }
 
     func testDashPhaseRunsAtThePrototypeSpeedAndStaysNegative() {
-        // 64px/s against a 32pt period: one period every 0.5s.
+        // v5 trunk: 32pt period over 0.72s → one full period per 0.72s.
         let start = Date(timeIntervalSinceReferenceDate: 0)
         XCTAssertEqual(SidebarUnreadWire.dashPhase(at: start), 0, accuracy: 0.001)
-        let half = SidebarUnreadWire.dashPhase(at: start.addingTimeInterval(0.5))
-        XCTAssertEqual(half, 0, accuracy: 0.001)
-        let quarter = SidebarUnreadWire.dashPhase(at: start.addingTimeInterval(0.125))
+        let lap = SidebarUnreadWire.dashPhase(at: start.addingTimeInterval(0.72))
+        XCTAssertEqual(lap, 0, accuracy: 0.001)
+        let quarter = SidebarUnreadWire.dashPhase(at: start.addingTimeInterval(0.18))
         XCTAssertEqual(quarter, -8, accuracy: 0.001)
         // Negative phase = dashes travel folder → task. Never positive.
         for step in 0..<40 {
@@ -264,19 +264,25 @@ final class UnreadWireTests: XCTestCase {
     // MARK: - Five-state flow language (prototype parity)
 
     func testFiveStatesHaveDistinctSpeeds() {
-        // Each state owns a speed; approval/failure are the urgent pair,
-        // unread/running the calm pair, input in between.
+        // v5 cadence (越急越快): failure 0.13s > approval 0.18s > input
+        // 0.26s > unread 0.30s > running 0.34s > trunk 0.72s.
         let running = StatusFlowKind.running.dashSpeed
         let approval = StatusFlowKind.attention.dashSpeed
         let input = StatusFlowKind.input.dashSpeed
         let unread = StatusFlowKind.unread.dashSpeed
         let failure = StatusFlowKind.failure.dashSpeed
+        XCTAssertGreaterThan(failure, approval)
         XCTAssertGreaterThan(approval, input)
-        XCTAssertGreaterThan(input, running)
-        XCTAssertEqual(running, unread)
-        XCTAssertGreaterThan(failure, unread)
+        XCTAssertGreaterThan(input, unread)
+        XCTAssertGreaterThan(unread, running)
         XCTAssertGreaterThan(SidebarUnreadWire.trunkSpeed, 0)
         XCTAssertLessThan(SidebarUnreadWire.trunkSpeed, running)
+        XCTAssertEqual(unread, 32 / 0.30, accuracy: 0.001)
+        XCTAssertEqual(running, 32 / 0.34, accuracy: 0.001)
+        XCTAssertEqual(approval, 32 / 0.18, accuracy: 0.001)
+        XCTAssertEqual(failure, 32 / 0.13, accuracy: 0.001)
+        XCTAssertEqual(SidebarUnreadWire.trunkSpeed, 32 / 0.72, accuracy: 0.001)
+        XCTAssertEqual(SidebarUnreadWire.sparkCycle, 2.1, accuracy: 0.001)
     }
 
     func testUrgentStatesStepWhileCalmStatesGlide() {
@@ -429,26 +435,219 @@ final class UnreadWireTests: XCTestCase {
         XCTAssertEqual(SidebarRowStatus.input.flowKind, .input)
         XCTAssertEqual(SidebarRowStatus.unread.flowKind, .unread)
         XCTAssertEqual(SidebarRowStatus.failure.flowKind, .failure)
-        XCTAssertNil(SidebarRowStatus.done.flowKind)
+        XCTAssertEqual(SidebarRowStatus.done.flowKind, .done)
         XCTAssertNil(SidebarRowStatus.idle.flowKind)
     }
 
-    func testFolderChromePhasesWrapAndEnvelopeFadesAtTheEnds() {
-        let cycle = FolderHeaderBackdrop.glintCycle
-        XCTAssertEqual(FolderHeaderBackdrop.phase(Date(timeIntervalSinceReferenceDate: 0), cycle: cycle), 0, accuracy: 0.0001)
+    // MARK: - v5 folder scan / border flow / particles
+
+    func testV5ScanTimingAndBandTravel() {
+        XCTAssertEqual(SidebarFlowMotion.scanCycle, 3.6, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanPhaseOffset, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravelFraction, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.folderGlyphHalfCycle, 1.7, accuracy: 0.0001)
+
+        let zero = Date(timeIntervalSinceReferenceDate: 0)
+        XCTAssertEqual(SidebarFlowMotion.phase(zero, cycle: 3.6), 0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.phase(zero.addingTimeInterval(1.8), cycle: 3.6), 0.5, accuracy: 0.0001)
+        // Second band is offset by half a lap (-1.8s delay).
         XCTAssertEqual(
-            FolderHeaderBackdrop.phase(Date(timeIntervalSinceReferenceDate: cycle / 2), cycle: cycle),
-            0.5, accuracy: 0.0001
+            SidebarFlowMotion.shifted(0.25, by: SidebarFlowMotion.scanPhaseOffset),
+            0.75, accuracy: 0.0001
         )
-        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(0), 0, accuracy: 0.0001)
-        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(0.5), 1, accuracy: 0.0001)
-        XCTAssertEqual(FolderHeaderBackdrop.glintEnvelope(1), 0, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(0), 0, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(0.5), 1, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFolderChrome.bodyEnvelope(1), 0, accuracy: 0.0001)
-        // Whole-folder breaths are slower than the urgent state knock.
-        XCTAssertGreaterThan(FolderHeaderBackdrop.sheenCycle, FolderHeaderBackdrop.glintCycle)
-        XCTAssertGreaterThan(SidebarFolderChrome.bodyCycle, SidebarFolderChrome.borderCycle)
-        XCTAssertEqual(SidebarFolderChrome.borderCycle, FolderHeaderBackdrop.sheenCycle)
+
+        let bandWidth: CGFloat = 48
+        // Continuous left→right sweep over the whole lap: starts fully off the
+        // left edge and leaves fully off the right edge with no parked rest.
+        XCTAssertEqual(SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0), -bandWidth, accuracy: 0.001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.25), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.72), 0.72, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.95), 0.95, accuracy: 0.0001)
+        let nearEnd = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0.9999)
+        XCTAssertEqual(nearEnd, SidebarFlowMotion.scanEndTranslation * bandWidth, accuracy: 0.05)
+        // Monotonic travel: a later phase is always further right.
+        var previous = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0)
+        for step in 1..<100 {
+            let x = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: Double(step) / 100)
+            XCTAssertGreaterThanOrEqual(x, previous)
+            previous = x
+        }
+        // Two half-cycle-offset bands guarantee a band is visibly crossing at
+        // every phase — no blank gap.
+        let containerWidth = bandWidth / SidebarFlowMotion.scanBandWidthFraction
+        for step in 0..<100 {
+            let p = Double(step) / 100
+            let x1 = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: p)
+            let x2 = SidebarFlowMotion.scanBandX(
+                bandWidth: bandWidth,
+                phase: SidebarFlowMotion.shifted(p, by: SidebarFlowMotion.scanPhaseOffset)
+            )
+            let visible = { (x: CGFloat) in
+                x < containerWidth - containerWidth * 0.01 && x + bandWidth > containerWidth * 0.01
+            }
+            XCTAssertTrue(
+                visible(x1) || visible(x2),
+                "no band visible at phase \(p): x1=\(x1) x2=\(x2)"
+            )
+        }
+    }
+
+    func testBorderFlowDashIs16PercentOfPerimeter() {
+        let perimeter = SidebarFlowMotion.borderPerimeter(width: 280, height: 300)
+        XCTAssertGreaterThan(perimeter, 900)
+        let dash = SidebarFlowMotion.borderDash(perimeter: perimeter)
+        XCTAssertEqual(dash.count, 2)
+        XCTAssertEqual(dash[0] / perimeter, 0.16, accuracy: 0.0001)
+        XCTAssertEqual(dash[0] + dash[1], perimeter, accuracy: 0.001)
+    }
+
+    func testParticleStylesMatchV5Table() {
+        let running = SidebarUnreadWire.particleStyle(for: .running)
+        XCTAssertEqual(running.count, 3)
+        XCTAssertEqual(running.radius, 1.3)
+        XCTAssertEqual(running.shape, .circle)
+        XCTAssertEqual(running.cycle, 1.05)
+        XCTAssertFalse(running.stepped)
+
+        let unread = SidebarUnreadWire.particleStyle(for: .unread)
+        XCTAssertEqual(unread.count, 2)
+        XCTAssertEqual(unread.radius, 1.8)
+        XCTAssertEqual(unread.shape, .circle)
+        XCTAssertEqual(unread.cycle, 0.9)
+
+        let input = SidebarUnreadWire.particleStyle(for: .input)
+        XCTAssertEqual(input.count, 2)
+        XCTAssertEqual(input.radius, 1.5)
+        XCTAssertEqual(input.shape, .circle)
+        XCTAssertEqual(input.cycle, 0.78)
+
+        let approval = SidebarUnreadWire.particleStyle(for: .attention)
+        XCTAssertEqual(approval.count, 2)
+        XCTAssertEqual(approval.shape, .square)
+        XCTAssertEqual(approval.cycle, 0.6)
+        XCTAssertTrue(approval.stepped)
+
+        let failure = SidebarUnreadWire.particleStyle(for: .failure)
+        XCTAssertEqual(failure.count, 3)
+        XCTAssertEqual(failure.shape, .diamond)
+        XCTAssertEqual(failure.cycle, 0.42)
+        XCTAssertTrue(failure.stepped)
+
+        // Every state has its own silhouette/rhythm, not just a colour swap.
+        XCTAssertEqual(Set([running.cycle, unread.cycle, input.cycle, approval.cycle, failure.cycle]).count, 5)
+    }
+
+    func testParticleDiscreteAndFadeSchedules() {
+        let approval = SidebarUnreadWire.particleStyle(for: .attention)
+        // Square "knock": jumps to 0, 0.5, 1 at 0 / 0.5 / 1 of the cycle.
+        XCTAssertEqual(approval.progress(at: 0.0), 0, accuracy: 0.0001)
+        XCTAssertEqual(approval.progress(at: 0.49), 0, accuracy: 0.0001)
+        XCTAssertEqual(approval.progress(at: 0.5), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(approval.progress(at: 0.99), 0.5, accuracy: 0.0001)
+        // Double-peak fade `0;1;0.15;1;0`.
+        XCTAssertEqual(approval.opacity(at: 0.0), 0, accuracy: 0.0001)
+        XCTAssertEqual(approval.opacity(at: 0.2), 1, accuracy: 0.0001)
+        XCTAssertEqual(approval.opacity(at: 0.5), 0.15, accuracy: 0.0001)
+        XCTAssertEqual(approval.opacity(at: 0.7), 1, accuracy: 0.0001)
+        XCTAssertEqual(approval.opacity(at: 1.0), 0, accuracy: 0.0001)
+
+        let failure = SidebarUnreadWire.particleStyle(for: .failure)
+        // Diamonds jump in five steps across the 0.42s cycle.
+        XCTAssertEqual(failure.progress(at: 0.0), 0, accuracy: 0.0001)
+        XCTAssertEqual(failure.progress(at: 0.25), 0.2, accuracy: 0.0001)
+        XCTAssertEqual(failure.progress(at: 0.5), 0.4, accuracy: 0.0001)
+        XCTAssertEqual(failure.progress(at: 0.99), 0.8, accuracy: 0.0001)
+        // Triple flash `0;1;0;1;0;1;0`.
+        XCTAssertEqual(failure.opacity(at: 0.15), 1, accuracy: 0.0001)
+        XCTAssertEqual(failure.opacity(at: 0.3), 0, accuracy: 0.0001)
+        XCTAssertEqual(failure.opacity(at: 0.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(failure.opacity(at: 0.8), 1, accuracy: 0.0001)
+
+        let input = SidebarUnreadWire.particleStyle(for: .input)
+        XCTAssertEqual(input.progress(at: 0.3), 0.3, accuracy: 0.0001)
+        XCTAssertEqual(input.opacity(at: 0.25), 0.7, accuracy: 0.0001)
+        XCTAssertEqual(input.opacity(at: 0.5), 1, accuracy: 0.0001)
+    }
+
+    func testGeometryCarriesParticleAndSparkRails() {
+        let a = UUID(), b = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [
+                WireRowFrame(id: a, frame: frame(26, 100), kind: .running, tileLeft: 42),
+                WireRowFrame(id: b, frame: frame(26, 200), kind: .unread, tileLeft: 42),
+            ],
+            headBottom: 0
+        )
+        XCTAssertEqual(geometry.branchPolylines.count, 2)
+        // Branch starts at the trunk's corner start and ends at the tile edge.
+        let start = geometry.branchPoint(branchIndex: 0, at: 0)
+        XCTAssertEqual(start.x, SidebarUnreadWire.trunkX, accuracy: 0.001)
+        XCTAssertEqual(start.y, 113.5 - 9, accuracy: 0.001)
+        let end = geometry.branchPoint(branchIndex: 0, at: 1)
+        XCTAssertEqual(end.x, 41, accuracy: 0.001)
+        XCTAssertEqual(end.y, 113.5, accuracy: 0.001)
+        // Running has no delivery ride; unread rides trunk → branch end.
+        XCTAssertNil(geometry.ridePolylines[0])
+        let ride = geometry.ridePoint(branchIndex: 1, at: 0)
+        XCTAssertEqual(ride.x, SidebarUnreadWire.trunkX, accuracy: 0.001)
+        XCTAssertEqual(ride.y, 0, accuracy: 0.001)
+        let rideEnd = geometry.ridePoint(branchIndex: 1, at: 1)
+        XCTAssertEqual(rideEnd.x, 41, accuracy: 0.001)
+        XCTAssertEqual(rideEnd.y, 213.5, accuracy: 0.001)
+    }
+
+    // MARK: - Trunk extent follows the last live row
+
+    func testTrunkActiveSegmentStopsAtLastLiveRowAndIdleTailStays() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [
+                WireRowFrame(id: a, frame: frame(26, 100), kind: .running, tileLeft: 42),
+                WireRowFrame(id: b, frame: frame(26, 160), kind: nil, tileLeft: 42),
+                WireRowFrame(id: c, frame: frame(26, 220), kind: nil, tileLeft: 42),
+            ],
+            headBottom: 50
+        )
+        XCTAssertEqual(geometry.targets.count, 3)
+        XCTAssertEqual(geometry.activeTrunkEndY ?? -1, 113.5, accuracy: 0.001)
+        // Active segment: header → last live row.
+        XCTAssertEqual(geometry.activeTrunkPath.boundingRect.minY, 50, accuracy: 0.001)
+        XCTAssertEqual(geometry.activeTrunkPath.boundingRect.maxY, 113.5, accuracy: 0.001)
+        // Faint tail: last live row → last visible row (still drawn).
+        XCTAssertEqual(geometry.idleTrunkPath.boundingRect.minY, 113.5, accuracy: 0.001)
+        XCTAssertEqual(geometry.idleTrunkPath.boundingRect.maxY, 233.5, accuracy: 0.001)
+        // The legacy whole trunk is unchanged.
+        XCTAssertEqual(geometry.trunkPath.boundingRect.minY, 50, accuracy: 0.001)
+        XCTAssertEqual(geometry.trunkPath.boundingRect.maxY, 233.5, accuracy: 0.001)
+    }
+
+    func testTrunkBridgesIdleRowsUpToTheLastLiveRow() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [
+                WireRowFrame(id: a, frame: frame(26, 100), kind: .running, tileLeft: 42),
+                WireRowFrame(id: b, frame: frame(26, 160), kind: nil, tileLeft: 42),
+                WireRowFrame(id: c, frame: frame(26, 220), kind: .unread, tileLeft: 42),
+            ],
+            headBottom: 50
+        )
+        XCTAssertEqual(geometry.activeTrunkEndY ?? -1, 233.5, accuracy: 0.001)
+        XCTAssertEqual(geometry.activeTrunkPath.boundingRect.maxY, 233.5, accuracy: 0.001)
+        XCTAssertTrue(geometry.idleTrunkPath.isEmpty)
+    }
+
+    func testAllIdleFolderKeepsOnlyFaintRail() {
+        let a = UUID(), b = UUID()
+        let geometry = UnreadWireGeometry(
+            wireFrames: [
+                WireRowFrame(id: a, frame: frame(26, 100), kind: nil, tileLeft: 42),
+                WireRowFrame(id: b, frame: frame(26, 160), kind: nil, tileLeft: 42),
+            ],
+            headBottom: 50
+        )
+        XCTAssertNil(geometry.activeTrunkEndY)
+        XCTAssertTrue(geometry.activeTrunkPath.isEmpty)
+        XCTAssertEqual(geometry.idleTrunkPath.boundingRect.minY, 50, accuracy: 0.001)
+        XCTAssertEqual(geometry.idleTrunkPath.boundingRect.maxY, 173.5, accuracy: 0.001)
     }
 }

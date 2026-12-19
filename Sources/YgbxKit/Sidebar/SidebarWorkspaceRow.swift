@@ -225,6 +225,10 @@ struct SidebarWorkspaceRow: View {
     /// shortcut when the user is deep in a worktree and wants the main
     /// repo's tab back.
     var onGoToSource: (() -> Void)? = nil
+    /// Non-nil on worktree workspace rows: the pointer entering / leaving the
+    /// row asks `SidebarWorktreeHover` to verify the directory still exists
+    /// (debounced, cached, off-main — never a poll).
+    var onWorktreeHover: ((Bool) -> Void)? = nil
     /// Non-nil on top-level project rows: the head's pin toggles the 已置顶
     /// grouping (`.project-head .act[data-pin-project]` in the prototype).
     /// Worktree rows leave it nil — a worktree is nested under its source, so
@@ -318,7 +322,10 @@ struct SidebarWorkspaceRow: View {
                 onActivate()
             }
         }
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onWorktreeHover?(hovering)
+        }
         .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 0) {
@@ -469,6 +476,19 @@ struct SidebarWorkspaceRow: View {
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(1)
                 .truncationMode(.tail)
+
+            // Worktree rows answer "is this a worktree?" with the same cyan
+            // mark task rows use; branch + path are in its tooltip and
+            // clicking asks to remove the worktree.
+            if let detail = workspace.sidebarWorktreeDetail {
+                SidebarWorktreeMark(
+                    detail: detail,
+                    onTap: bulkSelecting ? nil : {
+                        suppressRowTap()
+                        onClose()
+                    }
+                )
+            }
 
             Spacer(minLength: 0)
 

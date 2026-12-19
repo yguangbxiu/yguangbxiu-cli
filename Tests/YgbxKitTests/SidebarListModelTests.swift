@@ -118,6 +118,97 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(sorted.map(\.id), [a.id, b.id], "the project with the newer task wins regardless of array order")
     }
 
+    /// A live run's sort anchor is when the run began, not the last event.
+    /// `applyHookEvent` bumps `lastActivityAt` on every tool call even when the
+    /// state stays `.running`; if ordering read that clock, two folders running
+    /// side by side would leapfrog on every tool call.
+    func testRecencyKeyOfRunningTaskIgnoresActivityBursts() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+        session.activityState = .running
+        session.runningSince = Date(timeIntervalSince1970: 100)
+
+        let key = SidebarListRules.recencyKey(of: session)
+        XCTAssertEqual(key.tier, 1)
+        XCTAssertEqual(key.anchor, Date(timeIntervalSince1970: 100))
+
+        for tick in 0..<20 {
+            session.lastActivityAt = Date(timeIntervalSince1970: 200 + Double(tick))
+            let refreshed = SidebarListRules.recencyKey(of: session)
+            XCTAssertEqual(refreshed.tier, key.tier)
+            XCTAssertEqual(refreshed.anchor, key.anchor, "an event burst must never move a running task's anchor")
+        }
+    }
+
+    /// The exact bug report: two projects running at once. Each agent emits
+    /// events in turn; the folder order must hold steady regardless of which
+    /// one produced the newest activity stamp.
+    func testConcurrentRunningFoldersKeepTheirOrderAcrossEvents() {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        a.taskRows[0].session.activityState = .running
+        a.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 100)
+        b.taskRows[0].session.activityState = .running
+        b.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 200)
+
+        let sort = SidebarSort(key: .updated, ascending: false)
+        // B began its run later, so it leads in ↓ — and that is where it stays.
+        XCTAssertEqual(SidebarListRules.sortProjects([a, b], sort: sort).map(\.id), [b.id, a.id])
+
+        for tick in 0..<20 {
+            if tick.isMultiple(of: 2) {
+                a.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 1_000 + Double(tick))
+            } else {
+                b.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 1_000 + Double(tick))
+            }
+            XCTAssertEqual(
+                SidebarListRules.sortProjects([a, b], sort: sort).map(\.id),
+                [b.id, a.id],
+                "alternating activity at tick \(tick) must not swap the folders"
+            )
+        }
+    }
+
+    /// A running folder sits above a quiet one even if the quiet task's last
+    /// turn ended moments ago — "what is happening now" keeps its slot, and a
+    /// quiet folder's fresh activity cannot climb over it.
+    func testRunningFolderLeadsQuietFolderRegardlessOfEndTime() {
+        let store = makeStore()
+        let running = store.addWorkspace(workingDirectory: projectA)
+        let quiet = store.addWorkspace(workingDirectory: projectB)
+        running.taskRows[0].session.activityState = .running
+        running.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 100)
+        quiet.taskRows[0].session.lastTurnEndedAt = Date(timeIntervalSince1970: 500)
+        quiet.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 500)
+
+        let descending = SidebarSort(key: .updated, ascending: false)
+        XCTAssertEqual(
+            SidebarListRules.sortProjects([quiet, running], sort: descending).map(\.id),
+            [running.id, quiet.id]
+        )
+        // Ascending reverses both tiers: quiet first, running last.
+        let ascending = SidebarSort(key: .updated, ascending: true)
+        XCTAssertEqual(
+            SidebarListRules.sortProjects([running, quiet], sort: ascending).map(\.id),
+            [quiet.id, running.id]
+        )
+    }
+
+    /// Ordering was decoupled from the display clock — but the time column and
+    /// day buckets must still read fresh activity for a live row.
+    func testDisplayEndTimeStillTracksLiveActivity() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+        session.activityState = .running
+        session.runningSince = Date(timeIntervalSince1970: 100)
+        session.lastActivityAt = Date(timeIntervalSince1970: 200)
+        XCTAssertEqual(SidebarListRules.endTime(of: session), Date(timeIntervalSince1970: 200))
+        XCTAssertEqual(SidebarListRules.dayBucket(SidebarListRules.endTime(of: session), now: Date(timeIntervalSince1970: 200)), YgbxTestCopy.localized("Today"))
+    }
+
     func testPinnedRowsLeadTheirBucketInEverySort() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: projectA)

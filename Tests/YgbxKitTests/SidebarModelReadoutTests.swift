@@ -1,0 +1,190 @@
+import XCTest
+@testable import YgbxKit
+
+final class SidebarModelReadoutTests: XCTestCase {
+    func testParsesModelAndEffortFromStandardFlags() {
+        let readout = SidebarModelReadout.parse(
+            command: "dsh-tui --continue --model deepseek-v4.1-flash --effort max"
+        )
+        XCTAssertEqual(readout?.model, "deepseek-v4.1-flash")
+        XCTAssertEqual(readout?.effort, "max")
+        XCTAssertEqual(readout?.text, "deepseek-v4.1-flash max")
+    }
+
+    func testParsesEqualsFormsAndLowercasesEffort() {
+        let readout = SidebarModelReadout.parse(
+            command: "claude --model=claude-opus-4-5 --reasoning-effort=HIGH"
+        )
+        XCTAssertEqual(readout?.model, "claude-opus-4-5")
+        XCTAssertEqual(readout?.effort, "high")
+    }
+
+    func testParsesCodexShortModelAndReasoningConfig() {
+        let readout = SidebarModelReadout.parse(
+            command: "codex -m gpt-5.2-codex -c model_reasoning_effort=\"xhigh\""
+        )
+        XCTAssertEqual(readout?.model, "gpt-5.2-codex")
+        XCTAssertEqual(readout?.effort, "xhigh")
+    }
+
+    func testParsesThinkingAliasesAndQuotedShellTokens() {
+        let readout = SidebarModelReadout.parse(
+            command: "agent --model \"deepseek-v4.1-flash\" --thinking max"
+        )
+        XCTAssertEqual(readout?.model, "deepseek-v4.1-flash")
+        XCTAssertEqual(readout?.effort, "max")
+    }
+
+    func testReturnsNilWhenNoConcreteModelWasNamed() {
+        XCTAssertNil(SidebarModelReadout.parse(command: nil))
+        XCTAssertNil(SidebarModelReadout.parse(command: ""))
+        XCTAssertNil(SidebarModelReadout.parse(command: "dsh-tui --continue"))
+        XCTAssertNil(SidebarModelReadout.parse(command: "agent --effort max"))
+    }
+
+    func testModelOnlyOmitsEffort() {
+        let readout = SidebarModelReadout.parse(command: "claude --model opus")
+        XCTAssertEqual(readout?.model, "opus")
+        XCTAssertNil(readout?.effort)
+        XCTAssertEqual(readout?.text, "opus")
+    }
+
+    func testShellTokensRespectQuotes() {
+        XCTAssertEqual(
+            SidebarModelReadout.shellTokens("a --model \"my model\" 'x y'"),
+            ["a", "--model", "my model", "x y"]
+        )
+    }
+
+    func testSelectionDropsUnreadToActualState() {
+        XCTAssertEqual(
+            SidebarRowStatus.unread.resolvedForSelection(isSelected: true, isDone: true),
+            .done
+        )
+        XCTAssertEqual(
+            SidebarRowStatus.unread.resolvedForSelection(isSelected: true, isDone: false),
+            .idle
+        )
+        XCTAssertEqual(
+            SidebarRowStatus.unread.resolvedForSelection(isSelected: false, isDone: true),
+            .unread
+        )
+        // Live states are not settled by looking.
+        XCTAssertEqual(
+            SidebarRowStatus.running.resolvedForSelection(isSelected: true, isDone: false),
+            .running
+        )
+    }
+
+    func testStateRingOnlyOnLiveStates() {
+        XCTAssertTrue(SidebarRowStatus.running.showsStateRing)
+        XCTAssertTrue(SidebarRowStatus.approval.showsStateRing)
+        XCTAssertTrue(SidebarRowStatus.input.showsStateRing)
+        XCTAssertTrue(SidebarRowStatus.unread.showsStateRing)
+        XCTAssertTrue(SidebarRowStatus.failure.showsStateRing)
+        XCTAssertTrue(SidebarRowStatus.done.showsStateRing)
+        XCTAssertFalse(SidebarRowStatus.idle.showsStateRing)
+    }
+
+    @MainActor
+    func testCompletedRunKeepsCalmFlowAndWire() {
+        // A shell command finishing while watched has no unseen debt, yet it
+        // must not fall back to a dead idle row: done carries its own green
+        // flow kind and reports a wire branch.
+        XCTAssertEqual(
+            StatusFlowKind.forRow(
+                isRunning: false, isAttention: false, hasFailure: false,
+                hasUnread: false, isSelected: true, isDone: true
+            ),
+            .done
+        )
+        XCTAssertTrue(SidebarUnreadWire.reportsWire(
+            isRunning: false, hasUnread: false, isAttention: false,
+            isSelected: true, isDone: true
+        ))
+        // Unread still outranks done when the finished result is unseen.
+        XCTAssertEqual(
+            StatusFlowKind.forRow(
+                isRunning: false, isAttention: false, hasUnread: true,
+                isSelected: false, isDone: true
+            ),
+            .unread
+        )
+        XCTAssertEqual(StatusFlowKind.done.beam, Theme.sidebarFlowDone)
+        XCTAssertEqual(StatusFlowKind.done.dash.reduce(0, +), 32)
+        XCTAssertFalse(StatusFlowKind.done.showsSpark)
+    }
+
+    @MainActor
+    func testSuccessfulShellCompletionCountsAsDone() {
+        let session = Session(
+            engine: TestEngine(),
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        XCTAssertFalse(SessionActivityReadout(session: session).isDone)
+        let finishedAt = Date()
+        session.lastCompletedCommand = .init(
+            text: "npm run dev", exit: 0, duration: 1.0, finishedAt: finishedAt
+        )
+        let readout = SessionActivityReadout(session: session)
+        XCTAssertTrue(readout.isDone)
+        XCTAssertEqual(readout.completedAt, finishedAt)
+        XCTAssertEqual(SidebarRowStatus(session: session), .done)
+        XCTAssertEqual(SidebarRowStatus(session: session).flowKind, .done)
+        // A failed shell command must not turn into a green done row.
+        session.lastCompletedCommand = .init(
+            text: "false", exit: 2, duration: 0.1, finishedAt: finishedAt
+        )
+        XCTAssertFalse(SessionActivityReadout(session: session).isDone)
+    }
+
+    func testPerStateMotionTablesAreDistinctAndSumToFullLoop() {
+        let kinds: [StatusFlowKind] = [.running, .attention, .input, .unread, .failure, .done]
+        var ringCycles = Set<TimeInterval>()
+        var borderCycles = Set<TimeInterval>()
+        var scanCycles = Set<TimeInterval>()
+        for kind in kinds {
+            let ring = SidebarFlowMotion.tileRingStyle(for: kind)
+            let ringSum = ring.dash.reduce(0, +)
+            // Pattern period must divide the 100-unit loop so the lap has no seam.
+            XCTAssertEqual((100 / ringSum).rounded(), 100 / ringSum, accuracy: 0.0001, "\(kind)")
+            let border = SidebarFlowMotion.rowBorderStyle(for: kind)
+            let borderSum = border.dash.reduce(0, +)
+            XCTAssertEqual((100 / borderSum).rounded(), 100 / borderSum, accuracy: 0.0001, "\(kind)")
+            ringCycles.insert(ring.cycle)
+            borderCycles.insert(border.cycle)
+            scanCycles.insert(SidebarFlowMotion.rowScanCycle(for: kind))
+        }
+        XCTAssertEqual(ringCycles.count, kinds.count)
+        XCTAssertEqual(borderCycles.count, kinds.count)
+        XCTAssertEqual(scanCycles.count, kinds.count)
+
+        // Urgency order: failure quickest, running calmest.
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .failure), 1.3, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .attention), 1.9, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .unread), 2.6, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .input), 3.0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .running), 3.4, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .done), 3.6, accuracy: 0.0001)
+    }
+
+    func testStepCadenceQuantisesApprovalAndFailure() {
+        XCTAssertEqual(
+            SidebarFlowMotion.flowProgress(0.12, steps: nil),
+            0.12, accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            SidebarFlowMotion.flowProgress(0.24, steps: 4),
+            0.0, accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            SidebarFlowMotion.flowProgress(0.26, steps: 4),
+            0.25, accuracy: 0.0001
+        )
+        XCTAssertEqual(
+            SidebarFlowMotion.flowProgress(0.99, steps: 5),
+            0.8, accuracy: 0.0001
+        )
+    }
+}

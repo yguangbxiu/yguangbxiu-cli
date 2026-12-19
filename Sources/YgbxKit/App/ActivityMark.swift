@@ -21,7 +21,13 @@ struct SessionActivityReadout {
         state = session.displayActivityState
         hasFailure = session.lastCommandExit.map { $0 != 0 } ?? false
         runningSince = session.runningSince
-        completedAt = session.lastTurnCompletedAt
+        // A successful shell command is a finished run too: without this a
+        // terminal returning to its prompt stepped straight back to idle and
+        // lost its 已完成 state (and every sidebar effect with it).
+        let shellDone = session.lastCompletedCommand.flatMap { command in
+            command.exit == 0 ? command.finishedAt : nil
+        }
+        completedAt = session.lastTurnCompletedAt ?? shellDone
         detail = state == .attention ? session.programStatusMessage : nil
     }
 

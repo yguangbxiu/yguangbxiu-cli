@@ -11,9 +11,9 @@ enum ReplayNotice {
     private static let panel = NoticePanel()
     private static var dismissWork: DispatchWorkItem?
 
-    static func show(_ message: String) {
+    static func show(_ message: String, systemName: String = "arrow.clockwise") {
         dismissWork?.cancel()
-        panel.message = message
+        panel.configure(message: message, systemName: systemName)
         panel.anchorAndShow()
         let work = DispatchWorkItem { [weak panel] in
             guard let panel else { return }
@@ -25,8 +25,15 @@ enum ReplayNotice {
 }
 
 private final class NoticePanel: NSPanel {
-    var message: String = "" {
-        didSet { contentViewController = NSHostingController(rootView: ReplayNoticeView(message: message)) }
+    var message: String = ""
+    var systemName: String = "arrow.clockwise"
+
+    func configure(message: String, systemName: String) {
+        self.message = message
+        self.systemName = systemName
+        contentViewController = NSHostingController(
+            rootView: ReplayNoticeView(message: message, systemName: systemName)
+        )
     }
 
     init() {
@@ -44,7 +51,9 @@ private final class NoticePanel: NSPanel {
         backgroundColor = .clear
         hasShadow = true
         appearance = Theme.windowAppearance
-        contentViewController = NSHostingController(rootView: ReplayNoticeView(message: ""))
+        contentViewController = NSHostingController(
+            rootView: ReplayNoticeView(message: "", systemName: systemName)
+        )
     }
 
     /// Centre just above the bottom of the key window (or the main screen when
@@ -68,10 +77,11 @@ private final class NoticePanel: NSPanel {
 
 private struct ReplayNoticeView: View {
     let message: String
+    let systemName: String
 
     var body: some View {
         HStack(spacing: Theme.space2) {
-            Image(systemName: "arrow.clockwise")
+            Image(systemName: systemName)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.chromeMuted)
             Text(verbatim: message)

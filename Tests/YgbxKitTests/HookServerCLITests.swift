@@ -81,6 +81,7 @@ final class HookServerCLITests: XCTestCase {
         let engine = TestEngine()
         engine.foregroundPid = 123
         let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        session.shellWakeSender = { _ in false }
         session.consumeShellControlTitle("ygbx-shell-control:available:123")
         startServer(onCLIRequest: nil)
         server?.onShellCommandRequest = { request in

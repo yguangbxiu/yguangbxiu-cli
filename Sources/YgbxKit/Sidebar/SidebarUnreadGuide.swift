@@ -14,10 +14,6 @@ import SwiftUI
 /// same batch, so "tests all green" cannot vouch for a component that no longer
 /// renders.
 enum SidebarUnreadGuide {
-    /// 30fps is plenty for the wire's sub-second dashes; 60 would burn a core
-    /// to render movement nobody can resolve. Shared by every flowing layer.
-    static let frameInterval: TimeInterval = 1.0 / 30.0
-
     /// A row stops writing the numeral when there is only one result waiting.
     /// The flowing border already answers "which row"; the folder badge keeps
     /// the count, so the information is not lost — just no longer duplicated.
@@ -28,49 +24,56 @@ enum SidebarUnreadGuide {
 /// Five states, each with its own speed, rhythm and display rule — ported from
 /// `prototype-gui-v3-quote-breathe.html`'s `flowKind()`. Colour says *which*;
 /// speed, cadence and the delivery bead say *what kind* of signal it is:
-///   • running  — a steady conveyor, mid-speed long dashes, smooth.
-///   • attention — a knock, the fastest short dashes in a stepped cadence.
-///   • input    — a softer ask, medium even dashes, smooth.
-///   • unread   — a delivery, slow dashes plus one bead that rides the wire
-///                once per cycle; looking at the row settles it.
-///   • failure  — an alarm, fastest dotted dashes in a stepped cadence.
+///   • running  — a steady conveyor, long dashes, smooth (0.34s).
+///   • attention — a knock, short dashes in a stepped cadence (0.18s, 4 steps).
+///   • input    — a softer ask, even dashes, smooth (0.26s).
+///   • unread   — a delivery, slightly faster dashes plus one bead that rides
+///                the wire once per 2.1s; looking at the row settles it (0.30s).
+///   • failure  — an alarm, dotted dashes in a stepped cadence (0.13s, 5 steps).
 enum StatusFlowKind: Equatable {
     case running
     case attention
     case input
     case unread
     case failure
+    /// 已完成 — a run that just finished while you were watching it (no
+    /// unseen debt). Keeps a calm green loop alive so effects don't vanish
+    /// the instant a terminal command returns to the prompt.
+    case done
 
     /// The single decision both surfaces read. Live states (running / waiting
-    /// on you / failed) are not settled by looking, so they flow on the current
-    /// row too; only unread drops off it — that debt is paid by a click.
+    /// on you / failed / done) are not settled by looking, so they flow on the
+    /// current row too; only unread drops off it — that debt is paid by a click.
     /// Precedence matches `AgentStatusPresentation.ring`: attention > failure
-    /// > running, with unread as the fallback debt.
+    /// > running, with unread as the fallback debt before done.
     static func forRow(
         isRunning: Bool,
         isAttention: Bool,
         isInput: Bool = false,
         hasFailure: Bool = false,
         hasUnread: Bool = false,
-        isSelected: Bool = false
+        isSelected: Bool = false,
+        isDone: Bool = false
     ) -> StatusFlowKind? {
         if isAttention { return isInput ? .input : .attention }
         if hasFailure { return .failure }
         if isRunning { return .running }
         if hasUnread && !isSelected { return .unread }
+        if isDone { return .done }
         return nil
     }
 
-    /// The wire's travelling light — same hue family, tuned to glow on the
-    /// dark gutter and stay legible on light chrome.
+    /// The wire's travelling light — v5's single cold palette, shared with
+    /// the agent tile's state border so both surfaces agree on the hue.
     @MainActor
     var beam: Color {
         switch self {
-        case .running:   return Theme.runningWire
-        case .attention: return Theme.activityAttentionBeam
-        case .input:     return Theme.inputWire
-        case .unread:    return Theme.unreadWire
-        case .failure:   return Theme.failureWire
+        case .running:   return Theme.sidebarFlowRunning
+        case .attention: return Theme.sidebarFlowApproval
+        case .input:     return Theme.sidebarFlowInput
+        case .unread:    return Theme.sidebarFlowUnread
+        case .failure:   return Theme.sidebarFlowFailure
+        case .done:      return Theme.sidebarFlowDone
         }
     }
 
@@ -83,17 +86,21 @@ enum StatusFlowKind: Equatable {
         case .input:     return [16, 16]
         case .unread:    return [17, 15]
         case .failure:   return [4, 12]
+        case .done:      return [20, 12]
         }
     }
 
     /// Pixels per second — the prototype moves 32 units per `--flow-speed`.
+    /// v5 cadence (越急越快): running 0.34s > unread 0.30s > input 0.26s >
+    /// approval 0.18s > failure 0.13s.
     var dashSpeed: CGFloat {
         switch self {
-        case .running:   return 32 / 1.05
-        case .attention: return 32 / 0.40
-        case .input:     return 32 / 0.72
-        case .unread:    return 32 / 1.05
-        case .failure:   return 32 / 0.45
+        case .running:   return 32 / 0.34
+        case .attention: return 32 / 0.18
+        case .input:     return 32 / 0.26
+        case .unread:    return 32 / 0.30
+        case .failure:   return 32 / 0.13
+        case .done:      return 32 / 0.40
         }
     }
 
@@ -107,13 +114,12 @@ enum StatusFlowKind: Equatable {
         }
     }
 
-    /// The one-shot delivery bead's core. Quiet colours reuse their beam —
-    /// only unread ever draws a bead, so the others are never consulted.
+    /// The one-shot delivery bead's core (`#eaf3ff`). Only unread ever draws
+    /// a bead, so the other states reuse their beam.
     @MainActor
     var sparkColor: Color {
         switch self {
-        case .unread: return Theme.unreadWireSpark
-        case .running: return Theme.runningWireSpark
+        case .unread: return Theme.sidebarFlowSparkCore
         default: return beam
         }
     }

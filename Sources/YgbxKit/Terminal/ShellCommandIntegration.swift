@@ -1,16 +1,52 @@
 import Foundation
+import Darwin
 
 enum ShellCommandIntegration {
     static let keySequence = "\u{18}\u{1F}"
     static let titlePrefix = "ygbx-shell-control:"
 
-    /// `available` fires in `precmd` — BEFORE the prompt is drawn and before
-    /// ZLE switches the tty to raw mode. Trigger bytes written in that gap are
-    /// echoed by the line discipline as a literal `^X^_` and then discarded
-    /// when ZLE changes modes, so the widget never runs. `zle` fires from
-    /// `zle-line-init`, when the tty is already `-icanon -echo` and ZLE is
-    /// about to read keys: that is the only moment the trigger is safe.
-    /// `finished` is printed by the widget itself before it returns to ZLE.
+    /// Per-shell FIFO used to wake zsh's ZLE asynchronously. The bridge rc
+    /// creates the matching path as `${TMPDIR}/ygbx-control-<uid>-$$`; the shell
+    /// pid is the same one the `available` / `zle` markers carry, so both sides
+    /// derive it without any extra handshake.
+    ///
+    /// The uid keeps shells of different users apart even when `TMPDIR` is a
+    /// shared location; the pid is unique while the shell lives and a leftover
+    /// FIFO from a recycled pid is unlinked by the bridge rc on startup.
+    static func controlFIFOPath(shellPID: pid_t) -> String {
+        let tmp = ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory()
+        return (tmp as NSString).appendingPathComponent("ygbx-control-\(getuid())-\(shellPID)")
+    }
+
+    /// Wake a zsh that installed the `zle -F` listener. Returns false when the
+    /// FIFO is missing or nobody has it open (old shell, bash, fish, remote), so
+    /// the caller can fall back to the traditional control-key trigger.
+    ///
+    /// `O_NONBLOCK` is essential: opening a FIFO for writing blocks until a
+    /// reader appears, which would hang the main thread on every replay into a
+    /// shell that never installed the listener. With no reader it fails with
+    /// ENXIO immediately instead.
+    @discardableResult
+    static func wake(shellPID: pid_t) -> Bool {
+        let path = controlFIFOPath(shellPID: shellPID)
+        // `O_NOFOLLOW` refuses a symlink planted at the predictable path in a
+        // shared TMPDIR; a legitimate FIFO created by the bridge is a real file.
+        let fd = path.withCString { open($0, O_WRONLY | O_NONBLOCK | O_NOFOLLOW) }
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        let written = "x\n".withCString { write(fd, $0, 2) }
+        return written == 2
+    }
+
+    /// These markers gate the LEGACY control-key trigger, which is now only a
+    /// fallback for shells without the `zle -F` FIFO listener (bash, fish,
+    /// an older wrapper rc). `available` fires in `precmd` — BEFORE the prompt
+    /// is drawn and before ZLE switches the tty to raw mode. Key bytes written
+    /// in that gap are echoed by the line discipline as a literal `^X^_` and
+    /// discarded when ZLE changes modes. `zle` fires from `zle-line-init`,
+    /// when the tty is already `-icanon -echo` and ZLE is reading keys: that
+    /// is the only moment the fallback key is safe. `finished` is printed by
+    /// the widget itself before it returns to ZLE.
     enum Event: String { case available, zle, finished }
 
     static func parseTitle(_ title: String) -> (event: Event, pid: pid_t)? {
@@ -57,6 +93,31 @@ enum ShellCommandIntegration {
         bindkey -M "$_ygbx_keymap" '^X^_' _ygbx_shell_control
     done
     unset _ygbx_keymap
+
+    # Preferred wake-up: an fd callback instead of a control key. `zle -F`
+    # dispatches ONLY while the line editor is actually reading keys (raw mode,
+    # echo off), so a wake can never be echoed as a literal `^X^_` in the cooked
+    # precmd window — the root cause of the stray-^X^_ replay bug. The app writes
+    # to this FIFO instead of the PTY. ^X^_ stays bound above for shells that
+    # predate this integration and for bash/fish, which have no `zle -F`.
+    _ygbx_control_fifo="${TMPDIR:-/tmp}/ygbx-control-$(id -u)-$$"
+    rm -f "$_ygbx_control_fifo"
+    if mkfifo -m 600 "$_ygbx_control_fifo" 2>/dev/null; then
+        exec {_ygbx_control_fd}<>"$_ygbx_control_fifo"
+        _ygbx_control_wake() {
+            local _ygbx_wake_fd=$1 _ygbx_drain
+            # Coalesce wakes written while a command held the foreground into
+            # one fetch: replay means "run that one again", never a stack.
+            while IFS= read -r -t 0 _ygbx_drain <&$_ygbx_wake_fd; do :; done
+            _ygbx_shell_control
+            zle -F "$_ygbx_wake_fd" _ygbx_control_wake
+        }
+        zle -F "$_ygbx_control_fd" _ygbx_control_wake
+        _ygbx_control_cleanup() { rm -f "$_ygbx_control_fifo"; }
+        autoload -Uz add-zsh-hook
+        add-zsh-hook zshexit _ygbx_control_cleanup
+    fi
+
     _ygbx_shell_control_ready() { printf '\e]2;ygbx-shell-control:zle:%s\a' "$$"; }
     # `zle-line-init` runs once ZLE has taken the tty (raw mode, no echo) and
     # is about to read keys. Keep the user's own line-init widgets intact:

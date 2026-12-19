@@ -501,28 +501,35 @@ struct SidebarView: View {
         if groups.visibleIsEmpty && (groups.isNarrowing || groups.topLevelCount == 0) {
             SidebarEmptyLabel(text: String(localized: "No matching tasks", bundle: .ygbxResources))
         } else {
-            if !groups.pinned.isEmpty {
-                SidebarGroupLabel(title: String(localized: "Pinned", bundle: .ygbxResources))
-                ForEach(groups.pinned, id: \.workspace.id) { entry in
-                    workspaceTree(
-                        parent: entry.workspace,
-                        parentIndex: entry.index,
-                        keyLabel: folderLabels[entry.workspace.id],
-                        searchPick: searchPick
-                    )
+            // Recency order changes only at a real run start/end (the sort key
+            // is stable across the event stream). Animate that rare reshuffle
+            // so a folder glides to its new slot instead of teleporting; the
+            // value is the visible order, so an unchanged list triggers nothing.
+            Group {
+                if !groups.pinned.isEmpty {
+                    SidebarGroupLabel(title: String(localized: "Pinned", bundle: .ygbxResources))
+                    ForEach(groups.pinned, id: \.workspace.id) { entry in
+                        workspaceTree(
+                            parent: entry.workspace,
+                            parentIndex: entry.index,
+                            keyLabel: folderLabels[entry.workspace.id],
+                            searchPick: searchPick
+                        )
+                    }
+                }
+                if !groups.others.isEmpty {
+                    SidebarGroupLabel(title: String(localized: "All projects", bundle: .ygbxResources))
+                    ForEach(groups.others, id: \.workspace.id) { entry in
+                        workspaceTree(
+                            parent: entry.workspace,
+                            parentIndex: entry.index,
+                            keyLabel: folderLabels[entry.workspace.id],
+                            searchPick: searchPick
+                        )
+                    }
                 }
             }
-            if !groups.others.isEmpty {
-                SidebarGroupLabel(title: String(localized: "All projects", bundle: .ygbxResources))
-                ForEach(groups.others, id: \.workspace.id) { entry in
-                    workspaceTree(
-                        parent: entry.workspace,
-                        parentIndex: entry.index,
-                        keyLabel: folderLabels[entry.workspace.id],
-                        searchPick: searchPick
-                    )
-                }
-            }
+            .animation(.easeInOut(duration: 0.22), value: groups.ordered.map(\.id))
         }
     }
 
@@ -673,6 +680,9 @@ struct SidebarView: View {
                             onRename: { store.renameWorkspace(worktree, to: $0) },
                             onSetTag: { store.setTag($0, for: worktree) },
                             onGoToSource: { store.activateWorkspace(parent) },
+                            onWorktreeHover: { hovering in
+                                SidebarWorktreeHover.update(workspace: worktree, store: store, hovering: hovering)
+                            },
                             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: worktree) },
                             bulkCount: store.bulkCount(for: worktree),
                             bulkSelecting: store.isBulkSelecting,

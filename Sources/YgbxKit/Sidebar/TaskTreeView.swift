@@ -118,17 +118,22 @@ struct TaskTreeView: View {
         // container fill.
         .background {
             GeometryReader { proxy in
-                if selectedRowFrame.height > 2 {
-                    let cardHeight = max(0, selectedRowFrame.height - 2)
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Theme.sidebarSelectedCardFill)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
-                        )
-                        .frame(width: max(0, proxy.size.width - 10), height: cardHeight)
-                        .offset(x: 5, y: selectedRowFrame.minY + 1)
-                        .allowsHitTesting(false)
+                ZStack(alignment: .topLeading) {
+                    if selectedRowFrame.height > 2 {
+                        let cardHeight = max(0, selectedRowFrame.height - 2)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(Theme.sidebarSelectedCardFill)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+                            )
+                            .frame(width: max(0, proxy.size.width - 10), height: cardHeight)
+                            .offset(x: 5, y: selectedRowFrame.minY + 1)
+                            .allowsHitTesting(false)
+                    }
+                    // Row scan bands + whole-perimeter flowing border, drawn
+                    // above the selected card but below every row's content.
+                    SidebarRowFlowLayer(frames: Array(wireRowFrames.values))
                 }
             }
         }
@@ -525,7 +530,8 @@ private struct TaskRowView: View {
             isInput: isInputRow,
             hasFailure: activity.hasFailure,
             hasUnread: hasUnread,
-            isSelected: showsSelection
+            isSelected: showsSelection,
+            isDone: activity.isDone
         )
     }
 
@@ -536,7 +542,12 @@ private struct TaskRowView: View {
 
     /// v4 status for this row: drives the avatar tile, the second-line glyph +
     /// word and the branch flow kind. One decision, no per-surface drift.
-    private var rowStatus: SidebarRowStatus { SidebarRowStatus(session: session) }
+    private var rowStatus: SidebarRowStatus {
+        SidebarRowStatus(session: session).resolvedForSelection(
+            isSelected: showsSelection,
+            isDone: activity.isDone
+        )
+    }
     private var isShellAgent: Bool { session.displayAgent.isShell }
     private var agentName: String {
         isShellAgent
@@ -616,7 +627,7 @@ private struct TaskRowView: View {
     /// `文件夹 · agent · 状态` — the context a bare title cannot carry once it
     /// is a card floating over the list.
     private var titleHintMeta: String {
-        [workspace.title, session.displayAgent.title, activity.label]
+        [workspace.title, session.displayAgent.title, session.modelReadout?.text ?? "", activity.label]
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
     }
@@ -659,32 +670,30 @@ private struct TaskRowView: View {
         }
     }
 
-    /// Second line: state glyph + word + `·` + who is running it. Mirrors the
-    /// prototype's `.task-meta` — the only place a state's name is spelled out.
-    /// Second line (v4 refined): idle / queued rows name only who runs the
-    /// task (quiet mono); stateful rows show glyph + state word + `·` + agent.
-    /// Mirrors the prototype's `.task-meta` / `.task-meta.quiet`.
+    /// Second line (v5): worktree mark first, then who runs the task. The
+    /// state itself now lives on the avatar tile's border / glow and on the
+    /// wire, so this line reads as `[worktree] · Claude Code` (or the quiet
+    /// dashed worktree placeholder for a plain project task).
     private var statusMetaLine: some View {
-        Group {
-            if rowStatus == .idle {
-                Text(agentName)
-                    .font(Theme.sidebarMono(10))
-                    .foregroundStyle(Theme.chromeFaint.opacity(0.86))
-            } else {
-                HStack(spacing: 5) {
-                    SidebarStatusGlyph(status: rowStatus)
-                    Text(rowStatus.label)
-                        .font(Theme.sidebarDisplay(10.5, weight: .medium))
-                        .foregroundStyle(rowStatus.tint)
-                    Text(verbatim: "·")
-                        .font(Theme.sidebarDisplay(10.5))
-                        .foregroundStyle(Theme.chromeFaint.opacity(0.35))
-                    Text(agentName)
-                        .font(Theme.sidebarMono(9.5))
-                        .foregroundStyle(Theme.chromeFaint)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+        HStack(spacing: 5) {
+            SidebarWorktreeMark(
+                detail: workspace.sidebarWorktreeDetail,
+                onTap: workspace.worktreeParentId != nil && !isBulkSelecting
+                    ? { suppressRowTap(); store.requestCloseWorkspace(workspace) }
+                    : nil,
+                onHoverChange: { hovering in
+                    SidebarWorktreeHover.update(workspace: workspace, store: store, hovering: hovering)
                 }
+            )
+            .allowsHitTesting(!isBulkSelecting)
+            if let readout = session.modelReadout {
+                SidebarModelReadoutView(readout: readout)
+            } else {
+                Text(agentName)
+                    .font(Theme.sidebarMono(9.5))
+                    .foregroundStyle(Theme.chromeFaint)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
         }
         .lineLimit(1)
@@ -704,7 +713,9 @@ private struct TaskRowView: View {
             AgentAvatarTile(
                 session: session,
                 size: Theme.sidebarPrimaryMarkSize,
-                isSelected: showsSelection
+                isSelected: showsSelection,
+                status: rowStatus,
+                isHovered: isHovered
             )
 
             VStack(alignment: .leading, spacing: 1) {

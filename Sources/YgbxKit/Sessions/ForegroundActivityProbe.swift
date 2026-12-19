@@ -91,7 +91,14 @@ enum ForegroundActivityProbe {
         return share >= (wasWorking ? holdShare : startShare)
     }
 
-    static func readWorking(foregroundPid: pid_t?, now: Date = Date()) -> Work {
+    /// `commandInFlight` — the interactive shell reported a command start
+    /// (preexec) and has not reported OSC 133;D yet. While that boundary is
+    /// open a non-shell foreground process is executing that command even at
+    /// 0% CPU (`sleep`, a server, a network wait), so the CPU gate must not
+    /// clear it. Declared TUIs bypass this via their own OSC phase.
+    static func readWorking(
+        foregroundPid: pid_t?, commandInFlight: Bool = false, now: Date = Date()
+    ) -> Work {
         // No foreground pid means no program is holding the PTY — the tab is
         // back to "nothing is working", exactly as before the CPU gate.
         guard let pid = foregroundPid, pid > 0 else {
@@ -125,11 +132,12 @@ enum ForegroundActivityProbe {
             prune(now)
             return .working
         }
-        let working = isWorking(
+        let cpuWorking = isWorking(
             cpuDeltaNanos: cpu - previous.cpuNanos,
             wall: now.timeIntervalSince(previous.at),
             wasWorking: previous.working
         )
+        let working = commandInFlight || cpuWorking
         samples[pid] = Sample(cpuNanos: cpu, at: now, working: working)
         prune(now)
         return working ? .working : .quiet

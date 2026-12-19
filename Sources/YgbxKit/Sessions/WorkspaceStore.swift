@@ -3762,6 +3762,12 @@ final class WorkspaceStore {
         config.environment.merge(
             YgbxShellIntegration.ygbxEnvironment(for: sessionId, claudeCustomSettingsAgentId: claudeCustomId)
         ) { _, new in new }
+        // Snapshot the actual launch command before starting the engine so
+        // the sidebar can show concrete model + effort flags when the agent
+        // command/options name them.
+        let launchCommandForReadout = config.environment["YGBX_CLI_AGENT"]
+            ?? rawLaunchCommand
+            ?? template.initialCommand
         engine.start(config: config)
         let session = Session(
             id: sessionId,
@@ -3771,6 +3777,7 @@ final class WorkspaceStore {
             customTitle: customTitle,
             conversationId: normalizedConversationId
         )
+        session.modelReadout = SidebarModelReadout.parse(command: launchCommandForReadout)
         // Mirror the drops `makeSessionConfig` applies downstream, so the
         // field records what actually reached the command line: an SSH host
         // never carries the LOCAL resume id (M5.rrrr), a non-empty initial
@@ -3944,6 +3951,7 @@ final class WorkspaceStore {
                 // agents don't read `foregroundBusy`, so a `claude` launch
                 // flashing it is harmless.
                 if session.displayAgent.isShell, session.effectiveRemoteHost == nil {
+                    session.shellCommandActive = true
                     if !session.foregroundBusy {
                         session.foregroundBusy = true
                         session.syncRunningStamp()
@@ -4009,6 +4017,7 @@ final class WorkspaceStore {
             // on its own (readWorking → .quiet), but one tick is a visible
             // beat of stale state. Safe on remote tabs: they don't read this
             // flag, and a remote shell's own D must not clear a local agent.
+            session.shellCommandActive = false
             if session.foregroundBusy {
                 session.foregroundBusy = false
                 session.syncRunningStamp()
