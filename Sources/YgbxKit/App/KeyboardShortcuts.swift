@@ -196,9 +196,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case searchInContext
     case searchAllFolders
     case notifications
-    /// ⌘W closes the WINDOW, never a tab. The stored id stays `closeTab` so a
-    /// settings.json written before the remap still applies to this command.
-    case closeWindow = "closeTab"
+    /// ⌘W closes the focused TASK, never the window. The stored id stays
+    /// `closeTab` so a settings.json written before the remaps still applies
+    /// to this command. The window keeps its own (unbound) Close Window row.
+    case closeTask = "closeTab"
     case splitRight
     case splitDown
     case zoomPane
@@ -219,7 +220,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .searchInContext: return "Find…"
         case .searchAllFolders: return "Search All Folders"
         case .notifications: return "Notifications"
-        case .closeWindow: return "Close Window"
+        case .closeTask: return "Close Task"
         case .splitRight: return "Split Right"
         case .splitDown: return "Split Down"
         case .zoomPane: return "Zoom Pane"
@@ -260,7 +261,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
             return ShortcutBinding(key: "f", modifiers: [.command, .shift])!
         case .notifications:
             return ShortcutBinding(key: "i", modifiers: [.command, .shift])!
-        case .closeWindow:
+        case .closeTask:
             return ShortcutBinding(key: "w", modifiers: [.command])!
         case .splitRight:
             return ShortcutBinding(key: "d", modifiers: [.command])!

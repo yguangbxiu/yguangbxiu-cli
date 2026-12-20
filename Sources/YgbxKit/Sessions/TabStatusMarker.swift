@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// OSC 21337 tab-status: an agent *declares* its own working phase straight to
@@ -65,8 +66,25 @@ enum TabStatusMarker {
         /// it, in stream order. Incomplete sequences are held for the next call.
         mutating func feed(_ bytes: UnsafeRawBufferPointer) -> [Update] {
             var updates = [Update]()
-            for byte in bytes {
-                consume(byte, into: &updates)
+            guard let base = bytes.baseAddress, !bytes.isEmpty else { return updates }
+            var index = 0
+            while index < bytes.count {
+                if case .ground = state {
+                    // Fast path: in the ground state only ESC changes state,
+                    // so skip ordinary output runs with `memchr` instead of a
+                    // Swift state-machine step per byte on every PTY read.
+                    let cursor = base.advanced(by: index)
+                    let remaining = bytes.count - index
+                    guard let hit = memchr(cursor, Int32(0x1B), remaining) else {
+                        return updates
+                    }
+                    let offset = cursor.distance(to: UnsafeRawPointer(hit))
+                    consume(0x1B, into: &updates)
+                    index += offset + 1
+                    continue
+                }
+                consume(bytes[index], into: &updates)
+                index += 1
             }
             return updates
         }

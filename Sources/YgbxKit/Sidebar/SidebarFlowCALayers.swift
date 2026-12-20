@@ -30,16 +30,14 @@ enum SidebarFlowPaint {
     }
 }
 
-/// Common host: flipped, layer-backed and invisible to hit testing.
-final class SidebarFlowHostingView: NSView {
+/// Common host: flipped, layer-backed, motion-gated (pauses while its window
+/// is occluded/hidden) and invisible to hit testing.
+final class SidebarFlowHostingView: MotionVisibilityHostView {
     override var isFlipped: Bool { true }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
         layer?.isGeometryFlipped = true
-        layer?.masksToBounds = false
-        layer?.backgroundColor = NSColor.clear.cgColor
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -104,18 +102,45 @@ enum SidebarFlowTiming {
         }
     }
 
-    /// Band sweep from fully off the left edge to fully off the right edge,
-    /// linear across the whole lap. Two bands half a lap apart mean one is
-    /// always crossing — no rest gap.
+    /// Band sweep matching the prototype's `head-scan-x` keyframes: travel
+    /// from fully off the left edge to 208% of the band width during the first
+    /// 72% of the lap, then park off the right edge for the rest. Two bands
+    /// half a lap apart mean one is always crossing — no rest gap.
     static func sweep(_ layer: CALayer, bandWidth: CGFloat, duration: CFTimeInterval, offset: Double) {
-        linear(layer, keyPath: "transform.translation.x",
-               from: NSNumber(value: Double(-bandWidth)),
-               to: NSNumber(value: Double(bandWidth * SidebarFlowMotion.scanEndTranslation + bandWidth * 0.0001)),
-               duration: duration, offset: offset, key: "sweep")
+        let parked = NSNumber(value: Double(bandWidth * SidebarFlowMotion.scanEndTranslation + bandWidth * 0.0001))
+        keyframes(layer, keyPath: "transform.translation.x",
+                  values: [NSNumber(value: Double(-bandWidth)), parked, parked],
+                  keyTimes: [0, NSNumber(value: SidebarFlowMotion.scanTravelFraction), 1],
+                  duration: duration, offset: offset, key: "sweep")
     }
 }
 
 // MARK: - Gradient band factory
+
+/// Color components used to key cached Core Graphics textures. CGColor isn't
+/// Hashable, and the sidebar scan/particle sprites are identical for identical
+/// resolved colors.
+struct FlowRGBAKey: Hashable {
+    let r: CGFloat
+    let g: CGFloat
+    let b: CGFloat
+    let a: CGFloat
+
+    init(_ color: CGColor) {
+        let comps = color.components ?? [0, 0, 0, 1]
+        if comps.count >= 4 {
+            r = comps[0]; g = comps[1]; b = comps[2]; a = comps[3]
+        } else if comps.count == 2 {
+            r = comps[0]; g = comps[0]; b = comps[0]; a = comps[1]
+        } else {
+            r = 0; g = 0; b = 0; a = 1
+        }
+    }
+}
+
+enum SidebarScanBandKind: String {
+    case row, head, curtain
+}
 
 @MainActor
 enum SidebarFlowGradients {
@@ -136,17 +161,79 @@ enum SidebarFlowGradients {
         (0.910, 0.155), (0.960, 0.200), (0.992, 0.085), (1.000, 0.000),
     ]
 
+    private struct BandTextureKey: Hashable {
+        let kind: String
+        let color: FlowRGBAKey
+    }
+
+    private static var bandTextures: [BandTextureKey: CGImage] = [:]
+
+    /// A horizontal gradient band backed by a cached 128px-wide bitmap.
+    /// The old `CAGradientLayer` re-evaluated gradient shading every time the
+    /// band swept across the row; with `contents = image` Core Animation only
+    /// translates a cached texture on the render server.
     static func band(width: CGFloat, height: CGFloat, color: CGColor,
-                     stops: [(CGFloat, CGFloat)]) -> CAGradientLayer {
-        let layer = CAGradientLayer()
-        layer.type = .axial
+                     kind: SidebarScanBandKind, stops: [(CGFloat, CGFloat)]) -> CALayer {
+        let layer = CALayer()
         layer.frame = CGRect(x: 0, y: 0, width: max(1, width), height: max(1, height))
-        layer.startPoint = CGPoint(x: 0, y: 0.5)
-        layer.endPoint = CGPoint(x: 1, y: 0.5)
-        layer.colors = stops.map { color.copy(alpha: $0.1) ?? color }
-        layer.locations = stops.map { NSNumber(value: Double($0.0)) }
+        layer.contents = bandTexture(color: color, kind: kind, stops: stops)
+        layer.contentsGravity = .resize
+        layer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        layer.magnificationFilter = .linear
+        layer.minificationFilter = .linear
         layer.actions = ["bounds": NSNull(), "position": NSNull(), "transform": NSNull()]
         return layer
+    }
+
+    /// Horizontal edge fade mask for a scan container (prototype `mask-image:
+    /// linear-gradient(90deg, transparent 0, #000 Lpx, #000 calc(100%-Rpx),
+    /// transparent 100%)`), so the light never hits a hard border edge.
+    static func horizontalFadeMask(width: CGFloat, height: CGFloat,
+                                   leading: CGFloat, trailing: CGFloat) -> CAGradientLayer {
+        let mask = CAGradientLayer()
+        mask.frame = CGRect(x: 0, y: 0, width: max(1, width), height: max(1, height))
+        mask.startPoint = CGPoint(x: 0, y: 0.5)
+        mask.endPoint = CGPoint(x: 1, y: 0.5)
+        mask.colors = [
+            CGColor(gray: 0, alpha: 0),
+            CGColor(gray: 0, alpha: 1),
+            CGColor(gray: 0, alpha: 1),
+            CGColor(gray: 0, alpha: 0),
+        ]
+        let w = max(1, width)
+        let a = min(0.49, max(0, leading / w))
+        let b = max(a, min(0.99, 1 - trailing / w))
+        mask.locations = [0, NSNumber(value: Double(a)), NSNumber(value: Double(b)), 1]
+        return mask
+    }
+
+    private static func bandTexture(color: CGColor, kind: SidebarScanBandKind,
+                                    stops: [(CGFloat, CGFloat)]) -> CGImage? {
+        let key = BandTextureKey(kind: kind.rawValue, color: FlowRGBAKey(color))
+        if let cached = bandTextures[key] { return cached }
+        let width = 128
+        let height = 4
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: width, height: height,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        let colors = stops.map { color.copy(alpha: $0.1) ?? color }
+        let locations = stops.map { $0.0 }
+        guard let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: locations) else {
+            return nil
+        }
+        context.drawLinearGradient(
+            gradient,
+            start: CGPoint(x: 0, y: 0),
+            end: CGPoint(x: CGFloat(width), y: 0),
+            options: []
+        )
+        guard let image = context.makeImage() else { return nil }
+        bandTextures[key] = image
+        return image
     }
 }
 
@@ -189,23 +276,31 @@ struct FolderFlowSignature: Equatable {
 enum SidebarFolderFlowRenderer {
     static func build(view: NSView, size: CGSize) {
         guard let root = view.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         let w = size.width, h = size.height
         guard w > 1, h > 1 else { return }
 
         let base = SidebarFlowPaint.cg(Theme.sidebarScanBase)
-        let mid = SidebarFlowPaint.cg(Theme.sidebarScanMid)
         let edge = SidebarFlowPaint.cg(Theme.sidebarScanEdge)
         let cycle = SidebarFlowMotion.scanCycle
         let bw = w * SidebarFlowMotion.scanBandWidthFraction
 
-        // ① whole-block light curtain
+        // ① whole-block light curtain — rounded clip + horizontal edge fade on
+        // the outer layer, vertical top-to-bottom fade on an inner body.
         let curtain = CALayer()
         curtain.frame = CGRect(x: 0, y: 0, width: w, height: h)
         curtain.cornerRadius = SidebarFlowMotion.folderCornerRadius
         curtain.masksToBounds = true
+        curtain.mask = SidebarFlowGradients.horizontalFadeMask(
+            width: w, height: h, leading: 10, trailing: 10
+        )
+        let curtainBody = CALayer()
+        curtainBody.frame = curtain.bounds
         let vMask = CAGradientLayer()
-        vMask.frame = curtain.bounds
+        vMask.frame = curtainBody.bounds
         vMask.startPoint = CGPoint(x: 0.5, y: 0)
         vMask.endPoint = CGPoint(x: 0.5, y: 1)
         let solid = min(1, SidebarFlowMotion.projScanTopSolidHeight / h)
@@ -217,10 +312,11 @@ enum SidebarFolderFlowRenderer {
             CGColor(gray: 0, alpha: 0),
         ]
         vMask.locations = [0, NSNumber(value: Double(solid)), NSNumber(value: Double(half)), 1]
-        curtain.mask = vMask
+        curtainBody.mask = vMask
+        curtain.addSublayer(curtainBody)
         root.addSublayer(curtain)
-        addBands(to: curtain, height: h, bandWidth: bw, color: base,
-                 stops: SidebarFlowGradients.curtainScanStops, cycle: cycle)
+        addBands(to: curtainBody, height: h, bandWidth: bw, color: base,
+                 kind: .curtain, stops: SidebarFlowGradients.curtainScanStops, cycle: cycle)
 
         // ② header scan
         let headH = min(h, Theme.sidebarFolderRowHeight)
@@ -229,11 +325,15 @@ enum SidebarFolderFlowRenderer {
         head.cornerRadius = SidebarFlowMotion.folderCornerRadius
         head.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         head.masksToBounds = true
+        head.mask = SidebarFlowGradients.horizontalFadeMask(
+            width: w, height: headH, leading: 12, trailing: 9
+        )
         root.addSublayer(head)
         addBands(to: head, height: headH, bandWidth: bw, color: base,
-                 stops: SidebarFlowGradients.headScanStops, cycle: cycle)
+                 kind: .head, stops: SidebarFlowGradients.headScanStops, cycle: cycle)
 
-        // ③ arc riding the rounded border
+        // ③ static arc riding the rounded border (perf: no dash animation,
+        // no halo — the arc stays put; the scan bands carry the motion).
         let borderRect = CGRect(x: 1, y: 1, width: max(0, w - 2), height: max(0, h - 2))
         let radius = SidebarFlowMotion.borderCornerRadius
         let path = CGPath(roundedRect: borderRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
@@ -248,36 +348,24 @@ enum SidebarFolderFlowRenderer {
         root.addSublayer(track)
 
         let style = DashStyleBuilder(dash: dash)
-        let arcStrength = CGFloat(Theme.sidebarScanArcStrength)
-        let halo = CAShapeLayer()
-        halo.path = path
-        halo.fillColor = nil
-        halo.strokeColor = mid.copy(alpha: 0.20 * arcStrength) ?? mid
-        halo.lineWidth = 5
-        halo.lineCap = .round
-        halo.lineDashPattern = style.pattern
-        halo.lineDashPhase = 0
-        root.addSublayer(halo)
-        SidebarFlowTiming.dashPhase(on: halo, period: perimeter, duration: cycle, steps: nil, key: "arc")
-
         let arc = CAShapeLayer()
         arc.path = path
         arc.fillColor = nil
-        arc.strokeColor = edge.copy(alpha: 0.85 * arcStrength) ?? edge
+        arc.strokeColor = edge.copy(alpha: 0.40) ?? edge
         arc.lineWidth = 2
         arc.lineCap = .round
         arc.lineDashPattern = style.pattern
         arc.lineDashPhase = 0
         root.addSublayer(arc)
-        SidebarFlowTiming.dashPhase(on: arc, period: perimeter, duration: cycle, steps: nil, key: "arc")
     }
 
     private static func addBands(to container: CALayer, height: CGFloat,
                                  bandWidth: CGFloat, color: CGColor,
+                                 kind: SidebarScanBandKind,
                                  stops: [(CGFloat, CGFloat)], cycle: CFTimeInterval) {
         for offset in [0.0, SidebarFlowMotion.scanPhaseOffset] {
             let band = SidebarFlowGradients.band(
-                width: bandWidth, height: height, color: color, stops: stops
+                width: bandWidth, height: height, color: color, kind: kind, stops: stops
             )
             band.actions = ["transform": NSNull(), "position": NSNull(), "bounds": NSNull()]
             container.addSublayer(band)
@@ -312,13 +400,17 @@ struct SidebarRowFlowRepresentable: NSViewRepresentable {
         let sig = RowFlowSignature(frames: ordered, animated: animated, light: light)
         guard context.coordinator.signature != sig else { return }
         context.coordinator.signature = sig
-        SidebarRowFlowRenderer.build(view: view, frames: ordered, animated: animated)
+        SidebarRowFlowRenderer.update(
+            view: view, frames: ordered, animated: animated, light: light,
+            state: context.coordinator.renderState
+        )
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         var signature: RowFlowSignature?
+        let renderState = SidebarRowFlowRenderer.State()
     }
 }
 
@@ -330,81 +422,123 @@ struct RowFlowSignature: Equatable {
 
 @MainActor
 enum SidebarRowFlowRenderer {
-    static func build(view: NSView, frames: [WireRowFrame], animated: Bool) {
+    struct RowKey: Equatable {
+        let frame: CGRect
+        let kind: StatusFlowKind
+    }
+
+    final class Entry {
+        let key: RowKey
+        let layers: [CALayer]
+        init(key: RowKey, layers: [CALayer]) {
+            self.key = key
+            self.layers = layers
+        }
+    }
+
+    final class State {
+        var animated = false
+        var light = false
+        var rows: [UUID: Entry] = [:]
+    }
+
+    /// Incremental update: only rows whose frame/state changed are rebuilt, so
+    /// one status flip doesn't tear down and restart every other row's scan
+    /// and border animation in the folder.
+    static func update(view: NSView, frames: [WireRowFrame], animated: Bool,
+                       light: Bool, state: State) {
         guard let root = view.layer else { return }
-        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
 
         let active = frames.filter { $0.kind != nil && $0.frame.width > 1 && $0.frame.height > 1 }
             .sorted { $0.frame.minY < $1.frame.minY }
+
+        if state.light != light || state.animated != animated {
+            for entry in state.rows.values {
+                entry.layers.forEach { $0.removeFromSuperlayer() }
+            }
+            state.rows.removeAll()
+            state.light = light
+            state.animated = animated
+        }
+
+        let liveIds = Set(active.map(\.id))
+        for (id, entry) in state.rows where !liveIds.contains(id) {
+            entry.layers.forEach { $0.removeFromSuperlayer() }
+            state.rows.removeValue(forKey: id)
+        }
+
         for row in active {
             guard let kind = row.kind else { continue }
-            let rect = row.frame
-            let color = SidebarFlowPaint.cg(kind.beam)
-
-            if animated {
-                let bw = rect.width * SidebarFlowMotion.scanBandWidthFraction
-                let cycle = SidebarFlowMotion.rowScanCycle(for: kind)
-                let clip = CALayer()
-                clip.frame = rect
-                clip.cornerRadius = 10
-                clip.masksToBounds = true
-                clip.actions = ["bounds": NSNull(), "position": NSNull()]
-                root.addSublayer(clip)
-                for offset in [0.0, SidebarFlowMotion.scanPhaseOffset] {
-                    let band = SidebarFlowGradients.band(
-                        width: bw, height: rect.height, color: color,
-                        stops: SidebarFlowGradients.rowScanStops
-                    )
-                    clip.addSublayer(band)
-                    SidebarFlowTiming.sweep(band, bandWidth: bw, duration: cycle, offset: offset)
-                }
+            let key = RowKey(frame: row.frame, kind: kind)
+            if state.rows[row.id]?.key == key { continue }
+            if let old = state.rows.removeValue(forKey: row.id) {
+                old.layers.forEach { $0.removeFromSuperlayer() }
             }
-
-            let borderRect = rect.insetBy(dx: 0.75, dy: 0.75)
-            let radius = min(9.5, borderRect.height / 2)
-            let path = CGPath(roundedRect: borderRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-            let perimeter = SidebarFlowMotion.roundedRectPerimeter(
-                width: borderRect.width, height: borderRect.height, cornerRadius: radius
-            )
-            let style = SidebarFlowMotion.rowBorderStyle(for: kind)
-            let dash = SidebarFlowMotion.normalizedDash(style.dash, perimeter: perimeter)
-            let pattern = dash.map { NSNumber(value: Double($0)) }
-
-            let track = CAShapeLayer()
-            track.path = path
-            track.fillColor = nil
-            track.strokeColor = color.copy(alpha: 0.16) ?? color
-            track.lineWidth = 1
-            track.lineCap = .round
-            root.addSublayer(track)
-
-            let halo = CAShapeLayer()
-            halo.path = path
-            halo.fillColor = nil
-            halo.strokeColor = color.copy(alpha: 0.18) ?? color
-            halo.lineWidth = 4.6
-            halo.lineCap = .round
-            halo.lineDashPattern = pattern
-            halo.lineDashPhase = 0
-            root.addSublayer(halo)
-
-            let arc = CAShapeLayer()
-            arc.path = path
-            arc.fillColor = nil
-            arc.strokeColor = color.copy(alpha: 0.95) ?? color
-            arc.lineWidth = 1.6
-            arc.lineCap = .round
-            arc.lineDashPattern = pattern
-            arc.lineDashPhase = 0
-            root.addSublayer(arc)
-
-            if animated {
-                SidebarFlowTiming.dashPhase(on: halo, period: perimeter, duration: style.cycle,
-                                            steps: style.steps, key: "arc")
-                SidebarFlowTiming.dashPhase(on: arc, period: perimeter, duration: style.cycle,
-                                            steps: style.steps, key: "arc")
-            }
+            let layers = makeRowLayers(rect: row.frame, kind: kind, animated: animated)
+            layers.forEach { root.addSublayer($0) }
+            state.rows[row.id] = Entry(key: key, layers: layers)
         }
+    }
+
+    private static func makeRowLayers(rect: CGRect, kind: StatusFlowKind,
+                                      animated: Bool) -> [CALayer] {
+        var layers: [CALayer] = []
+        let color = SidebarFlowPaint.cg(kind.beam)
+
+        if animated {
+            let bw = rect.width * SidebarFlowMotion.scanBandWidthFraction
+            let cycle = SidebarFlowMotion.rowScanCycle(for: kind)
+            let clip = CALayer()
+            clip.frame = rect
+            clip.cornerRadius = 10
+            clip.masksToBounds = true
+            clip.actions = ["bounds": NSNull(), "position": NSNull()]
+            clip.mask = SidebarFlowGradients.horizontalFadeMask(
+                width: rect.width, height: rect.height, leading: 12, trailing: 10
+            )
+            for offset in [0.0, SidebarFlowMotion.scanPhaseOffset] {
+                let band = SidebarFlowGradients.band(
+                    width: bw, height: rect.height, color: color,
+                    kind: .row, stops: SidebarFlowGradients.rowScanStops
+                )
+                clip.addSublayer(band)
+                SidebarFlowTiming.sweep(band, bandWidth: bw, duration: cycle, offset: offset)
+            }
+            layers.append(clip)
+        }
+
+        let borderRect = rect.insetBy(dx: 0.75, dy: 0.75)
+        let radius = min(9.5, borderRect.height / 2)
+        let path = CGPath(roundedRect: borderRect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        let perimeter = SidebarFlowMotion.roundedRectPerimeter(
+            width: borderRect.width, height: borderRect.height, cornerRadius: radius
+        )
+        let style = SidebarFlowMotion.rowBorderStyle(for: kind)
+        let dash = SidebarFlowMotion.normalizedDash(style.dash, perimeter: perimeter)
+        let pattern = dash.map { NSNumber(value: Double($0)) }
+
+        let track = CAShapeLayer()
+        track.path = path
+        track.fillColor = nil
+        track.strokeColor = color.copy(alpha: 0.16) ?? color
+        track.lineWidth = 1
+        track.lineCap = .round
+        layers.append(track)
+
+        // Perf: static state arc, no halo and no dash-offset animation.
+        let arc = CAShapeLayer()
+        arc.path = path
+        arc.fillColor = nil
+        arc.strokeColor = color.copy(alpha: 0.78) ?? color
+        arc.lineWidth = 1.6
+        arc.lineCap = .round
+        arc.lineDashPattern = pattern
+        arc.lineDashPhase = 0
+        layers.append(arc)
+        return layers
     }
 }
 
@@ -445,6 +579,9 @@ struct TileRingSignature: Equatable {
 enum SidebarTileRingRenderer {
     static func build(view: NSView, kind: StatusFlowKind, tileSize: CGFloat, animated: Bool) {
         guard let root = view.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         root.sublayers?.forEach { $0.removeFromSuperlayer() }
         let radius: CGFloat = tileSize <= 22 ? 7 : 8.5
         let rect = CGRect(x: 1, y: 1, width: tileSize, height: tileSize)
@@ -463,34 +600,17 @@ enum SidebarTileRingRenderer {
         track.lineCap = .round
         root.addSublayer(track)
 
-        let halo = CAShapeLayer()
-        halo.path = path
-        halo.fillColor = nil
-        halo.strokeColor = color.copy(alpha: 0.18) ?? color
-        halo.lineWidth = 4.2
-        halo.lineCap = .round
-        halo.lineJoin = .round
-        halo.lineDashPattern = pattern
-        halo.lineDashPhase = 0
-        root.addSublayer(halo)
-
+        // Perf: static state ring, no halo and no dash-offset animation.
         let arc = CAShapeLayer()
         arc.path = path
         arc.fillColor = nil
-        arc.strokeColor = color.copy(alpha: 0.96) ?? color
+        arc.strokeColor = color.copy(alpha: 0.85) ?? color
         arc.lineWidth = 1.7
         arc.lineCap = .round
         arc.lineJoin = .round
         arc.lineDashPattern = pattern
         arc.lineDashPhase = 0
         root.addSublayer(arc)
-
-        if animated {
-            SidebarFlowTiming.dashPhase(on: halo, period: perimeter, duration: style.cycle,
-                                        steps: style.steps, key: "ring")
-            SidebarFlowTiming.dashPhase(on: arc, period: perimeter, duration: style.cycle,
-                                        steps: style.steps, key: "ring")
-        }
     }
 }
 
@@ -514,13 +634,17 @@ struct SidebarWireRepresentable: NSViewRepresentable {
         )
         guard context.coordinator.signature != sig else { return }
         context.coordinator.signature = sig
-        SidebarWireRenderer.build(view: view, geometry: geometry, animated: animated)
+        SidebarWireRenderer.update(
+            view: view, geometry: geometry, animated: animated, light: light,
+            state: context.coordinator.renderState
+        )
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
         var signature: WireFlowSignature?
+        let renderState = SidebarWireRenderer.State()
     }
 }
 
@@ -535,16 +659,183 @@ struct WireFlowSignature: Equatable {
 enum SidebarWireRenderer {
     static let haloColorKey = "halo"
 
-    static func build(view: NSView, geometry: UnreadWireGeometry, animated: Bool) {
-        guard let root = view.layer else { return }
-        root.sublayers?.forEach { $0.removeFromSuperlayer() }
-        guard !geometry.isEmpty else { return }
+    struct TrunkKey: Equatable {
+        let activeEndY: CGFloat?
+        let lastY: CGFloat
+    }
 
+    struct BranchKey: Equatable {
+        let index: Int
+        let target: UnreadWireTarget
+    }
+
+    final class BranchEntry {
+        let key: BranchKey
+        let layers: [CALayer]
+        init(key: BranchKey, layers: [CALayer]) {
+            self.key = key
+            self.layers = layers
+        }
+    }
+
+    final class State {
+        var animated = false
+        var light = false
+        var headBottom: CGFloat = 0
+        var trunkKey: TrunkKey?
+        var trunkLayers: [CALayer] = []
+        var trackKey: [BranchKey]?
+        var trackLayers: [CALayer] = []
+        var branches: [UUID: BranchEntry] = [:]
+    }
+
+    /// Incremental update: the trunk, each branch track/flow/particles and the
+    /// spark are keyed by geometry + state, so a single row changing state
+    /// leaves every other branch's running animation untouched instead of
+    /// tearing the whole folder's wire down and rebuilding it.
+    static func update(view: NSView, geometry: UnreadWireGeometry, animated: Bool,
+                       light: Bool, state: State) {
+        guard let root = view.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        func clearAll() {
+            state.trunkLayers.forEach { $0.removeFromSuperlayer() }
+            state.trunkLayers = []
+            state.trunkKey = nil
+            state.trackLayers.forEach { $0.removeFromSuperlayer() }
+            state.trackLayers = []
+            state.trackKey = nil
+            for entry in state.branches.values {
+                entry.layers.forEach { $0.removeFromSuperlayer() }
+            }
+            state.branches.removeAll()
+        }
+
+        if state.light != light || state.animated != animated || state.headBottom != geometry.headBottom {
+            clearAll()
+            state.light = light
+            state.animated = animated
+            state.headBottom = geometry.headBottom
+        }
+
+        guard !geometry.isEmpty else {
+            clearAll()
+            return
+        }
+
+        let liveIds = Set(geometry.targets.map(\.id))
+        for (id, entry) in state.branches where !liveIds.contains(id) {
+            entry.layers.forEach { $0.removeFromSuperlayer() }
+            state.branches.removeValue(forKey: id)
+        }
+
+        // Trunk layers stay underneath every branch.
+        let lastY = geometry.targets.last?.y ?? geometry.headBottom
+        let trunkKey = TrunkKey(activeEndY: geometry.activeTrunkEndY, lastY: lastY)
+        if state.trunkKey != trunkKey {
+            state.trunkLayers.forEach { $0.removeFromSuperlayer() }
+            let layers = makeTrunkLayers(geometry: geometry, animated: animated)
+            for (offset, layer) in layers.enumerated() {
+                root.insertSublayer(layer, at: UInt32(offset))
+            }
+            state.trunkLayers = layers
+            state.trunkKey = trunkKey
+        }
+
+        // All static branch rails are merged into at most two layers (live +
+        // idle), so idle rows cost zero per-row layers instead of one each.
+        let branchKeys = geometry.targets.enumerated().map {
+            BranchKey(index: $0.offset, target: $0.element)
+        }
+        if state.trackKey != branchKeys {
+            state.trackLayers.forEach { $0.removeFromSuperlayer() }
+            let layers = makeTrackLayers(geometry: geometry)
+            let base = UInt32(state.trunkLayers.count)
+            for (offset, layer) in layers.enumerated() {
+                root.insertSublayer(layer, at: base + UInt32(offset))
+            }
+            state.trackLayers = layers
+            state.trackKey = branchKeys
+        }
+
+        for (index, target) in geometry.targets.enumerated() {
+            guard index < geometry.branchPaths.count else { continue }
+            guard target.kind != nil else {
+                if let old = state.branches.removeValue(forKey: target.id) {
+                    old.layers.forEach { $0.removeFromSuperlayer() }
+                }
+                continue
+            }
+            let key = BranchKey(index: index, target: target)
+            if state.branches[target.id]?.key == key { continue }
+            if let old = state.branches.removeValue(forKey: target.id) {
+                old.layers.forEach { $0.removeFromSuperlayer() }
+            }
+            let layers = makeBranchLayers(
+                geometry: geometry, index: index, target: target,
+                animated: animated, light: light
+            )
+            layers.forEach { root.addSublayer($0) }
+            state.branches[target.id] = BranchEntry(key: key, layers: layers)
+        }
+    }
+
+    // MARK: Branch rails
+
+    /// Static rails for every branch in the folder: one combined shape layer
+    /// for live branches and one for idle branches.
+    private static func makeTrackLayers(geometry: UnreadWireGeometry) -> [CALayer] {
+        let neutral = SidebarFlowPaint.cg(SidebarUnreadWire.neutralTrack)
+        let activePath = CGMutablePath()
+        let idlePath = CGMutablePath()
+        var hasActive = false
+        var hasIdle = false
+        for (index, target) in geometry.targets.enumerated() {
+            guard index < geometry.branchPaths.count else { continue }
+            let path = geometry.branchPaths[index].cgPath
+            if target.kind != nil {
+                activePath.addPath(path)
+                hasActive = true
+            } else {
+                idlePath.addPath(path)
+                hasIdle = true
+            }
+        }
+        var layers: [CALayer] = []
+        if hasActive {
+            let track = CAShapeLayer()
+            track.path = activePath
+            track.fillColor = nil
+            track.strokeColor = neutral.copy(alpha: CGFloat(SidebarUnreadWire.branchActiveOpacity)) ?? neutral
+            track.lineWidth = SidebarUnreadWire.trackLineWidth
+            track.lineCap = .round
+            layers.append(track)
+        }
+        if hasIdle {
+            let track = CAShapeLayer()
+            track.path = idlePath
+            track.fillColor = nil
+            let midOpacity = CGFloat(
+                (SidebarUnreadWire.idleBranchStartOpacity + SidebarUnreadWire.idleBranchEndOpacity) / 2
+            )
+            track.strokeColor = neutral.copy(alpha: midOpacity * 0.6) ?? neutral
+            track.lineWidth = SidebarUnreadWire.trackLineWidth
+            track.lineCap = .round
+            layers.append(track)
+        }
+        return layers
+    }
+
+    // MARK: Trunk
+
+    private static func makeTrunkLayers(geometry: UnreadWireGeometry,
+                                        animated: Bool) -> [CALayer] {
+        var layers: [CALayer] = []
         let neutral = SidebarFlowPaint.cg(SidebarUnreadWire.neutralTrack)
         let trunkColor = SidebarFlowPaint.cg(Theme.sidebarFlowRunning)
-        let light = SidebarFlowPaint.isLight
         let hasActive = geometry.activeTrunkEndY != nil
-        let activeEnd = geometry.activeTrunkEndY ?? geometry.headBottom
 
         // ── static trunk tracks ──────────────────────────────────────────
         // Active segment (header → last live task) carries the flow; the
@@ -556,7 +847,7 @@ enum SidebarWireRenderer {
             activeTrack.strokeColor = neutral.copy(alpha: CGFloat(SidebarUnreadWire.trunkActiveOpacity)) ?? neutral
             activeTrack.lineWidth = SidebarUnreadWire.trackLineWidth
             activeTrack.lineCap = .round
-            root.addSublayer(activeTrack)
+            layers.append(activeTrack)
         }
         if !geometry.idleTrunkPath.isEmpty {
             let idleTrack = CAShapeLayer()
@@ -565,295 +856,238 @@ enum SidebarWireRenderer {
             idleTrack.strokeColor = neutral.copy(alpha: CGFloat(SidebarUnreadWire.trunkIdleOpacity)) ?? neutral
             idleTrack.lineWidth = SidebarUnreadWire.trackLineWidth
             idleTrack.lineCap = .round
-            root.addSublayer(idleTrack)
+            layers.append(idleTrack)
         }
 
-        // ── trunk flow + beads (only over the active segment) ────────────
+        // ── static trunk flow only down to the last live row ─────────────
+        // Perf: the shared bus is a static coloured line (no dash animation,
+        // no halo, no sliding beads); the branch particles carry the motion.
+        // It must stop at the last stateful row — idle rows below keep only
+        // the faint neutral rail, never the bright flow.
+        let activeEnd = geometry.activeTrunkEndY ?? geometry.headBottom
         if animated, hasActive, activeEnd > geometry.headBottom + 1 {
-            let trunkPath = geometry.activeTrunkPath.cgPath
-            let haloAlpha = CGFloat(Theme.sidebarTrunkHaloOpacity)
-            if haloAlpha > 0.001 {
-                let halo = CAShapeLayer()
-                halo.path = trunkPath
-                halo.fillColor = nil
-                halo.strokeColor = trunkColor.copy(alpha: haloAlpha) ?? trunkColor
-                halo.lineWidth = 4.4
-                halo.lineCap = .round
-                halo.lineDashPattern = SidebarUnreadWire.trunkDash.map { NSNumber(value: Double($0)) }
-                halo.lineDashPhase = 0
-                root.addSublayer(halo)
-                SidebarFlowTiming.dashPhase(
-                    on: halo, period: SidebarUnreadWire.trunkDash.reduce(0, +),
-                    duration: 0.72, steps: nil, key: "trunk"
-                )
-            }
             let flow = CAShapeLayer()
-            flow.path = trunkPath
+            flow.path = geometry.activeTrunkPath.cgPath
             flow.fillColor = nil
-            flow.strokeColor = trunkColor.copy(alpha: CGFloat(Theme.sidebarTrunkFlowOpacity)) ?? trunkColor
+            flow.strokeColor = trunkColor.copy(alpha: 0.34) ?? trunkColor
             flow.lineWidth = SidebarUnreadWire.trunkFlowWidth
             flow.lineCap = .round
-            flow.lineDashPattern = SidebarUnreadWire.trunkDash.map { NSNumber(value: Double($0)) }
-            flow.lineDashPhase = 0
-            root.addSublayer(flow)
-            SidebarFlowTiming.dashPhase(
-                on: flow, period: SidebarUnreadWire.trunkDash.reduce(0, +),
-                duration: 0.72, steps: nil, key: "trunk"
-            )
+            layers.append(flow)
+        }
+        return layers
+    }
 
-            // Three staggered beads sliding down the live trunk.
-            let beadCycle = SidebarUnreadWire.trunkBeadCycle
-            let beadCount = SidebarUnreadWire.trunkBeadCount
-            let r = SidebarUnreadWire.trunkBeadRadius
-            for bead in 0..<beadCount {
-                let offset = Double(bead) / Double(beadCount)
-                let holder = beadLayer(radius: r, color: trunkColor, glow: 4.5 * (light ? 1.4 : 1), light: light)
-                holder.position = CGPoint(x: SidebarUnreadWire.trunkX, y: geometry.headBottom)
-                root.addSublayer(holder)
-                let move = CAKeyframeAnimation(keyPath: "position")
-                move.values = [
-                    NSValue(point: CGPoint(x: SidebarUnreadWire.trunkX, y: geometry.headBottom)),
-                    NSValue(point: CGPoint(x: SidebarUnreadWire.trunkX, y: activeEnd)),
-                ]
-                move.duration = beadCycle
-                move.repeatCount = .infinity
-                move.timingFunction = CAMediaTimingFunction(name: .linear)
-                move.beginTime = SidebarFlowTiming.alignedBeginTime(duration: beadCycle, offset: offset)
-                move.isRemovedOnCompletion = false
-                holder.add(move, forKey: "beadMove")
-                SidebarFlowTiming.keyframes(
-                    holder, keyPath: "opacity",
-                    values: [0.25, 1.0, 1.0, 0.25],
-                    keyTimes: [0, 0.10, 0.90, 1],
-                    duration: beadCycle, offset: offset, key: "beadFade"
-                )
-            }
+    // MARK: Branches
+
+    private static func makeBranchLayers(geometry: UnreadWireGeometry, index: Int,
+                                         target: UnreadWireTarget, animated: Bool,
+                                         light: Bool) -> [CALayer] {
+        var layers: [CALayer] = []
+        guard index < geometry.branchPaths.count else { return layers }
+        let branchPath = geometry.branchPaths[index].cgPath
+
+        guard let kind = target.kind else {
+            // Idle rails are merged into a single static track layer.
+            return layers
         }
 
-        // ── branches ─────────────────────────────────────────────────────
-        for (index, target) in geometry.targets.enumerated() {
-            guard index < geometry.branchPaths.count else { continue }
-            let branch = geometry.branchPaths[index]
-            let branchPath = branch.cgPath
+        let color = SidebarFlowPaint.cg(kind.beam)
+        guard animated else { return layers }
 
-            if let kind = target.kind {
-                let color = SidebarFlowPaint.cg(kind.beam)
+        // Perf: static state-coloured branch line (no dash animation, no halo).
+        let flow = CAShapeLayer()
+        flow.path = branchPath
+        flow.fillColor = nil
+        flow.strokeColor = color.copy(alpha: 0.48) ?? color
+        flow.lineWidth = SidebarUnreadWire.flowLineWidth
+        flow.lineCap = .round
+        layers.append(flow)
 
-                let track = CAShapeLayer()
-                track.path = branchPath
-                track.fillColor = nil
-                track.strokeColor = neutral.copy(alpha: CGFloat(SidebarUnreadWire.branchActiveOpacity)) ?? neutral
-                track.lineWidth = SidebarUnreadWire.trackLineWidth
-                track.lineCap = .round
-                root.addSublayer(track)
+        // Per-state particles (reduced count, crisp core, no glow).
+        let style = SidebarUnreadWire.particleStyle(for: kind)
+        let radius = style.radius * Theme.sidebarParticleRadiusScale
+        for particle in 0..<style.count {
+            let offset = Double(particle) / Double(style.count)
+            let layer = particleLayer(style: style, radius: radius, color: color, light: light)
+            layers.append(layer)
 
-                guard animated else { continue }
-
-                let dashPeriod = kind.dash.reduce(0, +)
-                let speedDuration = CFTimeInterval(dashPeriod / kind.dashSpeed)
-                let pattern = kind.dash.map { NSNumber(value: Double($0)) }
-
-                let haloAlpha = CGFloat(Theme.sidebarWireHaloOpacity)
-                if haloAlpha > 0.001 {
-                    let halo = CAShapeLayer()
-                    halo.path = branchPath
-                    halo.fillColor = nil
-                    halo.strokeColor = color.copy(alpha: haloAlpha) ?? color
-                    halo.lineWidth = 4.6
-                    halo.lineCap = .round
-                    halo.lineDashPattern = pattern
-                    halo.lineDashPhase = 0
-                    root.addSublayer(halo)
-                    SidebarFlowTiming.dashPhase(on: halo, period: dashPeriod, duration: speedDuration,
-                                                steps: kind.stepCount, key: "branch")
+            if style.stepped, let times = style.moveKeyTimes {
+                let positions: [NSValue] = times.map { t in
+                    let p = geometry.branchPoint(branchIndex: index, at: style.progress(at: t))
+                    return NSValue(point: p)
                 }
-
-                let flow = CAShapeLayer()
-                flow.path = branchPath
-                flow.fillColor = nil
-                flow.strokeColor = color.copy(alpha: CGFloat(Theme.sidebarWireFlowOpacity)) ?? color
-                flow.lineWidth = SidebarUnreadWire.flowLineWidth
-                flow.lineCap = .round
-                flow.lineDashPattern = pattern
-                flow.lineDashPhase = 0
-                root.addSublayer(flow)
-                SidebarFlowTiming.dashPhase(on: flow, period: dashPeriod, duration: speedDuration,
-                                            steps: kind.stepCount, key: "branch")
-
-                // Per-state particles.
-                let style = SidebarUnreadWire.particleStyle(for: kind)
-                let radius = style.radius * Theme.sidebarParticleRadiusScale
-                for particle in 0..<style.count {
-                    let offset = Double(particle) / Double(style.count)
-                    let layer = particleLayer(style: style, radius: radius, color: color, light: light)
-                    root.addSublayer(layer)
-
-                    if style.stepped, let times = style.moveKeyTimes {
-                        let positions: [NSValue] = times.map { t in
-                            let p = geometry.branchPoint(branchIndex: index, at: style.progress(at: t))
-                            return NSValue(point: p)
-                        }
-                        let anim = CAKeyframeAnimation(keyPath: "position")
-                        anim.values = positions
-                        anim.keyTimes = times.map { NSNumber(value: $0) }
-                        anim.calculationMode = .discrete
-                        anim.duration = style.cycle
-                        anim.repeatCount = .infinity
-                        anim.beginTime = SidebarFlowTiming.alignedBeginTime(duration: style.cycle, offset: offset)
-                        anim.isRemovedOnCompletion = false
-                        layer.add(anim, forKey: "particleMove")
-                    } else {
-                        let anim = CAKeyframeAnimation(keyPath: "position")
-                        anim.path = branchPath
-                        anim.duration = style.cycle
-                        anim.repeatCount = .infinity
-                        anim.timingFunction = CAMediaTimingFunction(name: .linear)
-                        anim.beginTime = SidebarFlowTiming.alignedBeginTime(duration: style.cycle, offset: offset)
-                        anim.isRemovedOnCompletion = false
-                        layer.add(anim, forKey: "particleMove")
-                    }
-                    SidebarFlowTiming.keyframes(
-                        layer, keyPath: "opacity",
-                        values: style.fadeValues.map { NSNumber(value: $0) },
-                        keyTimes: style.fadeKeyTimes.map { NSNumber(value: $0) },
-                        duration: style.cycle, offset: offset, key: "particleFade"
-                    )
-                }
-
-                // Unread-only delivery spark.
-                if kind == .unread {
-                    let sparkR = SidebarUnreadWire.sparkRadius * Theme.sidebarParticleRadiusScale
-                    let spark = sparkLayer(radius: sparkR, color: color, light: light)
-                    root.addSublayer(spark)
-                    let cycle = SidebarUnreadWire.sparkCycle
-                    var positions: [NSValue] = []
-                    var times: [NSNumber] = []
-                    let samples = 28
-                    for s in 0...samples {
-                        let t = Double(s) / Double(samples)
-                        times.append(NSNumber(value: t))
-                        let p = geometry.ridePoint(
-                            branchIndex: index,
-                            at: SidebarUnreadWire.sparkProgress(cycleFraction: t)
-                        )
-                        positions.append(NSValue(point: p))
-                    }
-                    let move = CAKeyframeAnimation(keyPath: "position")
-                    move.values = positions
-                    move.keyTimes = times
-                    move.duration = cycle
-                    move.repeatCount = .infinity
-                    move.beginTime = SidebarFlowTiming.alignedBeginTime(duration: cycle, offset: 0)
-                    move.isRemovedOnCompletion = false
-                    spark.add(move, forKey: "sparkMove")
-                    SidebarFlowTiming.keyframes(
-                        spark, keyPath: "opacity",
-                        values: [0.0, 1.0, 1.0, 0.0, 0.0],
-                        keyTimes: [0, 0.03, 0.38, 0.44, 1],
-                        duration: cycle, offset: 0, key: "sparkFade"
-                    )
-                }
+                let anim = CAKeyframeAnimation(keyPath: "position")
+                anim.values = positions
+                anim.keyTimes = times.map { NSNumber(value: $0) }
+                anim.calculationMode = .discrete
+                anim.duration = style.cycle
+                anim.repeatCount = .infinity
+                anim.beginTime = SidebarFlowTiming.alignedBeginTime(duration: style.cycle, offset: offset)
+                anim.isRemovedOnCompletion = false
+                layer.add(anim, forKey: "particleMove")
             } else {
-                // Idle branch: a faint rail that still exists, faded toward the tile.
-                let track = CAShapeLayer()
-                track.path = branchPath
-                track.fillColor = nil
-                let midOpacity = CGFloat(
-                    (SidebarUnreadWire.idleBranchStartOpacity + SidebarUnreadWire.idleBranchEndOpacity) / 2
-                )
-                track.strokeColor = neutral.copy(alpha: midOpacity * 0.6) ?? neutral
-                track.lineWidth = SidebarUnreadWire.trackLineWidth
-                track.lineCap = .round
-                root.addSublayer(track)
+                let anim = CAKeyframeAnimation(keyPath: "position")
+                anim.path = branchPath
+                // Paced: travel at a uniform speed measured along the path's
+                // arc length instead of splitting the cycle evenly between the
+                // curve segment and the straight segment.
+                anim.calculationMode = .paced
+                anim.duration = style.cycle
+                anim.repeatCount = .infinity
+                anim.beginTime = SidebarFlowTiming.alignedBeginTime(duration: style.cycle, offset: offset)
+                anim.isRemovedOnCompletion = false
+                layer.add(anim, forKey: "particleMove")
             }
+            SidebarFlowTiming.keyframes(
+                layer, keyPath: "opacity",
+                values: style.fadeValues.map { NSNumber(value: $0) },
+                keyTimes: style.fadeKeyTimes.map { NSNumber(value: $0) },
+                duration: style.cycle, offset: offset, key: "particleFade",
+                discrete: style.stepped
+            )
+        }
+
+        return layers
+    }
+
+    // MARK: - Cached glow sprites
+
+    private struct SpriteKey: Hashable {
+        let shape: String
+        let radius: CGFloat
+        let glowRadius: CGFloat
+        let color: FlowRGBAKey
+        let coreColor: FlowRGBAKey
+        let light: Bool
+    }
+
+    private static var spriteCache: [SpriteKey: CGImage] = [:]
+
+    private static func shapeName(_ shape: WireParticleShape) -> String {
+        switch shape {
+        case .circle: return "circle"
+        case .square: return "square"
+        case .diamond: return "diamond"
         }
     }
 
-    private static func particleLayer(style: WireParticleStyle, radius: CGFloat,
-                                      color: CGColor, light: Bool) -> CAShapeLayer {
-        let pad = max(3, style.glowRadius + 2)
-        let side = (radius + pad) * 2
-        let layer = CAShapeLayer()
+    /// A pre-rendered glow+shape sprite. Previously every particle/bead/spark
+    /// was a `CAShapeLayer` with a live `shadowPath`; as its position animated,
+    /// the render server re-rasterized the blurred shadow each display cycle.
+    /// Baking the radial falloff into a cached bitmap turns movement into a
+    /// plain texture composite (no blur, no path re-tessellation).
+    private static func spriteLayer(
+        shape: WireParticleShape,
+        radius: CGFloat,
+        glowRadius: CGFloat,
+        color: CGColor,
+        coreColor: CGColor,
+        light: Bool
+    ) -> CALayer {
+        let key = SpriteKey(
+            shape: shapeName(shape),
+            radius: radius,
+            glowRadius: glowRadius,
+            color: FlowRGBAKey(color),
+            coreColor: FlowRGBAKey(coreColor),
+            light: light
+        )
+        // Perf mode renders crisp particles (glowRadius 0 → no radial halo).
+        let effectiveGlow: CGFloat = glowRadius <= 0 ? 0 : max(1, glowRadius * (light ? 1.5 : 1.0))
+        let side = (radius + effectiveGlow + 2) * 2
+        let layer = CALayer()
         layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         layer.position = .zero
-        let c = CGPoint(x: side / 2, y: side / 2)
-        let path: CGPath
-        switch style.shape {
-        case .circle:
-            path = CGPath(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius,
-                                            width: radius * 2, height: radius * 2), transform: nil)
-        case .square:
-            path = CGPath(roundedRect: CGRect(x: c.x - radius, y: c.y - radius,
-                                              width: radius * 2, height: radius * 2),
-                          cornerWidth: 0.4, cornerHeight: 0.4, transform: nil)
-        case .diamond:
-            let p = CGMutablePath()
-            p.move(to: CGPoint(x: c.x, y: c.y - radius))
-            p.addLine(to: CGPoint(x: c.x + radius, y: c.y))
-            p.addLine(to: CGPoint(x: c.x, y: c.y + radius))
-            p.addLine(to: CGPoint(x: c.x - radius, y: c.y))
-            p.closeSubpath()
-            path = p
-        }
-        layer.path = path
-        layer.fillColor = color
-        layer.shadowColor = color
-        layer.shadowPath = path
-        layer.shadowOffset = .zero
-        layer.shadowOpacity = 0.85
-        layer.shadowRadius = max(1, style.glowRadius * (light ? 1.5 : 1.0))
+        layer.contents = spriteTexture(key: key, shape: shape, radius: radius,
+                                       glowRadius: effectiveGlow, color: color,
+                                       coreColor: coreColor)
+        layer.contentsGravity = .resize
+        layer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        layer.magnificationFilter = .linear
+        layer.minificationFilter = .linear
         layer.actions = ["opacity": NSNull(), "position": NSNull()]
         return layer
     }
 
-    private static func sparkLayer(radius: CGFloat, color: CGColor, light: Bool) -> CALayer {
-        let holder = CALayer()
-        let glowR = radius + 5.5 + (light ? 2.5 : 0)
-        let side = (glowR + 2) * 2
-        holder.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        holder.position = .zero
-
-        let glow = CAShapeLayer()
-        glow.frame = holder.bounds
-        let c = CGPoint(x: side / 2, y: side / 2)
-        glow.path = CGPath(ellipseIn: CGRect(x: c.x - glowR, y: c.y - glowR,
-                                             width: glowR * 2, height: glowR * 2), transform: nil)
-        glow.fillColor = color.copy(alpha: 0.22) ?? color
-        glow.shadowColor = color
-        glow.shadowPath = glow.path
-        glow.shadowOffset = .zero
-        glow.shadowOpacity = 0.9
-        glow.shadowRadius = glowR * 0.7
-        holder.addSublayer(glow)
-
-        let core = CAShapeLayer()
-        core.frame = holder.bounds
-        core.path = CGPath(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius,
-                                             width: radius * 2, height: radius * 2), transform: nil)
-        core.fillColor = SidebarFlowPaint.cg(Theme.sidebarFlowSparkCore)
-        holder.addSublayer(core)
-        holder.actions = ["opacity": NSNull(), "position": NSNull()]
-        return holder
+    private static func spriteTexture(
+        key: SpriteKey,
+        shape: WireParticleShape,
+        radius: CGFloat,
+        glowRadius: CGFloat,
+        color: CGColor,
+        coreColor: CGColor
+    ) -> CGImage? {
+        if let cached = spriteCache[key] { return cached }
+        let scale: CGFloat = 2
+        let half = radius + glowRadius + 2
+        let pixels = max(8, Int(ceil(half * 2 * scale)))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: pixels, height: pixels,
+                  bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              )
+        else { return nil }
+        let center = CGPoint(x: CGFloat(pixels) / 2, y: CGFloat(pixels) / 2)
+        let halfPixels = CGFloat(pixels) / 2
+        let baseAlpha = FlowRGBAKey(color).a
+        if glowRadius > 0 {
+            let glowColors: [CGColor] = [
+                color.copy(alpha: baseAlpha * 0.85) ?? color,
+                color.copy(alpha: baseAlpha * 0.52) ?? color,
+                color.copy(alpha: baseAlpha * 0.20) ?? color,
+                color.copy(alpha: 0) ?? color,
+            ]
+            let glowLocations: [CGFloat] = [0, 0.30, 0.68, 1]
+            if let gradient = CGGradient(colorsSpace: space, colors: glowColors as CFArray, locations: glowLocations) {
+                context.drawRadialGradient(
+                    gradient, startCenter: center, startRadius: 0,
+                    endCenter: center, endRadius: halfPixels,
+                    options: []
+                )
+            }
+        }
+        let corePixels = radius * scale
+        let corePath: CGPath
+        switch shape {
+        case .circle:
+            corePath = CGPath(
+                ellipseIn: CGRect(x: center.x - corePixels, y: center.y - corePixels,
+                                  width: corePixels * 2, height: corePixels * 2),
+                transform: nil
+            )
+        case .square:
+            corePath = CGPath(
+                roundedRect: CGRect(x: center.x - corePixels, y: center.y - corePixels,
+                                    width: corePixels * 2, height: corePixels * 2),
+                cornerWidth: 0.4 * scale, cornerHeight: 0.4 * scale, transform: nil
+            )
+        case .diamond:
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: center.x, y: center.y - corePixels))
+            p.addLine(to: CGPoint(x: center.x + corePixels, y: center.y))
+            p.addLine(to: CGPoint(x: center.x, y: center.y + corePixels))
+            p.addLine(to: CGPoint(x: center.x - corePixels, y: center.y))
+            p.closeSubpath()
+            corePath = p
+        }
+        context.addPath(corePath)
+        context.setFillColor(coreColor)
+        context.fillPath()
+        guard let image = context.makeImage() else { return nil }
+        spriteCache[key] = image
+        return image
     }
 
-    private static func beadLayer(radius: CGFloat, color: CGColor, glow: CGFloat, light: Bool) -> CALayer {
-        let side = (radius + glow + 2) * 2
-        let holder = CALayer()
-        holder.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        let c = CGPoint(x: side / 2, y: side / 2)
-        let circle = CAShapeLayer()
-        circle.frame = holder.bounds
-        let path = CGPath(ellipseIn: CGRect(x: c.x - radius, y: c.y - radius,
-                                            width: radius * 2, height: radius * 2), transform: nil)
-        circle.path = path
-        circle.fillColor = color
-        circle.shadowColor = color
-        circle.shadowPath = path
-        circle.shadowOffset = .zero
-        circle.shadowOpacity = 0.95
-        circle.shadowRadius = glow
-        holder.addSublayer(circle)
-        holder.actions = ["opacity": NSNull(), "position": NSNull()]
-        return holder
+    private static func particleLayer(style: WireParticleStyle, radius: CGFloat,
+                                      color: CGColor, light: Bool) -> CALayer {
+        spriteLayer(
+            shape: style.shape,
+            radius: radius,
+            glowRadius: 0,
+            color: color,
+            coreColor: color,
+            light: light
+        )
     }
 }

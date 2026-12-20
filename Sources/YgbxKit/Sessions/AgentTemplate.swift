@@ -1037,6 +1037,16 @@ extension AgentTemplate {
         return visibleOrdered(model: model).first { $0.id == id }
     }
 
+    /// Resolves the template for ⌘N / ⌘T ("New Task"). Ships as **Terminal**:
+    /// ⌘N always creates a plain terminal task until the user picks another
+    /// row in Settings → Startup. A stale/hidden id falls back to Terminal
+    /// rather than opening the `+` popover — the keyboard gesture must create
+    /// a task without a second decision.
+    @MainActor
+    static func newTaskTemplate(model: YgbxSettingsModel) -> AgentTemplate {
+        visibleOrdered(model: model).first { $0.id == model.newTaskAgentId } ?? .terminal
+    }
+
     /// The Ask roster — every surface that offers "ask an agent" (the
     /// Session Info split button, the right-click "Ask <agent>" menu) starts
     /// from this: the `+` menu's agents in the user's own Settings → Agents

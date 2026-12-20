@@ -95,7 +95,7 @@ enum ClipboardConfirmPresenter {
 /// releasing `keepAlive` after the decision frees the window + any snapshot
 /// the view holds.
 ///
-/// `DismissablePanel` is how `handleCloseWindow`'s ⌘W dispatch (the v0.39.1
+/// `DismissablePanel` is how `handleCloseTask`'s ⌘W dispatch (the v0.39.1
 /// issue-#38 seam) asks "how does this panel close" — for a consent sheet,
 /// closing means CANCEL, never silently allow.
 final class ConsentSheetController: NSWindowController, DismissablePanel {

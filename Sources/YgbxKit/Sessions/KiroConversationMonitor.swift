@@ -24,8 +24,10 @@ final class KiroConversationMonitor {
         update: @MainActor @escaping (String) -> Void
     ) {
         recordPaths[sessionId] = path
+        // Already watching this recording: future writes arrive through the
+        // file source. Do not re-read up to 4 MB of JSONL on every hook event
+        // (running / attention / done all call start()).
         if watches[sessionId]?.path == path {
-            scheduleRead(sessionId: sessionId, update: update)
             return
         }
         let token = (generation[sessionId] ?? 0) + 1

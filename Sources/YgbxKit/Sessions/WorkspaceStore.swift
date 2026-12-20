@@ -3779,7 +3779,12 @@ final class WorkspaceStore {
             customTitle: customTitle,
             conversationId: normalizedConversationId
         )
+        // Concrete model + thinking level: explicit flags on the launch
+        // command win; dsh-tui carries no such flags — it keeps the choice in
+        // `~/.dsh-tui/{model,effort}.json`, so read that for a dsh task.
+        // Both sources are runtime-only and re-derived here on restore.
         session.modelReadout = SidebarModelReadout.parse(command: launchCommandForReadout)
+            ?? (template.launchesDshTui ? DshModelConfigReadout.read() : nil)
         // Mirror the drops `makeSessionConfig` applies downstream, so the
         // field records what actually reached the command line: an SSH host
         // never carries the LOCAL resume id (M5.rrrr), a non-empty initial
@@ -3954,6 +3959,7 @@ final class WorkspaceStore {
                 // flashing it is harmless.
                 if session.displayAgent.isShell, session.effectiveRemoteHost == nil {
                     session.shellCommandActive = true
+                    session.resetForegroundServing()
                     if !session.foregroundBusy {
                         session.foregroundBusy = true
                         session.syncRunningStamp()
@@ -4020,6 +4026,7 @@ final class WorkspaceStore {
             // beat of stale state. Safe on remote tabs: they don't read this
             // flag, and a remote shell's own D must not clear a local agent.
             session.shellCommandActive = false
+            session.resetForegroundServing()
             if session.foregroundBusy {
                 session.foregroundBusy = false
                 session.syncRunningStamp()

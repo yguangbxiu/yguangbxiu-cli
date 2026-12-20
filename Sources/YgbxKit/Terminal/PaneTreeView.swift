@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+private struct PageIsActiveKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    /// True while the enclosing task page is actually on screen — its
+    /// workspace is active, it is the workspace's active page, and the window
+    /// has not been ordered out. Hidden pages stay mounted for instant
+    /// switching, so per-frame indicators (spinner / running clock) read this
+    /// to stay idle, and `TerminalTabHost` uses it to hide its AppKit views.
+    var pageIsActive: Bool {
+        get { self[PageIsActiveKey.self] }
+        set { self[PageIsActiveKey.self] = newValue }
+    }
+}
+
 /// Root the AppKit workspace container hosts — one per workspace, alive for
 /// the workspace's lifetime (the C2 hybrid: AppKit owns "which workspace is
 /// visible", SwiftUI owns everything inside). No `.id(workspace.id)`
@@ -16,12 +32,25 @@ struct WorkspaceSplitRoot: View {
         // One page at a time — the prototype's `.pane-grid` shows the selected
         // task's page, not every task in the workspace. Pages stay MOUNTED and
         // are hidden by opacity: ygbx's C2 contract is that surfaces are never
-        // torn down on a switch, and a page switch is a switch.
+        // torn down on a switch, and a page switch is a switch. Detaching and
+        // reattaching a Metal-backed GhosttySurfaceView costs a visible
+        // several-hundred-ms pause, so the terminal host views stay in the
+        // window hierarchy and only flip `isHidden`.
+        //
+        // `pageIsActive` carries the real on-screen signal so the terminal
+        // views hide/release their renderer while off screen (and per-frame
+        // indicators stay idle) without ever unmounting the page tree.
+        // Reading `store.activeWorkspaceId` / `store.isOnScreen` here keeps
+        // each workspace's tree in sync on switches and orderOut.
+        let workspaceOnScreen = store.isOnScreen && store.activeWorkspaceId == workspace.id
+        let activePageId = workspace.activePageId
         ZStack {
             ForEach(workspace.pages, id: \.id) { page in
+                let pageIsActive = workspaceOnScreen && page.id == activePageId
                 PaneTreeView(node: page.root, workspace: workspace, store: store)
-                    .opacity(page.id == workspace.activePageId ? 1 : 0)
-                    .allowsHitTesting(page.id == workspace.activePageId)
+                    .environment(\.pageIsActive, pageIsActive)
+                    .opacity(page.id == activePageId ? 1 : 0)
+                    .allowsHitTesting(page.id == activePageId)
             }
         }
     }
@@ -55,6 +84,8 @@ private struct PaneView: View {
     @Bindable var workspace: Workspace
     @Bindable var store: WorkspaceStore
     let isFocused: Bool
+
+    @Environment(\.pageIsActive) private var pageIsActive
 
     private static let inactivePaneOpacity: Double = 0.5
 
@@ -146,13 +177,16 @@ private struct PaneView: View {
                     pane: pane,
                     tabs: pane.tabs,
                     activeTabId: pane.activeTabId,
-                    // The workspace-visibility condition is load-bearing in C2:
-                    // every workspace's tree is mounted (hidden containers), so
+                    // The workspace + page visibility condition is load-bearing in
+                    // C2: every workspace's tree is mounted (hidden containers), so
                     // without it each workspace's own first surface grabs on mount —
                     // at restore the LAST workspace mounted wins the keyboard, and
                     // a background tab auto-close can re-mount and yank focus from
-                    // the terminal the user is typing in (Codex P1).
-                    grabsFocusOnMount: isFocused && store.activeWorkspaceId == workspace.id
+                    // the terminal the user is typing in (Codex P1). Hidden pages
+                    // keep their terminal views mounted but hidden (never
+                    // focus-grabbing) until revealed.
+                    grabsFocusOnMount: isFocused && store.activeWorkspaceId == workspace.id && pageIsActive,
+                    isPageActive: pageIsActive
                 )
                     .transaction { transaction in
                         transaction.animation = nil

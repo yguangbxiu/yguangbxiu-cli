@@ -408,6 +408,75 @@ final class PaneTreeHostTests: XCTestCase {
         assertOnScreen(moved, in: host, "and the moved tab comes back when reselected")
     }
 
+    // MARK: - Page visibility (hidden pages must not create surfaces)
+
+    /// Inactive task pages stay mounted for instant switching, but their
+    /// terminal NSViews must be actually hidden: SwiftUI `.opacity(0)` leaves
+    /// them visible to AppKit, so every page in a workspace eagerly created a
+    /// libghostty surface (renderer + IO threads, Metal swapchain) and kept a
+    /// render link alive. Hiding the NSView is what makes
+    /// `isHiddenOrHasHiddenAncestor` true and keeps surfaces lazy.
+    func testInactivePagesHideTerminalViewsUntilRevealed() throws {
+        let store = makeStore()
+        defer { store.terminate() }
+        let workspace = try XCTUnwrap(store.active)
+        let first = try XCTUnwrap(workspace.activeSession)
+        let firstPageId = workspace.pageMainId(for: first)
+        let addedPane = try XCTUnwrap(store.addMainTask(in: workspace))
+        let second = try XCTUnwrap(addedPane.activeTab)
+        XCTAssertNotEqual(workspace.activePageId, firstPageId, "the new main task owns its own page")
+        XCTAssertEqual(workspace.pages.count, 2)
+
+        let (host, window) = makeWindowedHost(store)
+        defer { window.close() }
+        settle(host)
+
+        XCTAssertNotNil(first.engine.view.superview, "the inactive page stays mounted")
+        XCTAssertTrue(
+            first.engine.view.isHiddenOrHasHiddenAncestor,
+            "a hidden page must hide its terminal NSView so no surface/render link is created"
+        )
+        XCTAssertFalse(
+            second.engine.view.isHiddenOrHasHiddenAncestor,
+            "the active page's terminal stays visible"
+        )
+
+        store.focusTask(first, in: workspace)
+        settle(host)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+
+        XCTAssertFalse(
+            first.engine.view.isHiddenOrHasHiddenAncestor,
+            "revealing the page unhides its terminal view"
+        )
+        XCTAssertTrue(
+            second.engine.view.isHiddenOrHasHiddenAncestor,
+            "the page left behind is hidden again"
+        )
+        XCTAssertTrue(
+            window.firstResponder === first.engine.view,
+            "the revealed page's terminal takes the keyboard"
+        )
+    }
+
+    func testTerminalTabHostHidesMountedViewsWhilePageInactive() throws {
+        let store = makeStore()
+        let workspace = try XCTUnwrap(store.active)
+        let pane = try XCTUnwrap(workspace.activePane)
+        let session = try XCTUnwrap(pane.activeTab)
+        let host = TerminalTabHostView()
+        host.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+
+        host.update(pane: pane, grabsFocusOnMount: true, isPageActive: false)
+        XCTAssertTrue(session.engine.view.superview === host)
+        XCTAssertTrue(session.engine.view.isHidden)
+        XCTAssertFalse(session.engine.grabsFocusOnMount)
+
+        host.update(pane: pane, grabsFocusOnMount: true, isPageActive: true)
+        XCTAssertFalse(session.engine.view.isHidden)
+        XCTAssertTrue(session.engine.grabsFocusOnMount)
+    }
+
     // MARK: - Tabs dropped on the sidebar
 
     /// A tab dropped on a workspace that is not on screen leaves its old host

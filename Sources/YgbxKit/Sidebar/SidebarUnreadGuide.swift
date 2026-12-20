@@ -31,6 +31,11 @@ enum SidebarUnreadGuide {
 ///                the wire once per 2.1s; looking at the row settles it (0.30s).
 ///   • failure  — an alarm, dotted dashes in a stepped cadence (0.13s, 5 steps).
 enum StatusFlowKind: Equatable {
+    /// 常驻运行 — a quiet long-lived shell command (dev server, watcher).
+    /// Flows exactly like 运行中 (scan bands, arcs, particles all keep moving —
+    /// the prototype's `flowKind` has no serving state: running is a conveyor
+    /// that never stops); only the avatar glyph and the label calm down.
+    case serving
     case running
     case attention
     case input
@@ -49,6 +54,7 @@ enum StatusFlowKind: Equatable {
     /// > running, with unread as the fallback debt before done.
     static func forRow(
         isRunning: Bool,
+        isServing: Bool = false,
         isAttention: Bool,
         isInput: Bool = false,
         hasFailure: Bool = false,
@@ -58,7 +64,7 @@ enum StatusFlowKind: Equatable {
     ) -> StatusFlowKind? {
         if isAttention { return isInput ? .input : .attention }
         if hasFailure { return .failure }
-        if isRunning { return .running }
+        if isRunning { return isServing ? .serving : .running }
         if hasUnread && !isSelected { return .unread }
         if isDone { return .done }
         return nil
@@ -69,6 +75,7 @@ enum StatusFlowKind: Equatable {
     @MainActor
     var beam: Color {
         switch self {
+        case .serving:   return Theme.sidebarFlowRunning
         case .running:   return Theme.sidebarFlowRunning
         case .attention: return Theme.sidebarFlowApproval
         case .input:     return Theme.sidebarFlowInput
@@ -82,6 +89,7 @@ enum StatusFlowKind: Equatable {
     /// covers a whole number of periods and the loop has no visible seam.
     var dash: [CGFloat] {
         switch self {
+        case .serving:   return [22, 10]
         case .running:   return [22, 10]
         case .attention: return [6, 10]
         case .input:     return [16, 16]
@@ -96,6 +104,7 @@ enum StatusFlowKind: Equatable {
     /// approval 0.18s > failure 0.13s.
     var dashSpeed: CGFloat {
         switch self {
+        case .serving:   return 32 / 0.34
         case .running:   return 32 / 0.34
         case .attention: return 32 / 0.18
         case .input:     return 32 / 0.26

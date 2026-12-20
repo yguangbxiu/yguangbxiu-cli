@@ -444,7 +444,8 @@ final class UnreadWireTests: XCTestCase {
     func testV5ScanTimingAndBandTravel() {
         XCTAssertEqual(SidebarFlowMotion.scanCycle, 3.6, accuracy: 0.0001)
         XCTAssertEqual(SidebarFlowMotion.scanPhaseOffset, 0.5, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.scanTravelFraction, 1.0, accuracy: 0.0001)
+        // Prototype `head-scan-x`: 0% → 72% travel, 72% → 100% parked.
+        XCTAssertEqual(SidebarFlowMotion.scanTravelFraction, 0.72, accuracy: 0.0001)
         XCTAssertEqual(SidebarFlowMotion.folderGlyphHalfCycle, 1.7, accuracy: 0.0001)
 
         let zero = Date(timeIntervalSinceReferenceDate: 0)
@@ -457,14 +458,16 @@ final class UnreadWireTests: XCTestCase {
         )
 
         let bandWidth: CGFloat = 48
-        // Continuous left→right sweep over the whole lap: starts fully off the
-        // left edge and leaves fully off the right edge with no parked rest.
+        // Left→right sweep finishes at 72% of the lap and parks off the right
+        // edge for the remaining 28%.
         XCTAssertEqual(SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0), -bandWidth, accuracy: 0.001)
-        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.25), 0.25, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.72), 0.72, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.95), 0.95, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.25), 0.25 / 0.72, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.72), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(SidebarFlowMotion.scanTravel(0.95), 1.0, accuracy: 0.0001)
+        let atPark = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0.72)
         let nearEnd = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0.9999)
-        XCTAssertEqual(nearEnd, SidebarFlowMotion.scanEndTranslation * bandWidth, accuracy: 0.05)
+        XCTAssertEqual(atPark, SidebarFlowMotion.scanEndTranslation * bandWidth, accuracy: 0.05)
+        XCTAssertEqual(nearEnd, atPark, accuracy: 0.001)
         // Monotonic travel: a later phase is always further right.
         var previous = SidebarFlowMotion.scanBandX(bandWidth: bandWidth, phase: 0)
         for step in 1..<100 {
@@ -501,34 +504,51 @@ final class UnreadWireTests: XCTestCase {
         XCTAssertEqual(dash[0] + dash[1], perimeter, accuracy: 0.001)
     }
 
-    func testParticleStylesMatchV5Table() {
+    func testWireFlowLapKeepsPrototypeStrideAndCadence() {
+        // A branch-flow lap is 32 units for every state; the stepped kinds
+        // (attention/failure) keep their full 0.18s / 0.13s lap instead of
+        // running two half-length laps at double the knock frequency.
+        XCTAssertEqual(SidebarUnreadWire.flowLapDuration(for: .running), 0.34, accuracy: 0.0001)
+        XCTAssertEqual(SidebarUnreadWire.flowLapDuration(for: .attention), 0.18, accuracy: 0.0001)
+        XCTAssertEqual(SidebarUnreadWire.flowLapDuration(for: .input), 0.26, accuracy: 0.0001)
+        XCTAssertEqual(SidebarUnreadWire.flowLapDuration(for: .unread), 0.30, accuracy: 0.0001)
+        XCTAssertEqual(SidebarUnreadWire.flowLapDuration(for: .failure), 0.13, accuracy: 0.0001)
+        // Each pattern divides the 32-unit lap, so a loop has no seam.
+        for kind in [StatusFlowKind.running, .attention, .input, .unread, .failure, .done] {
+            let period = kind.dash.reduce(0, +)
+            XCTAssertEqual(32.truncatingRemainder(dividingBy: period), 0, "kind \(kind)")
+        }
+    }
+
+    func testParticleStylesMatchPerfTable() {
+        // Perf mode: v5 counts reduced by one per state (min 1).
         let running = SidebarUnreadWire.particleStyle(for: .running)
-        XCTAssertEqual(running.count, 3)
+        XCTAssertEqual(running.count, 2)
         XCTAssertEqual(running.radius, 1.3)
         XCTAssertEqual(running.shape, .circle)
         XCTAssertEqual(running.cycle, 1.05)
         XCTAssertFalse(running.stepped)
 
         let unread = SidebarUnreadWire.particleStyle(for: .unread)
-        XCTAssertEqual(unread.count, 2)
+        XCTAssertEqual(unread.count, 1)
         XCTAssertEqual(unread.radius, 1.8)
         XCTAssertEqual(unread.shape, .circle)
         XCTAssertEqual(unread.cycle, 0.9)
 
         let input = SidebarUnreadWire.particleStyle(for: .input)
-        XCTAssertEqual(input.count, 2)
+        XCTAssertEqual(input.count, 1)
         XCTAssertEqual(input.radius, 1.5)
         XCTAssertEqual(input.shape, .circle)
         XCTAssertEqual(input.cycle, 0.78)
 
         let approval = SidebarUnreadWire.particleStyle(for: .attention)
-        XCTAssertEqual(approval.count, 2)
+        XCTAssertEqual(approval.count, 1)
         XCTAssertEqual(approval.shape, .square)
         XCTAssertEqual(approval.cycle, 0.6)
         XCTAssertTrue(approval.stepped)
 
         let failure = SidebarUnreadWire.particleStyle(for: .failure)
-        XCTAssertEqual(failure.count, 3)
+        XCTAssertEqual(failure.count, 2)
         XCTAssertEqual(failure.shape, .diamond)
         XCTAssertEqual(failure.cycle, 0.42)
         XCTAssertTrue(failure.stepped)

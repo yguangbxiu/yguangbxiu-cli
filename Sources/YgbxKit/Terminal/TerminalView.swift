@@ -16,15 +16,20 @@ struct TerminalTabHost: NSViewRepresentable {
     let tabs: [Session]
     let activeTabId: UUID?
     let grabsFocusOnMount: Bool
+    /// False while the owning task page is off screen. Hidden pages keep
+    /// their views mounted (C2 — the page switch stays a visibility flip),
+    /// but the terminal views themselves must hide so libghostty does not
+    /// create a surface / render link for a page nobody can see.
+    var isPageActive: Bool = true
 
     func makeNSView(context: Context) -> TerminalTabHostView {
         let host = TerminalTabHostView()
-        host.update(pane: pane, grabsFocusOnMount: grabsFocusOnMount)
+        host.update(pane: pane, grabsFocusOnMount: grabsFocusOnMount, isPageActive: isPageActive)
         return host
     }
 
     func updateNSView(_ nsView: TerminalTabHostView, context: Context) {
-        nsView.update(pane: pane, grabsFocusOnMount: grabsFocusOnMount)
+        nsView.update(pane: pane, grabsFocusOnMount: grabsFocusOnMount, isPageActive: isPageActive)
     }
 }
 
@@ -54,7 +59,7 @@ final class TerminalTabHostView: NSView {
         }
     }
 
-    func update(pane: Pane, grabsFocusOnMount: Bool) {
+    func update(pane: Pane, grabsFocusOnMount: Bool, isPageActive: Bool = true) {
         // Taking on a pane makes this host its current one. Per binding, not
         // per host: when a nested split collapses SwiftUI keeps a host and
         // hands it a different pane.
@@ -75,10 +80,16 @@ final class TerminalTabHostView: NSView {
             let isActive = session.id == activeTabId
             // Set mount-time gates before addSubview triggers
             // viewDidMoveToWindow on an already-windowed host.
-            session.engine.grabsFocusOnMount = grabsFocusOnMount && isActive
+            session.engine.grabsFocusOnMount = grabsFocusOnMount && isActive && isPageActive
             view.autoresizingMask = [.width, .height]
             view.frame = bounds
-            view.isHidden = !isActive
+            // A hidden page's terminal views stay hidden: `isHidden` is what
+            // makes `isHiddenOrHasHiddenAncestor` true, so libghostty defers
+            // surface creation (`createSurfaceIfReady`) and stops its render
+            // link (`viewDidHide` → `updateRenderLink`) until the page is
+            // revealed. SwiftUI `.opacity(0)` alone left the NSView visible
+            // to AppKit and eagerly created a surface for every page.
+            view.isHidden = !isActive || !isPageActive
             mountedViews[session.id] = view
             if view.superview !== self {
                 addSubview(view)
@@ -87,8 +98,8 @@ final class TerminalTabHostView: NSView {
 
         for session in tabs {
             guard let view = mountedViews[session.id], view.superview === self else { continue }
-            session.engine.grabsFocusOnMount = grabsFocusOnMount && session.id == activeTabId
-            view.isHidden = session.id != activeTabId
+            session.engine.grabsFocusOnMount = grabsFocusOnMount && session.id == activeTabId && isPageActive
+            view.isHidden = session.id != activeTabId || !isPageActive
             view.frame = bounds
         }
         if let activeTabId,

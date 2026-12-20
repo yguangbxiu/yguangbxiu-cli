@@ -196,6 +196,32 @@ final class AgentTemplateTests: XCTestCase {
         XCTAssertEqual(resolved(), AgentTemplate.claudeCodeID)
     }
 
+    @MainActor
+    func testNewTaskTemplateShipsAsTerminalAndHonoursTheSetting() {
+        let model = YgbxSettingsModel()
+        // The real settings.json on a developer machine may hide some
+        // builtins — keep this test independent of what is on disk.
+        model.hiddenAgents = []
+        model.agentOrder = []
+        // Shipped default: ⌘N makes a plain terminal task, even when the
+        // `+` default points at an agent.
+        XCTAssertEqual(model.newTaskAgentId, AgentTemplate.terminal.id)
+        model.defaultAgentId = AgentTemplate.codex.id
+        XCTAssertEqual(AgentTemplate.newTaskTemplate(model: model).id, AgentTemplate.terminal.id)
+
+        // Customising the setting points ⌘N at that agent.
+        model.newTaskAgentId = AgentTemplate.codex.id
+        XCTAssertEqual(AgentTemplate.newTaskTemplate(model: model).id, AgentTemplate.codex.id)
+
+        // A stale / hidden id falls back to Terminal rather than popping a
+        // picker — the keyboard gesture must always create a task.
+        model.newTaskAgentId = "gone-agent"
+        XCTAssertEqual(AgentTemplate.newTaskTemplate(model: model).id, AgentTemplate.terminal.id)
+        model.newTaskAgentId = AgentTemplate.claudeCodeID
+        model.hiddenAgents = [AgentTemplate.claudeCodeID]
+        XCTAssertEqual(AgentTemplate.newTaskTemplate(model: model).id, AgentTemplate.terminal.id)
+    }
+
     func testAskAgentsAreEnabledAgentsInUserOrder() {
         let model = YgbxSettingsModel()
         model.terminalPresets = [TerminalPreset(id: "preset-a", title: "A", path: "/tmp")]

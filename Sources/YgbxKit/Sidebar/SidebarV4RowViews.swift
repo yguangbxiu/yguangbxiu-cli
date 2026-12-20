@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 
 // MARK: - Row status vocabulary (v5)
@@ -8,6 +10,9 @@ import SwiftUI
 /// the tile itself wears it, and the second line now answers "does this task
 /// have a worktree?" plus who runs it.
 enum SidebarRowStatus: Equatable {
+    /// 常驻运行 — a quiet long-lived shell command (dev server / watcher).
+    /// Still live, but calmer: no scan bands, no particles, no breathing glow.
+    case serving
     case running
     case approval
     case input
@@ -25,7 +30,7 @@ enum SidebarRowStatus: Equatable {
         } else if activity.hasFailure {
             self = .failure
         } else if activity.state == .running {
-            self = .running
+            self = activity.isServing ? .serving : .running
         } else if session.unseenResultCount > 0 {
             self = .unread
         } else if activity.isDone {
@@ -41,11 +46,12 @@ enum SidebarRowStatus: Equatable {
         hasFailure: Bool,
         isRunning: Bool,
         hasUnread: Bool,
-        isDone: Bool
+        isDone: Bool,
+        isServing: Bool = false
     ) {
         if isAttention { self = attentionIsQuestion ? .input : .approval }
         else if hasFailure { self = .failure }
-        else if isRunning { self = .running }
+        else if isRunning { self = isServing ? .serving : .running }
         else if hasUnread { self = .unread }
         else if isDone { self = .done }
         else { self = .idle }
@@ -53,6 +59,7 @@ enum SidebarRowStatus: Equatable {
 
     var label: String {
         switch self {
+        case .serving:  return String(localized: "Service running", bundle: .ygbxResources)
         case .running:  return String(localized: "Running", bundle: .ygbxResources)
         case .approval: return String(localized: "Pending approval", bundle: .ygbxResources)
         case .input:    return String(localized: "Waiting for input", bundle: .ygbxResources)
@@ -81,6 +88,7 @@ enum SidebarRowStatus: Equatable {
     /// selected row).
     var flowKind: StatusFlowKind? {
         switch self {
+        case .serving:  return .serving
         case .running:  return .running
         case .approval: return .attention
         case .input:    return .input
@@ -96,6 +104,7 @@ enum SidebarRowStatus: Equatable {
     @MainActor
     var tint: Color {
         switch self {
+        case .serving:  return Theme.sidebarFlowRunning
         case .running:  return Theme.sidebarFlowRunning
         case .approval: return Theme.sidebarFlowApproval
         case .input:    return Theme.sidebarFlowInput
@@ -119,10 +128,11 @@ enum SidebarFlowMotion {
     /// one 3.6s lap: two bands half a lap apart mean a band is always entering.
     static let scanCycle: TimeInterval = 3.6
     static let scanBandWidthFraction: CGFloat = 0.48
-    /// Continuous left→right sweep: the band travels for the whole lap with
-    /// no parked rest phase. Two bands half a lap apart mean a scan is always
-    /// crossing the folder/row — never a blank gap.
-    static let scanTravelFraction: Double = 1.0
+    /// Prototype `head-scan-x`: the band travels from -100% to 208% of its own
+    /// width during the first 72% of the lap, then parks off the right edge
+    /// for the remaining 28%. Two bands half a lap apart still guarantee a band
+    /// is crossing at every moment — no blank gap.
+    static let scanTravelFraction: Double = 0.72
     static let scanEndTranslation: CGFloat = 2.08
     static let scanPhaseOffset: Double = 0.5
     /// `folder-hint 3.4s ease-in-out infinite` → 1.7s per half-breath.
@@ -147,6 +157,7 @@ enum SidebarFlowMotion {
 
     static func scanTravel(_ phase: Double) -> Double {
         min(1, max(0, wrapped(phase) / scanTravelFraction))
+
     }
 
     /// Leading edge x of a scan band (band starts at x = 0 and is translated
@@ -181,7 +192,7 @@ enum SidebarFlowMotion {
     /// Avatar tile's outer ring (28pt viewBox: tile 26pt + 1pt bleed).
     static func tileRingStyle(for kind: StatusFlowKind) -> DashStyle {
         switch kind {
-        case .running:
+        case .serving, .running:
             return DashStyle(dash: [46, 54], cycle: 2.4, steps: nil)
         case .unread:
             return DashStyle(dash: [30, 20, 8, 42], cycle: 1.8, steps: nil)
@@ -199,7 +210,7 @@ enum SidebarFlowMotion {
     /// Task row's whole-perimeter flow border.
     static func rowBorderStyle(for kind: StatusFlowKind) -> DashStyle {
         switch kind {
-        case .running:
+        case .serving, .running:
             return DashStyle(dash: [28, 72], cycle: 2.6, steps: nil)
         case .unread:
             return DashStyle(dash: [16, 34, 8, 42], cycle: 2.1, steps: nil)
@@ -219,6 +230,7 @@ enum SidebarFlowMotion {
     /// on the fixed 3.6s cold lap; only the row bands speak the state speed.
     static func rowScanCycle(for kind: StatusFlowKind) -> TimeInterval {
         switch kind {
+        case .serving:   return 3.4
         case .running:   return 3.4
         case .attention: return 1.9
         case .input:     return 3.0
@@ -257,9 +269,12 @@ enum SidebarFlowMotion {
 /// failure / green done / grey-blue queued. Colours come from the same
 /// `Theme.sidebarFlow*` tokens as the wire, so tile and branch never disagree.
 ///
-/// Animations are handed to Core Animation / SwiftUI's render server
-/// (repeatForever opacity or shadow interpolation) instead of a per-tile
-/// TimelineView; only the rare failed state uses a cheap 2Hz periodic tick.
+/// All continuous motion lives in Core Animation layers (the glow breather is
+/// an `AvatarGlowRepresentable`, the state ring is `SidebarTileStateRing`).
+/// SwiftUI `repeatForever` animations were removed: SwiftUI evaluates them on
+/// the main thread, and with a sidebar full of running rows each frame
+/// re-entered the hosting view graph (full layout + commit) continuously,
+/// pinning a CPU core even when the app was idle.
 struct AgentAvatarTile: View {
     let agent: AgentTemplate
     let hasAgent: Bool
@@ -267,12 +282,11 @@ struct AgentAvatarTile: View {
     var isSelected = false
     var status: SidebarRowStatus = .idle
     var isHovered = false
-    /// Whether live state effects (ring / pulse / flicker) may animate. False
-    /// for a settled 已完成 row: green border stays, every animation stops.
+    /// Whether live state effects (ring / pulse) may animate. False for a
+    /// settled 已完成 row: green border stays, every animation stops.
     var flowActive = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
 
     init(
         session: Session,
@@ -312,30 +326,7 @@ struct AgentAvatarTile: View {
 
     private var isHighlighted: Bool { isSelected || isHovered }
 
-    private var pulsesOpacity: Bool {
-        flowActive && (status == .approval || status == .input || status == .done)
-    }
-
     var body: some View {
-        Group {
-            if status == .failure, flowActive, !reduceMotion {
-                // `tile-fail 1s steps(2, end)`: a hard two-frame flicker.
-                TimelineView(.periodic(from: Date(), by: 0.5)) { context in
-                    let step = Int(context.date.timeIntervalSinceReferenceDate / 0.5)
-                    surface(dimmed: step % 2 == 0)
-                }
-            } else {
-                surface(dimmed: false)
-                    .opacity(pulsesOpacity && !reduceMotion ? (pulse ? 0.72 : 1) : 1)
-            }
-        }
-        .onAppear { restartPulse() }
-        .onChange(of: status) { _, _ in restartPulse() }
-        .onChange(of: flowActive) { _, _ in restartPulse() }
-        .onChange(of: reduceMotion) { _, _ in restartPulse() }
-    }
-
-    private func surface(dimmed: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(
@@ -363,13 +354,16 @@ struct AgentAvatarTile: View {
         }
         .frame(width: size, height: size)
         .overlay { stateBorder }
-        .overlay { stateGlowRing }
+        .overlay {
+            AvatarGlowRepresentable(config: glowConfig)
+                .frame(width: size, height: size)
+                .allowsHitTesting(false)
+        }
         .overlay {
             if flowActive, status.showsStateRing {
                 SidebarTileStateRing(status: status, tileSize: size)
             }
         }
-        .opacity(dimmed ? 0.55 : 1)
         .accessibilityHidden(true)
     }
 
@@ -393,41 +387,55 @@ struct AgentAvatarTile: View {
     }
 
     /// `box-shadow: 0 0 0 1px color-mix(16%) , 0 0 Npx color-mix(22%)`.
-    /// Running breathes between the 5px/16% and 10px/30% keyframes; every
-    /// other state stays a single static glow.
-    private var stateGlowRing: some View {
-        let running = status == .running && flowActive && !reduceMotion
-        let ring: Double = isHighlighted
-            ? Theme.sidebarTileRingHighlight
-            : (running && pulse ? Theme.sidebarTileRingHighlight - 0.02 : Theme.sidebarTileRingBase)
-        let glow: Double = isHighlighted
-            ? Theme.sidebarTileGlowHighlight
-            : (running
-                ? (pulse ? Theme.sidebarTileRunGlowHigh : Theme.sidebarTileRunGlowLow)
-                : Theme.sidebarTileGlowBase)
-        let glowRadius: CGFloat = isHighlighted ? 11 : (running ? (pulse ? 11 : 5) : 8)
-        return RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .stroke(status.tint.opacity(ring), lineWidth: 1)
-            .padding(-0.5)
-            .shadow(color: status.tint.opacity(glow), radius: glowRadius)
-    }
-
-    private func restartPulse() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { pulse = false }
-        guard flowActive, !reduceMotion else { return }
-        let animation: Animation?
+    /// Running breathes between the 5px/low and 11px/high keyframes; approval /
+    /// input / done breathe their glow; everything else stays static.
+    private var glowConfig: AvatarGlowConfig {
+        let hot = isHighlighted
+        let flowOn = flowActive && !reduceMotion
+        let staticRing = hot ? Theme.sidebarTileRingHighlight : Theme.sidebarTileRingBase
+        let staticGlow = hot ? Theme.sidebarTileGlowHighlight : Theme.sidebarTileGlowBase
+        let staticRadius: CGFloat = hot ? 11 : 8
         switch status {
-        case .running:  animation = .easeInOut(duration: 1.1).repeatForever(autoreverses: true)
-        case .approval: animation = .easeInOut(duration: 0.8).repeatForever(autoreverses: true)
-        case .input:    animation = .easeInOut(duration: 1.0).repeatForever(autoreverses: true)
-        case .done:     animation = .easeInOut(duration: 1.6).repeatForever(autoreverses: true)
-        case .unread, .failure, .idle: animation = nil
-        }
-        guard let animation else { return }
-        DispatchQueue.main.async {
-            withAnimation(animation) { pulse = true }
+        case .running where flowOn:
+            return AvatarGlowConfig(
+                size: size,
+                cornerRadius: radius,
+                tint: AvatarGlowColor(status.tint),
+                ringOpacity: hot ? Theme.sidebarTileRingHighlight : Theme.sidebarTileRingHighlight - 0.02,
+                glowFrom: hot ? Theme.sidebarTileGlowHighlight : Theme.sidebarTileRunGlowLow,
+                glowTo: hot ? Theme.sidebarTileGlowHighlight : Theme.sidebarTileRunGlowHigh,
+                radiusFrom: hot ? 11 : 5,
+                radiusTo: hot ? 11 : 11,
+                duration: 1.1,
+                animated: true
+            )
+        case .approval where flowOn, .input where flowOn, .done where flowOn:
+            let duration: Double = status == .approval ? 0.8 : (status == .input ? 1.0 : 1.6)
+            return AvatarGlowConfig(
+                size: size,
+                cornerRadius: radius,
+                tint: AvatarGlowColor(status.tint),
+                ringOpacity: staticRing,
+                glowFrom: staticGlow,
+                glowTo: min(staticGlow * 1.3 + 0.04, 0.6),
+                radiusFrom: staticRadius,
+                radiusTo: staticRadius + 2,
+                duration: duration,
+                animated: true
+            )
+        default:
+            return AvatarGlowConfig(
+                size: size,
+                cornerRadius: radius,
+                tint: AvatarGlowColor(status.tint),
+                ringOpacity: staticRing,
+                glowFrom: staticGlow,
+                glowTo: staticGlow,
+                radiusFrom: staticRadius,
+                radiusTo: staticRadius,
+                duration: 0,
+                animated: false
+            )
         }
     }
 
@@ -447,6 +455,118 @@ struct AgentAvatarTile: View {
             return Theme.avatarBrandGemini
         }
         return Theme.chromeQuiet
+    }
+}
+
+// MARK: - Avatar glow (Core Animation)
+
+private struct AvatarGlowColor: Equatable {
+    let r: CGFloat
+    let g: CGFloat
+    let b: CGFloat
+    let a: CGFloat
+
+    init(_ color: Color) {
+        let ns = (NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color))
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        ns.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        r = red; g = green; b = blue; a = alpha
+    }
+
+    func cg(alpha: CGFloat = 1) -> CGColor {
+        CGColor(srgbRed: r, green: g, blue: b, alpha: a * alpha)
+    }
+}
+
+private struct AvatarGlowConfig: Equatable {
+    let size: CGFloat
+    let cornerRadius: CGFloat
+    let tint: AvatarGlowColor
+    let ringOpacity: Double
+    let glowFrom: Double
+    let glowTo: Double
+    let radiusFrom: CGFloat
+    let radiusTo: CGFloat
+    let duration: Double
+    let animated: Bool
+}
+
+/// The 1px ring + soft shadow glow under an avatar tile, animated entirely by
+/// Core Animation. Replaces SwiftUI `repeatForever` shadow/opacity animations
+/// whose per-frame graph updates forced full window layout on the main thread.
+private struct AvatarGlowRepresentable: NSViewRepresentable {
+    let config: AvatarGlowConfig
+
+    final class Coordinator { var signature: AvatarGlowConfig? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> SidebarFlowHostingView {
+        SidebarFlowHostingView(frame: .zero)
+    }
+
+    func updateNSView(_ view: SidebarFlowHostingView, context: Context) {
+        guard context.coordinator.signature != config else { return }
+        context.coordinator.signature = config
+        build(in: view)
+    }
+
+    private func build(in view: SidebarFlowHostingView) {
+        guard let root = view.layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        let side = config.size
+        guard side > 0 else { return }
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        func makeGlowLayer(radius: CGFloat, glowOpacity: Double, showsBorder: Bool) -> CALayer {
+            let layer = CALayer()
+            layer.frame = bounds
+            layer.cornerRadius = config.cornerRadius
+            layer.borderWidth = showsBorder ? 1 : 0
+            layer.borderColor = showsBorder ? config.tint.cg(alpha: config.ringOpacity) : nil
+            layer.shadowColor = config.tint.cg()
+            layer.shadowOffset = .zero
+            layer.shadowOpacity = Float(glowOpacity)
+            layer.shadowRadius = radius
+            let inset: CGFloat = 0.5
+            layer.shadowPath = CGPath(
+                roundedRect: bounds.insetBy(dx: inset, dy: inset),
+                cornerWidth: max(0, config.cornerRadius - inset),
+                cornerHeight: max(0, config.cornerRadius - inset),
+                transform: nil
+            )
+            return layer
+        }
+        guard config.animated, config.duration > 0 else {
+            root.addSublayer(makeGlowLayer(radius: config.radiusFrom,
+                                           glowOpacity: config.glowFrom,
+                                           showsBorder: true))
+            return
+        }
+        // Cross-fade two STATIC shadow layers (low + high keyframes) instead of
+        // animating `shadowRadius`/`shadowOpacity`: changing the blur radius
+        // forces the render server to re-rasterize the Gaussian shadow every
+        // frame, whereas fading layer opacity reuses two cached shadow textures.
+        let low = makeGlowLayer(radius: config.radiusFrom,
+                                glowOpacity: config.glowFrom,
+                                showsBorder: true)
+        root.addSublayer(low)
+        let high = makeGlowLayer(radius: config.radiusTo,
+                                 glowOpacity: config.glowTo,
+                                 showsBorder: false)
+        high.opacity = 0
+        root.addSublayer(high)
+        let breathe = CABasicAnimation(keyPath: "opacity")
+        breathe.fromValue = 0.0
+        breathe.toValue = 1.0
+        breathe.duration = config.duration
+        breathe.autoreverses = true
+        breathe.repeatCount = .infinity
+        breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        high.add(breathe, forKey: "glowBreath")
     }
 }
 
@@ -630,53 +750,153 @@ struct FolderHeaderBackdrop: View {
 }
 
 /// The outline folder glyph in the header. When the folder is active it gets
-/// a gentle cold glow breath (`folder-hint 3.4s ease-in-out`), animated on the
-/// render server instead of redrawing every frame in SwiftUI.
+/// a gentle cold glow breath (`folder-hint 3.4s ease-in-out`), animated by a
+/// Core Animation opacity/shadow animation on an AppKit image-view pair —
+/// never by SwiftUI state animation (whose per-frame graph evaluation is what
+/// pinned the main thread).
 struct SidebarFolderGlyph: View {
     let active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pulse = false
 
     var body: some View {
-        ZStack {
-            glyph
-                .foregroundStyle(active ? Theme.sidebarFolderGlyphActive : Theme.sidebarFolderGlyph)
-                .shadow(
-                    color: active
-                        ? (reduceMotion ? Theme.sidebarGlyphGlowStatic : Theme.sidebarGlyphGlowLow)
-                        : .clear,
-                    radius: active ? (reduceMotion ? 4 : Theme.sidebarGlyphGlowLowRadius) : 0
-                )
-                .opacity(active && !reduceMotion ? (pulse ? 1 : 0.88) : 1)
-            if active, !reduceMotion {
-                glyph
-                    .foregroundStyle(Theme.sidebarFolderGlyphActive)
-                    .shadow(color: Theme.sidebarGlyphGlowHigh, radius: Theme.sidebarGlyphGlowHighRadius)
-                    .opacity(pulse ? 1 : 0)
-            }
-        }
+        SidebarFolderGlyphRepresentable(
+            active: active,
+            animated: active && !reduceMotion,
+            color: active ? Theme.sidebarFolderGlyphActive : Theme.sidebarFolderGlyph,
+            glowLow: active ? Theme.sidebarGlyphGlowLow : .clear,
+            lowRadius: active ? Theme.sidebarGlyphGlowLowRadius : 0,
+            glowHigh: active ? Theme.sidebarGlyphGlowHigh : .clear,
+            highRadius: active ? Theme.sidebarGlyphGlowHighRadius : 0,
+            staticGlow: active ? Theme.sidebarGlyphGlowStatic : .clear,
+            inactive: !active
+        )
         .frame(width: 18, height: 18)
-        .onAppear { syncPulse() }
-        .onChange(of: active) { _, _ in syncPulse() }
-        .onChange(of: reduceMotion) { _, _ in syncPulse() }
+    }
+}
+
+private struct SidebarGlyphConfig: Equatable {
+    let active: Bool
+    let animated: Bool
+    let color: AvatarGlowColor
+    let glowLow: AvatarGlowColor
+    let lowRadius: CGFloat
+    let glowHigh: AvatarGlowColor
+    let highRadius: CGFloat
+    let staticGlow: AvatarGlowColor
+    let inactive: Bool
+}
+
+private struct SidebarFolderGlyphRepresentable: NSViewRepresentable {
+    let active: Bool
+    let animated: Bool
+    let color: Color
+    let glowLow: Color
+    let lowRadius: CGFloat
+    let glowHigh: Color
+    let highRadius: CGFloat
+    let staticGlow: Color
+    let inactive: Bool
+
+    final class Coordinator {
+        var signature: SidebarGlyphConfig?
+        var baseImage: NSImageView?
+        var highImage: NSImageView?
     }
 
-    private var glyph: some View {
-        Image(systemName: "folder")
-            .font(Theme.sidebarSystem(size: 15, weight: .medium))
-            .frame(width: 18, height: 18)
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSView {
+        let host = MotionVisibilityHostView(frame: NSRect(x: 0, y: 0, width: 18, height: 18))
+        let base = NSImageView(frame: host.bounds)
+        base.imageScaling = .scaleProportionallyDown
+        base.autoresizingMask = [.width, .height]
+        host.addSubview(base)
+        let high = NSImageView(frame: host.bounds)
+        high.imageScaling = .scaleProportionallyDown
+        high.autoresizingMask = [.width, .height]
+        host.addSubview(high)
+        context.coordinator.baseImage = base
+        context.coordinator.highImage = high
+        return host
     }
 
-    private func syncPulse() {
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { pulse = false }
-        guard active, !reduceMotion else { return }
-        DispatchQueue.main.async {
-            withAnimation(.easeInOut(duration: SidebarFlowMotion.folderGlyphHalfCycle).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
+    func updateNSView(_ view: NSView, context: Context) {
+        let sig = SidebarGlyphConfig(
+            active: active,
+            animated: animated,
+            color: AvatarGlowColor(color),
+            glowLow: AvatarGlowColor(glowLow),
+            lowRadius: lowRadius,
+            glowHigh: AvatarGlowColor(glowHigh),
+            highRadius: highRadius,
+            staticGlow: AvatarGlowColor(staticGlow),
+            inactive: inactive
+        )
+        guard context.coordinator.signature != sig else { return }
+        context.coordinator.signature = sig
+        apply(sig, coordinator: context.coordinator)
+    }
+
+    private func apply(_ sig: SidebarGlyphConfig, coordinator: Coordinator) {
+        guard let base = coordinator.baseImage, let high = coordinator.highImage else { return }
+        let symbol = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .medium))
+        symbol?.isTemplate = true
+        for view in [base, high] {
+            view.image = symbol
+            view.contentTintColor = NSColor(cgColor: sig.color.cg()) ?? .labelColor
+            view.wantsLayer = true
+            view.layer?.removeAllAnimations()
+            view.layer?.masksToBounds = false
+            view.layer?.shadowOffset = .zero
+            view.layer?.opacity = 1
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        // When not active: a single unlit glyph, no shadow.
+        guard sig.active else {
+            base.layer?.shadowOpacity = 0
+            high.isHidden = true
+            return
+        }
+        // Reduce Motion: the static glow variant, no motion.
+        guard sig.animated else {
+            base.layer?.shadowColor = sig.staticGlow.cg()
+            base.layer?.shadowOpacity = 1
+            base.layer?.shadowRadius = 4
+            high.isHidden = true
+            return
+        }
+        // Breathing: low-glow base (opacity 0.88→1) under a high-glow copy
+        // (opacity 0→1), both eased on the render server.
+        high.isHidden = false
+        base.layer?.shadowColor = sig.glowLow.cg()
+        base.layer?.shadowOpacity = 1
+        base.layer?.shadowRadius = sig.lowRadius
+        base.layer?.opacity = 0.88
+        high.layer?.shadowColor = sig.glowHigh.cg()
+        high.layer?.shadowOpacity = 1
+        high.layer?.shadowRadius = sig.highRadius
+        high.layer?.opacity = 0
+        let duration = SidebarFlowMotion.folderGlyphHalfCycle
+        let timing = CAMediaTimingFunction(name: .easeInEaseOut)
+        let baseFade = CABasicAnimation(keyPath: "opacity")
+        baseFade.fromValue = 0.88
+        baseFade.toValue = 1.0
+        baseFade.duration = duration
+        baseFade.autoreverses = true
+        baseFade.repeatCount = .infinity
+        baseFade.timingFunction = timing
+        base.layer?.add(baseFade, forKey: "glyphBreath")
+        let highAppear = CABasicAnimation(keyPath: "opacity")
+        highAppear.fromValue = 0.0
+        highAppear.toValue = 1.0
+        highAppear.duration = duration
+        highAppear.autoreverses = true
+        highAppear.repeatCount = .infinity
+        highAppear.timingFunction = timing
+        high.layer?.add(highAppear, forKey: "glyphGlowBreath")
     }
 }
 

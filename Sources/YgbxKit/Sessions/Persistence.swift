@@ -570,17 +570,29 @@ final class AppPersistence {
     private func writeToDisk() {
         var merged = windows
         let mine = Set(merged.map(\.id))
-        if let onDiskData = try? Data(contentsOf: fileURL),
-           let onDisk = Self.decodeWindows(onDiskData) {
-            merged.append(contentsOf: onDisk.filter {
-                !mine.contains($0.id) && !removedWindowIds.contains($0.id)
-            })
-            windows = merged
+        // Read + decode the file ONCE: the same snapshot feeds both the
+        // cross-process merge and the backup rotation. It used to be read and
+        // decoded twice per save (write merge, then rotateBackup's validation).
+        var existingData: Data?
+        var existingIsValid = false
+        if let onDiskData = try? Data(contentsOf: fileURL) {
+            existingData = onDiskData
+            if let onDisk = Self.decodeWindows(onDiskData) {
+                existingIsValid = true
+                merged.append(contentsOf: onDisk.filter {
+                    !mine.contains($0.id) && !removedWindowIds.contains($0.id)
+                })
+                windows = merged
+            }
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(PersistedApp(windows: merged)) else { return }
-        rotateBackup()
+        // A debounced save can fire with no observable change (frame ticks,
+        // same-value notifications). The encoder is deterministic, so an
+        // identical payload would only churn the backup and rewrite the file.
+        if existingIsValid, existingData == data { return }
+        rotateBackup(existingData: existingData, existingIsValid: existingIsValid)
         do {
             try data.write(to: fileURL, options: .atomic)
         } catch {
@@ -598,20 +610,19 @@ final class AppPersistence {
     /// The file is validated on every rotation rather than trusted because it
     /// was ours a moment ago: a second copy of the app, a sync client or a
     /// crash can all replace it between two saves, and rotating garbage would
-    /// trade a good backup for a bad one. A decode of the file being replaced
-    /// is one read of ≤100 KB against a debounced write, which is noise.
-    private func rotateBackup() {
+    /// trade a good backup for a bad one. `writeToDisk` already read and
+    /// decoded the file for the merge, so it hands that snapshot in instead of
+    /// paying the read + decode a second time.
+    private func rotateBackup(existingData: Data?, existingIsValid: Bool) {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return }
-        guard let data = try? Data(contentsOf: fileURL),
-              Self.decodeWindows(data) != nil
-        else {
+        guard let existingData, existingIsValid else {
             Self.quarantineUnreadableFile(at: fileURL)
             return
         }
         let backup = Self.backupURL(for: fileURL)
         try? fm.removeItem(at: backup)
-        try? fm.copyItem(at: fileURL, to: backup)
+        try? existingData.write(to: backup, options: .atomic)
     }
 
     /// `state.json` → `state.json.bak`, in the same directory (a rename inside

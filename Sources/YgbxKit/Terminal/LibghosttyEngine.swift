@@ -86,6 +86,20 @@ final class LibghosttyApp {
                 ghostty_app_keyboard_changed(app)
             }
         }
+        // App hide/unhide (⌘H) doesn't reliably deliver a per-window
+        // occlusion notification before the next frame, so fan visibility
+        // out to every surface explicitly: hidden apps must stop rendering
+        // and release their Metal renderers instead of drawing invisible
+        // frames at display cadence.
+        for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+            NotificationCenter.default.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    GhosttySurfaceRegistry.refreshRenderVisibility()
+                }
+            }
+        }
     }
 
     /// The config currently applied to the app. libghostty's embedded API
@@ -315,6 +329,12 @@ enum GhosttySurfaceRegistry {
 
     static func allSurfaces() -> [ghostty_surface_t] {
         views.allObjects.compactMap(\.surface)
+    }
+
+    /// Re-evaluates on-screen visibility for every live surface after an
+    /// app-level visibility change (⌘H / unhide).
+    static func refreshRenderVisibility() {
+        for view in views.allObjects { view.updateRenderVisibility() }
     }
 }
 
@@ -566,6 +586,9 @@ final class LibghosttyEngine: TerminalEngine {
 
     func setOnScreen(_ onScreen: Bool) {
         surfaceView.isOffScreen = !onScreen
+        // Re-evaluate even when `isOffScreen` was already false: a window
+        // ordered back in may have been minimized/occluded while off screen.
+        surfaceView.updateRenderVisibility()
     }
     func renderNowIfNeeded() {
         surfaceView.renderNowIfNeeded()
@@ -734,6 +757,12 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// link tick: render exactly when dirty, otherwise pause until the next
     /// request. Writer and reader both end up on main, so a plain `Bool` is safe.
     private var needsRender = true
+    /// Whether libghostty's Metal renderer is currently realized (owns the
+    /// swapchain / IOSurface / font atlas). Hidden, minimized, ordered-out
+    /// and occluded surfaces unrealize the renderer to release ~19 MB of
+    /// GPU-backed memory per tab while keeping the PTY, terminal state and
+    /// scrollback alive; visibility returns call realize before drawing.
+    private var rendererRealized = true
     private let scrollIndicator = ScrollIndicator()
     private var lastScrollbar: (total: UInt64, offset: UInt64, len: UInt64)?
     /// Whether the viewport is currently pinned to the bottom (latest output).
@@ -823,10 +852,13 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
 
     private(set) var surface: ghostty_surface_t? {
         didSet {
+            // A new surface starts realized; `updateRenderVisibility` releases
+            // it immediately when it was created behind a hidden tab.
+            rendererRealized = true
             // force: a fresh surface must be sized even if the pixel size matches
             // what a prior surface on this view was last sent (dedup would skip).
             if surface != nil { propagateSizeToSurface(force: true) }
-            updateRenderLink()
+            updateRenderVisibility()
         }
     }
     /// In-progress IME preedit string. `setMarkedText` writes it,
@@ -904,6 +936,12 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     }
 
     private var currentCursor: NSCursor = .iBeam
+
+    /// AppKit reports `occlusionState == false` until a window is actually on
+    /// screen — and never reports `.visible` in headless/CLI host sessions.
+    /// Only trust a "not visible" sample once this window has reported visible
+    /// at least once, so a host that never publishes occlusion still renders.
+    private var windowHasReportedVisibleOcclusion = false
 
     override func cursorUpdate(with event: NSEvent) {
         currentCursor.set()
@@ -1025,12 +1063,30 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         // prompt's surface stopped (or resumed) owning the keyboard.
         keyWindowObservers.forEach(NotificationCenter.default.removeObserver)
         keyWindowObservers = []
+        windowHasReportedVisibleOcclusion = false
         if let window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
                 keyWindowObservers.append(NotificationCenter.default.addObserver(
                     forName: name, object: window, queue: .main
                 ) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.syncSecureInputHolding() }
+                    MainActor.assumeIsolated {
+                        self?.syncSecureInputHolding()
+                        // Becoming key follows orderFront / deminiaturize; the
+                        // render link and renderer may have been parked while
+                        // the window was hidden or minimized.
+                        self?.updateRenderVisibility()
+                    }
+                })
+            }
+            for name in [
+                NSWindow.didChangeOcclusionStateNotification,
+                NSWindow.didMiniaturizeNotification,
+                NSWindow.didDeminiaturizeNotification,
+            ] {
+                keyWindowObservers.append(NotificationCenter.default.addObserver(
+                    forName: name, object: window, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.updateRenderVisibility() }
                 })
             }
         }
@@ -1069,9 +1125,13 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
                 // otherwise skip the unchanged size libghostty must relearn
                 // (issue #8).
                 if reattaching { self.propagateSizeToSurface(force: true) }
+                // The window is ordered on screen by now (SwiftUI mounts
+                // during window construction, before `orderFront`); re-check
+                // visibility so a surface parked on mount starts rendering.
+                self.updateRenderVisibility()
             }
         }
-        updateRenderLink()
+        updateRenderVisibility()
     }
 
     /// Mark the surface dirty and wake the render link so the next vsync presents
@@ -1087,34 +1147,70 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// leaves the view in the window with no hidden ancestor, so without this
     /// the render link would keep presenting frames nobody can see.
     var isOffScreen = false {
-        didSet { if oldValue != isOffScreen { updateRenderLink() } }
+        didSet { if oldValue != isOffScreen { updateRenderVisibility() } }
     }
 
     /// Present the active surface immediately instead of waiting for the next vsync.
     func renderNowIfNeeded() {
-        guard let surface, !isHiddenOrHasHiddenAncestor, !isOffScreen else { return }
+        guard let surface, isVisibleForRendering else { return }
         needsRender = false
         ghostty_surface_render_now(surface)
     }
 
-    /// Render link runs only when the surface exists, the view is in a window,
-    /// AND it's actually visible. Background tabs / workspaces stay mounted
-    /// (the AppKit pane host switches by `isHidden`, never by detaching), so
-    /// the hidden check is what keeps an invisible streaming terminal at zero
-    /// GPU — the same guarantee the old detach-on-switch world had.
-    /// `setNeedsRender()` still latches while hidden; the first tick after
-    /// unhide presents the accumulated state.
-    private func updateRenderLink() {
-        if surface != nil, window != nil, !isHiddenOrHasHiddenAncestor, !isOffScreen {
+    /// True when the surface is actually on screen: mounted in a visible,
+    /// non-minimized window whose app is not hidden and which AppKit does not
+    /// report as fully occluded. Background tabs/workspaces stay mounted (C2
+    /// switches by `isHidden`), so this gate keeps an invisible streaming
+    /// terminal at zero GPU and lets its renderer be released.
+    private var isVisibleForRendering: Bool {
+        guard let window else { return false }
+        if isHiddenOrHasHiddenAncestor || isOffScreen { return false }
+        if window.isMiniaturized || !window.isVisible { return false }
+        if NSApplication.shared.isHidden { return false }
+        if window.occlusionState.contains(.visible) {
+            windowHasReportedVisibleOcclusion = true
+            return true
+        }
+        // Only treat a missing `.visible` as "occluded" after this window has
+        // once reported visible — hosts that never publish occlusion (tests /
+        // CLI launches) would otherwise keep every terminal permanently blank.
+        return !windowHasReportedVisibleOcclusion
+    }
+
+    /// Reconciles the display link and renderer realization with the current
+    /// visibility. `setNeedsRender()` still latches while hidden; the first
+    /// tick after unhide presents the accumulated state.
+    func updateRenderVisibility() {
+        guard let surface else {
+            rendererRealized = true
+            stopRenderLink()
+            return
+        }
+        if isVisibleForRendering {
+            if !rendererRealized {
+                rendererRealized = true
+                _ = ghostty_surface_set_renderer_realized(surface, true)
+                // Repaint the whole grid: the freed swapchain/font atlas comes
+                // back empty, so a plain dirty-latch could show a stale frame.
+                ghostty_surface_refresh(surface)
+            }
+            ghostty_surface_set_occlusion(surface, true)
             startRenderLink()
         } else {
             stopRenderLink()
+            ghostty_surface_set_occlusion(surface, false)
+            if rendererRealized {
+                rendererRealized = false
+                // Releases Metal textures / IOSurface (~19 MB per tab) while
+                // the PTY, process, terminal state and scrollback stay alive.
+                _ = ghostty_surface_set_renderer_realized(surface, false)
+            }
         }
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        updateRenderLink()
+        updateRenderVisibility()
     }
 
     override func viewDidUnhide() {
@@ -1130,7 +1226,7 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         // becomes visible, avoiding background SIGWINCH while preserving the
         // first visible frame's dimensions.
         if surface != nil { propagateSizeToSurface(force: true) }
-        updateRenderLink()
+        updateRenderVisibility()
     }
 
     func createSurfaceIfReady() {
@@ -1247,11 +1343,13 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         }
         // `NSView.displayLink(target:selector:)` (macOS 14+) is the only display
         // link variant that auto-retargets to whichever display the view occupies
-        // and follows the window across displays (Retina 120Hz ↔ external 60Hz),
-        // so we never hand-track `NSScreen.maximumFramesPerSecond`. The frame-rate
-        // range lets ProMotion run up to 120 while the system throttles for power.
+        // and follows the window across displays, so we never hand-track
+        // `NSScreen.maximumFramesPerSecond`. Terminal rendering is capped at
+        // 60fps (minimum 30 lets the system throttle further under power
+        // pressure): halving the per-frame Metal encode/present cost on
+        // ProMotion displays while keeping scrolling/output smooth.
         let link = displayLink(target: self, selector: #selector(renderTick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         renderLink = link
         setNeedsRender()
@@ -1268,7 +1366,10 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// must run inline here — deferring it through a `Task` would re-add the
     /// one-frame phase error this whole change exists to remove (issue #29).
     @objc private func renderTick(_ link: CADisplayLink) {
-        guard let surface else { return }
+        guard let surface, rendererRealized else {
+            link.isPaused = true
+            return
+        }
         guard needsRender else {
             // Nothing pending — sleep until the next setNeedsRender() wakes us.
             // Any source that changes pixels (RENDER action, resize, focus) also

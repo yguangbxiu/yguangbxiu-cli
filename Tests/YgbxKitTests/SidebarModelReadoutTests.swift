@@ -2,6 +2,62 @@ import XCTest
 @testable import YgbxKit
 
 final class SidebarModelReadoutTests: XCTestCase {
+    // MARK: - dsh-tui config (no model flags on its launch command)
+
+    private func writeDshConfig(
+        home: URL,
+        model: String?,
+        effort: String?
+    ) throws {
+        let dir = home.appendingPathComponent(
+            DshModelConfigReadout.configFolderName, isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if let model {
+            try "{ \"provider\": \"tokenhub-v3\", \"model\": \"\(model)\" }"
+                .write(to: dir.appendingPathComponent("model.json"), atomically: true, encoding: .utf8)
+        }
+        if let effort {
+            try "{ \"effort\": \"\(effort)\" }"
+                .write(to: dir.appendingPathComponent("effort.json"), atomically: true, encoding: .utf8)
+        }
+    }
+
+    func testDshConfigReadsModelAndEffort() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-dsh-readout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try writeDshConfig(home: home, model: "deepseek-v4.1-flash-1214", effort: "high")
+
+        let readout = DshModelConfigReadout.read(home: home)
+        XCTAssertEqual(readout?.model, "deepseek-v4.1-flash-1214")
+        XCTAssertEqual(readout?.effort, "high")
+        XCTAssertEqual(readout?.text, "deepseek-v4.1-flash-1214 high")
+    }
+
+    func testDshConfigModelOnlyOmitsEffort() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-dsh-readout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try writeDshConfig(home: home, model: "deepseek-v4.1-flash", effort: nil)
+
+        let readout = DshModelConfigReadout.read(home: home)
+        XCTAssertEqual(readout?.model, "deepseek-v4.1-flash")
+        XCTAssertNil(readout?.effort)
+        XCTAssertEqual(readout?.text, "deepseek-v4.1-flash")
+    }
+
+    func testDshConfigReturnsNilWithoutModel() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-dsh-readout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        // No config at all — the sidebar keeps showing the agent name.
+        XCTAssertNil(DshModelConfigReadout.read(home: home))
+
+        try writeDshConfig(home: home, model: nil, effort: "high")
+        XCTAssertNil(DshModelConfigReadout.read(home: home))
+    }
+
     func testParsesModelAndEffortFromStandardFlags() {
         let readout = SidebarModelReadout.parse(
             command: "dsh-tui --continue --model deepseek-v4.1-flash --effort max"

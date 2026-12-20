@@ -93,4 +93,14 @@ import Testing
         // Decoder returned to ground — a following valid sequence still works.
         #expect(decoder.feed(sequence("Idle")) == [.init(phase: .idle)])
     }
+
+    @Test func plainTextPrefixIsSkippedWithoutLosingAFollowingSequence() {
+        var decoder = TabStatusMarker.Decoder()
+        let plain = Array(repeating: UInt8(ascii: "a"), count: 200_000)
+        #expect(decoder.feed(plain).isEmpty)
+        #expect(decoder.feed(sequence("Working")) == [.init(phase: .working)])
+
+        var combined = TabStatusMarker.Decoder()
+        #expect(combined.feed(plain + sequence("Idle")) == [.init(phase: .idle)])
+    }
 }

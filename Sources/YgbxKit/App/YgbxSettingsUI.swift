@@ -195,6 +195,12 @@ final class YgbxSettingsModel {
     /// `nil` (or pointing to a now-hidden / unknown agent) means "ask each
     /// time" — the popover stays. Terminal is always a valid choice.
     var defaultAgentId: String? = nil
+    /// `id` of the template that the keyboard "New Task" gesture (⌘N / ⌘T)
+    /// opens. Unlike `defaultAgentId` — which ships as "ask each time" and
+    /// drives the `+` popover — this one ships as **Terminal**: ⌘N always
+    /// creates a plain terminal task until the user points it at an agent in
+    /// Settings → Startup. Unknown / hidden ids fall back to Terminal.
+    var newTaskAgentId: String = AgentTemplate.terminal.id
     /// User-defined agent entries (`agents.custom` in settings.json). Each
     /// becomes a runtime `AgentTemplate` via `AgentTemplate.fromCustom`,
     /// joins the `+` menu / Settings list alongside the builtin agents,
@@ -435,6 +441,8 @@ final class YgbxSettingsModel {
         hiddenAgents = Set((agents["hidden"] as? [String]) ?? [])
         agentOptions = (agents["options"] as? [String: String]) ?? [:]
         defaultAgentId = agents["default"] as? String
+        let storedNewTask = agents["newTask"] as? String
+        newTaskAgentId = storedNewTask?.isEmpty == false ? storedNewTask! : AgentTemplate.terminal.id
         resumeConversations = (agents["resumeConversations"] as? Bool) ?? true
         lastAskAgentId = agents["lastAsk"] as? String
 
@@ -672,6 +680,7 @@ final class YgbxSettingsModel {
             && hiddenAgents.isEmpty
             && nonEmptyOptions.isEmpty
             && defaultAgentId == nil
+            && newTaskAgentId == AgentTemplate.terminal.id
             && serialisedCustom.isEmpty
             && resumeConversations  // default-true is the no-op case
             && lastAskAgentId == nil
@@ -683,6 +692,7 @@ final class YgbxSettingsModel {
             agents["hidden"] = hiddenAgents.isEmpty ? nil : Array(hiddenAgents).sorted()
             agents["options"] = nonEmptyOptions.isEmpty ? nil : nonEmptyOptions
             agents["default"] = defaultAgentId
+            agents["newTask"] = newTaskAgentId == AgentTemplate.terminal.id ? nil : newTaskAgentId
             agents["custom"] = serialisedCustom.isEmpty ? nil : serialisedCustom
             // Only serialise when non-default to keep settings.json lean.
             agents["resumeConversations"] = resumeConversations ? nil : false
@@ -851,6 +861,7 @@ final class YgbxSettingsModel {
         hiddenAgents = []
         agentOptions = [:]
         defaultAgentId = nil
+        newTaskAgentId = AgentTemplate.terminal.id
         customAgents = []
         scheduleSave()
     }
@@ -1103,6 +1114,7 @@ final class YgbxSettingsModel {
         hiddenAgents.remove(id)
         agentOptions.removeValue(forKey: id)
         if defaultAgentId == id { defaultAgentId = nil }
+        if newTaskAgentId == id { newTaskAgentId = AgentTemplate.terminal.id }
         scheduleSave()
     }
 
@@ -1145,6 +1157,7 @@ final class YgbxSettingsModel {
         // now-gone row → `defaultLaunchTemplate` returns nil → +/⌘T
         // silently fall back to the popover. Matches `deleteCustomAgent`.
         if defaultAgentId == id { defaultAgentId = nil }
+        if newTaskAgentId == id { newTaskAgentId = AgentTemplate.terminal.id }
         scheduleSave()
     }
 }
@@ -1583,6 +1596,23 @@ struct YgbxSettingsView: View {
                     .pickerStyle(.menu)
                     .frame(minWidth: 180, alignment: .trailing)
                 }
+                SettingsRow(label: "default-new-task") {
+                    // ⌘N / ⌘T ship as a plain Terminal task. Unlike the `+`
+                    // popover above there is deliberately no "ask each time"
+                    // here — the keyboard gesture must always create a task.
+                    Picker("", selection: $model.newTaskAgentId) {
+                        ForEach(AgentTemplate.visibleOrdered(model: model)) { template in
+                            Text(template.title).tag(template.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minWidth: 180, alignment: .trailing)
+                }
+                SettingsCaption(String(
+                    localized: "The app / keyboard shortcut opens this by default.",
+                    bundle: .ygbxResources
+                ))
             }
             .padding(.top, 22)
 

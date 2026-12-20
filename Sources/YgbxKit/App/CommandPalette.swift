@@ -628,7 +628,7 @@ private struct CommandPaletteRow: View {
 
 // MARK: - Floating panel host
 
-/// Floating-panel controllers ⌘W can dismiss (`AppDelegate.handleCloseWindow`
+/// Floating-panel controllers ⌘W can dismiss (`AppDelegate.handleCloseTask`
 /// dispatches off the key window's `windowController`). Keeps the
 /// "how does this panel close" knowledge on the panel — a new floating
 /// panel opts in by conforming, no AppDelegate branch needed.

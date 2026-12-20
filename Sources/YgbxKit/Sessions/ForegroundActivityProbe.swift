@@ -50,10 +50,26 @@ enum ForegroundActivityProbe {
     enum Work: Equatable {
         /// The foreground program moved CPU since the previous sample.
         case working
+        /// An open shell command boundary is quiet — no CPU, no fresh output —
+        /// but the command is still in flight (a server, watcher, build wait,
+        /// `sleep`). It still displays as running; `Session` accumulates how
+        /// long this holds before presenting it as 常驻运行.
+        case quietCommand
         /// A foreground program is there but idle (a TUI in its input box).
         case quiet
         /// No opinion (no pid, unreadable, or the pid changed mid-sample).
         case unknown
+    }
+
+    /// How long an in-flight foreground command must stay quiet before the
+    /// row settles into the calmer 常驻运行 (resident service) presentation.
+    static let servingThreshold: TimeInterval = 10.0
+
+    /// Pure threshold decision for the 常驻 sub-state, so the boundary is
+    /// testable without waiting ten seconds.
+    static func isServing(quietSince: Date?, now: Date) -> Bool {
+        guard let quietSince else { return false }
+        return now.timeIntervalSince(quietSince) >= servingThreshold
     }
 
     static func read(foregroundPid: pid_t?) -> Reading {
@@ -96,6 +112,17 @@ enum ForegroundActivityProbe {
     /// share can dip under the hold threshold between two refreshes.
     static let interactiveOutputHold: TimeInterval = 1.8
 
+    /// How long fresh PTY output keeps a *foreground program* (non-shell owner)
+    /// working even when no CPU moved and no command boundary is open. This is
+    /// the log-burst signal of a running service (`pnpm dev`, a watcher, a
+    /// build daemon): between two log lines the process sits at ~0% CPU, and
+    /// without this hold every sample flipped the row running→idle→running —
+    /// tearing down and remounting the scan bands, wire particles and folder
+    /// chrome on each flip, which is what read as "扫描时有时无、不连贯".
+    /// Must stay comfortably above a quiet service's log interval; when output
+    /// truly stops the row settles to idle after this window.
+    static let outputWorkingHold: TimeInterval = 6.0
+
     /// Decide whether a quiet command is really an interactive program parked
     /// at its input prompt. Only true when:
     ///   • the shell command boundary is open (`commandInFlight`),
@@ -132,7 +159,8 @@ enum ForegroundActivityProbe {
         foregroundPid: pid_t?,
         commandInFlight: Bool = false,
         lastOutputAt: Date? = nil,
-        now: Date = Date()
+        now: Date = Date(),
+        reading: Reading? = nil
     ) -> Work {
         // No foreground pid means no program is holding the PTY — the tab is
         // back to "nothing is working", exactly as before the CPU gate.
@@ -140,7 +168,7 @@ enum ForegroundActivityProbe {
             prune(now)
             return .quiet
         }
-        switch read(foregroundPid: pid) {
+        switch reading ?? read(foregroundPid: pid) {
         case .shell:
             samples[pid] = nil
             prune(now)
@@ -184,9 +212,18 @@ enum ForegroundActivityProbe {
             lastOutputAt: lastOutputAt,
             now: now
         )
-        let working = (commandInFlight || cpuWorking) && !waitingAtPrompt
+        let outputRecent = lastOutputAt.map { now.timeIntervalSince($0) < interactiveOutputHold } ?? false
+        // The documented contract: fresh PTY output *is* the program working.
+        // `outputRecent` alone only fed the quietCommand split below, so a
+        // low-CPU service between log lines fell straight to `.quiet` and the
+        // row's flow state flickered at the log cadence.
+        let outputWorking = lastOutputAt.map { now.timeIntervalSince($0) < Self.outputWorkingHold } ?? false
+        let working = (commandInFlight || cpuWorking || outputWorking) && !waitingAtPrompt
         samples[pid] = Sample(cpuNanos: cpu, at: now, working: working)
         prune(now)
+        if commandInFlight, !cpuWorking, !waitingAtPrompt, !outputRecent {
+            return .quietCommand
+        }
         return working ? .working : .quiet
     }
 

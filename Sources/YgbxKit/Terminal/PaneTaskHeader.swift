@@ -28,7 +28,13 @@ struct PaneTaskHeader: View {
             // `.pane-head .status-dot` — 11pt, the same shape-coded mark the
             // sidebar uses: a spinning arc while this block executes, `!` when
             // it waits on you, `✕` on a failed command.
-            ActivityMark(state: activity.state, hasFailure: activity.hasFailure, isDone: activity.isDone, size: 11)
+            ActivityMark(
+                state: activity.state,
+                hasFailure: activity.hasFailure,
+                isDone: activity.isDone,
+                isServing: activity.isServing,
+                size: 11
+            )
 
             Text(workspace.taskTitles[session.id] ?? session.title)
                 .font(Theme.mono(9.5))
@@ -41,10 +47,17 @@ struct PaneTaskHeader: View {
 
             kindBadge(for: session)
 
-            Text(session.displayAgent.title)
-                .font(Theme.mono(9.5))
-                .foregroundStyle(Theme.chromeMuted.opacity(0.7))
-                .lineLimit(1)
+            // Concrete model + thinking level when known; the agent brand is
+            // only the fallback (mirrors the sidebar row and the prototype's
+            // `.pane-head`, which answers "which model / how deep" first).
+            if let readout = session.modelReadout {
+                SidebarModelReadoutView(readout: readout)
+            } else {
+                Text(session.displayAgent.title)
+                    .font(Theme.mono(9.5))
+                    .foregroundStyle(Theme.chromeMuted.opacity(0.7))
+                    .lineLimit(1)
+            }
 
             Spacer(minLength: 0)
 
@@ -103,7 +116,10 @@ struct PaneTaskHeader: View {
         } else if activity.hasFailure {
             label = (String(localized: "Failed", bundle: .ygbxResources), Theme.activityFailureInk)
         } else if activity.state == .running {
-            label = (String(localized: "Running", bundle: .ygbxResources), Theme.activityRunningInk)
+            let text = activity.isServing
+                ? String(localized: "Service running", bundle: .ygbxResources)
+                : String(localized: "Running", bundle: .ygbxResources)
+            label = (text, Theme.activityRunningInk)
         } else if activity.isDone {
             label = (String(localized: "Finished", bundle: .ygbxResources), Theme.activitySuccessInk)
         } else {

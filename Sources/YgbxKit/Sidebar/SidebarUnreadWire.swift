@@ -4,22 +4,23 @@ import SwiftUI
 ///
 /// One neutral trunk runs down the folder gutter (`x = 10`); every visible row
 /// gets a rounded branch into its avatar tile (idle rows keep a static track,
-/// stateful rows add their own state-coloured flow, particles and — for unread
-/// only — a delivery bead). The palette, dashes and cadences are v5's single
-/// cold system:
-///   • trunk flow  0.72s (slowest, neutral bus)
-///   • running     0.34s linear  → 3 small circles (conveyor)
-///   • unread      0.30s linear  → 2 large bright circles + one 2.1s spark
-///   • input       0.26s linear  → 2 medium breathing circles
-///   • approval    0.18s steps(4) → 2 squares hopping twice (a knock)
-///   • failure     0.13s steps(5) → 3 diamonds flickering three times (alarm)
+/// stateful rows add a static state-coloured line plus crisp particles). This
+/// is the performance-first variant from `prototype-gui-v5-perf.html`: flow
+/// lines and border arcs are static, particles are reduced by one per state and
+/// drawn without glow, and the unread delivery spark is gone. Cadences stay:
+///   • trunk        static coloured rail (no dash animation)
+///   • running     1.05s linear   → 2 small circles (conveyor)
+///   • unread      0.90s linear   → 1 large bright circle
+///   • input       0.78s linear   → 1 medium breathing circle
+///   • approval    0.60s steps(4) → 1 square hopping twice (a knock)
+///   • failure     0.42s steps(5) → 2 diamonds flickering (alarm)
 ///
 /// Rendering notes (performance): all motion is drawn by Core Animation layers
 /// in `SidebarWireRenderer` on the render server; there is no per-frame
 /// `TimelineView`/`Canvas` redraw while SwiftUI re-evaluates the sidebar.
-/// Reduce Motion keeps the tracks and arcs static and drops the moving dashes,
-/// particles and beads. The geometry below stays pure so every path, polyline
-/// and particle schedule is unit-testable without rendering a frame.
+/// Reduce Motion keeps the tracks and arcs static and drops the moving
+/// particles. The geometry below stays pure so every path, polyline and
+/// particle schedule is unit-testable without rendering a frame.
 enum SidebarUnreadWire {
     enum Signal: Equatable {
         case attention
@@ -36,10 +37,11 @@ enum SidebarUnreadWire {
 
     static func reportsWire(
         isRunning: Bool, hasUnread: Bool, isAttention: Bool, isSelected: Bool,
-        isDone: Bool = false
+        isDone: Bool = false, isServing: Bool = false
     ) -> Bool {
         StatusFlowKind.forRow(
             isRunning: isRunning,
+            isServing: isServing,
             isAttention: isAttention,
             hasUnread: hasUnread,
             isSelected: isSelected,
@@ -52,6 +54,7 @@ enum SidebarUnreadWire {
     static func dominantKind(in kinds: [StatusFlowKind]) -> StatusFlowKind? {
         let rank: [StatusFlowKind: Int] = [
             .failure: 6, .attention: 5, .input: 4, .unread: 3, .done: 2, .running: 1,
+            .serving: 1,
         ]
         return kinds.max { (rank[$0] ?? 0) < (rank[$1] ?? 0) }
     }
@@ -117,40 +120,44 @@ enum SidebarUnreadWire {
     /// Named space every unread row reports its frame in.
     static let rowSpaceName = "sidebar.tasks"
 
-    /// v5 particle table: shape / radius / count / cadence / cycle per state.
+    /// Perf-mode particle table (v5 counts reduced by one per state):
+    /// shape / radius / count / cadence / cycle per state.
     static func particleStyle(for kind: StatusFlowKind) -> WireParticleStyle {
         switch kind {
-        case .running:
+        case .running, .serving:
+            // 常驻 flows exactly like 运行中: stopping/restarting the particles
+            // on every CPU-output quiet flip is what made the wire read as
+            // intermittent next to the prototype's always-on conveyor.
             return WireParticleStyle(
-                count: 3, radius: 1.3, shape: .circle, stepped: false,
+                count: 2, radius: 1.3, shape: .circle, stepped: false,
                 moveKeyPoints: nil, moveKeyTimes: nil,
                 fadeValues: [0, 1, 1, 0], fadeKeyTimes: [0, 0.12, 0.82, 1],
                 cycle: 1.05, glowRadius: 2
             )
         case .unread:
             return WireParticleStyle(
-                count: 2, radius: 1.8, shape: .circle, stepped: false,
+                count: 1, radius: 1.8, shape: .circle, stepped: false,
                 moveKeyPoints: nil, moveKeyTimes: nil,
                 fadeValues: [0, 1, 1, 0], fadeKeyTimes: [0, 0.2, 0.85, 1],
                 cycle: 0.9, glowRadius: 4
             )
         case .input:
             return WireParticleStyle(
-                count: 2, radius: 1.5, shape: .circle, stepped: false,
+                count: 1, radius: 1.5, shape: .circle, stepped: false,
                 moveKeyPoints: nil, moveKeyTimes: nil,
                 fadeValues: [0, 0.7, 1, 0.7, 0], fadeKeyTimes: [0, 0.25, 0.5, 0.75, 1],
                 cycle: 0.78, glowRadius: 2
             )
         case .attention:
             return WireParticleStyle(
-                count: 2, radius: 1.6, shape: .square, stepped: true,
+                count: 1, radius: 1.6, shape: .square, stepped: true,
                 moveKeyPoints: [0, 0.5, 1], moveKeyTimes: [0, 0.5, 1],
                 fadeValues: [0, 1, 0.15, 1, 0], fadeKeyTimes: [0, 0.2, 0.5, 0.7, 1],
                 cycle: 0.6, glowRadius: 3
             )
         case .failure:
             return WireParticleStyle(
-                count: 3, radius: 1.7, shape: .diamond, stepped: true,
+                count: 2, radius: 1.7, shape: .diamond, stepped: true,
                 moveKeyPoints: [0, 0.2, 0.4, 0.6, 0.8, 1],
                 moveKeyTimes: [0, 0.2, 0.4, 0.6, 0.8, 1],
                 fadeValues: [0, 1, 0, 1, 0, 1, 0],
@@ -159,12 +166,20 @@ enum SidebarUnreadWire {
             )
         case .done:
             return WireParticleStyle(
-                count: 2, radius: 1.4, shape: .circle, stepped: false,
+                count: 1, radius: 1.4, shape: .circle, stepped: false,
                 moveKeyPoints: nil, moveKeyTimes: nil,
                 fadeValues: [0, 1, 1, 0], fadeKeyTimes: [0, 0.15, 0.85, 1],
                 cycle: 1.2, glowRadius: 2
             )
         }
+    }
+
+    /// One branch-flow lap covers 32 units — the prototype's
+    /// `stroke-dashoffset: 0 → -32` keyframes. Every state's dash pattern
+    /// divides 32 (approval/failure sum to 16), so stepping a full lap keeps
+    /// their original `steps(n)` cadence instead of doubling its frequency.
+    static func flowLapDuration(for kind: StatusFlowKind) -> CFTimeInterval {
+        CFTimeInterval(dashPeriod / kind.dashSpeed)
     }
 
     /// Dash offset at a wall-clock instant, in the path's own units. Negative
@@ -577,17 +592,17 @@ struct ProjectUnreadWire: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if geometry.isEmpty {
-            Color.clear
-        } else {
-            SidebarWireRepresentable(
-                geometry: geometry,
-                animated: !reduceMotion,
-                light: Theme.resolved.isLight
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-        }
+        // Kept mounted even when the geometry is momentarily empty: tearing the
+        // representable down and recreating it would destroy every CA layer and
+        // restart the flow. The renderer simply clears its layers for an empty
+        // geometry.
+        SidebarWireRepresentable(
+            geometry: geometry,
+            animated: !reduceMotion,
+            light: Theme.resolved.isLight
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

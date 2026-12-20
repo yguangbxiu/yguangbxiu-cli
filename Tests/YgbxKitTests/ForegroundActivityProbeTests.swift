@@ -586,14 +586,103 @@ final class ForegroundActivityProbeTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
         XCTAssertEqual(
             ForegroundActivityProbe.readWorking(foregroundPid: pid, commandInFlight: true, now: Date()),
-            .working,
-            "a quiet command inside an open boundary is still running"
+            .quietCommand,
+            "a quiet command inside an open boundary is still running, reported as quietCommand so Session can settle it into 常驻"
         )
         // Without an open boundary the same reading is quiet (TUI at prompt).
         XCTAssertEqual(
             ForegroundActivityProbe.readWorking(foregroundPid: pid, now: Date().addingTimeInterval(0.5)),
             .quiet
         )
+    }
+
+    /// The flicker bug, end to end: a foreground service between log lines
+    /// (0% CPU, no open command boundary) must stay working while its output
+    /// is fresh — otherwise every sample flips the row running→idle→running
+    /// and the sidebar tears down + remounts the scan bands on each burst.
+    /// Once the logging truly stops the row settles back to idle.
+    func testFreshOutputKeepsALowCpuForegroundProgramWorking() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["5"]
+        try child.run()
+        defer { child.terminate() }
+
+        let pid = child.processIdentifier
+        let t0 = Date()
+        _ = ForegroundActivityProbe.readWorking(foregroundPid: pid, now: t0)
+        Thread.sleep(forTimeInterval: 0.4)
+        // A "log burst" 3s ago: inside `outputWorkingHold`, past the CPU gate.
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(
+                foregroundPid: pid,
+                lastOutputAt: t0.addingTimeInterval(3),
+                now: t0.addingTimeInterval(3.4)
+            ),
+            .working,
+            "fresh PTY output is the program working, even at 0% CPU with no boundary"
+        )
+        // The same sample once the output goes stale: quiet again.
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(
+                foregroundPid: pid,
+                lastOutputAt: t0.addingTimeInterval(3),
+                now: t0.addingTimeInterval(3 + ForegroundActivityProbe.outputWorkingHold + 0.5)
+            ),
+            .quiet,
+            "a service that stopped logging settles to idle"
+        )
+    }
+
+    // MARK: - 常驻运行 sub-state
+
+    func testServingThresholdIsPureAndHoldBased() {
+        let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+        XCTAssertFalse(ForegroundActivityProbe.isServing(quietSince: nil, now: t0))
+        XCTAssertFalse(ForegroundActivityProbe.isServing(
+            quietSince: t0, now: t0.addingTimeInterval(ForegroundActivityProbe.servingThreshold - 0.1)
+        ))
+        XCTAssertTrue(ForegroundActivityProbe.isServing(
+            quietSince: t0, now: t0.addingTimeInterval(ForegroundActivityProbe.servingThreshold)
+        ))
+    }
+
+    @MainActor
+    func testServingStaysRunningButPresentsCalmlyAndClearsOnOutput() {
+        let session = makeSession()
+        session.shellCommandActive = true
+        session.foregroundBusy = true
+        session.foregroundServing = true
+        session.syncRunningStamp()
+
+        let readout = SessionActivityReadout(session: session)
+        XCTAssertEqual(readout.state, .running, "常驻 is still a running state")
+        XCTAssertTrue(readout.isRunning)
+        XCTAssertTrue(readout.isServing)
+        XCTAssertEqual(SidebarRowStatus(session: session), .serving)
+        XCTAssertEqual(SidebarRowStatus(session: session).flowKind, .serving)
+        XCTAssertEqual(
+            StatusFlowKind.forRow(isRunning: true, isServing: true, isAttention: false),
+            .serving
+        )
+        // 常驻 keeps flowing exactly like 运行中 — the scan/flow must never
+        // stop and restart on the probe's quiet/active flips (prototype rule:
+        // running is an always-on conveyor).
+        XCTAssertEqual(
+            SidebarUnreadWire.particleStyle(for: .serving).count,
+            SidebarUnreadWire.particleStyle(for: .running).count
+        )
+        XCTAssertEqual(
+            SidebarFlowMotion.rowScanCycle(for: .serving),
+            SidebarFlowMotion.rowScanCycle(for: .running)
+        )
+
+        // Fresh output means active work again, not 常驻.
+        session.notePTYOutput()
+        XCTAssertFalse(session.foregroundServing)
+        XCTAssertTrue(session.foregroundBusy)
+        XCTAssertEqual(SidebarRowStatus(session: session), .running)
+        XCTAssertEqual(SessionActivityReadout(session: session).state, .running)
     }
 
     @MainActor

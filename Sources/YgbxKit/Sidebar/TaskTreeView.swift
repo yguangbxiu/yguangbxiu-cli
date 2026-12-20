@@ -526,6 +526,7 @@ private struct TaskRowView: View {
     private var rowFlowKind: StatusFlowKind? {
         StatusFlowKind.forRow(
             isRunning: isRunningRow,
+            isServing: activity.isServing,
             isAttention: isAttentionRow,
             isInput: isInputRow,
             hasFailure: activity.hasFailure,
@@ -1250,8 +1251,11 @@ private struct TaskRowView: View {
         // The agent badge lost its slot to the time column, so the tooltip is
         // now the only place a row names its agent without leaving the list.
         if isRunningRow {
+            let format = activity.isServing
+                ? String(localized: "Resident for %@", bundle: .ygbxResources)
+                : String(localized: "Running for %@", bundle: .ygbxResources)
             lines.append(String.localizedStringWithFormat(
-                String(localized: "Running for %@", bundle: .ygbxResources),
+                format,
                 SidebarListRules.elapsedClock(since: session.runningSince) ?? "—"
             ))
         } else {
@@ -1277,7 +1281,13 @@ private struct TaskRowView: View {
                 ? String(localized: "Review task", bundle: .ygbxResources)
                 : String(localized: "Side task", bundle: .ygbxResources))
         }
+        // The tooltip still carries the agent brand (the avatar tile cannot
+        // name it), and adds the concrete model + thinking level the second
+        // line shows — matching the prototype's row tooltip.
         lines.append(session.displayAgent.title)
+        if let readout = session.modelReadout {
+            lines.append(readout.text)
+        }
         lines.append(session.currentDirectory.path)
         return lines.joined(separator: "\n")
     }

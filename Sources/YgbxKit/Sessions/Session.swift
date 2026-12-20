@@ -174,6 +174,23 @@ final class Session: Identifiable {
     /// probe path only for shell tabs with no remote host.
     var foregroundBusy = false
 
+    /// Runtime-only: a foreground shell command has stayed quiet (no CPU, no
+    /// PTY output) past `ForegroundActivityProbe.servingThreshold`, so the row
+    /// presents it as 常驻运行 (a local dev server, watcher, `sleep`) instead
+    /// of active work. Still `.running` for every state decision — only the
+    /// row/border presentation calms down. Cleared on command boundaries and
+    /// as soon as CPU or output activity resumes.
+    var foregroundServing = false
+    /// When the current quiet in-flight stretch began (private; drives the
+    /// 常驻 threshold in `probeForegroundActivity`).
+    @ObservationIgnored private var quietCommandSince: Date?
+
+    /// Clear the 常驻 observation (new command, prompt return, fresh output).
+    func resetForegroundServing() {
+        if foregroundServing { foregroundServing = false }
+        quietCommandSince = nil
+    }
+
     /// Runtime-only: an interactive-shell command is in flight — set when the
     /// preexec marker arrives (`ygbx-command:*`) and cleared on OSC 133;D.
     /// While open, a quiet foreground process is still a *running command*
@@ -222,7 +239,15 @@ final class Session: Identifiable {
               programStatusPhase == nil,
               tabStatusPhase == nil
         else { return }
-        lastPTYOutputAt = Date()
+        let now = Date()
+        lastPTYOutputAt = now
+        quietProbeTicks = 0
+        // Fresh output means the command is active again, not 常驻.
+        quietCommandSince = nil
+        if foregroundServing { foregroundServing = false }
+        // If the shared monitor backed this session off, pull its next probe
+        // forward so a newly submitted command is noticed promptly.
+        ForegroundActivityMonitor.shared.wake(self, now: now)
         if !foregroundBusy {
             foregroundBusy = true
             syncRunningStamp()
@@ -350,15 +375,38 @@ final class Session: Identifiable {
         runWasUserDriven = true
     }
 
-    /// 1.5s: the sidebar dot and pane header read this state, so it has to feel
-    /// live; one `sysctl` per tick per tab is cheap enough at that rate even
-    /// with a dozen tabs open.
+    /// Fast cadence while the tab is active/recently outputting; after a few
+    /// quiet ticks the shared monitor stretches it to `idleInterval` (a burst
+    /// of PTY output immediately pulls it back via `notePTYOutput`).
     static let foregroundProbeInterval: Duration = .milliseconds(1500)
+    static let foregroundProbeFastInterval: TimeInterval = 1.5
+    static let foregroundProbeIdleInterval: TimeInterval = 6.0
 
-    /// Background poll started once per live session (`WorkspaceStore`'s
-    /// `wireSessionCallbacks`). `[weak self]` means the task ends with the
-    /// session — no teardown call to forget.
-    private var foregroundProbeTask: Task<Void, Never>?
+    /// Scheduling state owned by `ForegroundActivityMonitor`: when this
+    /// session's next probe is due. `nil` until `startForegroundActivityProbe`
+    /// registers the session.
+    @ObservationIgnored var nextForegroundProbeAt: Date?
+    /// Consecutive quiet probe results; drives the adaptive cadence.
+    @ObservationIgnored private var quietProbeTicks = 0
+
+    /// Foreground pid most recently passed to `AgentProcessSniffer.identify`.
+    /// A pid's argv cannot change while it lives, so re-sniffing the same
+    /// process every tick (and rebuilding `AgentTemplate.all` each time) was
+    /// wasted main-thread work; cleared whenever the foreground returns to
+    /// the shell so a same-pid `exec` into an agent is still detected.
+    @ObservationIgnored private var lastSniffedForegroundPid: pid_t?
+
+    /// Cached `ForegroundActivityProbe.read` result + the probe tick it was
+    /// sampled on. `KERN_PROC_PID` name lookups are skipped while the
+    /// foreground pid stays the same (re-checked every 4 ticks to notice a
+    /// same-pid `exec`), so an idle shell tab costs zero syscalls on most
+    /// 1.5s ticks instead of one name lookup per tick per tab.
+    @ObservationIgnored private var foregroundReadingCache: (
+        pid: pid_t,
+        reading: ForegroundActivityProbe.Reading,
+        tick: Int
+    )?
+    @ObservationIgnored private var foregroundProbeTick = 0
 
     /// Ledger generation last read while learning this tab's DSH session id.
     /// dsh-tui rewrites `session-mounts.json` on every mount change, so an
@@ -405,69 +453,135 @@ final class Session: Identifiable {
     }
 
     func startForegroundActivityProbe() {
-        guard foregroundProbeTask == nil else { return }
-        foregroundProbeTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: Self.foregroundProbeInterval)
-                if Task.isCancelled { break }
-                guard let self else { break }
-                // Re-read the agent each tick: a hook can promote a Terminal
-                // tab mid-flight (user typed `claude`), and from that moment
-                // the probe must hand the state back to the hooks.
-                //
-                // `readWorking` (not `read`): a TUI like dsh-tui keeps the
-                // foreground for its whole life and goes quiet between
-                // replies — CPU movement is what separates "streaming an
-                // answer" from "waiting for the next prompt".
-                // A wrapper only answers to the name ygbx installed it under.
-                // A shell alias, a symlink, the agent's own second entry point
-                // (`dst` beside `dsh-tui`) or an absolute path all bypass it,
-                // leaving the tab an anonymous "Terminal N". The PTY's
-                // foreground process is the one thing that cannot be aliased
-                // away, so read its argv and identity the tab from that.
-                if self.agent.isShell,
-                   let detected = AgentProcessSniffer.identify(
-                       pid: self.engine.foregroundPid,
-                       templates: AgentTemplate.all
-                   ),
-                   self.transientAgent?.id != detected.id {
-                    // Promote the tab itself, not just its badge — the same
-                    // thing a hook-backed agent's `running` does. Without the
-                    // promotion `agentId` stays `terminal` and the next launch
-                    // spawns a bare shell instead of resuming the agent.
-                    self.agent = detected
-                    self.transientAgent = detected
-                    self.lastAgentId = detected.id
-                    self.onPersistableChange?()
+        ForegroundActivityMonitor.shared.register(self)
+    }
+
+    /// Runs one foreground probe tick and returns the delay until the next one.
+    /// Called by the shared `ForegroundActivityMonitor` instead of one sleep
+    /// loop per session, so idle sessions back off to 6s and cost no sleepers.
+    func probeForegroundActivity(now: Date = Date()) -> TimeInterval {
+        // Re-read the agent each tick: a hook can promote a Terminal tab
+        // mid-flight (user typed `claude`), and from that moment the probe must
+        // hand the state back to the hooks.
+        //
+        // `readWorking` (not `read`): a TUI like dsh-tui keeps the foreground
+        // for its whole life and goes quiet between replies — CPU movement is
+        // what separates "streaming an answer" from "waiting for the next
+        // prompt". The PTY's foreground process is the one thing that cannot
+        // be aliased away, so its argv is sniffed when a non-shell pid takes
+        // the foreground (cached until the pid changes).
+        foregroundProbeTick &+= 1
+        let tick = foregroundProbeTick
+        let probeApplies = agent.isShell || !usesHookLifecycle
+        let foregroundPid = probeApplies ? engine.foregroundPid : nil
+        let foregroundReading: ForegroundActivityProbe.Reading?
+        if probeApplies {
+            if let pid = foregroundPid, pid > 0 {
+                if let cached = foregroundReadingCache,
+                   cached.pid == pid,
+                   tick - cached.tick < 4 {
+                    foregroundReading = cached.reading
+                } else {
+                    let reading = ForegroundActivityProbe.read(foregroundPid: pid)
+                    foregroundReadingCache = (pid: pid, reading: reading, tick: tick)
+                    foregroundReading = reading
                 }
-                // `agent.isShell || !usesHookLifecycle`, not `displayAgent.isShell`:
-                // a tab sniffed into a hook-less agent keeps its CPU-based
-                // liveness probe — that agent has no hooks to report
-                // running/quiet for it, and without the probe it would sit at
-                // whatever state the launch left behind.
-                self.refreshDshSessionId()
-                let commandInFlight = self.agent.isShell
-                    && self.shellCommandActive
-                    && self.effectiveRemoteHost == nil
-                let reading = (self.agent.isShell || !self.usesHookLifecycle)
-                    ? ForegroundActivityProbe.readWorking(
-                        foregroundPid: self.engine.foregroundPid,
-                        commandInFlight: commandInFlight,
-                        lastOutputAt: self.lastPTYOutputAt
-                    )
-                    : .quiet
-                switch reading {
-                case .working where !self.foregroundBusy:
-                    self.foregroundBusy = true
-                    self.syncRunningStamp()
-                case .quiet where self.foregroundBusy:
-                    self.foregroundBusy = false
-                    self.syncRunningStamp()
-                default:
-                    break
+            } else {
+                foregroundReadingCache = nil
+                foregroundReading = .unknown
+            }
+        } else {
+            foregroundReading = nil
+        }
+        if agent.isShell {
+            if foregroundReading == .busy, let pid = foregroundPid, pid > 0 {
+                if lastSniffedForegroundPid != pid {
+                    lastSniffedForegroundPid = pid
+                    if let detected = AgentProcessSniffer.identify(
+                        pid: pid,
+                        templates: AgentTemplate.all
+                    ),
+                       transientAgent?.id != detected.id {
+                        // Promote the tab itself, not just its badge — the same
+                        // thing a hook-backed agent's `running` does. Without the
+                        // promotion `agentId` stays `terminal` and the next launch
+                        // spawns a bare shell instead of resuming the agent.
+                        agent = detected
+                        transientAgent = detected
+                        lastAgentId = detected.id
+                        onPersistableChange?()
+                    }
                 }
+            } else {
+                // Back at a prompt (or no readable foreground yet): forget the
+                // cached pid so a same-pid `exec` into an agent is sniffed on
+                // the next tick.
+                lastSniffedForegroundPid = nil
             }
         }
+        // `agent.isShell || !usesHookLifecycle`, not `displayAgent.isShell`:
+        // a tab sniffed into a hook-less agent keeps its CPU-based liveness
+        // probe — that agent has no hooks to report running/quiet for it.
+        refreshDshSessionId()
+        let commandInFlight = agent.isShell
+            && shellCommandActive
+            && effectiveRemoteHost == nil
+        let reading = (agent.isShell || !usesHookLifecycle)
+            ? ForegroundActivityProbe.readWorking(
+                foregroundPid: foregroundPid,
+                commandInFlight: commandInFlight,
+                lastOutputAt: lastPTYOutputAt,
+                now: now,
+                reading: foregroundReading
+            )
+            : .quiet
+        switch reading {
+        case .working:
+            quietCommandSince = nil
+            if foregroundServing { foregroundServing = false }
+            if !foregroundBusy {
+                foregroundBusy = true
+                syncRunningStamp()
+            }
+        case .quietCommand:
+            if !foregroundBusy {
+                foregroundBusy = true
+                syncRunningStamp()
+            }
+            let since = quietCommandSince ?? now
+            if quietCommandSince == nil { quietCommandSince = since }
+            let serving = ForegroundActivityProbe.isServing(quietSince: since, now: now)
+            if foregroundServing != serving { foregroundServing = serving }
+        case .quiet:
+            quietCommandSince = nil
+            if foregroundServing { foregroundServing = false }
+            if foregroundBusy {
+                foregroundBusy = false
+                syncRunningStamp()
+            }
+        default:
+            break
+        }
+        // 常驻 settles into a slower probe cadence; PTY output wakes it right
+        // back up (`notePTYOutput`), and a busy tick flips it back to active.
+        if foregroundServing {
+            quietProbeTicks = 0
+            return Self.foregroundProbeIdleInterval
+        }
+        let recentlyOutput = lastPTYOutputAt.map { now.timeIntervalSince($0) < 3 } ?? false
+        let active = reading == .working
+            || foregroundBusy
+            || commandInFlight
+            || foregroundReading == .busy
+            || recentlyOutput
+        if active {
+            quietProbeTicks = 0
+            return Self.foregroundProbeFastInterval
+        }
+        quietProbeTicks += 1
+        return quietProbeTicks >= 4
+            ? Self.foregroundProbeIdleInterval
+            : Self.foregroundProbeFastInterval
     }
     /// Empty / whitespace input via `renameTab` clears this back to `nil` so
     /// the tab title resumes showing its stable birth name.

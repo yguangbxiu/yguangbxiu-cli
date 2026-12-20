@@ -1280,7 +1280,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Open Folder…", #selector(handleOpenFolder), "o"),
             .sub(openRecentMenu),
             .separator,
-            selfRow("Close Window", #selector(handleCloseWindow), action: .closeWindow),
+            selfRow("Close Task", #selector(handleCloseTask), action: .closeTask),
+            // Closing the window itself stays in the menu, but no longer owns
+            // ⌘W — that key closes the focused task. The traffic light / this
+            // row are the explicit "close the window" gestures.
+            selfRow("Close Window", #selector(handleCloseWindow)),
             selfRow("Reopen Closed Tab", #selector(handleReopenClosedTab), "t", modifiers: [.command, .shift]),
             selfRow("Close Workspace", #selector(handleCloseWorkspace), "w", modifiers: [.command, .shift]),
             .separator,
@@ -1581,23 +1585,27 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     @objc private func handleNewTask() {
         revealHiddenWindow()
         guard let store = activeStore, let workspace = store.active else { return }
-        // ⌘T is deterministic — open the user's default agent if set,
-        // otherwise Terminal. The new task is a PEER block (no parent), so
-        // the sidebar adds a row at project level rather than indenting it
-        // under whatever was focused; ⌘D is the "split a side task" gesture.
-        let template = AgentTemplate.defaultLaunchTemplate(model: YgbxSettingsModel.shared) ?? .terminal
+        // ⌘N / ⌘T are deterministic: always create a task, never a picker.
+        // The shipped default is a plain Terminal task; the user can point
+        // this at an agent in Settings → Startup. The new task is a PEER
+        // block (no parent), so the sidebar adds a row at project level
+        // rather than indenting it under whatever was focused; ⌘D is the
+        // "split a side task" gesture.
+        let template = AgentTemplate.newTaskTemplate(model: YgbxSettingsModel.shared)
         store.addMainTask(in: workspace, template: template)
     }
 
     /// ⌘N — "new", resolved against what is actually on screen.
     ///
     /// With a project open, ⌘N is the same gesture ⌘T already is: a new task
-    /// in the current project. That is what the key means to anyone coming
-    /// from a terminal (⌘N = create something here), and it is the reason
-    /// the old mapping — ⌘N = "another workspace inheriting this directory"
-    /// — read as a bug: it asked for a folder while the user had already
-    /// picked one, and `addWorkspace`'s per-directory dedupe then turned the
-    /// answer into a no-op.
+    /// in the current project. That task is a plain Terminal one by default
+    /// (adjustable in Settings → Startup) — never a `+` popover and never an
+    /// implicit dsh-tui. That is what the key means to anyone coming from a
+    /// terminal (⌘N = create something here), and it is the reason the old
+    /// mapping — ⌘N = "another workspace inheriting this directory" — read
+    /// as a bug: it asked for a folder while the user had already picked one,
+    /// and `addWorkspace`'s per-directory dedupe then turned the answer into a
+    /// no-op.
     ///
     /// With no project open there is nothing to add a task to, so ⌘N falls
     /// back to the folder picker — which is how a project comes into
@@ -1871,30 +1879,51 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
-    /// ⌘W belongs to the window, never to a tab: `closeTab` deletes the task
-    /// and, on a folder's last tab, cascades into an archived workspace — none
-    /// of which is what the key means in every other macOS app. `performClose`
-    /// takes AppKit's own window path: `windowShouldClose` hides the last
-    /// window with its sessions intact, and really closes one of several.
-    @objc private func handleCloseWindow() {
-        if let aux = keyAuxiliaryWindow {
-            // ⌘W closes the auxiliary window itself, never a terminal window
-            // hidden behind it. Floating panels dismiss via their
-            // controllers (orderOut, not close); sheets cancel through
-            // their owning UI (open panel directly, sidebar sheets via the
-            // store signal — their `@State` lives in `SidebarView`).
-            if let panel = aux.windowController as? DismissablePanel {
-                panel.dismiss()
-            } else if let panel = aux as? NSSavePanel {
-                panel.cancel(nil)
-            } else if let parent = aux.sheetParent,
-                      let controller = controller(for: parent) {
-                controller.store.requestDismissActiveSheet()
-            } else if aux.styleMask.contains(.closable) {
-                aux.performClose(nil)
-            }
-            return
+    /// An auxiliary window (floating panel, sheet, open panel) owns its own
+    /// ⌘W: dismiss it rather than closing a terminal task hidden behind it.
+    /// Floating panels dismiss via their controllers (`orderOut`, not close);
+    /// sheets cancel through their owning UI (open panel directly, sidebar
+    /// sheets via the store signal — their `@State` lives in `SidebarView`).
+    /// Returns true when the key window was auxiliary and got dismissed.
+    @discardableResult
+    private func dismissKeyAuxiliaryWindow() -> Bool {
+        guard let aux = keyAuxiliaryWindow else { return false }
+        if let panel = aux.windowController as? DismissablePanel {
+            panel.dismiss()
+        } else if let panel = aux as? NSSavePanel {
+            panel.cancel(nil)
+        } else if let parent = aux.sheetParent,
+                  let controller = controller(for: parent) {
+            controller.store.requestDismissActiveSheet()
+        } else if aux.styleMask.contains(.closable) {
+            aux.performClose(nil)
         }
+        return true
+    }
+
+    /// ⌘W closes the focused TASK, not the window. It routes through the
+    /// same `ConfirmCloseTab` path as the tab's ✕ and right-click Close: a
+    /// running process or the folder's last task asks first, and the close
+    /// is undoable. The red traffic light / the unbound Close Window menu
+    /// row remain the explicit "close the window" gestures.
+    @objc private func handleCloseTask() {
+        if dismissKeyAuxiliaryWindow() { return }
+        guard let store = activeStore,
+              let workspace = store.active,
+              let session = workspace.activeSession else { return }
+        ConfirmCloseTab.request(
+            session,
+            in: workspace,
+            store: store,
+            anchorWindow: activeController?.window
+        )
+    }
+
+    /// The menu-only Close Window row (no key equivalent): AppKit's own
+    /// window path. `windowShouldClose` hides the last window with its
+    /// sessions intact, and really closes one of several.
+    @objc private func handleCloseWindow() {
+        if dismissKeyAuxiliaryWindow() { return }
         activeController?.window?.performClose(nil)
     }
 
@@ -2018,6 +2047,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// key-equivalent routing, which keeps the responder boundary in one
     /// native validation hook instead of duplicating guards in every action.
     public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        let terminalWindowIsKey = keyAuxiliaryWindow == nil
+
         if menuItemMatches(menuItem, #selector(handleCloseWindow)) {
             if let auxiliary = keyAuxiliaryWindow {
                 return auxiliary.windowController is DismissablePanel
@@ -2026,11 +2057,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                     || auxiliary.styleMask.contains(.closable)
             }
             // An empty terminal window is still a window worth closing;
-            // ⌘W no longer depends on a live tab being present.
+            // the menu row (no key) no longer depends on a live tab.
             return activeController?.window != nil
         }
 
-        let terminalWindowIsKey = keyAuxiliaryWindow == nil
+        if menuItemMatches(menuItem, #selector(handleCloseTask)) {
+            // A sheet/panel owns ⌘W while it is key — the same auxiliary
+            // guard as Close Window. Otherwise a task must exist to close.
+            if let auxiliary = keyAuxiliaryWindow {
+                return auxiliary.windowController is DismissablePanel
+                    || auxiliary is NSSavePanel
+                    || auxiliary.sheetParent != nil
+                    || auxiliary.styleMask.contains(.closable)
+            }
+            return terminalWindowIsKey && activeStore?.active?.activeSession != nil
+        }
 
         // ⌘F is enabled for either meaning: a terminal tab to search, or the
         // sidebar holding the keyboard with a folder to search.

@@ -55,6 +55,8 @@
 "show-search-pill" = "显示搜索入口";
 "show-agent-panel-tag" = "显示智能体面板标签";
 "default-new-tab" = "新标签页默认项";
+"default-new-task" = "新建任务默认项";
+"The app / keyboard shortcut opens this by default." = "应用内快捷键（⌘N / ⌘T）默认新建此类任务。";
 "copy-on-select" = "选中即复制";
 "show-in-menu-bar" = "显示在菜单栏";
 "keep-awake" = "保持唤醒";
@@ -122,6 +124,7 @@
 "Open Folder…" = "打开文件夹…";
 "Open Recent" = "最近打开";
 "Close Tab" = "关闭标签页";
+"Close Task" = "关闭任务";
 "Close Window" = "关闭窗口";
 "Reopen Closed Tab" = "重新打开已关闭的标签页";
 "Close Workspace" = "关闭工作区";
@@ -621,6 +624,8 @@
 "Waiting for you · %@" = "等你处理 · %@";
 "Working" = "正在执行";
 "Working · %@ elapsed" = "正在执行 · 已运行 %@";
+"Service running" = "服务运行中";
+"Service running · %@ elapsed" = "服务运行中 · 已驻留 %@";
 "Created" = "创建顺序";
 "Last finished" = "最近结束";
 "Manual order" = "手动排序";
@@ -704,6 +709,7 @@
 "Archive" = "归档";
 "Delete" = "删除";
 "Running for %@" = "已运行 %@";
+"Resident for %@" = "已驻留 %@";
 "Review task" = "审查任务";
 "Side task" = "侧边任务";
 "Closed “%@”" = "已关闭「%@」";

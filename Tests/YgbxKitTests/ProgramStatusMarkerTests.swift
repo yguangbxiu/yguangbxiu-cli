@@ -117,4 +117,14 @@ import Testing
         // Decoder returned to ground — a following valid sequence still works.
         #expect(decoder.feed(sequence("state=working")) == [.init(phase: .working, message: nil)])
     }
+
+    @Test func plainTextPrefixIsSkippedWithoutLosingAFollowingSequence() {
+        var decoder = ProgramStatusMarker.Decoder()
+        let plain = Array(repeating: UInt8(ascii: "a"), count: 200_000)
+        #expect(decoder.feed(plain).isEmpty)
+        #expect(decoder.feed(sequence("state=working")) == [.init(phase: .working, message: nil)])
+
+        var combined = ProgramStatusMarker.Decoder()
+        #expect(combined.feed(plain + sequence("state=idle")) == [.init(phase: .idle, message: nil)])
+    }
 }
