@@ -58,6 +58,46 @@ final class SidebarModelReadoutTests: XCTestCase {
         XCTAssertNil(DshModelConfigReadout.read(home: home))
     }
 
+    private func writeSessionIndex(home: URL, entries: [String: Any]) throws {
+        let dir = home.appendingPathComponent(
+            DshModelConfigReadout.configFolderName, isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let doc: [String: Any] = ["version": 1, "entries": entries]
+        let data = try JSONSerialization.data(withJSONObject: doc)
+        try data.write(to: dir.appendingPathComponent("session-index.json"))
+    }
+
+    func testDshConfigPrefersPerConversationModel() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-dsh-readout-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try writeDshConfig(home: home, model: "global-last-pick", effort: "high")
+        try writeSessionIndex(home: home, entries: [
+            "cid-a": ["derived": ["model": "task-a-model"]],
+            "cid-b": ["derived": ["title": "no model yet"]]
+        ])
+
+        // A known conversation reads its own model; effort stays global.
+        let perTask = try XCTUnwrap(DshModelConfigReadout.read(home: home, conversationId: "cid-a"))
+        XCTAssertEqual(perTask.model, "task-a-model")
+        XCTAssertEqual(perTask.effort, "high")
+        // Unknown id, entry without a model, and no id at all all fall back to
+        // the global config (a fresh session predates its index entry).
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home, conversationId: "cid-missing")?.model,
+            "global-last-pick"
+        )
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home, conversationId: "cid-b")?.model,
+            "global-last-pick"
+        )
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home)?.model,
+            "global-last-pick"
+        )
+    }
+
     func testParsesModelAndEffortFromStandardFlags() {
         let readout = SidebarModelReadout.parse(
             command: "dsh-tui --continue --model deepseek-v4.1-flash --effort max"
@@ -103,6 +143,48 @@ final class SidebarModelReadoutTests: XCTestCase {
         XCTAssertEqual(readout?.model, "opus")
         XCTAssertNil(readout?.effort)
         XCTAssertEqual(readout?.text, "opus")
+    }
+
+    @MainActor
+    func testRefreshFollowsLaunchCommandFirst() {
+        let session = Session(
+            engine: TestEngine(),
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.refreshModelReadout(launchCommand: "dsh-tui --model deepseek-v4.1-flash --effort max")
+        XCTAssertEqual(session.modelReadout?.text, "deepseek-v4.1-flash max")
+        // A plain shell with no model source keeps the agent-name fallback.
+        session.refreshModelReadout(launchCommand: "zsh")
+        XCTAssertNil(session.modelReadout)
+    }
+
+    @MainActor
+    func testRefreshDerivesForShellToDshUpgrade() {
+        // The user's real dsh-tui settings on disk decide the exact text here;
+        // what this pins is the wiring: upgrading a shell tab to a DSH TUI
+        // outside `spawnSession` must (re-)derive the readout instead of
+        // leaving the row on the bare agent name.
+        let dsh = AgentTemplate(
+            id: "dsh-tui",
+            title: "DSH TUI",
+            symbol: "sparkles",
+            iconAsset: nil,
+            tintHex: nil,
+            initialCommand: "dsh-tui --continue"
+        )
+        let session = Session(
+            engine: TestEngine(),
+            currentDirectory: URL(fileURLWithPath: "/tmp"),
+            agent: .terminal
+        )
+        session.agent = dsh
+        session.refreshModelReadout()
+        XCTAssertEqual(session.modelReadout, DshModelConfigReadout.read())
+        // Reverting to the shell drops the readout again.
+        session.agent = .terminal
+        session.refreshModelReadout()
+        XCTAssertNil(session.modelReadout)
     }
 
     func testShellTokensRespectQuotes() {

@@ -1901,11 +1901,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return true
     }
 
-    /// ⌘W closes the focused TASK, not the window. It routes through the
-    /// same `ConfirmCloseTab` path as the tab's ✕ and right-click Close: a
-    /// running process or the folder's last task asks first, and the close
-    /// is undoable. The red traffic light / the unbound Close Window menu
-    /// row remain the explicit "close the window" gestures.
+    /// ⌘W never drops the focused TASK outright: it routes through the same
+    /// `ConfirmCloseTab` path as the tab's ✕ and right-click Close, which
+    /// asks first and — on agree — ARCHIVES a task with real content (its
+    /// record moves to 已归档, resumable later). Only an empty shell with no
+    /// live process closes straight away, and a running process or the
+    /// folder's last task always keeps its confirmation. The red traffic
+    /// light / the unbound Close Window menu row remain the explicit "close
+    /// the window" gestures.
     @objc private func handleCloseTask() {
         if dismissKeyAuxiliaryWindow() { return }
         guard let store = activeStore,

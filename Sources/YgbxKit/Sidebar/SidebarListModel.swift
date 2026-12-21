@@ -254,11 +254,17 @@ enum SidebarListRules {
     }
 
     static func recencyKey(of session: Session) -> RecencyKey {
-        let running = session.displayActivityState == .running
+        // tier 读粘滞运行态,不直接跟展示态:常驻服务在两条日志之间 CPU 归零,
+        // 展示态的 working/quiet 翻转会把文件夹在列表里来回挪。`||` 保留
+        // displayActivityState 兜底,兼容 hook 直接报 running / 测试直接设
+        // activityState 的路径——那些状态的权威本就是 running,不会抖。
+        let running = session.sortTierIsRunning || session.displayActivityState == .running
         return RecencyKey(
             tier: running ? 1 : 0,
             anchor: running
-                ? (session.runningSince ?? session.lastActivityAt)
+                // 粘滞起点整段运行内不变;runningSince 每次 working 翻转会重置,
+                // 会带着列表抖动,只作没有粘滞态时的兜底。
+                ? (session.sortTierSince ?? session.runningSince ?? session.lastActivityAt)
                 : (session.lastTurnEndedAt ?? session.lastActivityAt)
         )
     }
@@ -597,15 +603,15 @@ enum SidebarListRules {
     /// Fold a project's task families to the first `limit` MAIN tasks — the
     /// rows the user counts as tasks. A family is taken whole (its side rows
     /// come along), and the returned hidden count includes those side rows so
-    /// 更多 N reports exactly how many rows are still folded.
+    /// 更多 N reports exactly how many rows are still folded. `limit` grows one
+    /// page at a time as the user opens / scrolls past 更多 N.
     static func foldedFamilies(
         rowCounts: [Int],
         limit: Int = 5,
-        isNarrowing: Bool,
-        showsAll: Bool
+        isNarrowing: Bool
     ) -> (familyCount: Int, hiddenTasks: Int) {
         let total = rowCounts.reduce(0, +)
-        guard !isNarrowing, !showsAll, rowCounts.count > limit else {
+        guard !isNarrowing, rowCounts.count > limit else {
             return (rowCounts.count, 0)
         }
         let shown = rowCounts.prefix(limit).reduce(0, +)
@@ -683,5 +689,59 @@ enum SidebarListRules {
             return String(localized: "Yesterday", bundle: .ygbxResources)
         }
         return String(localized: "Earlier", bundle: .ygbxResources)
+    }
+}
+
+/// Scroll gate for the task fold's 更多 row. Pure value type so the
+/// "click opens one batch, scrolling opens the rest" rule is testable without
+/// mounting SwiftUI.
+///
+/// `minY` is the 更多 row's y in the sidebar scroll space: scrolling down
+/// moves it up (smaller), inserting rows above pushes it down (larger).
+struct TaskFoldScrollGate: Equatable {
+    /// How far below the viewport edge the row may sit and still count as
+    /// reached — about one row of look-ahead.
+    static let loadLead: CGFloat = 60
+
+    private(set) var lastMinY: CGFloat = .infinity
+    private(set) var armed = false
+
+    mutating func reset() {
+        lastMinY = .infinity
+        armed = false
+    }
+
+    /// Stop auto-load until the next downward scroll. Used whenever a page was
+    /// opened by a click / locate / collapse rather than by scrolling.
+    mutating func disarm() {
+        armed = false
+    }
+
+    /// Feed the current row position. Returns true when the next page should
+    /// be loaded. Arming only on a downward scroll keeps a click on 更多 to one
+    /// batch (rows inserted above only push the row down); `canAutoLoad` keeps
+    /// the first page an explicit fold.
+    mutating func observe(
+        minY: CGFloat,
+        viewportHeight: CGFloat,
+        canAutoLoad: Bool
+    ) -> Bool {
+        guard viewportHeight > 0, minY.isFinite else {
+            reset()
+            return false
+        }
+        let previous = lastMinY
+        lastMinY = minY
+        if previous.isFinite {
+            if minY < previous - 2 {
+                armed = true
+            } else if minY > previous + 2 {
+                armed = false
+            }
+        }
+        let inLoadZone = minY >= 0 && minY <= viewportHeight + Self.loadLead
+        guard armed, canAutoLoad, inLoadZone else { return false }
+        armed = false
+        return true
     }
 }

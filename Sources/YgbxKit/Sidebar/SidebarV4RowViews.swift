@@ -1015,16 +1015,26 @@ extension Workspace {
 // MARK: - Theme tokens (v5 flow palette)
 
 extension Theme {
-    // Selection card — quiet cool slate fill + 1px hairline (radius 11).
+    // Selection card — cool slate fill + hairline (radius 11). The alphas are
+    // tuned so the current row reads at a glance on both chrome tones; the old
+    // 0.085 / 0.24 values vanished against the light sidebar.
     static var sidebarSelectedCardFill: Color {
         resolved.isLight
-            ? Color(.sRGB, red: 0.42, green: 0.52, blue: 0.72, opacity: 0.085)
-            : Color(.sRGB, red: 0.588, green: 0.675, blue: 0.824, opacity: 0.10)
+            ? Color(.sRGB, red: 0.42, green: 0.52, blue: 0.72, opacity: 0.15)
+            : Color(.sRGB, red: 0.588, green: 0.675, blue: 0.824, opacity: 0.16)
     }
     static var sidebarSelectedCardStroke: Color {
         resolved.isLight
-            ? Color(.sRGB, red: 0.28, green: 0.40, blue: 0.60, opacity: 0.24)
-            : Color(.sRGB, red: 0.745, green: 0.824, blue: 0.941, opacity: 0.16)
+            ? Color(.sRGB, red: 0.28, green: 0.40, blue: 0.60, opacity: 0.5)
+            : Color(.sRGB, red: 0.745, green: 0.824, blue: 0.941, opacity: 0.42)
+    }
+    /// Leading accent bar on the selection card — the "you are here" cue.
+    /// Neutral cool slate on purpose: a status hue would disagree with the
+    /// row's own running / unread / failure colours.
+    static var sidebarSelectionAccent: Color {
+        resolved.isLight
+            ? Color(.sRGB, red: 0.30, green: 0.42, blue: 0.62, opacity: 0.95)
+            : Color(.sRGB, red: 0.75, green: 0.83, blue: 0.94, opacity: 0.9)
     }
 
     // v5 single cold flow palette — shared by the wire, particles, avatar

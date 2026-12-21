@@ -222,6 +222,12 @@
 "Close “%@”?" = "关闭“%@”？";
 "A process is still running in this tab; closing will terminate it." = "此标签页中仍有进程正在运行；关闭后该进程将被终止。";
 "close tab" = "关闭标签页";
+"ARCHIVE-TASK" = "归档任务";
+"Archive “%@”?" = "归档“%@”？";
+"This task closes and its record moves to Archived, where you can resume it later." = "任务会被关闭，记录移入「已归档」，之后可以恢复。";
+"A process is still running in this tab; archiving will terminate it." = "此标签页中仍有进程正在运行；归档后该进程将被终止。";
+"This is the last task in “%@”; the folder stays open, empty." = "这是“%@”的最后一个任务；归档后文件夹会留空保留。";
+"archive" = "归档";
 "CLOSE-WORKTREE" = "关闭工作树";
 "also delete worktree directory and branch" = "同时删除工作树目录和分支";
 "also delete worktree directories and branches" = "同时删除工作树目录和分支";

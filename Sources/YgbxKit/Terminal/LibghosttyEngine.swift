@@ -100,6 +100,41 @@ final class LibghosttyApp {
                 }
             }
         }
+        // A display sleep/wake or mode reconfiguration kills the Metal
+        // renderer of every surface that stayed on screen: draws after
+        // `kCGSDisplayDidWake` fail with error.Defunct and the pane renders
+        // blank forever. AppKit reports no visibility change across it (the
+        // window was, and stays, visible), so the unrealize/realize path in
+        // `updateRenderVisibility` never runs and nothing repairs the
+        // renderer. Rebuild every on-screen renderer once the reconfiguration
+        // burst settles. The CG callback is the only signal that fires for a
+        // pure display sleep — the system may never sleep (keep-awake
+        // assertions) so NSWorkspace.didWake alone misses it; didWake/didRecover
+        // cover lid cycles where reconfiguration can be coalesced.
+        CGDisplayRegisterReconfigurationCallback({ _, _, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { LibghosttyApp.shared.scheduleRendererRebuild() }
+            }
+        }, nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                LibghosttyApp.shared.scheduleRendererRebuild()
+            }
+        }
+    }
+
+    /// Coalesces the burst of notifications one display wake produces
+    /// (Will/Did-Reconfigure, HardwareChanged, …) into a single rebuild pass.
+    private var rendererRebuildTask: Task<Void, Never>?
+    func scheduleRendererRebuild() {
+        rendererRebuildTask?.cancel()
+        rendererRebuildTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            GhosttySurfaceRegistry.rebuildRenderersAfterDisplayChange()
+        }
     }
 
     /// The config currently applied to the app. libghostty's embedded API
@@ -335,6 +370,15 @@ enum GhosttySurfaceRegistry {
     /// app-level visibility change (⌘H / unhide).
     static func refreshRenderVisibility() {
         for view in views.allObjects { view.updateRenderVisibility() }
+    }
+
+    /// Forces one unrealize/realize transaction on every on-screen renderer
+    /// after a display wake/reconfiguration. A renderer left defunct keeps
+    /// its Swift-side realized flag (AppKit saw no visibility change), so
+    /// only an explicit rebuild repaints the pane. Hidden surfaces need
+    /// nothing: their next reveal runs the same realize path.
+    static func rebuildRenderersAfterDisplayChange() {
+        for view in views.allObjects { view.rebuildRendererForDisplayChange() }
     }
 }
 
@@ -737,6 +781,7 @@ final class LibghosttyEngine: TerminalEngine {
     }
 }
 
+
 // MARK: - GhosttySurfaceView
 
 /// AppKit host view that libghostty renders into directly. The view's pointer
@@ -849,6 +894,7 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// does NOT consult this: the surface exists and streams, but a hidden
     /// view still draws nothing.
     var spawnsWhileHidden = false
+
 
     private(set) var surface: ghostty_surface_t? {
         didSet {
@@ -1213,6 +1259,26 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         updateRenderVisibility()
     }
 
+    /// Recovers a renderer a display sleep/wake or reconfiguration left
+    /// defunct: every draw fails (error.Defunct) so the pane renders blank
+    /// while the PTY, grid and scrollback stay healthy. This is what a
+    /// hide/show cycle repairs — run it without waiting for the user to
+    /// switch tabs. Only surfaces AppKit still considers visible need it;
+    /// hidden ones re-realize on their next reveal.
+    func rebuildRendererForDisplayChange() {
+        guard let surface, rendererRealized, isVisibleForRendering else { return }
+        if ghostty_surface_rebuild_renderer(surface) {
+            ghostty_surface_refresh(surface)
+            setNeedsRender()
+        } else {
+            // Rebuild unavailable/failed: drive the same unrealize→realize
+            // flip the visibility path performs on a reveal.
+            rendererRealized = false
+            _ = ghostty_surface_set_renderer_realized(surface, false)
+            updateRenderVisibility()
+        }
+    }
+
     override func viewDidUnhide() {
         super.viewDidUnhide()
         // Surfaces are created lazily on first *reveal* (not first mount):
@@ -1380,6 +1446,7 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         needsRender = false
         ghostty_surface_render_now(surface)
     }
+
 
     override var acceptsFirstResponder: Bool { true }
 

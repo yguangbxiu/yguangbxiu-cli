@@ -1,17 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// `confirm-close-surface`: closing a tab asks first when a process is still
-/// working (vim, a build, an agent) OR when it is the last live task in a
-/// plain folder — that close takes the whole folder with it, so the user must
-/// choose it explicitly instead of losing the row silently. Only
+/// `confirm-archive-task`: a task is never dropped outright. Any task with
+/// real content (an agent event, a non-navigation command, a rename, a resumed
+/// conversation — `Session.hasMeaningfulActivity`) is ARCHIVED instead: the
+/// sheet asks first and, on agree, the block closes while its record moves to
+/// 已归档, where it can be resumed later. Only an EMPTY shell — never typed
+/// into, nothing beyond `cd`/`ls`-style navigation — closes without asking,
+/// and only while nothing runs in it. A live process always confirms (even on
+/// an empty shell, whose close terminates it), and so does the last live task
+/// in a plain folder (that close takes the whole folder with it). Only
 /// USER-initiated single-tab closes route here (⌘W, the tab's ✕, right-click
 /// Close) — workspace/window cascades and process-exit auto-close call
-/// `closeTab` directly, so closing a window can't stack N confirmations. The
-/// process judgment is the core's own (`needsConfirmQuit` = config × live
-/// child process; a dead child never confirms), and ygbx's baseline pins
-/// the config to false — that half is opt-in via
-/// `terminal.confirm-close-surface`. The folder half is always on.
+/// `closeTab`/`archiveTask` directly, so closing a window can't stack N
+/// confirmations. The process judgment is the core's own (`needsConfirmQuit`
+/// = config × live child process; a dead child never confirms).
 @MainActor
 enum ConfirmCloseTab {
     /// What `request` actually did — the CLI answers its caller from this,
@@ -59,10 +62,16 @@ enum ConfirmCloseTab {
     ) -> Outcome {
         // The tab bar's ✕ can target a background tab whose engine view is
         // detached (window nil) — anchor on the key window then.
+        let archivable = session.hasMeaningfulActivity
+        // The core's own guard (`needsConfirmQuit` = config × live child) is
+        // pinned off in ygbx's baseline, so the sidebar's activity readout —
+        // the same "running" every row paints — is what actually catches a
+        // working tab. Both are checked, so an opt-in core guard still lands.
+        let processRunning = SessionActivityReadout(session: session).isRunning
+            || session.engine.needsConfirmQuit
         let closesFolder = workspace.worktreeParentId == nil
             && store.isLastLiveTask(session, in: workspace)
-        let processRunning = session.engine.needsConfirmQuit
-        guard processRunning || closesFolder,
+        guard archivable || processRunning || closesFolder,
               let window = session.engine.view.window ?? anchorWindow ?? NSApp.keyWindow
         else {
             store.closeTab(session, in: workspace)
@@ -92,7 +101,14 @@ enum ConfirmCloseTab {
             onTeardown: { pendingByWindow.removeObject(forKey: $0) },
             onDecision: { [weak store, weak session, weak workspace] confirmed in
                 guard confirmed, let store, let session, let workspace else { return }
-                store.closeTab(session, in: workspace)
+                // Archiving keeps the record for a later resume; an empty shell
+                // has nothing worth keeping, so it is closed (taking the folder
+                // with it when it was the last one, as the sheet says).
+                if archivable {
+                    store.archiveTask(session, in: workspace)
+                } else {
+                    store.closeTab(session, in: workspace)
+                }
             }
         ) { decide in
             ConfirmCloseSheet(
@@ -101,6 +117,7 @@ enum ConfirmCloseTab {
                 closesFolder: closesFolder,
                 isPinned: workspace.isPinned,
                 processRunning: processRunning,
+                archives: archivable,
                 decide: decide
             )
         }
@@ -116,21 +133,41 @@ private struct ConfirmCloseSheet: View {
     let closesFolder: Bool
     let isPinned: Bool
     let processRunning: Bool
+    /// Agreeing puts the task in 已归档 instead of dropping it. False only for
+    /// an empty shell whose close a live process (or the folder's last-task
+    /// cascade) forces through this sheet.
+    let archives: Bool
     let decide: (Bool) -> Void
 
     /// Two reasons can stack (a running process AND the folder's last task):
     /// say both, in one sentence each, instead of hiding one behind the other.
     private var message: String {
         var pieces: [String] = []
+        if archives {
+            pieces.append(String(
+                localized: "This task closes and its record moves to Archived, where you can resume it later.",
+                bundle: .ygbxResources
+            ))
+        }
         if processRunning {
             pieces.append(String(
-                localized: "A process is still running in this tab; closing will terminate it.",
+                localized: archives
+                    ? "A process is still running in this tab; archiving will terminate it."
+                    : "A process is still running in this tab; closing will terminate it.",
                 bundle: .ygbxResources
             ))
         }
         if closesFolder {
             let folderMessage: String
-            if isPinned {
+            if archives {
+                folderMessage = String.localizedStringWithFormat(
+                    String(
+                        localized: "This is the last task in “%@”; the folder stays open, empty.",
+                        bundle: .ygbxResources
+                    ),
+                    folderTitle
+                )
+            } else if isPinned {
                 folderMessage = String.localizedStringWithFormat(
                     String(
                         localized: "This is the last task in the pinned folder “%@”; closing it will close the whole folder and remove it from the sidebar.",
@@ -154,14 +191,22 @@ private struct ConfirmCloseSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(LocalizedStringKey(closesFolder ? "CLOSE-FOLDER" : "CLOSE-TAB"), bundle: .ygbxResources)
+            Text(
+                LocalizedStringKey(
+                    archives ? "ARCHIVE-TASK" : (closesFolder ? "CLOSE-FOLDER" : "CLOSE-TAB")
+                ),
+                bundle: .ygbxResources
+            )
                 .font(Theme.mono(10, weight: .medium))
                 .tracking(1.6)
                 .foregroundStyle(Theme.chromeMuted.opacity(0.85))
                 .padding(.bottom, 18)
 
             Text(String.localizedStringWithFormat(
-                String(localized: "Close “%@”?", bundle: .ygbxResources),
+                String(
+                    localized: String.LocalizationValue(archives ? "Archive “%@”?" : "Close “%@”?"),
+                    bundle: .ygbxResources
+                ),
                 tabTitle
             ))
                 .font(Theme.display(20, weight: .medium))
@@ -178,7 +223,9 @@ private struct ConfirmCloseSheet: View {
                 Spacer()
                 BracketButton("cancel") { decide(false) }
                     .keyboardShortcut(.cancelAction)
-                BracketButton(closesFolder ? "close folder" : "close tab") { decide(true) }
+                BracketButton(
+                    archives ? "archive" : (closesFolder ? "close folder" : "close tab")
+                ) { decide(true) }
             }
             .padding(.top, 22)
         }

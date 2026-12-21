@@ -92,6 +92,55 @@ final class Session: Identifiable {
     /// Kept in step by `syncRunningStamp()` — never written directly.
     var runningSince: Date?
 
+    // MARK: - 排序专用的粘滞运行态
+
+    /// 侧栏排序读的运行态,与展示态 `displayActivityState` 刻意解耦。
+    ///
+    /// 常驻服务(本地 dev server / watch)在两条日志之间 CPU 归零,探针会把
+    /// 展示态翻成 idle;若排序的 tier 直接读它,文件夹就会在列表里来回换位置。
+    /// 这里 working 立即置位、quiet 连续满 `sortTierDwell` 才释放,把毛刺吃掉。
+    /// 圆点/时间列/完成态仍读展示态,该闪就闪——展示要保持真实,排序要稳。
+    var sortTierIsRunning = false
+
+    /// 粘滞运行期的起点,也是排序用的稳定 anchor。整段运行内不变,不随探针
+    /// 每次 working 翻转而重置(那是 `runningSince` 的行为,会带着列表抖动)。
+    var sortTierSince: Date?
+
+    /// 连续 quiet 的起点,仅供 dwell 计时。不进 SwiftUI 观察,免得每次心跳都重绘。
+    @ObservationIgnored private var sortTierQuietSince: Date?
+
+    /// 连续 quiet 多久才把排序 tier 放回 quiet 组。对齐 `outputWorkingHold`:
+    /// 常驻服务的日志间隔普遍短于此,长时间真静默才认作运行结束。
+    static let sortTierDwell: TimeInterval = 10.0
+
+    /// 把真实运行态同步到排序专用的粘滞态。working 立即置位并记住稳定起点;
+    /// quiet 起 dwell,中途任何 working 都清零计时,满窗才释放。
+    ///
+    /// `now` 可注入,方便用固定时间轴完整测试快进慢出,不必真的等 dwell。
+    func syncSortTier(now: Date = Date()) {
+        if displayActivityState == .running {
+            // 只在真的翻转时写:`sortTierIsRunning` / `sortTierSince` 被
+            // `SidebarListRules.recencyKey` 在 view body 里读,@Observable 即使
+            // 同值赋值也会通知;探针每个 tick 都调这里,不挡住就会反复重排侧栏。
+            // `sortTierQuietSince` 已 @ObservationIgnored,清不清都不重绘,顺手
+            // 一起 guard 掉,免得无谓写入。
+            if !sortTierIsRunning { sortTierIsRunning = true }
+            if sortTierSince == nil { sortTierSince = now }
+            if sortTierQuietSince != nil { sortTierQuietSince = nil }
+            return
+        }
+        guard sortTierIsRunning else { return }
+        if let quietSince = sortTierQuietSince {
+            if now.timeIntervalSince(quietSince) >= Self.sortTierDwell {
+                sortTierIsRunning = false
+                sortTierSince = nil
+                sortTierQuietSince = nil
+            }
+        } else {
+            sortTierQuietSince = now
+        }
+    }
+
     /// Runtime-only: when the last turn reported *done* (the agent's own Stop /
     /// turn-end hook). A quiet tab with this stamp reads 已完成 (green ✓) rather
     /// than the same grey "nothing ever happened" ring; the next turn clears it.
@@ -154,6 +203,21 @@ final class Session: Identifiable {
     /// restored tabs re-derive it in `spawnSession` from the same template +
     /// saved options; nil means the sidebar keeps showing the agent name.
     var modelReadout: SidebarModelReadout?
+
+    /// (Re-)derive `modelReadout` for the agent currently backing this tab.
+    /// One rule shared by `spawnSession` and every later shell→agent upgrade
+    /// (hook event, OSC marker, foreground sniffer): explicit launch flags win;
+    /// a DSH TUI carries none and keeps its choice in `~/.dsh-tui`, so read
+    /// that — through `conversationId` when one is known, since the global
+    /// config only names the last pick across all TUIs. Cheap and
+    /// event-driven: called when the tab's agent identity or conversation
+    /// changes, never on a probe tick.
+    func refreshModelReadout(launchCommand: String? = nil) {
+        modelReadout = SidebarModelReadout.parse(command: launchCommand)
+            ?? (displayAgent.launchesDshTui
+                ? DshModelConfigReadout.read(conversationId: conversationId)
+                : nil)
+    }
 
     /// Runtime-only: this shell tab currently has activity worth showing as
     /// 运行中. Two writers, deliberately sharing one flag:
@@ -320,6 +384,9 @@ final class Session: Identifiable {
     /// Every path that can move activity calls this — hook events, the
     /// process probe, the optimistic ssh launch, command-finished.
     func syncRunningStamp() {
+        // 排序粘滞态跟真实运行态一起走:所有 hook / OSC / 命令边界边沿都经这里,
+        // 探针 working/quiet 翻转也调它,所以 quiet 的 dwell 起点随之刷新。
+        syncSortTier()
         if displayActivityState == .running {
             if runningSince == nil {
                 runningSince = Date()
@@ -437,6 +504,9 @@ final class Session: Identifiable {
         guard let id = Self.preferredDshSessionId(ids, keeping: conversationId) else { return }
         guard conversationId != id else { return }
         conversationId = id
+        // The per-task model is resolved through the conversation id, so the
+        // readout only becomes task-accurate once the id lands.
+        refreshModelReadout()
         // A session exists, so the task has content worth archiving — the same
         // call `spawnSession` makes for a resumed conversation.
         hasMeaningfulActivity = true
@@ -509,6 +579,10 @@ final class Session: Identifiable {
                         agent = detected
                         transientAgent = detected
                         lastAgentId = detected.id
+                        // The tab became an agent task outside `spawnSession` —
+                        // derive the model readout here or the row stays on the
+                        // agent-name fallback (e.g. "DSH TUI" with no model).
+                        refreshModelReadout()
                         onPersistableChange?()
                     }
                 }
@@ -562,6 +636,9 @@ final class Session: Identifiable {
         default:
             break
         }
+        // 排序粘滞态的心跳:working/quiet 翻转已在上面经 syncRunningStamp 同步,
+        // 这里再补一次,让持续 quiet 的 dwell 能靠探针 tick 推进到释放。
+        syncSortTier(now: now)
         // 常驻 settles into a slower probe cadence; PTY output wakes it right
         // back up (`notePTYOutput`), and a busy tick flips it back to active.
         if foregroundServing {

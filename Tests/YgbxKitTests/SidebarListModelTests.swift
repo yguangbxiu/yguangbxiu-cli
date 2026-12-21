@@ -171,6 +171,139 @@ final class SidebarListModelTests: XCTestCase {
         }
     }
 
+    /// 常驻服务在两条日志之间 CPU 归零,探针把展示态翻成 idle;排序不能跟着
+    /// 翻,否则文件夹在列表里来回换位置。粘滞态快进慢出:working 立即置位,
+    /// quiet 起 dwell,中途任何 working 都清零计时,满窗才释放。
+    func testSortTierHoldsSteadyAcrossProbeFlapping() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+        let t0 = Date(timeIntervalSince1970: 1_000)
+
+        // 服务启动,探针首次 working:粘滞态立即置位并记住稳定起点。
+        session.foregroundBusy = true
+        session.syncSortTier(now: t0)
+        let baseline = SidebarListRules.recencyKey(of: session)
+        XCTAssertEqual(baseline.tier, 1)
+        XCTAssertEqual(baseline.anchor, t0)
+
+        // 两条日志之间 CPU 归零→又输出,反复横跳。展示态确实跟着翻,
+        // 但排序键的 tier/anchor 全程不变。间隔 0.5s 远小于 dwell。
+        for tick in 1...20 {
+            let now = t0.addingTimeInterval(Double(tick) * 0.5)
+            let working = tick.isMultiple(of: 2)  // 交替 idle / working
+            session.foregroundBusy = working
+            session.syncSortTier(now: now)
+            XCTAssertEqual(session.displayActivityState, working ? .running : .idle)
+            let key = SidebarListRules.recencyKey(of: session)
+            XCTAssertEqual(key.tier, 1, "tick \(tick): 毛刺不能把文件夹挪出运行组")
+            XCTAssertEqual(key.anchor, t0, "tick \(tick): 稳定起点不能被 working 翻转重置")
+        }
+    }
+
+    /// 探针每个 tick 都调 `syncSortTier`,但粘滞态属性被侧栏排序在 view body
+    /// 里读。同值赋值也会触发 @Observable 通知,不 guard 就会把整个项目列表
+    /// 反复重排重绘。这里钉住「心跳不写、只在真翻转时通知」。
+    func testSortTierHeartbeatDoesNotNotifyOnSameValue() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+        let t0 = Date(timeIntervalSince1970: 1_500)
+
+        session.foregroundBusy = true
+        session.syncSortTier(now: t0)
+        XCTAssertTrue(session.sortTierIsRunning)
+        XCTAssertEqual(session.sortTierSince, t0)
+
+        let notified = expectation(description: "sort tier change notification")
+        notified.isInverted = true
+        withObservationTracking {
+            _ = session.sortTierIsRunning
+            _ = session.sortTierSince
+        } onChange: { notified.fulfill() }
+
+        // 持续 running 的 20 次心跳:起点、置位都不变,不该有任何通知。
+        for tick in 1...20 {
+            session.syncSortTier(now: t0.addingTimeInterval(Double(tick) * 0.5))
+        }
+        wait(for: [notified], timeout: 0.1)
+        XCTAssertEqual(session.sortTierSince, t0, "心跳不能挪动稳定起点")
+    }
+
+    /// 用户报告的原场景:两个常驻服务各自横跳,文件夹顺序始终不变。
+    func testTwoFoldersKeepOrderAcrossProbeFlapping() {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        // A 先起(t=100)、B 后起(t=200),降序下 B 在前。
+        a.taskRows[0].session.foregroundBusy = true
+        a.taskRows[0].session.syncSortTier(now: Date(timeIntervalSince1970: 100))
+        b.taskRows[0].session.foregroundBusy = true
+        b.taskRows[0].session.syncSortTier(now: Date(timeIntervalSince1970: 200))
+        let sort = SidebarSort(key: .updated, ascending: false)
+        XCTAssertEqual(SidebarListRules.sortProjects([a, b], sort: sort).map(\.id), [b.id, a.id])
+
+        for tick in 1...20 {
+            let now = Date(timeIntervalSince1970: 300 + Double(tick) * 0.5)
+            let aWorking = tick.isMultiple(of: 2)
+            a.taskRows[0].session.foregroundBusy = aWorking
+            a.taskRows[0].session.syncSortTier(now: now)
+            b.taskRows[0].session.foregroundBusy = !aWorking
+            b.taskRows[0].session.syncSortTier(now: now)
+            XCTAssertEqual(
+                SidebarListRules.sortProjects([a, b], sort: sort).map(\.id),
+                [b.id, a.id],
+                "tick \(tick): 两个文件夹不该交换位置"
+            )
+        }
+    }
+
+    /// 连续 quiet 满 dwell 才释放;中途一次 working 就把计时清零重新数。
+    func testSortTierReleasesOnlyAfterContinuousQuietDwell() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+        let t0 = Date(timeIntervalSince1970: 2_000)
+
+        session.foregroundBusy = true
+        session.syncSortTier(now: t0)
+        XCTAssertTrue(session.sortTierIsRunning)
+
+        session.foregroundBusy = false
+        session.syncSortTier(now: t0.addingTimeInterval(4))
+        // 快到窗口时来一次 working,计时归零。
+        session.foregroundBusy = true
+        session.syncSortTier(now: t0.addingTimeInterval(8))
+        XCTAssertTrue(session.sortTierIsRunning)
+        // 再安静 9s(距上次 working 不足 dwell)仍不释放。
+        session.foregroundBusy = false
+        session.syncSortTier(now: t0.addingTimeInterval(17))
+        XCTAssertTrue(session.sortTierIsRunning, "中途 working 后 dwell 必须重新计时")
+        // 累计满 dwell 才落到 quiet 组。
+        session.syncSortTier(now: t0.addingTimeInterval(18 + Session.sortTierDwell))
+        XCTAssertFalse(session.sortTierIsRunning)
+        XCTAssertNil(session.sortTierSince)
+        XCTAssertEqual(SidebarListRules.recencyKey(of: session).tier, 0)
+    }
+
+    /// 真正结束(命令边界 / hook done)走 syncRunningStamp 的 quiet 边沿,
+    /// 同样要等 dwell,不能因为一次 idle 就立刻下沉。
+    func testSortTierSurvivesSingleExplicitIdleEdge() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = ws.taskRows[0].session
+
+        session.foregroundBusy = true
+        session.syncSortTier()  // 真实时间置位
+        XCTAssertTrue(session.sortTierIsRunning)
+        // 单个 idle 边沿:hook done / 命令结束都经 syncRunningStamp,仍要等
+        // dwell 满窗。syncRunningStamp 内部用真实 Date,与置位同源,不会错算。
+        session.foregroundBusy = false
+        session.syncRunningStamp()
+        XCTAssertTrue(session.sortTierIsRunning, "一次 idle 边沿不该立刻下沉")
+        XCTAssertEqual(SidebarListRules.recencyKey(of: session).tier, 1)
+    }
+
     /// A running folder sits above a quiet one even if the quiet task's last
     /// turn ended moments ago — "what is happening now" keeps its slot, and a
     /// quiet folder's fresh activity cannot climb over it.
@@ -327,27 +460,54 @@ final class SidebarListModelTests: XCTestCase {
         let counts = Array(repeating: 1, count: rows.count)
         let folded = SidebarListRules.foldedFamilies(
             rowCounts: counts,
-            isNarrowing: false,
-            showsAll: false
+            isNarrowing: false
         )
         XCTAssertEqual(folded.familyCount, 5)
         XCTAssertEqual(folded.hiddenTasks, 2)
 
         let opened = SidebarListRules.foldedFamilies(
             rowCounts: counts,
-            isNarrowing: false,
-            showsAll: true
+            limit: 10,
+            isNarrowing: false
         )
         XCTAssertEqual(opened.familyCount, 7)
         XCTAssertEqual(opened.hiddenTasks, 0)
 
         let searching = SidebarListRules.foldedFamilies(
             rowCounts: counts,
-            isNarrowing: true,
-            showsAll: false
+            isNarrowing: true
         )
         XCTAssertEqual(searching.familyCount, 7, "search / filter never hides a match")
         XCTAssertEqual(searching.hiddenTasks, 0)
+    }
+
+    func testTaskFoldGrowsOnePageAtATime() {
+        // 更多 opens one batch of five families; the remainder stays folded
+        // until another page is requested.
+        let counts = Array(repeating: 1, count: 12)
+        let first = SidebarListRules.foldedFamilies(
+            rowCounts: counts,
+            limit: 5,
+            isNarrowing: false
+        )
+        XCTAssertEqual(first.familyCount, 5)
+        XCTAssertEqual(first.hiddenTasks, 7)
+
+        let second = SidebarListRules.foldedFamilies(
+            rowCounts: counts,
+            limit: 10,
+            isNarrowing: false
+        )
+        XCTAssertEqual(second.familyCount, 10)
+        XCTAssertEqual(second.hiddenTasks, 2)
+
+        let last = SidebarListRules.foldedFamilies(
+            rowCounts: counts,
+            limit: 15,
+            isNarrowing: false
+        )
+        XCTAssertEqual(last.familyCount, 12)
+        XCTAssertEqual(last.hiddenTasks, 0)
     }
 
     func testTaskFoldTakesAWholeFamilyAndCountsEveryRow() {
@@ -356,8 +516,7 @@ final class SidebarListModelTests: XCTestCase {
         let result = SidebarListRules.foldedFamilies(
             rowCounts: [1, 1, 1, 1, 1, 3],
             limit: 5,
-            isNarrowing: false,
-            showsAll: false
+            isNarrowing: false
         )
         XCTAssertEqual(result.familyCount, 5)
         XCTAssertEqual(result.hiddenTasks, 3, "the hidden count includes side rows")
@@ -372,11 +531,64 @@ final class SidebarListModelTests: XCTestCase {
 
         let folded = SidebarListRules.foldedFamilies(
             rowCounts: Array(repeating: 1, count: rows.count),
-            isNarrowing: false,
-            showsAll: false
+            isNarrowing: false
         )
         XCTAssertEqual(folded.familyCount, 5)
         XCTAssertEqual(folded.hiddenTasks, 0)
+    }
+
+    func testTaskFoldScrollGateOpensOnePagePerDownwardScroll() {
+        var gate = TaskFoldScrollGate()
+        let viewport: CGFloat = 600
+
+        // The first page is an explicit fold: scrolling to 更多 alone never
+        // auto-loads.
+        XCTAssertFalse(gate.observe(minY: 700, viewportHeight: viewport, canAutoLoad: false))
+        XCTAssertFalse(gate.observe(minY: 640, viewportHeight: viewport, canAutoLoad: false))
+
+        // Clicking 更多 inserts rows above the row (pushes it down) and
+        // disarms the gate, so one click opens exactly one batch.
+        gate.disarm()
+        XCTAssertFalse(gate.observe(minY: 880, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 860, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 720, viewportHeight: viewport, canAutoLoad: true))
+
+        // Scrolling into the bottom load zone opens one page; the inserted
+        // rows push the 更多 row back out of the zone.
+        XCTAssertTrue(gate.observe(minY: 650, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 890, viewportHeight: viewport, canAutoLoad: true))
+
+        // Scrolling up does not open a page.
+        XCTAssertFalse(gate.observe(minY: 940, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 1000, viewportHeight: viewport, canAutoLoad: true))
+
+        // Downward again: arms above the zone, loads when it enters.
+        XCTAssertFalse(gate.observe(minY: 970, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 700, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertTrue(gate.observe(minY: 660, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 900, viewportHeight: viewport, canAutoLoad: true))
+
+        // A row already scrolled off the top (negative y) must not chain-load
+        // the folder while the user keeps scrolling past it.
+        XCTAssertFalse(gate.observe(minY: -40, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: -120, viewportHeight: viewport, canAutoLoad: true))
+        // Scrolling back up into view does not load either.
+        XCTAssertFalse(gate.observe(minY: -10, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertFalse(gate.observe(minY: 30, viewportHeight: viewport, canAutoLoad: true))
+    }
+
+    func testTaskFoldScrollGateStaysQuietWhileScrollingUpInAZone() {
+        // Tall viewport: even when the 更多 row sits inside the load zone,
+        // rows inserted above only disarm the gate — scrolling up never loads.
+        var gate = TaskFoldScrollGate()
+        let viewport: CGFloat = 1200
+
+        XCTAssertFalse(gate.observe(minY: 500, viewportHeight: viewport, canAutoLoad: true))
+        XCTAssertTrue(gate.observe(minY: 450, viewportHeight: viewport, canAutoLoad: true))
+        // Inserted rows push it down: not a scroll, no second page.
+        XCTAssertFalse(gate.observe(minY: 690, viewportHeight: viewport, canAutoLoad: true))
+        // Scrolling up increases minY; still inside the zone but disarmed.
+        XCTAssertFalse(gate.observe(minY: 720, viewportHeight: viewport, canAutoLoad: true))
     }
 
     // MARK: - Locate

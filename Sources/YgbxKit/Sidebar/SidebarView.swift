@@ -69,6 +69,9 @@ struct SidebarView: View {
     /// Set only by `presentParkedSheetRequest`; cleared by
     /// `dismissCurrentSheet` or by SwiftUI itself (Esc / ⌘.).
     @State private var sheet: SidebarSheet?
+    /// Height of the sidebar's scroll viewport. Handed to each task tree so
+    /// its 更多 row knows when scrolling has reached the visible bottom edge.
+    @State private var listViewportHeight: CGFloat = 0
 
     // MARK: - 批量选择 marquee
 
@@ -433,6 +436,17 @@ struct SidebarView: View {
         .onPreferenceChange(BulkRowFramePreference.self) { frames in
             if frames != bulkRowFrames { bulkRowFrames = frames }
         }
+        // The scroll viewport height, read once per resize. Task trees compare
+        // their 更多 row's y in `BulkListSpace` against it to scroll-load.
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { listViewportHeight = proxy.size.height }
+                    .onChange(of: proxy.size.height) { _, height in
+                        listViewportHeight = height
+                    }
+            }
+        }
         .simultaneousGesture(bulkMarqueeGesture)
         .overlay(alignment: .topLeading) { bulkMarqueeLayer }
         // ⌘⇧R parks the active workspace on the store; reveal its row so the
@@ -662,7 +676,8 @@ struct SidebarView: View {
                     workspace: parent,
                     store: store,
                     flashingId: flashTaskId,
-                    searchSelectionId: searchPick
+                    searchSelectionId: searchPick,
+                    listViewportHeight: listViewportHeight
                 )
 
                 if hasWorktrees && !isNarrowing {

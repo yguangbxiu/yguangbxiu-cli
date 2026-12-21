@@ -3188,6 +3188,7 @@ final class WorkspaceStore {
                 // (handleSessionAlert reads displayAgent synchronously).
                 onSessionAlert(session.id, .completed)
                 session.agent = .terminal
+                session.refreshModelReadout()
             }
         } else if session.agent.isShell {
             // Includes the default Terminal *and* any TerminalPreset — a
@@ -3195,6 +3196,9 @@ final class WorkspaceStore {
             // the same icon-upgrade the default Terminal does.
             session.agent = agent
             session.lastAgentId = agent.id
+            // Upgraded outside `spawnSession`, so the model readout (e.g. a
+            // dsh-tui started by hand in a shell tab) has to be derived here.
+            session.refreshModelReadout()
         }
         // SessionStart → UserPromptSubmit on Claude (and BeforeAgent on Gemini)
         // re-fires `.running` per turn; the @Observable setter notifies every
@@ -3253,6 +3257,13 @@ final class WorkspaceStore {
         guard let session = hookSession(id: sessionId) else { return }
         guard session.conversationId != conversationId else { return }
         session.conversationId = conversationId
+        // A dsh readout is keyed on the conversation id (`session-index.json`
+        // carries the per-task model; the global config only the last pick),
+        // so a newly reported id re-derives it. Other agents' readouts come
+        // from their launch flags and stay untouched.
+        if session.displayAgent.launchesDshTui {
+            session.refreshModelReadout()
+        }
         scheduleSave()
     }
 
@@ -3639,6 +3650,10 @@ final class WorkspaceStore {
                    let shown = AgentTemplate.all.first(where: { $0.id == displayId }) {
                     session.transientAgent = shown
                     session.lastAgentId = shown.id
+                    // The saved row displayed a model-backed agent (e.g. a
+                    // shell tab that had upgraded to dsh-tui); re-derive the
+                    // readout so it doesn't relaunch as a bare agent name.
+                    session.refreshModelReadout()
                 }
                 // The OSC title the running program set — what named the
                 // conversation in the sidebar. Runtime-only before this, so the
@@ -3783,8 +3798,7 @@ final class WorkspaceStore {
         // command win; dsh-tui carries no such flags — it keeps the choice in
         // `~/.dsh-tui/{model,effort}.json`, so read that for a dsh task.
         // Both sources are runtime-only and re-derived here on restore.
-        session.modelReadout = SidebarModelReadout.parse(command: launchCommandForReadout)
-            ?? (template.launchesDshTui ? DshModelConfigReadout.read() : nil)
+        session.refreshModelReadout(launchCommand: launchCommandForReadout)
         // Mirror the drops `makeSessionConfig` applies downstream, so the
         // field records what actually reached the command line: an SSH host
         // never carries the LOCAL resume id (M5.rrrr), a non-empty initial
@@ -4257,13 +4271,18 @@ final class WorkspaceStore {
                 // displayAgent still resolves to the remote agent.
                 onSessionAlert(session.id, .completed)
                 session.transientAgent = nil
+                session.refreshModelReadout()
             }
             if session.agent.id == agent.id || session.agent.baseAgentId == agent.id {
                 session.agent = .terminal
+                session.refreshModelReadout()
             }
         } else if session.agent.isShell {
             session.transientAgent = agent
             session.lastAgentId = agent.id
+            // Marker-driven upgrade outside `spawnSession` — same readout
+            // derivation the hook path gets.
+            session.refreshModelReadout()
         }
 
         // `done` is a report about the turn, not a liveness change: stamp it

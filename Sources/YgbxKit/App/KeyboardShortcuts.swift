@@ -196,9 +196,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case searchInContext
     case searchAllFolders
     case notifications
-    /// ⌘W closes the focused TASK, never the window. The stored id stays
-    /// `closeTab` so a settings.json written before the remaps still applies
-    /// to this command. The window keeps its own (unbound) Close Window row.
+    /// ⌘W puts the focused TASK away (archives it after confirming), never
+    /// the window. The stored id stays `closeTab` so a settings.json written
+    /// before the remaps still applies to this command. The window keeps its
+    /// own (unbound) Close Window row.
     case closeTask = "closeTab"
     case splitRight
     case splitDown

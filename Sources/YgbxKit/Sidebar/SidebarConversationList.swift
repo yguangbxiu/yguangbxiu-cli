@@ -238,18 +238,25 @@ private struct SidebarConversationRow: View {
             SidebarTitleHint.shared.follow(owner: entry.row.id, anchor: rect)
         }
         .background {
-            // v4: flat rows. The selected row wears the same quiet cool-slate
-            // card as the task tree (radius 10, 1px hairline), a gathered row
-            // gets the quiet fill, and hover is a neutral lightening — no
-            // violet bar, no state wash, no flowing frame.
+            // v4: flat rows. The selected row wears the same cool-slate card as
+            // the task tree (radius 11, 1.5px hairline, leading accent bar), a
+            // gathered row gets the quiet fill, and hover is a neutral
+            // lightening — no violet bar, no state wash, no flowing frame.
             ZStack {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(Theme.sidebarSelectedCardFill)
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1.5)
                         )
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(Theme.sidebarSelectionAccent)
+                                .frame(width: 3)
+                                .padding(.vertical, 8)
+                                .padding(.leading, 3)
+                        }
                 } else if isBulkChecked {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .fill(Theme.sidebarSelectedCardFill)

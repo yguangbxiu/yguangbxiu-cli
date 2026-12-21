@@ -23,15 +23,24 @@ struct TaskTreeView: View {
     /// The search cursor (see `WorkspaceStore.resolvedSidebarSearchSelectionId`).
     /// Passed down instead of read per row so one render resolves it once.
     var searchSelectionId: UUID? = nil
+    /// Height of the sidebar scroll viewport, reported by `SidebarView`. The
+    /// load-more row compares its y in `BulkListSpace` against this to know
+    /// when scrolling has reached the folded remainder.
+    var listViewportHeight: CGFloat = 0
 
     /// Which main tasks have their side tasks folded away. Ephemeral by
     /// design (like `SidebarView.collapsedParents`).
     @State private var collapsedKids: Set<UUID> = []
     /// Projects with more than `taskLimit` main tasks start folded to the
-    /// first five; 更多 N opens the rest, 收起 puts them away again.
-    @State private var showsAllTasks = false
+    /// first five. 更多 N reveals one more page (and scrolling to the end
+    /// reveals further pages); 收起 folds back to the first page.
+    @State private var visiblePageCount = 1
+    /// Scroll bookkeeping for the load-more row. A plain class on purpose: the
+    /// row reports on every scroll frame and none of those writes should
+    /// invalidate the view.
+    @State private var showMoreTracker = TaskListShowMoreTracker()
 
-    /// How many main task rows a folded project keeps on screen.
+    /// How many main task rows a folded project keeps on screen per page.
     private static let taskLimit = 5
 
     /// Frames and flow state of the wire-target rows currently laid out —
@@ -53,9 +62,8 @@ struct TaskTreeView: View {
         let totalRows = rowCounts.reduce(0, +)
         let fold = SidebarListRules.foldedFamilies(
             rowCounts: rowCounts,
-            limit: Self.taskLimit,
-            isNarrowing: isNarrowing,
-            showsAll: showsAllTasks
+            limit: Self.taskLimit * visiblePageCount,
+            isNarrowing: isNarrowing
         )
         let visibleFamilies = Array(families.prefix(fold.familyCount))
         // Display order, flattened: a family is its main row followed by the
@@ -82,15 +90,16 @@ struct TaskTreeView: View {
                         fold.hiddenTasks
                     )
                 ) {
-                    withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = true }
+                    loadNextTaskPage()
                 }
+                .background { showMoreAnchorReport }
             }
-            if showsAllTasks, !isNarrowing, totalRows > Self.taskLimit {
+            if visiblePageCount > 1, !isNarrowing, totalRows > Self.taskLimit {
                 SidebarShowMoreRow(
                     systemName: "chevron.up",
                     title: String(localized: "Show less", bundle: .ygbxResources)
                 ) {
-                    withAnimation(.easeOut(duration: 0.14)) { showsAllTasks = false }
+                    collapseTaskPages()
                 }
             }
             addTaskRow
@@ -112,6 +121,9 @@ struct TaskTreeView: View {
         .onPreferenceChange(SidebarSelectedRowFramePreference.self) { rect in
             if rect != selectedRowFrame { selectedRowFrame = rect }
         }
+        .onPreferenceChange(TaskListShowMoreAnchorPreference.self) { minY in
+            handleShowMorePosition(minY, hasHiddenRows: fold.hiddenTasks > 0)
+        }
         // The one quiet full-width card (v4): spans the folder container's
         // inner width and wraps the trunk, the rounded branch and the landing
         // into the tile — drawn behind the rows and the wire, above the
@@ -125,8 +137,15 @@ struct TaskTreeView: View {
                             .fill(Theme.sidebarSelectedCardFill)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+                                    .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1.5)
                             )
+                            .overlay(alignment: .leading) {
+                                Capsule()
+                                    .fill(Theme.sidebarSelectionAccent)
+                                    .frame(width: 3)
+                                    .padding(.vertical, 8)
+                                    .padding(.leading, 3)
+                            }
                             .frame(width: max(0, proxy.size.width - 10), height: cardHeight)
                             .offset(x: 5, y: selectedRowFrame.minY + 1)
                             .allowsHitTesting(false)
@@ -247,21 +266,67 @@ struct TaskTreeView: View {
         expandFoldIfHidden(sessionId: id)
     }
 
-    /// Open 更多 when `sessionId` (or its main task) sits past the first five.
+    /// Open enough pages to bring `sessionId` (or its main task) into view
+    /// when it sits past the current page.
     private func expandFoldIfHidden(sessionId: UUID) {
-        guard !showsAllTasks, !isNarrowing else { return }
+        guard !isNarrowing else { return }
         let all = mainRows
         guard all.count > Self.taskLimit else { return }
         let mainId = workspace.taskRows.first { $0.id == sessionId }?.session.parentId ?? sessionId
-        guard let index = all.firstIndex(where: { $0.id == mainId }),
-              index >= Self.taskLimit
-        else { return }
-        showsAllTasks = true
+        guard let index = all.firstIndex(where: { $0.id == mainId }) else { return }
+        let neededPages = index / Self.taskLimit + 1
+        guard neededPages > visiblePageCount else { return }
+        showMoreTracker.gate.disarm()
+        visiblePageCount = neededPages
     }
 
     private func revealHiddenActiveTask(_ id: UUID?) {
         guard let id else { return }
         expandFoldIfHidden(sessionId: id)
+    }
+
+    /// One more batch behind 更多 N — clicking never dumps the whole list.
+    private func loadNextTaskPage() {
+        showMoreTracker.gate.disarm()
+        withAnimation(.easeOut(duration: 0.14)) {
+            visiblePageCount += 1
+        }
+    }
+
+    /// Fold back to the first page.
+    private func collapseTaskPages() {
+        showMoreTracker.gate.disarm()
+        withAnimation(.easeOut(duration: 0.14)) {
+            visiblePageCount = 1
+        }
+    }
+
+    /// The 更多 row's y in the sidebar's scroll space. Scrolling down moves it
+    /// up (smaller y); inserting rows above pushes it down (larger y).
+    private var showMoreAnchorReport: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: TaskListShowMoreAnchorPreference.self,
+                value: proxy.frame(in: .named(BulkListSpace.name)).minY
+            )
+        }
+    }
+
+    /// Scroll-to-load for the folded remainder. The gate decides when a
+    /// downward scroll has reached the 更多 row; the first page stays an
+    /// explicit fold, so auto-load only runs once 更多 has been opened.
+    private func handleShowMorePosition(_ minY: CGFloat, hasHiddenRows: Bool) {
+        guard hasHiddenRows else {
+            showMoreTracker.gate.reset()
+            return
+        }
+        if showMoreTracker.gate.observe(
+            minY: minY,
+            viewportHeight: listViewportHeight,
+            canAutoLoad: visiblePageCount > 1
+        ) {
+            visiblePageCount += 1
+        }
     }
 
     /// A main task and the side rows that would be drawn under it — the unit
@@ -375,6 +440,22 @@ struct TaskTreeView: View {
 
     private func title(for row: TaskRow) -> String {
         workspace.taskTitles[row.id] ?? row.session.title
+    }
+}
+
+/// Scroll bookkeeping for the load-more row. Plain class (not `@Observable`):
+/// it is written on every scroll frame, and only the page flip should
+/// re-render the tree.
+@MainActor
+private final class TaskListShowMoreTracker {
+    var gate = TaskFoldScrollGate()
+}
+
+/// The 更多 row's y in the sidebar scroll space (`BulkListSpace`).
+private struct TaskListShowMoreAnchorPreference: PreferenceKey {
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
     }
 }
 
