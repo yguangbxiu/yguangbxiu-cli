@@ -11,6 +11,8 @@ Notable changes per release. Tagged commits use `vX.Y.Z` shortform.
 
 ## Unreleased
 
+## v0.56.0 — 2026-12-21
+
 - Changed: ⌘W now ARCHIVES the focused task instead of dropping it. Any task with real content (an agent event, a non-navigation command, a rename, a resumed conversation) closes through the same confirm sheet and, on agree, moves to 已归档 with a resumable record; only an empty shell with no live process closes outright. A running process or a folder's last task still confirms first. The sheet's title, body and button switch to archive wording and new zh-Hans strings cover every reason (archiving terminates a live process; the last task leaves the folder open and empty).
 - Changed: sidebar 更多 N now reveals one page of five tasks at a time instead of dumping the whole folder. Scrolling the 更多 row into the viewport's bottom edge loads the next page; a click loads exactly one batch (the scroll gate is disarmed on click/locate/collapse), and 收起 folds back to the first page. The scroll gate is a pure value type (`TaskFoldScrollGate`) with its own tests; the sidebar reports its viewport height once per resize to every task tree.
 - Performance: the sticky sort tier's running state is now written only on a real transition. `syncSortTier` is called on every probe tick, and its two `@Observable` properties are read by the sidebar's sort inside a view body — same-value writes would notify and re-sort the whole project list on every heartbeat. Guarding the writes keeps the list stable without the redraw cost; a regression test pins the no-notify contract.
