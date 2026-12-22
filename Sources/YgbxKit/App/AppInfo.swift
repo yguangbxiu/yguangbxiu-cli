@@ -14,7 +14,7 @@ enum YgbxApp {
     /// The fork's product name. Shows up in the app menu, window title, About
     /// panel and Dock — everywhere a user names this build.
     static let name = "YguangbxiuCli"
-    static let displayVersion = "0.56.0"
+    static let displayVersion = "0.57.0"
     static let tagline = "A minimal modern terminal for AI coding"
     static let author = "Corey Chiu"
     static let authorURL = URL(string: "https://coreychiu.com?utm_source=ygbx")!
