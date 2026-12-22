@@ -837,3 +837,11 @@
 "Worktree · branch %@ · %@" = "独立工作树 · 分支 %@ · %@";
 "Click to remove worktree" = "点击移除工作树";
 "Worktree no longer exists — removed from sidebar: %@" = "独立工作树已不存在，已从侧栏移除：%@";
+
+/* Task switcher */
+"Task Switcher…" = "任务切换器…";
+"Switch to Previous Task" = "切回上一个任务";
+"Next Task Needing Attention" = "下一个待处理任务";
+"Switch task… (type to filter)" = "切换任务…（输入可过滤）";
+"Current" = "当前";
+"↑↓ select · ↵ switch · esc cancel · press %@ again to move down" = "↑↓ 选择 · ⏎ 切换 · esc 取消 · 再按 %@ 下移";

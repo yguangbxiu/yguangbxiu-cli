@@ -11,6 +11,111 @@ enum WorktreeDiskProbe {
               isDirectory.boolValue else { return false }
         return fileManager.fileExists(atPath: path.appendingPathComponent(".git").path)
     }
+
+    /// What `linkedWorktree(near:)` reports about a directory that sits in a
+    /// git *linked* worktree (one produced by `git worktree add`, from any
+    /// tool — not just ygbx's own create flow).
+    struct LinkedWorktree: Equatable, Sendable {
+        /// Top-level dir of the linked worktree (where the `.git` pointer
+        /// file lives).
+        let root: URL
+        /// Main working tree the worktree hangs off — the dir owning the
+        /// `<main>/.git/worktrees/<name>` private gitdir.
+        let mainRepo: URL
+        /// Branch checked out in the worktree, read live from its `HEAD`.
+        /// Nil for a detached HEAD or an unreadable file — the worktree
+        /// fact stands on its own; the branch only enriches the tooltip.
+        let branch: String?
+    }
+
+    /// Subprocess-free worktree detection: walk up to the nearest `.git`
+    /// entry, and decide from its SHAPE. A directory means the main working
+    /// tree (or a plain repo) — not a linked worktree. A pointer file whose
+    /// `gitdir:` resolves under `<main>/.git/worktrees/<name>` is git's
+    /// on-disk signature for a linked worktree, written by `git worktree
+    /// add` and kept correct across `git worktree move`. Submodules share the
+    /// pointer-file shape but live under `.git/modules/…`, so the layout
+    /// check rejects them without a second probe.
+    ///
+    /// Cost is a handful of `stat`s plus two small file reads — safe to run
+    /// off the main thread on open/restore and on row hover, never a git
+    /// subprocess.
+    static func linkedWorktree(near cwd: URL, fileManager: FileManager = .default) -> LinkedWorktree? {
+        guard let root = worktreeRoot(near: cwd, fileManager: fileManager) else { return nil }
+        let dotGit = root.appendingPathComponent(".git")
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: dotGit.path, isDirectory: &isDirectory) else { return nil }
+        if isDirectory.boolValue { return nil }
+        guard let gitDir = resolveGitDir(pointerFile: dotGit, relativeTo: root),
+              let mainRepo = mainRepoDir(forLinkedGitDir: gitDir)
+        else { return nil }
+        return LinkedWorktree(
+            root: root,
+            mainRepo: mainRepo,
+            branch: branchName(inGitDir: gitDir)
+        )
+    }
+
+    /// Nearest ancestor of `cwd` (inclusive) holding a `.git` entry. Mirrors
+    /// `GitWatcher.worktreeRoot` but takes an injectable `FileManager` for
+    /// tests.
+    static func worktreeRoot(near cwd: URL, fileManager: FileManager) -> URL? {
+        var dir = cwd.standardizedFileURL
+        while dir.path != "/" {
+            if fileManager.fileExists(atPath: dir.appendingPathComponent(".git").path) {
+                return dir
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        return nil
+    }
+
+    /// Parses a `.git` pointer file (`gitdir: <path>`, optionally relative —
+    /// submodules write `gitdir: ../.git/modules/foo`). Resolves against the
+    /// pointer's own directory, never the process cwd.
+    static func resolveGitDir(pointerFile: URL, relativeTo base: URL) -> URL? {
+        guard let contents = try? String(contentsOf: pointerFile, encoding: .utf8),
+              let line = contents.split(whereSeparator: \.isNewline)
+                  .first(where: { $0.hasPrefix("gitdir: ") })
+        else { return nil }
+        let raw = String(line.dropFirst("gitdir: ".count))
+            .trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty else { return nil }
+        // Force `base` to be a directory URL before resolving: a path URL
+        // without the trailing slash (e.g. a workspace restored from
+        // state.json) would otherwise resolve `../` against its parent and
+        // land one level too high.
+        if raw.hasPrefix("/") {
+            return URL(fileURLWithPath: raw).standardizedFileURL
+        }
+        let baseDir = URL(fileURLWithPath: base.path, isDirectory: true)
+        return baseDir.appendingPathComponent(raw).standardizedFileURL
+    }
+
+    /// `<main>/.git/worktrees/<name>` ⇔ linked worktree; returns `<main>`.
+    /// Anything else (submodule `modules/<path>` trees, relocated pointers)
+    /// returns nil.
+    static func mainRepoDir(forLinkedGitDir gitDir: URL) -> URL? {
+        let worktreesDir = gitDir.deletingLastPathComponent()
+        guard worktreesDir.lastPathComponent == "worktrees" else { return nil }
+        let mainDotGit = worktreesDir.deletingLastPathComponent()
+        guard mainDotGit.lastPathComponent == ".git" else { return nil }
+        let main = mainDotGit.deletingLastPathComponent()
+        return main.path == "/" ? nil : main
+    }
+
+    /// Branch name from `<gitdir>/HEAD` — `ref: refs/heads/<branch>` → the
+    /// branch (slashes kept); a raw hash (detached) or unreadable file → nil.
+    static func branchName(inGitDir gitDir: URL) -> String? {
+        guard let contents = try? String(
+            contentsOf: gitDir.appendingPathComponent("HEAD"), encoding: .utf8
+        ) else { return nil }
+        let line = contents.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .trimmingCharacters(in: .whitespaces)
+        guard let line, line.hasPrefix("ref: refs/heads/") else { return nil }
+        let branch = String(line.dropFirst("ref: refs/heads/".count))
+        return branch.isEmpty ? nil : branch
+    }
 }
 
 /// Hover-triggered worktree existence check.
@@ -31,43 +136,55 @@ final class WorktreeHoverMonitor {
     var debounce: TimeInterval = 0.12
     /// Test seam — defaults to `WorktreeDiskProbe.isPresent(at:)`.
     var probe: (@Sendable (URL) -> Bool)?
+    /// Test seam for the detection lane — defaults to
+    /// `WorktreeDiskProbe.linkedWorktree(near:)`.
+    var detectProbe: (@Sendable (URL) -> WorktreeDiskProbe.LinkedWorktree?)?
     /// Test seam — defaults to `Date()`.
     var clock: () -> Date = Date.init
 
-    private var tasks: [UUID: Task<Void, Never>] = [:]
-    private var tokens: [UUID: UUID] = [:]
-    private var lastChecked: [UUID: Date] = [:]
-    private var callbacks: [UUID: @MainActor (UUID) -> Void] = [:]
+    /// Lanes share the debounce/TTL/cancel machinery but cache independently:
+    /// a presence re-check and a "did this folder turn into a worktree"
+    /// re-check answer different questions about different paths.
+    private func key(_ lane: Lane, _ id: UUID) -> String { "\(lane):\(id.uuidString)" }
+    private enum Lane: Hashable { case presence, detection }
+
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var tokens: [String: UUID] = [:]
+    private var lastChecked: [String: Date] = [:]
 
     init() {}
 
     func hoverStarted(id: UUID, path: URL, onMissing: @escaping @MainActor (UUID) -> Void) {
-        callbacks[id] = onMissing
-        if let last = lastChecked[id], clock().timeIntervalSince(last) < ttl {
-            return
-        }
-        if tasks[id] != nil { return }
-
-        let token = UUID()
-        tokens[id] = token
         let probe = self.probe ?? { WorktreeDiskProbe.isPresent(at: $0) }
-        let delay = max(0, debounce)
-        tasks[id] = Task { [weak self] in
-            if delay > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            }
-            guard !Task.isCancelled else { return }
-            let present = await Task.detached(priority: .utility) { probe(path) }.value
-            guard !Task.isCancelled, let self else { return }
-            self.complete(id: id, token: token, present: present)
-        }
+        schedule(
+            key: key(.presence, id),
+            path: path,
+            work: probe,
+            onDone: { present in if !present { onMissing(id) } }
+        )
+    }
+
+    /// Detection lane: on hover, re-answers "is `path` inside a linked
+    /// worktree?" off-main, with the same debounce + TTL + cancel-on-leave
+    /// guarantees as the presence lane. `onResult` fires on main with the
+    /// fresh answer (nil = plain directory / main repo / submodule); hovers
+    /// inside the TTL reuse the cached answer and report nothing.
+    func hoverDetect(
+        id: UUID,
+        path: URL,
+        onResult: @escaping @MainActor (WorktreeDiskProbe.LinkedWorktree?) -> Void
+    ) {
+        let probe = self.detectProbe ?? { WorktreeDiskProbe.linkedWorktree(near: $0) }
+        schedule(key: key(.detection, id), path: path, work: probe, onDone: onResult)
     }
 
     func hoverEnded(id: UUID) {
-        tasks[id]?.cancel()
-        tasks[id] = nil
-        tokens[id] = nil
-        callbacks[id] = nil
+        for lane in [Lane.presence, .detection] {
+            let k = key(lane, id)
+            tasks[k]?.cancel()
+            tasks[k] = nil
+            tokens[k] = nil
+        }
     }
 
     /// Clears every cached answer and pending probe (tests / teardown).
@@ -76,24 +193,58 @@ final class WorktreeHoverMonitor {
         tasks.removeAll()
         tokens.removeAll()
         lastChecked.removeAll()
-        callbacks.removeAll()
     }
 
-    private func complete(id: UUID, token: UUID, present: Bool) {
-        guard tokens[id] == token else { return }
-        tokens[id] = nil
-        tasks[id] = nil
-        lastChecked[id] = clock()
-        let callback = callbacks[id]
-        callbacks[id] = nil
-        if !present { callback?(id) }
+    /// Shared dispatch: skip inside the TTL cache, coalesce with an in-flight
+    /// probe, sleep the debounce, run `work` at utility priority, and deliver
+    /// on main only if this exact dispatch still owns the lane.
+    private func schedule<T: Sendable>(
+        key k: String,
+        path: URL,
+        work: @escaping @Sendable (URL) -> T,
+        onDone: @escaping @MainActor (T) -> Void
+    ) {
+        if let last = lastChecked[k], clock().timeIntervalSince(last) < ttl {
+            return
+        }
+        if tasks[k] != nil { return }
+
+        let token = UUID()
+        tokens[k] = token
+        let delay = max(0, debounce)
+        tasks[k] = Task { [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard !Task.isCancelled else { return }
+            let answer = await Task.detached(priority: .utility) { work(path) }.value
+            guard !Task.isCancelled, let self else { return }
+            self.complete(key: k, token: token, onDone: onDone, answer: answer)
+        }
+    }
+
+    private func complete<T: Sendable>(
+        key k: String,
+        token: UUID,
+        onDone: @MainActor (T) -> Void,
+        answer: T
+    ) {
+        guard tokens[k] == token else { return }
+        tokens[k] = nil
+        tasks[k] = nil
+        lastChecked[k] = clock()
+        onDone(answer)
     }
 }
 
-/// Wires a worktree workspace's hover into `WorktreeHoverMonitor` and closes a
-/// vanished worktree straight from the sidebar with a short notice. The row
-/// is already gone from disk, so no confirm sheet or `git worktree remove` is
-/// involved — this only drops the stale sidebar entry.
+/// Wires a workspace's hover into `WorktreeHoverMonitor`, in one of two lanes:
+/// an app-created worktree gets the existence re-check that closes a vanished
+/// row straight from the sidebar (no confirm sheet or `git worktree remove` —
+/// the row is already gone from disk); a plain local workspace gets the
+/// detection re-check, which surfaces the worktree mark when the folder
+/// became a linked worktree after it was opened (`git worktree add` run in
+/// the terminal, a tool outside ygbx creating it). Both lanes are
+/// debounce + TTL cached, so the sidebar still never polls or watches git.
 @MainActor
 enum SidebarWorktreeHover {
     static func update(
@@ -102,6 +253,21 @@ enum SidebarWorktreeHover {
         hovering: Bool,
         monitor: WorktreeHoverMonitor = .shared
     ) {
+        if workspace.worktreeParentId == nil, workspace.sshRemoteHost == nil {
+            if hovering {
+                monitor.hoverDetect(
+                    id: workspace.id,
+                    path: workspace.rootDirectory
+                ) { [weak workspace] info in
+                    guard let workspace, workspace.worktreeParentId == nil,
+                          workspace.detectedWorktree != info else { return }
+                    workspace.detectedWorktree = info
+                }
+            } else {
+                monitor.hoverEnded(id: workspace.id)
+            }
+            return
+        }
         guard workspace.worktreeParentId != nil else { return }
         if hovering {
             monitor.hoverStarted(id: workspace.id, path: workspace.diskPath) { [weak store, weak workspace] _ in

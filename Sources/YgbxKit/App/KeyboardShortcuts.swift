@@ -191,6 +191,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case toggleProjectFiles
     case toggleSidebar
     case locateCurrentTask
+    case taskSwitcher
+    case switchLastTask
+    case nextAttentionTask
     case quickOpen
     case savedCommands
     case searchInContext
@@ -216,6 +219,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .toggleProjectFiles: return "Toggle Project Files"
         case .toggleSidebar: return "Toggle Sidebar"
         case .locateCurrentTask: return "Locate Current Task"
+        case .taskSwitcher: return "Task Switcher…"
+        case .switchLastTask: return "Switch to Previous Task"
+        case .nextAttentionTask: return "Next Task Needing Attention"
         case .quickOpen: return "Quick Open…"
         case .savedCommands: return "Saved Commands…"
         case .searchInContext: return "Find…"
@@ -252,6 +258,12 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
             return ShortcutBinding(key: "s", modifiers: [.control, .command])!
         case .locateCurrentTask:
             return ShortcutBinding(key: "l", modifiers: [.command])!
+        case .taskSwitcher:
+            return ShortcutBinding(key: "p", modifiers: [.command, .option])!
+        case .switchLastTask:
+            return ShortcutBinding(key: "`", modifiers: [.command, .option])!
+        case .nextAttentionTask:
+            return ShortcutBinding(key: "n", modifiers: [.command, .option])!
         case .quickOpen:
             return ShortcutBinding(key: "p", modifiers: [.command])!
         case .savedCommands:

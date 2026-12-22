@@ -58,6 +58,21 @@ final class Workspace: Identifiable {
     /// Captured at creation; the pane status bar still owns the live branch
     /// readout if the user checks out something else inside the worktree.
     var worktreeBranch: String? = nil
+    /// Ground-truth worktree state read from disk for a workspace ygbx did
+    /// NOT create through its own worktree flow — the folder was opened (or
+    /// restored) as a plain project while `git worktree add` had already made
+    /// it a linked worktree. Populated by the subprocess-free
+    /// `WorktreeDiskProbe.linkedWorktree`, once off-main at open/restore and
+    /// again on row hover; nil means "probe says this is not a worktree".
+    /// Runtime-only: never persisted, re-probed on the next launch, so a
+    /// `git worktree remove` outside the app self-heals.
+    ///
+    /// Deliberately separate from `worktreeParentId`: the parent link is what
+    /// arms the sidebar grouping and the close-cascades-into-removal flows,
+    /// and a folder discovered as a worktree on its own keeps plain-project
+    /// close semantics — only the truth of the mark (and its tooltip) uses
+    /// this.
+    var detectedWorktree: WorktreeDiskProbe.LinkedWorktree? = nil
     /// Disk root of this worktree, captured at creation. Distinct from
     /// `workingDirectory` because the latter follows OSC 7 cwd reports —
     /// `cd ~/Downloads` inside a worktree tab drifts `workingDirectory`
@@ -177,6 +192,15 @@ final class Workspace: Identifiable {
         var locationLines: [String] = []
         if let branch = worktreeBranch, !branch.isEmpty {
             locationLines = ["branch \(singleLine(branch))", diskPath.path]
+        } else if let detected = detectedWorktree {
+            // A worktree the app didn't create: same branch + root lines the
+            // created ones get, from the live on-disk read instead of the
+            // at-creation capture. Detached HEADs lose the branch line only.
+            var lines: [String] = [detected.root.path]
+            if let branch = detected.branch, !branch.isEmpty {
+                lines.insert("branch \(singleLine(branch))", at: 0)
+            }
+            locationLines = lines
         } else if let host = sshRemoteHost {
             // An un-renamed SSH workspace whose remote reported no title is
             // already named after its host, so a location line would echo

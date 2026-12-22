@@ -608,15 +608,21 @@ struct SidebarWorktreeDetail: Equatable {
 }
 
 extension Workspace {
-    /// Non-nil only for worktree child workspaces (a source folder never has
-    /// one). Mirrors the prototype's `taskWorktree()` — the mark answers
-    /// has / has-not; the branch + path live in the hover tooltip.
+    /// Non-nil when this workspace's folder *is* a git worktree — either one
+    /// the app created (a worktree child workspace) or one discovered on disk
+    /// (`detectedWorktree`: opened as a plain folder after `git worktree add`
+    /// ran outside ygbx). Mirrors the prototype's `taskWorktree()` — the mark
+    /// answers has / has-not; the branch + path live in the hover tooltip.
+    /// A source (main working tree) folder never has one.
     var sidebarWorktreeDetail: SidebarWorktreeDetail? {
-        guard worktreeParentId != nil else { return nil }
-        return SidebarWorktreeDetail(
-            branch: worktreeBranch ?? "",
-            path: diskPath.path
-        )
+        if worktreeParentId != nil {
+            return SidebarWorktreeDetail(
+                branch: worktreeBranch ?? "",
+                path: diskPath.path
+            )
+        }
+        guard let detected = detectedWorktree else { return nil }
+        return SidebarWorktreeDetail(branch: detected.branch ?? "", path: detected.root.path)
     }
 }
 

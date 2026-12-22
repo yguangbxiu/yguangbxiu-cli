@@ -91,6 +91,10 @@ struct PaletteItem: Identifiable, Hashable {
     /// Saved-command rows that press keys carry a compact glyph badge (⏎, ⇥,
     /// ⌫×3…). Nil on every other row, which then draws nothing extra.
     var keyBadge: String? = nil
+    /// Task-switcher rows: the "current" pill beside the title. Nil elsewhere.
+    var badge: String? = nil
+    /// Task-switcher rows: relative last-used time on the trailing edge.
+    var trailing: String? = nil
 
     init(
         id: String,
@@ -101,7 +105,9 @@ struct PaletteItem: Identifiable, Hashable {
         iconAsset: String?,
         keywords: [String] = [],
         group: PaletteGroup? = nil,
-        keyBadge: String? = nil
+        keyBadge: String? = nil,
+        badge: String? = nil,
+        trailing: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -112,6 +118,8 @@ struct PaletteItem: Identifiable, Hashable {
         self.keywords = keywords
         self.group = group
         self.keyBadge = keyBadge
+        self.badge = badge
+        self.trailing = trailing
     }
 }
 
@@ -306,7 +314,12 @@ enum PaletteIndex {
     /// order but caps the saved-command section at four rows, so the existing
     /// workspace/tab jump list stays visible. Pure; `nonisolated` so tests can
     /// call it without hopping to the main actor.
-    nonisolated static func match(query: String, in items: [PaletteItem], limit: Int = 20) -> [PaletteItem] {
+    nonisolated static func match(
+        query: String,
+        in items: [PaletteItem],
+        limit: Int = 20,
+        offersSaveDraft: Bool = true
+    ) -> [PaletteItem] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
             let commands = items.filter { $0.group == .savedCommands }.prefix(4)
@@ -348,24 +361,28 @@ enum PaletteIndex {
         // No exact hit for what was typed: offer to shelve it verbatim. This
         // is the zero-friction path — type the command in the palette, press
         // Return, and it is saved (then you can still run it from the shelf).
-        let hasExactCommand = items.contains { item in
-            guard item.group == .savedCommands else { return false }
-            return item.keywords.first?.caseInsensitiveCompare(trimmed) == .orderedSame
-                || item.title.caseInsensitiveCompare(trimmed) == .orderedSame
-        }
-        if !hasExactCommand {
-            let draft = PaletteItem(
-                id: "save-draft-\(trimmed)",
-                title: String.localizedStringWithFormat(
-                    String(localized: "Save as Saved Command: %@", bundle: .ygbxResources),
-                    trimmed
-                ),
-                subtitle: String(localized: "This text becomes a command", bundle: .ygbxResources),
-                kind: .saveCommandDraft(text: trimmed),
-                symbol: "plus",
-                iconAsset: nil
-            )
-            return ranked.prefix(max(1, limit - 1)).map(\.item) + [draft]
+        // The task switcher opts out: a query that matches no task is simply
+        // empty, never a command draft.
+        if offersSaveDraft {
+            let hasExactCommand = items.contains { item in
+                guard item.group == .savedCommands else { return false }
+                return item.keywords.first?.caseInsensitiveCompare(trimmed) == .orderedSame
+                    || item.title.caseInsensitiveCompare(trimmed) == .orderedSame
+            }
+            if !hasExactCommand {
+                let draft = PaletteItem(
+                    id: "save-draft-\(trimmed)",
+                    title: String.localizedStringWithFormat(
+                        String(localized: "Save as Saved Command: %@", bundle: .ygbxResources),
+                        trimmed
+                    ),
+                    subtitle: String(localized: "This text becomes a command", bundle: .ygbxResources),
+                    kind: .saveCommandDraft(text: trimmed),
+                    symbol: "plus",
+                    iconAsset: nil
+                )
+                return ranked.prefix(max(1, limit - 1)).map(\.item) + [draft]
+            }
         }
         return ranked.prefix(limit).map(\.item)
     }
@@ -387,6 +404,16 @@ struct CommandPaletteView: View {
     var resultLimit: Int = 20
     /// Shown instead of 「No matches.」 when a scoped panel has nothing at all.
     var emptyMessage: String? = nil
+    /// Row preselected on open. The task switcher lands on the previous task
+    /// (index 1) so one Return jumps back; the mixed palette keeps 0.
+    var initialSelection: Int = 0
+    /// Task switcher overrides the search placeholder / footer copy.
+    var searchPlaceholder: String? = nil
+    var footerHint: String? = nil
+    /// The task switcher never offers to save a query as a command.
+    var allowsSaveDraft: Bool = true
+    /// The task switcher lets Tab advance the selection like ↓.
+    var advancesOnTab: Bool = false
 
     @State private var query: String = ""
     @State private var selected: Int = 0
@@ -424,7 +451,13 @@ struct CommandPaletteView: View {
         .preferredColorScheme(Theme.chromeColorScheme)
         .onAppear {
             focusField = true
-            results = PaletteIndex.match(query: query, in: items, limit: resultLimit)
+            results = PaletteIndex.match(
+                query: query,
+                in: items,
+                limit: resultLimit,
+                offersSaveDraft: allowsSaveDraft
+            )
+            selected = min(max(0, initialSelection), max(0, results.count - 1))
         }
         // Recompute ranks only when the query actually changes — bodies
         // re-evaluate on every keystroke and every selection step, and
@@ -433,7 +466,18 @@ struct CommandPaletteView: View {
         .onChange(of: query) { _, newValue in
             selected = 0
             notice = nil
-            results = PaletteIndex.match(query: newValue, in: items, limit: resultLimit)
+            results = PaletteIndex.match(
+                query: newValue,
+                in: items,
+                limit: resultLimit,
+                offersSaveDraft: allowsSaveDraft
+            )
+        }
+        // Pressing the task switcher's shortcut again while its panel is up
+        // advances the selection, the same as ↓.
+        .onReceive(NotificationCenter.default.publisher(for: .ygbxTaskSwitcherAdvance)) { _ in
+            guard !results.isEmpty else { return }
+            selected = (selected + 1) % results.count
         }
     }
 
@@ -449,7 +493,7 @@ struct CommandPaletteView: View {
                 .hoverCursor(.pointingHand)
             }
             Spacer(minLength: 0)
-            Text(String(localized: "↑↓ select · ↵ fill", bundle: .ygbxResources))
+            Text(footerHint ?? String(localized: "↑↓ select · ↵ fill", bundle: .ygbxResources))
                 .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted.opacity(0.8))
         }
@@ -465,7 +509,7 @@ struct CommandPaletteView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.chromeMuted)
-            TextField(String(localized: "Search a workspace, tab, worktree, agent, or preset…", bundle: .ygbxResources), text: $query)
+            TextField(searchPlaceholder ?? String(localized: "Search a workspace, tab, worktree, agent, or preset…", bundle: .ygbxResources), text: $query)
                 .textFieldStyle(.plain)
                 .font(Theme.mono(13))
                 .foregroundStyle(Theme.chromeForeground)
@@ -481,6 +525,11 @@ struct CommandPaletteView: View {
                 }
                 .onKeyPress(.upArrow) {
                     selected = max(0, selected - 1)
+                    return .handled
+                }
+                .onKeyPress(.tab) {
+                    guard advancesOnTab, !results.isEmpty else { return .ignored }
+                    selected = (selected + 1) % results.count
                     return .handled
                 }
         }
@@ -588,16 +637,40 @@ private struct CommandPaletteRow: View {
         HStack(spacing: 12) {
             AgentIconView(asset: item.iconAsset, fallbackSymbol: item.symbol, size: 14)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(Theme.mono(12.5))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.title)
+                        .font(Theme.mono(12.5))
+                        .foregroundStyle(Theme.chromeForeground)
+                        .lineLimit(1)
+                    if let badge = item.badge {
+                        Text(badge)
+                            .font(Theme.mono(9.5, weight: .medium))
+                            .foregroundStyle(Theme.taskSelection)
+                            .padding(.horizontal, 5)
+                            .frame(height: 16)
+                            .background(
+                                RoundedRectangle(cornerRadius: 4)
+                                    .fill(Theme.taskSelection.opacity(0.14))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 4)
+                                            .strokeBorder(Theme.taskSelection.opacity(0.32), lineWidth: 1)
+                                    )
+                            )
+                            .lineLimit(1)
+                    }
+                }
                 Text(item.subtitle)
                     .font(Theme.mono(10.5))
                     .foregroundStyle(Theme.chromeMuted)
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
+            if let trailing = item.trailing {
+                Text(trailing)
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .lineLimit(1)
+            }
             if let badge = item.keyBadge {
                 Text(verbatim: badge)
                     .font(Theme.mono(11, weight: .medium))
@@ -648,6 +721,15 @@ final class CommandPaletteWindowController: NSWindowController, DismissablePanel
 
     private static let panelSize = NSSize(width: 720, height: 440)
 
+    /// True while the shared panel is showing the task switcher rather than
+    /// the mixed/commands palette. Pressing the switcher shortcut again
+    /// advances its selection instead of reopening the panel.
+    private(set) var showsTaskSwitcher = false
+
+    var isTaskSwitcherVisible: Bool {
+        window?.isVisible == true && showsTaskSwitcher
+    }
+
     convenience init() {
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: Self.panelSize),
@@ -689,6 +771,7 @@ final class CommandPaletteWindowController: NSWindowController, DismissablePanel
         emptyMessage: String? = nil
     ) {
         guard let panel = window else { return }
+        showsTaskSwitcher = false
         let view = CommandPaletteView(
             items: items,
             onActivate: { item in onActivate(item) },
@@ -729,7 +812,53 @@ final class CommandPaletteWindowController: NSWindowController, DismissablePanel
         }
     }
 
+    /// ⌥⌘P — the task switcher reuses this panel's frame, glass and row
+    /// styling in a tasks-only mode: MRU order, previous task preselected,
+    /// no saved commands and no "save draft" fallback.
+    func showTaskSwitcher(
+        items: [PaletteItem],
+        anchor: NSWindow?,
+        initialSelection: Int,
+        onActivate: @escaping (PaletteItem) -> Bool
+    ) {
+        guard let panel = window else { return }
+        showsTaskSwitcher = true
+        let footerHint = String.localizedStringWithFormat(
+            String(
+                localized: "↑↓ select · ↵ switch · esc cancel · press %@ again to move down",
+                bundle: .ygbxResources
+            ),
+            ShortcutAction.taskSwitcher.currentHint
+        )
+        let view = CommandPaletteView(
+            items: items,
+            onActivate: { item in onActivate(item) },
+            onDismiss: { [weak self] in self?.dismiss() },
+            onManage: nil,
+            resultLimit: max(20, items.count),
+            emptyMessage: String(localized: "No matching tasks", bundle: .ygbxResources),
+            initialSelection: initialSelection,
+            searchPlaceholder: String(
+                localized: "Switch task… (type to filter)",
+                bundle: .ygbxResources
+            ),
+            footerHint: footerHint,
+            allowsSaveDraft: false,
+            advancesOnTab: true
+        )
+        panel.contentViewController = NSHostingController(rootView: view)
+        positionAtTop(of: anchor)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    /// Re-press of the switcher shortcut while the panel is open: move the
+    /// selection one row down (wrapping), same as pressing ↓.
+    func advanceTaskSelection() {
+        NotificationCenter.default.post(name: .ygbxTaskSwitcherAdvance, object: nil)
+    }
+
     func dismiss() {
+        showsTaskSwitcher = false
         window?.orderOut(nil)
     }
 

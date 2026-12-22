@@ -1150,6 +1150,7 @@ final class WorkspaceStore {
         }
         if activate {
             activeWorkspaceId = workspace.id
+            TaskMRU.shared.touch(session.id)
         }
         // Remember the project folder for Open Recent / ⌘P (issue #28) —
         // except worktree children (their dir dies with the worktree) and
@@ -1165,8 +1166,49 @@ final class WorkspaceStore {
            origin?.worktreeParentId == nil, origin?.sshRemoteHost == nil {
             noteRecentFolder(dir)
         }
+        // Open-time truth check: the folder may already be a linked worktree
+        // (`git worktree add` in any terminal) even though this call came
+        // through the plain open path. Off-main, no subprocess.
+        detectWorktreesOnDisk([workspace])
         scheduleSave()
         return workspace
+    }
+
+    /// One batched, subprocess-free disk probe for every plain local
+    /// workspace in `candidates`, run off the main actor: a folder that
+    /// `git worktree add` (or any other tool) made a linked worktree before
+    /// ygbx opened it gets `detectedWorktree` set, so the sidebar's worktree
+    /// mark answers "is this task in a worktree?" from git's on-disk truth
+    /// instead of only the app's own create flow.
+    ///
+    /// Batched into a single detached task (not one per workspace) because
+    /// restore calls this with the whole list at launch — the probes are
+    /// cheap `stat`s + two small file reads, but N task spawns would be the
+    /// expensive part. Results are dropped for workspaces closed in the
+    /// meantime; worktree children and SSH folders are skipped (the first
+    /// already carries the mark via `worktreeParentId`, the second can't be
+    /// stat-ed locally).
+    private func detectWorktreesOnDisk(_ candidates: [Workspace]) {
+        let roots = candidates
+            .filter { $0.worktreeParentId == nil && $0.sshRemoteHost == nil }
+            .map { ($0.id, $0.rootDirectory.standardizedFileURL) }
+        guard !roots.isEmpty else { return }
+        Task { @MainActor in
+            let answers = await Task.detached(priority: .utility) {
+                roots.map { ($0.0, WorktreeDiskProbe.linkedWorktree(near: $0.1)) }
+            }.value
+            for (id, info) in answers {
+                guard let workspace = workspaces.first(where: { $0.id == id }),
+                      workspace.worktreeParentId == nil
+                else { continue }
+                // Same-value writes still notify @Observable; every plain row
+                // reads this through `sidebarWorktreeDetail`, so a launch
+                // probe answering "not a worktree" for the whole list must
+                // not invalidate every row just to store nil over nil.
+                guard workspace.detectedWorktree != info else { continue }
+                workspace.detectedWorktree = info
+            }
+        }
     }
 
     /// Creates a git worktree of `source` and adds the resulting directory
@@ -1705,9 +1747,18 @@ final class WorkspaceStore {
         // Switching folders is also pointing at one: the files panel follows.
         focusFilesPanel(on: workspace.id)
         // A plain folder switch does put that folder's active task on screen,
-        // so whatever result was waiting on it has now been seen.
+        // so it becomes the most recently used task for the app-wide switcher
+        // and whatever result was waiting on it has now been seen.
+        //
+        // Only this plain path feeds the MRU: task gestures (`focusTask`,
+        // `addSideTask`, dropped tabs) pass `markingActiveSeen: false` and
+        // touch their exact target themselves. Touching the folder's previous
+        // active task here would put a task that never reached the screen one
+        // slot above the task the user actually came from, so ⌥⌘` would jump
+        // to that leftover instead of back.
         if markingActiveSeen, let session = workspace.activeSession {
             markUnreadSeen(for: session)
+            TaskMRU.shared.touch(session.id)
         }
         scheduleSave()
     }
@@ -2071,6 +2122,7 @@ final class WorkspaceStore {
             if workspace.activePaneId != target.id {
                 workspace.activePaneId = target.id
             }
+            TaskMRU.shared.touch(session.id)
             invalidateStaleFileTreeRootOverride()
         }
         scheduleSave()
@@ -2325,6 +2377,10 @@ final class WorkspaceStore {
             activateTab(session, in: workspace)
         }
         focusPane(pane, in: workspace)
+        // Every gesture that lands the user on a task feeds the app-wide
+        // switcher order, including a single-tab block where activateTab
+        // never ran.
+        TaskMRU.shared.touch(session.id)
         scheduleSave()
     }
 
@@ -2733,6 +2789,9 @@ final class WorkspaceStore {
         if sshRemoteHost == nil, !cameFromWorktree {
             noteRecentFolder(session.currentDirectory)
         }
+        // Same open-time truth check as `addWorkspace`: a tab dragged out into
+        // its own workspace can land in a linked worktree too.
+        detectWorktreesOnDisk([workspace])
         showDroppedTab(session, in: workspace)
         return true
     }
@@ -2953,6 +3012,7 @@ final class WorkspaceStore {
             changed = true
         }
         invalidateStaleFileTreeRootOverride()
+        TaskMRU.shared.touch(session.id)
         if changed { scheduleSave() }
     }
 
@@ -3045,6 +3105,7 @@ final class WorkspaceStore {
             )
         }
         workspace.activePaneId = newPane.id
+        TaskMRU.shared.touch(newSession.id)
         // Splitting while zoomed = "I want to see what I'm creating". Drop
         // zoom so the new pane is visible. Guarded so a no-op write
         // doesn't trigger an extra Observable invalidation.
@@ -3117,6 +3178,9 @@ final class WorkspaceStore {
         if let session = pane.activeTab, workspace.workingDirectory != session.currentDirectory {
             workspace.workingDirectory = session.currentDirectory
             changed = true
+        }
+        if let session = pane.activeTab {
+            TaskMRU.shared.touch(session.id)
         }
         invalidateStaleFileTreeRootOverride()
         if changed { scheduleSave() }
@@ -3569,6 +3633,11 @@ final class WorkspaceStore {
         // (close → reopen in the same state.json write window): fold it back
         // into the live workspace so the global list has one source.
         for workspace in workspaces { adoptClosedArchives(into: workspace) }
+        // `detectedWorktree` is runtime-only, so a relaunch re-derives it:
+        // one batched off-main probe for every restored plain workspace.
+        // Worktrees removed while the app was closed self-heal here (the
+        // folder stops answering the linked-worktree shape).
+        detectWorktreesOnDisk(workspaces)
         let restoredActiveId = state.activeWorkspaceId.flatMap { remap[$0] ?? $0 }
         activeWorkspaceId = workspaces.contains(where: { $0.id == restoredActiveId })
             ? restoredActiveId

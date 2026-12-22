@@ -192,6 +192,235 @@ final class WorktreeHoverMonitorTests: XCTestCase {
         XCTAssertTrue(store.workspaces.contains { $0.id == source.id })
     }
 
+    /// Polls until `condition` holds (off the main actor's turn so detached
+    /// probe work can land), failing the test on timeout.
+    private func waitUntil(timeout: TimeInterval = 2, _ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(condition(), "condition not met within \(timeout)s")
+    }
+
+    // MARK: - Linked-worktree disk probe (subprocess-free ground truth)
+
+    /// Builds the on-disk shape `git worktree add` leaves: a worktree dir
+    /// whose `.git` is a pointer file into `<main>/.git/worktrees/<name>`.
+    /// Returns (mainRepo, worktreeDir); `headContents` lands in the private
+    /// gitdir's HEAD file.
+    private func makeSyntheticWorktree(
+        root: URL,
+        branchHead: String = "ref: refs/heads/feat/v5\n",
+        pointer: ((URL) -> String)? = nil
+    ) throws -> (main: URL, worktree: URL) {
+        let main = root.appendingPathComponent("repo", isDirectory: true)
+        let gitDir = main.appendingPathComponent(".git/worktrees/feat", isDirectory: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try Data(branchHead.utf8).write(to: gitDir.appendingPathComponent("HEAD"))
+        let worktree = root.appendingPathComponent("repo-feat", isDirectory: true)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        let pointerText = pointer?(main) ?? "gitdir: \(gitDir.path)\n"
+        try Data(pointerText.utf8).write(to: worktree.appendingPathComponent(".git"))
+        return (main, worktree)
+    }
+
+    func testLinkedWorktreeProbeDetectsPointerFileLayout() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, worktree) = try makeSyntheticWorktree(root: root)
+
+        let info = WorktreeDiskProbe.linkedWorktree(near: worktree)
+        XCTAssertEqual(info?.root.path, worktree.standardizedFileURL.path)
+        XCTAssertEqual(info?.mainRepo.path, main.standardizedFileURL.path)
+        XCTAssertEqual(info?.branch, "feat/v5")
+
+        // A cwd nested inside the worktree still walks up to its `.git`.
+        let nested = worktree.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        XCTAssertEqual(
+            WorktreeDiskProbe.linkedWorktree(near: nested)?.root.path,
+            worktree.standardizedFileURL.path
+        )
+    }
+
+    func testLinkedWorktreeProbeResolvesRelativePointer() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, worktree) = try makeSyntheticWorktree(root: root) { _ in
+            "gitdir: ../repo/.git/worktrees/feat\n"
+        }
+        let info = WorktreeDiskProbe.linkedWorktree(near: worktree)
+        XCTAssertEqual(info?.mainRepo.path, main.standardizedFileURL.path)
+        XCTAssertEqual(info?.branch, "feat/v5")
+    }
+
+    /// A path URL rebuilt without `isDirectory` (as restored workspaces are)
+    /// must still resolve a relative `gitdir:` against its own directory, not
+    /// its parent.
+    func testLinkedWorktreeProbeResolvesRelativePointerWithoutDirectoryFlag() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, worktree) = try makeSyntheticWorktree(root: root) { _ in
+            "gitdir: ../repo/.git/worktrees/feat\n"
+        }
+        let plainPathURL = URL(fileURLWithPath: worktree.path, isDirectory: false)
+        XCTAssertFalse(plainPathURL.hasDirectoryPath)
+        let info = WorktreeDiskProbe.linkedWorktree(near: plainPathURL)
+        XCTAssertEqual(info?.root.path, worktree.standardizedFileURL.path)
+        XCTAssertEqual(info?.mainRepo.path, main.standardizedFileURL.path)
+        XCTAssertEqual(info?.branch, "feat/v5")
+    }
+
+    func testLinkedWorktreeProbeDetachedHeadStillDetects() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (_, worktree) = try makeSyntheticWorktree(
+            root: root, branchHead: "abc123def456abc123def456abc123def456ab\n"
+        )
+        let info = WorktreeDiskProbe.linkedWorktree(near: worktree)
+        XCTAssertNotNil(info)
+        XCTAssertNil(info?.branch)
+    }
+
+    func testLinkedWorktreeProbeRejectsMainRepoAndSubmoduleShapes() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, _) = try makeSyntheticWorktree(root: root)
+
+        // The main working tree's `.git` is a directory — not a linked worktree.
+        XCTAssertNil(WorktreeDiskProbe.linkedWorktree(near: main))
+
+        // A submodule shares the pointer-file shape but lives under
+        // `.git/modules/…`, so the layout check must reject it.
+        let moduleDir = main.appendingPathComponent(".git/modules/lib", isDirectory: true)
+        try FileManager.default.createDirectory(at: moduleDir, withIntermediateDirectories: true)
+        try Data("ref: refs/heads/main\n".utf8).write(to: moduleDir.appendingPathComponent("HEAD"))
+        let submodule = root.appendingPathComponent("repo/vendor/lib", isDirectory: true)
+        try FileManager.default.createDirectory(at: submodule, withIntermediateDirectories: true)
+        try Data("gitdir: ../../.git/modules/lib\n".utf8)
+            .write(to: submodule.appendingPathComponent(".git"))
+        XCTAssertNil(WorktreeDiskProbe.linkedWorktree(near: submodule))
+    }
+
+    func testLinkedWorktreeProbeOutsideRepoIsNil() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-probe-\(UUID().uuidString)", isDirectory: true)
+        let plain = root.appendingPathComponent("plain", isDirectory: true)
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        XCTAssertNil(WorktreeDiskProbe.linkedWorktree(near: plain))
+    }
+
+    // MARK: - Hover detection lane
+
+    func testHoverDetectSetsDetectedWorktreeOnPlainWorkspace() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-hover-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, worktree) = try makeSyntheticWorktree(root: root)
+
+        let store = makeTestStore()
+        let workspace = store.addWorkspace(workingDirectory: worktree)
+        // The open-time probe is async; let it settle before driving hover.
+        try await waitUntil { workspace.detectedWorktree != nil }
+        XCTAssertEqual(workspace.detectedWorktree?.mainRepo.path, main.standardizedFileURL.path)
+        XCTAssertNotNil(workspace.sidebarWorktreeDetail)
+
+        // Stale detection clears when the folder stops answering the shape.
+        workspace.detectedWorktree = nil
+        let monitor = WorktreeHoverMonitor()
+        monitor.debounce = 0
+        monitor.ttl = 60
+        monitor.detectProbe = { _ in nil }
+        SidebarWorktreeHover.update(workspace: workspace, store: store, hovering: true, monitor: monitor)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNil(workspace.detectedWorktree)
+
+        // Hover re-detection marks a plain workspace as a worktree. The
+        // folder has no `.git` at all, so the open-time probe settles on nil
+        // first and only the hover seam can flip it.
+        let plainDir = root.appendingPathComponent("plain", isDirectory: true)
+        try FileManager.default.createDirectory(at: plainDir, withIntermediateDirectories: true)
+        let plain = store.addWorkspace(workingDirectory: plainDir, activate: false)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNil(plain.detectedWorktree)
+        let detect = WorktreeDiskProbe.LinkedWorktree(
+            root: worktree, mainRepo: main, branch: "feat/v5"
+        )
+        monitor.detectProbe = { _ in detect }
+        SidebarWorktreeHover.update(workspace: plain, store: store, hovering: true, monitor: monitor)
+        try await waitUntil { plain.detectedWorktree != nil }
+        XCTAssertNotNil(plain.sidebarWorktreeDetail)
+    }
+
+    /// End-to-end against real git: a worktree created outside ygbx
+    /// (`git worktree add` in any terminal) and opened as a plain folder
+    /// must still surface the worktree mark + branch.
+    func testAddWorkspaceDetectsRealGitWorktree() async throws {
+        guard GitStatusFetcher.runGit(["--version"]) != nil else {
+            throw XCTSkip("git unavailable")
+        }
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-real-\(UUID().uuidString)", isDirectory: true)
+        let repoDir = root.appendingPathComponent("repo", isDirectory: true)
+        let wtDir = root.appendingPathComponent("repo-feat", isDirectory: true)
+        try FileManager.default.createDirectory(at: repoDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        guard GitStatusFetcher.runGit(["-C", repoDir.path, "init", "--initial-branch=main"], timeout: 5) != nil,
+              GitStatusFetcher.runGit([
+                  "-C", repoDir.path,
+                  "-c", "user.email=test@example.com", "-c", "user.name=Test",
+                  "commit", "--allow-empty", "-m", "init", "--no-gpg-sign",
+              ], timeout: 5) != nil,
+              GitStatusFetcher.runGit(
+                  ["-C", repoDir.path, "worktree", "add", "-b", "feat/ext", wtDir.path], timeout: 10
+              ) != nil
+        else { throw XCTSkip("git worktree add failed") }
+
+        let store = makeTestStore()
+        let workspace = store.addWorkspace(workingDirectory: wtDir)
+        try await waitUntil { workspace.detectedWorktree != nil }
+        XCTAssertEqual(workspace.detectedWorktree?.branch, "feat/ext")
+        XCTAssertEqual(workspace.sidebarWorktreeDetail?.branch, "feat/ext")
+        XCTAssertTrue(workspace.sidebarTooltip(agents: []).contains("branch feat/ext"))
+    }
+
+    func testAppCreatedWorktreeChildrenSkipDetectionLane() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-hover-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (main, worktree) = try makeSyntheticWorktree(root: root)
+
+        let store = makeTestStore()
+        let source = store.addWorkspace(workingDirectory: main)
+        let child = store.addWorkspace(
+            workingDirectory: worktree, worktreeParent: source,
+            worktreeBranch: "feat/v5", activate: false
+        )
+        let monitor = WorktreeHoverMonitor()
+        monitor.debounce = 0
+        monitor.ttl = 60
+        monitor.probe = { _ in true }
+        let detectRan = ProbeRecorder()
+        monitor.detectProbe = { _ in detectRan.record(); return nil }
+        SidebarWorktreeHover.update(workspace: child, store: store, hovering: true, monitor: monitor)
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(detectRan.count, 0, "worktree children keep the presence lane only")
+        XCTAssertNotNil(child.sidebarWorktreeDetail)
+    }
+
     func testPresentWorktreeSurvivesHover() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ygbx-worktree-hover-\(UUID().uuidString)", isDirectory: true)

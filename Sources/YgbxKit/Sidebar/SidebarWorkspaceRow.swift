@@ -483,7 +483,10 @@ struct SidebarWorkspaceRow: View {
             if let detail = workspace.sidebarWorktreeDetail {
                 SidebarWorktreeMark(
                     detail: detail,
-                    onTap: bulkSelecting ? nil : {
+                    // Only an app-created worktree child has a removal action;
+                    // a discovered worktree row keeps plain-folder close
+                    // semantics and its mark must not promise a removal.
+                    onTap: (bulkSelecting || workspace.worktreeParentId == nil) ? nil : {
                         suppressRowTap()
                         onClose()
                     }
@@ -624,6 +627,10 @@ struct SidebarWorkspaceRow: View {
             // and gives the worktree row the same visual weight a tab
             // pill carries — distinct from source rows without needing
             // an extra column or stripe.
+            subtitleBadge(glyph: "arrow.triangle.branch", glyphSize: 6, text: branch)
+        } else if let branch = workspace.detectedWorktree?.branch, !branch.isEmpty {
+            // A worktree discovered on disk (created outside ygbx): same
+            // badge language, branch read live from the worktree's HEAD.
             subtitleBadge(glyph: "arrow.triangle.branch", glyphSize: 6, text: branch)
         } else if let host = workspace.sshRemoteHost {
             // SSH workspace — same badge language, network glyph. The host

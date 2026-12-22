@@ -490,9 +490,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return menu
     }
 
-    /// A worktree's branch disambiguates two workspaces sharing a folder name.
+    /// A worktree's branch disambiguates two workspaces sharing a folder
+    /// name; the detected branch (worktree created outside ygbx) counts too.
     private func dockMenuTitle(for workspace: Workspace) -> String {
-        if let branch = workspace.worktreeBranch, !branch.isEmpty {
+        if let branch = workspace.worktreeBranch ?? workspace.detectedWorktree?.branch,
+           !branch.isEmpty {
             return "\(workspace.title) (\(branch))"
         }
         return workspace.title
@@ -1397,6 +1399,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // Prototype's 回到当前任务（⌘L）. Compose Prompt moved to ⌘⇧L so
             // the two do not fight over the same key.
             selfRow("Locate Current Task", #selector(handleLocateCurrentTask), action: .locateCurrentTask),
+            // Task-level switching across folders and windows: the MRU
+            // switcher panel, one-key jump back, and the next task waiting
+            // on the user.
+            selfRow("Task Switcher…", #selector(handleShowTaskSwitcher), action: .taskSwitcher),
+            selfRow("Switch to Previous Task", #selector(handleSwitchLastTask), action: .switchLastTask),
+            selfRow("Next Task Needing Attention", #selector(handleNextAttentionTask), action: .nextAttentionTask),
             // 侧栏跳转：按住 ⌘ 时行尾会亮出这些键（`SidebarKeyHints`）。任务按
             // 当前文件夹内可见行编号，文件夹按列表顺序编号。
             .sub(buildMenu(title: "Go to Task", entries: taskSwitchRows)),
@@ -2190,7 +2198,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             #selector(handleToggleSidebar),
             #selector(handleToggleProjectFiles),
             #selector(handleCloseWorkspace),
-            #selector(handleRenameWorkspace)
+            #selector(handleRenameWorkspace),
+            #selector(handleSwitchLastTask),
+            #selector(handleNextAttentionTask)
         ) {
             return terminalWindowIsKey && activeStore?.active != nil
         }
@@ -2268,6 +2278,87 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         withAnimation(Theme.chromeTransition) {
             store.requestLocateActiveTask()
         }
+    }
+
+    // MARK: - Task switching (MRU / attention)
+
+    /// Every live task across every window, in the switcher's stable order.
+    private func taskSwitchEntries() -> [TaskSwitchEntry] {
+        let windows = windowControllers
+            .filter { !$0.store.isTerminated }
+            .map { TaskSwitchIndex.WindowTasks(windowId: $0.windowId, store: $0.store) }
+        return TaskSwitchIndex.entries(
+            windows: windows,
+            currentSessionId: activeStore?.active?.activeSession?.id
+        )
+    }
+
+    /// ⌥⌘P — open the task switcher panel (MRU order, current task pinned,
+    /// previous task preselected). Pressing the shortcut again while the
+    /// panel is up advances the selection instead of closing it.
+    @objc private func handleShowTaskSwitcher() {
+        if CommandPaletteWindowController.shared.isTaskSwitcherVisible {
+            CommandPaletteWindowController.shared.advanceTaskSelection()
+            return
+        }
+        revealHiddenWindow()
+        let entries = TaskSwitchIndex.mruOrdered(taskSwitchEntries())
+        guard !entries.isEmpty else { return }
+        let items = TaskSwitchIndex.paletteItems(from: entries)
+        CommandPaletteWindowController.shared.showTaskSwitcher(
+            items: items,
+            anchor: activeController?.window,
+            initialSelection: entries.count > 1 ? 1 : 0,
+            onActivate: { [weak self] item in
+                CommandPaletteWindowController.shared.dismiss()
+                guard let sessionId = TaskSwitchIndex.sessionId(from: item) else { return true }
+                self?.activateTask(sessionId: sessionId)
+                return true
+            }
+        )
+    }
+
+    /// ⌥⌘` — jump straight back to the task the user was on before this one.
+    /// Repeated presses ping-pong between the two most recent tasks because
+    /// each switch puts the target back on top of the MRU.
+    @objc private func handleSwitchLastTask() {
+        let entries = taskSwitchEntries()
+        guard let target = TaskSwitchIndex.previousTask(
+            in: entries,
+            currentSessionId: activeStore?.active?.activeSession?.id
+        ) else { return }
+        activateTask(sessionId: target.id)
+    }
+
+    /// ⌥⌘N — jump to the next task that wants the user, walking
+    /// attention → unread → failed → running and skipping quiet tasks.
+    @objc private func handleNextAttentionTask() {
+        let entries = taskSwitchEntries()
+        guard let target = TaskSwitchIndex.nextAttention(
+            in: entries,
+            currentSessionId: activeStore?.active?.activeSession?.id
+        ) else { return }
+        activateTask(sessionId: target.id)
+    }
+
+    /// Shared activation seam for the task switcher: raise the owning
+    /// window, run the same `focusTask` a sidebar click runs (files panel
+    /// follow, unread cleared, pane/tab focused), then park a locate request
+    /// so the sidebar expands and scrolls the current row into view.
+    @discardableResult
+    private func activateTask(sessionId: UUID) -> Bool {
+        guard let location = dockTabLocation(for: sessionId) else { return false }
+        CommandPaletteWindowController.shared.dismiss()
+        // Focus the target task before fronting the window: `front` clears
+        // unread for whichever task is active in the newly key window, so the
+        // task must already be the target — otherwise jumping windows would
+        // silently mark the window's old task read.
+        location.controller.store.focusTask(location.session, in: location.workspace)
+        if let window = location.controller.window { front(window) }
+        withAnimation(Theme.chromeTransition) {
+            location.controller.store.requestLocateActiveTask()
+        }
+        return true
     }
 
     /// ⌘F — context dependent, like ⌘N.
