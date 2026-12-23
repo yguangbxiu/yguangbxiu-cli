@@ -141,6 +141,8 @@ final class YgbxSettingsModel {
     /// config (or its default). Writing a default 13 unconditionally would
     /// silently shadow the user's `~/.config/ghostty/config` font-size.
     var fontSize: Int? = nil
+    var particleStyle: CircuitParticleStyle = .cursor
+    var scanStyle: CircuitScanStyle = .auto
     /// App-side typography for the LEFT sidebar only. `terminal.font-size`
     /// is forwarded to libghostty and has no effect on SwiftUI chrome; this
     /// one scales every authored sidebar size. Persisted under
@@ -372,6 +374,24 @@ final class YgbxSettingsModel {
     static let defaultSidebarFontSize = 16
     static let sidebarFontSizeRange = 10...20
 
+    static func resolvedParticleStyle(_ raw: Any?) -> CircuitParticleStyle {
+        CircuitParticleStyle(configValue: raw as? String)
+    }
+
+    static func resolvedScanStyle(_ raw: Any?) -> CircuitScanStyle {
+        CircuitScanStyle(configValue: raw as? String)
+    }
+
+    /// Defaults are omitted from settings.json so future default changes reach users
+    /// who never explicitly picked a style.
+    static func storedParticleStyle(_ style: CircuitParticleStyle) -> String? {
+        style == .cursor ? nil : style.rawValue
+    }
+
+    static func storedScanStyle(_ style: CircuitScanStyle) -> String? {
+        style == .auto ? nil : style.rawValue
+    }
+
     /// Hand-edited settings.json can carry any JSON number. Clamp to the
     /// UI's range so a stray `99` cannot blow up the sidebar layout.
     static func resolvedSidebarFontSize(_ raw: Any?) -> Int {
@@ -401,6 +421,8 @@ final class YgbxSettingsModel {
         let terminal = parsed["terminal"] as? [String: Any] ?? [:]
         let appearance = parsed["appearance"] as? [String: Any] ?? [:]
         let sidebar = parsed["sidebar"] as? [String: Any] ?? [:]
+        particleStyle = Self.resolvedParticleStyle(sidebar["particleStyle"])
+        scanStyle = Self.resolvedScanStyle(sidebar["scanStyle"])
         sidebarFontSize = Self.resolvedSidebarFontSize(sidebar["fontSize"])
         fontFamily = (terminal["font-family"] as? String) ?? ""
         fontSize = nil
@@ -661,13 +683,13 @@ final class YgbxSettingsModel {
         }
         parsed["terminal"] = terminal
 
-        // Preserve other `sidebar.*` keys (e.g. hand-written `"mode"`): only
-        // the fontSize key is owned by this model, and a default value is
-        // omitted so settings.json stays non-default-only.
+        // Preserve unrelated sidebar keys and omit default values.
         var sidebar = parsed["sidebar"] as? [String: Any] ?? [:]
         sidebar["fontSize"] = sidebarFontSize == Self.defaultSidebarFontSize
             ? nil
             : sidebarFontSize
+        sidebar["particleStyle"] = Self.storedParticleStyle(particleStyle)
+        sidebar["scanStyle"] = Self.storedScanStyle(scanStyle)
         if sidebar.isEmpty {
             parsed.removeValue(forKey: "sidebar")
         } else {
@@ -1246,6 +1268,8 @@ struct YgbxSettingsView: View {
         // Third statement: adding one more modifier to either existing chain
         // pushes the Swift type-checker past its expression budget again.
         let withSidebarFont = core
+            .onChange(of: model.particleStyle) { _, _ in model.scheduleSave() }
+            .onChange(of: model.scanStyle) { _, _ in model.scheduleSave() }
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
         let routed = withSidebarFont
             .onAppear { applyRequestedCategory() }
@@ -1511,6 +1535,8 @@ struct YgbxSettingsView: View {
                     }
                 }
                 SettingsCaption("Scales text in the left sidebar only — terminal font has its own setting above.")
+                SettingsHairline()
+                SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle)
             }
             .padding(.top, 22)
 
@@ -1886,6 +1912,57 @@ struct YgbxSettingsView: View {
             .sorted()
     }()
 
+}
+
+struct SidebarMotionSettings: View {
+    @Binding var particle: CircuitParticleStyle
+    @Binding var scan: CircuitScanStyle
+
+    var body: some View {
+        SettingsRow(label: "Particle flow") {
+            stylePicker($particle, choices: CircuitParticleStyle.allCases, title: \.title)
+        }
+        SettingsHairline()
+        SettingsRow(label: "Task sweep") {
+            stylePicker($scan, choices: CircuitScanStyle.allCases, title: \.title)
+        }
+        SidebarMotionPreview(particle: particle, scan: scan)
+            .padding(.horizontal, 28)
+            .padding(.bottom, 12)
+    }
+
+    private func stylePicker<Style: Hashable>(
+        _ selection: Binding<Style>, choices: [Style], title: KeyPath<Style, String>
+    ) -> some View {
+        HStack(spacing: 6) {
+            stepButton(-1, selection: selection, choices: choices)
+            Picker("", selection: selection) {
+                ForEach(choices, id: \.self) { style in
+                    Text(style[keyPath: title]).tag(style)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(width: 180)
+            stepButton(1, selection: selection, choices: choices)
+        }
+    }
+
+    private func stepButton<Style: Hashable>(
+        _ step: Int, selection: Binding<Style>, choices: [Style]
+    ) -> some View {
+        let label = step < 0 ? String(localized: "Previous style", bundle: .ygbxResources)
+                             : String(localized: "Next style", bundle: .ygbxResources)
+        return Button {
+            guard let index = choices.firstIndex(of: selection.wrappedValue) else { return }
+            selection.wrappedValue = choices[(index + step + choices.count) % choices.count]
+        } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .frame(width: 12, height: 15)
+        }
+        .accessibilityLabel(label)
+        .help(label)
+    }
 }
 
 private struct SettingsRow<Trailing: View>: View {

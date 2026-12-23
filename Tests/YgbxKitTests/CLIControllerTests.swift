@@ -246,6 +246,8 @@ final class CLIControllerTests: XCTestCase {
         let workspace = store.workspaces[0]
         let first = try XCTUnwrap(workspace.activeSession)
         let second = store.addTab(in: workspace)
+        first.hasMeaningfulActivity = true
+        second.hasMeaningfulActivity = true
         engine(first).needsConfirmQuit = true
         engine(second).needsConfirmQuit = true
         let window = NSWindow(
@@ -734,6 +736,30 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertEqual(activations, 0, "a silent background close must not front the app")
     }
 
+    /// An empty task has no recoverable content: closing it removes the record
+    /// immediately, even with a live process or as the folder's last task, and
+    /// never offers a confirmation or an undo entry.
+    func testConfirmCloseDeletesEmptyTaskImmediatelyEvenWithLiveProcess() throws {
+        _ = NSApplication.shared
+        let store = makeStore()
+        let workspace = store.workspaces[0]
+        let session = try XCTUnwrap(workspace.activeSession)
+        engine(session).needsConfirmQuit = true
+        XCTAssertFalse(session.hasMeaningfulActivity)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        XCTAssertEqual(
+            ConfirmCloseTab.request(session, in: workspace, store: store, anchorWindow: window),
+            .closed
+        )
+        XCTAssertFalse(workspace.root.allPanes.flatMap(\.tabs).contains { $0.id == session.id })
+        XCTAssertFalse(store.canReopenClosedTab)
+    }
+
     /// A close refused because the window is already confirming ANOTHER tab
     /// changed nothing — so it must not change what the user is looking at
     /// either. Revealing B underneath a sheet that asks about A is worse
@@ -744,6 +770,8 @@ final class CLIControllerTests: XCTestCase {
         let workspace = store.workspaces[0]
         let first = try XCTUnwrap(workspace.activeSession)
         let second = store.addTab(in: workspace)
+        first.hasMeaningfulActivity = true
+        second.hasMeaningfulActivity = true
         engine(first).needsConfirmQuit = true
         engine(second).needsConfirmQuit = true
         let window = NSWindow(

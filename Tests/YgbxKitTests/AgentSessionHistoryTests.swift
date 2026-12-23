@@ -116,14 +116,12 @@ final class AgentSessionScannerTests: XCTestCase {
         XCTAssertEqual(record.title, "fix the flaky test")
     }
 
-    func testCodexRecordWithoutUserMessageIsUntitledButResumable() throws {
+    func testCodexRecordWithoutUserMessageIsDroppedAsEmpty() throws {
         let dir = codexRoot.appendingPathComponent("2026/07/01")
         let file = try writeFile("rollout-x.jsonl", in: dir, lines: [
             #"{"type":"session_meta","payload":{"id":"thread-9","cwd":"/tmp/proj"}}"#,
         ])
-        let record = try XCTUnwrap(AgentSessionScanner.codexRecord(file: file, mtime: Date()))
-        XCTAssertEqual(record.title, "")
-        XCTAssertEqual(record.conversationId, "thread-9")
+        XCTAssertNil(AgentSessionScanner.codexRecord(file: file, mtime: Date()))
     }
 
     func testCodexRecordWithoutMetaIsDropped() throws {

@@ -43,6 +43,7 @@ enum SidebarTaskFilter: String, CaseIterable, Identifiable {
     case running
     case attention
     case done
+    case unread
 
     var id: String { rawValue }
     var title: String {
@@ -51,6 +52,7 @@ enum SidebarTaskFilter: String, CaseIterable, Identifiable {
         case .running: return String(localized: "Running", bundle: .ygbxResources)
         case .attention: return String(localized: "Needs you", bundle: .ygbxResources)
         case .done: return String(localized: "Finished", bundle: .ygbxResources)
+        case .unread: return String(localized: "Unread", bundle: .ygbxResources)
         }
     }
 }
@@ -121,7 +123,9 @@ enum SidebarListRules {
     }
 
     static func matches(_ filter: SidebarTaskFilter, session: Session) -> Bool {
-        filter == .all || filterState(of: session) == filter
+        if filter == .all { return true }
+        if filter == .unread { return session.unseenResultCount > 0 }
+        return filterState(of: session) == filter
     }
 
     // MARK: - Query
@@ -603,8 +607,7 @@ enum SidebarListRules {
     /// Fold a project's task families to the first `limit` MAIN tasks — the
     /// rows the user counts as tasks. A family is taken whole (its side rows
     /// come along), and the returned hidden count includes those side rows so
-    /// 更多 N reports exactly how many rows are still folded. `limit` grows one
-    /// page at a time as the user opens / scrolls past 更多 N.
+    /// 更多 N reports exactly how many rows are still folded.
     static func foldedFamilies(
         rowCounts: [Int],
         limit: Int = 5,
@@ -616,6 +619,20 @@ enum SidebarListRules {
         }
         let shown = rowCounts.prefix(limit).reduce(0, +)
         return (limit, total - shown)
+    }
+
+    /// Fill the space down to one row beyond the viewport. The measured footer
+    /// moves after layout, so tall families naturally delay the next load.
+    nonisolated static func taskLimitToFillViewport(
+        current: Int, total: Int, footerY: CGFloat, viewportHeight: CGFloat
+    ) -> Int {
+        guard current < total, viewportHeight > 0, viewportHeight.isFinite,
+              footerY.isFinite, footerY >= 0 else { return current }
+        let estimatedRowHeight: CGFloat = 56
+        let gap = viewportHeight + estimatedRowHeight - footerY
+        guard gap > 0 else { return current }
+        let additional = min(CGFloat(total - current), ceil(gap / estimatedRowHeight))
+        return current + Int(additional)
     }
 
     // MARK: - Time text
@@ -689,59 +706,5 @@ enum SidebarListRules {
             return String(localized: "Yesterday", bundle: .ygbxResources)
         }
         return String(localized: "Earlier", bundle: .ygbxResources)
-    }
-}
-
-/// Scroll gate for the task fold's 更多 row. Pure value type so the
-/// "click opens one batch, scrolling opens the rest" rule is testable without
-/// mounting SwiftUI.
-///
-/// `minY` is the 更多 row's y in the sidebar scroll space: scrolling down
-/// moves it up (smaller), inserting rows above pushes it down (larger).
-struct TaskFoldScrollGate: Equatable {
-    /// How far below the viewport edge the row may sit and still count as
-    /// reached — about one row of look-ahead.
-    static let loadLead: CGFloat = 60
-
-    private(set) var lastMinY: CGFloat = .infinity
-    private(set) var armed = false
-
-    mutating func reset() {
-        lastMinY = .infinity
-        armed = false
-    }
-
-    /// Stop auto-load until the next downward scroll. Used whenever a page was
-    /// opened by a click / locate / collapse rather than by scrolling.
-    mutating func disarm() {
-        armed = false
-    }
-
-    /// Feed the current row position. Returns true when the next page should
-    /// be loaded. Arming only on a downward scroll keeps a click on 更多 to one
-    /// batch (rows inserted above only push the row down); `canAutoLoad` keeps
-    /// the first page an explicit fold.
-    mutating func observe(
-        minY: CGFloat,
-        viewportHeight: CGFloat,
-        canAutoLoad: Bool
-    ) -> Bool {
-        guard viewportHeight > 0, minY.isFinite else {
-            reset()
-            return false
-        }
-        let previous = lastMinY
-        lastMinY = minY
-        if previous.isFinite {
-            if minY < previous - 2 {
-                armed = true
-            } else if minY > previous + 2 {
-                armed = false
-            }
-        }
-        let inLoadZone = minY >= 0 && minY <= viewportHeight + Self.loadLead
-        guard armed, canAutoLoad, inLoadZone else { return false }
-        armed = false
-        return true
     }
 }

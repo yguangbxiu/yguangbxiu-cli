@@ -1,0 +1,2652 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>侧边栏电路联动 · 性能优先原型</title>
+<style>
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d1016;
+  --win: #12161e;
+  --side: #151a24;
+  --main: #10141c;
+  --elev: #1c2230;
+  --hover: rgba(255, 255, 255, 0.045);
+  --sel: #1d2534;
+  --line: rgba(255, 255, 255, 0.085);
+  --text: #e7eaf0;
+  --muted: #8d96a8;
+  --amber: #eab35c;
+  --violet: #b197fc;
+  --cyan: #56c2e6;
+  --red: #f07575;
+  --mint: #4fd1a5;
+  --green: #52c496;
+  --claude: #d98a6c;
+  --deepseek: #6c94f2;
+  --codex: #3ab596;
+  --wire: #333d4f;
+  --wire-live: #5a6d87;
+  --wt: #6f94b8;
+  --proj-bg: #1a202c;
+  --proj-head: #202836;
+  --proj-line: rgba(255, 255, 255, 0.09);
+  --head-line: rgba(255, 255, 255, 0.09);
+  --task-text: #d8dde8;
+  --on-amber: #261800;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #eef0f5;
+  --win: #ffffff;
+  --side: #f6f7fa;
+  --main: #ffffff;
+  --elev: #eceef3;
+  --hover: rgba(18, 24, 38, 0.04);
+  --sel: #e7ecf5;
+  --line: rgba(18, 24, 38, 0.09);
+  --text: #1a1f2b;
+  --muted: #697286;
+  --amber: #c97900;
+  --violet: #7a4dff;
+  --cyan: #0284c7;
+  --red: #dc2626;
+  --mint: #0e9f6e;
+  --green: #159957;
+  --claude: #c96042;
+  --deepseek: #3b67e8;
+  --codex: #0d8f6c;
+  --wire: #d3d9e4;
+  --wire-live: #9aa9bd;
+  --wt: #5d84ad;
+  --proj-bg: #ffffff;
+  --proj-head: #f1f4f9;
+  --proj-line: rgba(18, 24, 38, 0.1);
+  --head-line: rgba(18, 24, 38, 0.09);
+  --task-text: #2b3342;
+  --on-amber: #ffffff;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 24px;
+  background: var(--page);
+  color: var(--text);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.page { max-width: 1140px; margin: 0 auto; }
+.page-head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 16px; margin-bottom: 14px;
+}
+.page-head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 650; letter-spacing: 0.01em; }
+.page-head p { margin: 0; color: var(--muted); font-size: 13px; }
+.live-perf {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--win);
+  color: var(--mint);
+  font: 12px/1.2 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+.demo-toolbar {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 10px; margin-bottom: 8px;
+}
+.tool-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.group-label { color: var(--muted); font-size: 12px; margin-right: 4px; }
+.t-btn, .seg-btn {
+  border: 1px solid var(--line);
+  background: var(--win);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.t-btn:hover, .seg-btn:hover { background: var(--elev); }
+.seg { display: inline-flex; background: var(--win); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+.seg .seg-btn { border-color: transparent; background: transparent; padding: 3px 10px; }
+.seg .seg-btn.on { background: var(--elev); border-color: var(--line); color: var(--text); }
+
+.style-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
+  margin-bottom: 8px;
+}
+.style-bar .tool-group { gap: 6px; }
+.style-bar .seg { flex-wrap: wrap; }
+.style-bar .seg .seg-btn { padding: 3px 8px; font-size: 11.5px; white-space: nowrap; }
+.style-bar .seg .seg-btn.on { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 18%, transparent); }
+
+.status-line { min-height: 20px; margin: 0 2px 10px; color: var(--muted); font-size: 12px; }
+
+.app-window {
+  display: grid;
+  grid-template-columns: 344px minmax(0, 1fr);
+  height: 670px;
+  background: var(--win);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.sidebar { display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--line); }
+.side-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px; }
+.search-wrap {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 8px;
+  background: var(--win); border: 1px solid var(--line); border-radius: 6px;
+}
+.search-wrap svg { width: 13px; height: 13px; color: var(--muted); flex: none; }
+.search-wrap input { width: 100%; border: 0; outline: 0; background: transparent; font-size: 12px; color: var(--text); }
+.search-wrap input::placeholder { color: var(--muted); }
+.icon-btn {
+  width: 28px; height: 28px; flex: none;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 16px; line-height: 1;
+}
+.icon-btn:hover { color: var(--text); background: var(--elev); }
+
+.filter-tabs {
+  display: flex; align-items: center; gap: 18px;
+  padding: 4px 14px 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+.filter-tabs button {
+  border: 0; background: transparent; padding: 4px 0 6px;
+  color: var(--muted); font-size: 12px; font-weight: 500;
+}
+.filter-tabs button[aria-selected="true"] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--text);
+}
+.projects-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 6px 8px; }
+.projects-scroll::-webkit-scrollbar { width: 6px; }
+.projects-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+.empty-hint { padding: 28px 12px; text-align: center; color: var(--muted); font-size: 12px; }
+.side-foot {
+  padding: 7px 12px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.proj {
+  position: relative;
+  margin: 2px 3px 12px;
+  background: var(--proj-bg);
+  border: 1px solid var(--proj-line);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.proj:first-child { margin-top: 2px; }
+.rail-svg {
+  position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 1; overflow: hidden;
+}
+.bus-path {
+  fill: none; stroke: var(--wire); stroke-width: 1.4;
+  stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 2 4;
+}
+.bus-live {
+  fill: none; stroke: var(--wire-live); stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.mote-layer {
+  position: absolute; inset: 0; z-index: 5; pointer-events: none;
+}
+/* 光包 = 26×14 水平粒子精灵（鼻尖锚点在 23px 处），由 CSS mask 单色着色，沿路径切线旋转 + 纵向拉伸 */
+.mote {
+  position: absolute; left: 0; top: 0;
+  width: 26px; height: 14px; margin-left: -23px; margin-top: -7px;
+  transform-origin: 23px 7px;
+  pointer-events: none; opacity: 0; overflow: hidden;
+}
+.mote-frames {
+  position: absolute; left: 0; top: 0; height: 14px;
+  background-color: var(--mc);
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+  will-change: transform;
+}
+.mote.approval { --mc: var(--amber); }
+.mote.question { --mc: var(--violet); }
+.mote.fail { --mc: var(--red); }
+.mote.unread { --mc: var(--mint); }
+.mote.running { --mc: var(--cyan); }
+
+.proj-head {
+  position: relative; z-index: 4;
+  background: var(--proj-head);
+  border-bottom: 1px solid var(--head-line);
+  border-radius: 10px 10px 0 0;
+}
+.proj-head.is-collapsed {
+  border-bottom-color: transparent;
+  border-radius: 10px;
+}
+.proj-head:hover .fold-btn { color: var(--text); }
+.head-fx { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
+.h-band { position: absolute; top: 0; bottom: 0; left: 0; transform: translate3d(-190px, 0, 0); }
+.h-band.approval { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--amber) 5%, transparent) 30%, color-mix(in srgb, var(--amber) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--amber) 5%, transparent) 70%, transparent 100%); }
+.h-band.question { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--violet) 5%, transparent) 30%, color-mix(in srgb, var(--violet) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--violet) 5%, transparent) 70%, transparent 100%); }
+.h-band.fail { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--red) 5%, transparent) 30%, color-mix(in srgb, var(--red) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--red) 5%, transparent) 70%, transparent 100%); }
+.h-band.unread { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--mint) 4%, transparent) 30%, color-mix(in srgb, var(--mint) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--mint) 4%, transparent) 70%, transparent 100%); }
+.h-band.running { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cyan) 4%, transparent) 30%, color-mix(in srgb, var(--cyan) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--cyan) 4%, transparent) 70%, transparent 100%); }
+
+.head-inner {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 39px;
+  padding: 8px 11px 8px 10px;
+}
+.fold-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  flex: 1; min-width: 0;
+  border: 0; background: transparent; padding: 0;
+  color: var(--text); font-size: 13px; font-weight: 650; letter-spacing: 0.01em;
+}
+.fold-btn .chev { width: 12px; height: 12px; flex: none; color: var(--muted); display: grid; place-items: center; }
+.fold-btn .chev svg { width: 12px; height: 12px; display: block; transition: transform 0.16s ease; }
+.proj-head.is-collapsed .fold-btn .chev svg { transform: rotate(-90deg); }
+.f-ico { width: 17px; height: 17px; flex: none; display: grid; place-items: center; color: var(--muted); }
+.f-ico svg { width: 17px; height: 17px; display: block; }
+.f-ico.amber { color: var(--amber); }
+.f-ico.violet { color: var(--violet); }
+.f-ico.red { color: var(--red); }
+.f-ico.mint { color: var(--mint); }
+.f-ico.cyan { color: var(--cyan); }
+.p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; }
+.h-pin { display: inline-flex; align-items: center; color: var(--text); opacity: 0.62; }
+.h-pin svg { width: 12px; height: 12px; display: block; }
+.h-pin[hidden] { display: none; }
+.h-new {
+  flex: none; padding: 1px 5px; border-radius: 999px;
+  font: 600 10.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--green) 26%, transparent);
+}
+.h-new[hidden] { display: none; }
+.h-count {
+  flex: none; min-width: 12px; text-align: right;
+  color: var(--muted); opacity: 0.82;
+  font: 500 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.h-badge {
+  flex: none; padding: 2px 7px; border-radius: 999px;
+  font: 600 11px/1.25 ui-monospace, "SF Mono", Menlo, monospace;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+.h-badge[hidden] { display: none; }
+.h-badge.amber { background: var(--amber); color: var(--on-amber); border-color: transparent; }
+.amber { color: var(--amber); }
+.h-badge.violet, .violet { color: var(--violet); }
+.h-badge.red, .red { color: var(--red); }
+.h-badge.mint, .mint { color: var(--mint); }
+.h-badge.cyan, .cyan { color: var(--cyan); }
+.green { color: var(--green); }
+.muted { color: var(--muted); }
+
+.tasks { position: relative; padding: 3px 7px 7px 28px; }
+.tasks[hidden] { display: none; }
+.more-btn {
+  display: block; width: 100%; margin: 3px 0 1px; padding: 5px 8px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 11.5px; font-weight: 500; text-align: center;
+  cursor: pointer;
+}
+.more-btn:hover { background: var(--elev); color: var(--text); }
+.more-btn[hidden] { display: none; }
+
+.task-row {
+  position: relative; z-index: 3;
+  --tint-bg: var(--proj-bg);
+  --row-bg: var(--tint-bg);
+  --bar-color: transparent;
+  --bar-w: 0px;
+  margin: 2px 0;
+  border-radius: 7px;
+  cursor: pointer;
+  user-select: none;
+  background: var(--row-bg);
+}
+.task-row::before {
+  content: ""; position: absolute; left: 0; top: 9px; bottom: 9px;
+  width: var(--bar-w); border-radius: 0 3px 3px 0;
+  background: var(--bar-color); pointer-events: none; z-index: 4;
+}
+.task-row:hover { --row-bg: color-mix(in srgb, var(--elev) 45%, var(--tint-bg)); }
+.task-row.is-selected { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 22%, transparent); }
+.task-row[data-prof="quiet"].is-selected, .task-row[data-prof="running"].is-selected { --row-bg: var(--sel); }
+.task-row[hidden] { display: none; }
+
+/* 注意力分级：待批准 > 待回答 ≈ 未读失败 > 未读结果 > 运行中（安静后退） */
+.task-row[data-prof="approval"] {
+  --tint-bg: color-mix(in srgb, var(--amber) 11%, var(--proj-bg));
+  --bar-color: var(--amber); --bar-w: 3px;
+}
+.task-row[data-prof="question"] {
+  --tint-bg: color-mix(in srgb, var(--violet) 8%, var(--proj-bg));
+  --bar-color: var(--violet); --bar-w: 2px;
+}
+.task-row[data-prof="fail"] {
+  --tint-bg: color-mix(in srgb, var(--red) 10%, var(--proj-bg));
+  --bar-color: var(--red); --bar-w: 3px;
+}
+.task-row[data-prof="unread"] {
+  --tint-bg: color-mix(in srgb, var(--mint) 6%, var(--proj-bg));
+  --bar-color: var(--mint); --bar-w: 2px;
+}
+.task-row.is-focus::before { top: 5px; bottom: 5px; }
+.task-row[data-prof="approval"].is-focus { --tint-bg: color-mix(in srgb, var(--amber) 14%, var(--proj-bg)); }
+
+.row-fx { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 1; }
+.edge-glow {
+  position: absolute; inset: 0; border-radius: inherit;
+  pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 0 1.5px var(--pc, transparent);
+}
+.edge-glow[hidden] { display: none; }
+.edge-glow.approval { --pc: var(--amber); }
+.edge-glow.question { --pc: var(--violet); }
+.edge-glow.fail { --pc: var(--red); }
+.edge-glow.unread { --pc: var(--mint); }
+.scan-band { position: absolute; top: 0; bottom: 0; left: 0; width: 210px; transform: translate3d(-220px, 0, 0); }
+.scan-band.approval { color: var(--amber); }
+.scan-band.question { color: var(--violet); }
+.scan-band.fail { color: var(--red); }
+.scan-band.unread { color: var(--mint); }
+.scan-band.running { color: var(--cyan); }
+.scan-band::before, .scan-band::after { content: ""; position: absolute; pointer-events: none; }
+/* 棱镜斜光：斜切亮边 + 渐隐拖尾 */
+.scan-band[data-mode="prism"]::before {
+  inset: 0 -14px;
+  background: linear-gradient(90deg, transparent 14%, color-mix(in srgb, currentColor 20%, transparent) 36%, currentColor 50%, color-mix(in srgb, currentColor 10%, transparent) 66%, transparent 86%);
+  opacity: 0.26;
+  transform: skewX(-17deg);
+}
+.scan-band[data-mode="prism"]::after {
+  left: 50%; top: 0; bottom: 0; width: 1.5px;
+  background: currentColor;
+  opacity: 0.5;
+  transform: skewX(-17deg);
+  box-shadow: 0 0 8px currentColor;
+}
+/* 双轨流光：上下边框同步流过 */
+.scan-band[data-mode="edge"]::before {
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent 8%, color-mix(in srgb, currentColor 48%, transparent) 38%, currentColor 50%, color-mix(in srgb, currentColor 9%, transparent) 70%, transparent 92%) top / 100% 2px no-repeat,
+    linear-gradient(90deg, transparent 8%, color-mix(in srgb, currentColor 48%, transparent) 38%, currentColor 50%, color-mix(in srgb, currentColor 9%, transparent) 70%, transparent 92%) bottom / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+.scan-band[data-mode="edge"]::after {
+  inset: 0;
+  background:
+    radial-gradient(ellipse 24% 44% at 50% 0%, color-mix(in srgb, currentColor 28%, transparent), transparent 72%),
+    radial-gradient(ellipse 24% 44% at 50% 100%, color-mix(in srgb, currentColor 28%, transparent), transparent 72%);
+}
+/* 柔光漫扫：宽幅光晕柔和淡出 */
+.scan-band[data-mode="veil"]::before {
+  inset: 0;
+  background: radial-gradient(ellipse 58% 108% at 50% 50%, color-mix(in srgb, currentColor 22%, transparent), transparent 72%);
+}
+.scan-band[data-mode="veil"]::after {
+  inset: 0;
+  background: linear-gradient(90deg, transparent 32%, color-mix(in srgb, currentColor 11%, transparent) 50%, transparent 68%);
+}
+/* 数字栅格：细密短线，逐段点亮 */
+.scan-band[data-mode="grid"]::before {
+  inset: 0;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, currentColor 34%, transparent) 0 2px, transparent 2px 6px);
+  -webkit-mask-image: linear-gradient(90deg, transparent 15%, #000 50%, transparent 82%);
+  mask-image: linear-gradient(90deg, transparent 15%, #000 50%, transparent 82%);
+}
+.scan-band[data-mode="grid"]::after {
+  left: 50%; top: 0; bottom: 0; width: 2px;
+  background: repeating-linear-gradient(currentColor 0 4px, transparent 4px 6px);
+  box-shadow: 0 0 6px currentColor;
+  opacity: 0.8;
+}
+/* 底边彗尾：只扫底边，避开正文 */
+.scan-band[data-mode="base"]::before {
+  left: 0; right: 0; bottom: 0; height: 14px;
+  background: radial-gradient(ellipse 34% 115% at 50% 115%, color-mix(in srgb, currentColor 34%, transparent), transparent 70%);
+}
+.scan-band[data-mode="base"]::after {
+  left: 24%; right: 24%; bottom: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, currentColor 50%, transparent);
+  box-shadow: 0 0 6px currentColor;
+}
+/* 水波涟漪：以图标为落水点，同心水波向外扩散并淡出（光包到达同帧触发） */
+.scan-band[data-mode="ripple"] {
+  left: -75px; top: -75px; bottom: auto; width: 150px; height: 150px;
+  border-radius: 50%;
+  transform-origin: 75px 75px;
+  border: 1.35px solid color-mix(in srgb, currentColor 92%, transparent);
+  box-shadow: 0 0 7px color-mix(in srgb, currentColor 45%, transparent), inset 0 0 8px color-mix(in srgb, currentColor 8%, transparent);
+  opacity: 0;
+}
+.scan-band[data-mode="ripple"]::before {
+  inset: 17%;
+  border-radius: 50%;
+  border: 1.05px solid color-mix(in srgb, currentColor 55%, transparent);
+  box-shadow: 0 0 6px color-mix(in srgb, currentColor 28%, transparent);
+}
+.scan-band[data-mode="ripple"]::after {
+  inset: 33%;
+  border-radius: 50%;
+  border: 0.85px solid color-mix(in srgb, currentColor 32%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.row-body {
+  position: relative; z-index: 4;
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 10px 7px 10px;
+}
+.row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.l1 { display: flex; align-items: center; gap: 8px; }
+.mark {
+  position: relative; z-index: 5; width: 20px; height: 20px; flex: none;
+  display: grid; place-items: center; border-radius: 50%;
+  background: var(--row-bg);
+}
+.halo {
+  position: absolute; inset: -2px; border-radius: 50%;
+  border: 1.5px solid currentColor; pointer-events: none; opacity: 0;
+}
+.halo[hidden] { display: none; }
+.m-ico { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transform-origin: 50% 50%; }
+.m-spin { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transform-origin: 50% 50%; }
+.m-glyph, .m-hot { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.m-glyph svg, .m-hot svg { width: 15px; height: 15px; display: block; }
+/* 到达高亮层：与原生 hot 精灵一致，深色提亮、浅色加深 */
+.m-hot { opacity: 0; }
+.m-hot[hidden] { display: none; }
+.m-hot.amber { color: color-mix(in srgb, var(--amber) 58%, #fff); }
+.m-hot.violet { color: color-mix(in srgb, var(--violet) 58%, #fff); }
+.m-hot.cyan { color: color-mix(in srgb, var(--cyan) 58%, #fff); }
+.m-hot.red { color: color-mix(in srgb, var(--red) 58%, #fff); }
+.m-hot.mint { color: color-mix(in srgb, var(--mint) 58%, #fff); }
+:root[data-theme="light"] .m-hot.amber { color: color-mix(in srgb, var(--amber) 82%, #000); }
+:root[data-theme="light"] .m-hot.violet { color: color-mix(in srgb, var(--violet) 82%, #000); }
+:root[data-theme="light"] .m-hot.cyan { color: color-mix(in srgb, var(--cyan) 82%, #000); }
+:root[data-theme="light"] .m-hot.red { color: color-mix(in srgb, var(--red) 82%, #000); }
+:root[data-theme="light"] .m-hot.mint { color: color-mix(in srgb, var(--mint) 82%, #000); }
+.title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--task-text); }
+.title .t-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-row.is-unread .title .t-text { font-weight: 600; color: var(--text); }
+.u-dot { width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
+.state-text {
+  flex: none; min-width: 52px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 7px; border-radius: 999px; border: 1px solid transparent;
+  font-size: 11px; line-height: 1.3; font-weight: 550; text-align: center; background: transparent;
+}
+.task-row[data-prof="approval"] .state-text { background: var(--amber); color: var(--on-amber); font-weight: 650; }
+.task-row[data-prof="question"] .state-text { background: color-mix(in srgb, var(--violet) 12%, transparent); color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
+.task-row[data-prof="fail"] .state-text { background: color-mix(in srgb, var(--red) 14%, transparent); color: var(--red); border-color: color-mix(in srgb, var(--red) 34%, transparent); }
+.task-row[data-prof="unread"] .state-text { background: color-mix(in srgb, var(--mint) 11%, transparent); color: var(--mint); border-color: color-mix(in srgb, var(--mint) 24%, transparent); }
+.task-row[data-prof="running"] .state-text { min-width: 0; padding: 2px 0; color: color-mix(in srgb, var(--cyan) 72%, var(--muted)); font-weight: 500; }
+.task-row[data-prof="quiet"] .state-text { min-width: 0; padding: 2px 0; font-weight: 450; opacity: 0.85; }
+.task-row.is-focus .state-text::after { content: "›"; margin-left: 3px; font-weight: 700; opacity: 0.85; line-height: 1; }
+
+.t-btn.attn { border-color: color-mix(in srgb, var(--amber) 48%, var(--line)); color: var(--amber); font-weight: 600; }
+
+.l2 { display: flex; align-items: center; gap: 4px; min-height: 16px; }
+.wt-slot {
+  width: 18px; flex: none; display: inline-flex; align-items: center;
+  color: var(--muted); opacity: 0.4;
+}
+.wt-slot.has-wt { color: var(--wt); opacity: 1; }
+.wt-slot svg { width: 13px; height: 13px; display: block; }
+.agent-slot { width: 20px; flex: none; opacity: 0.88; }
+.agent-slot svg { width: 14px; height: 14px; display: block; }
+.agent-claude { color: var(--claude); }
+.agent-deepseek { color: var(--deepseek); }
+.agent-codex { color: var(--codex); }
+.model-text {
+  min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted); font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.effort-text {
+  flex: none; color: var(--muted); opacity: 0.78;
+  font: 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.time-text {
+  flex: none; margin-left: auto; padding-left: 6px; white-space: nowrap;
+  color: var(--muted); opacity: 0.85; font: 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.task-row[data-prof="running"] .time-text { color: color-mix(in srgb, var(--cyan) 62%, var(--muted)); opacity: 1; }
+.row-actions { display: none; flex: none; align-items: center; gap: 2px; }
+.task-row.is-selected .row-actions { display: inline-flex; }
+.task-row.is-selected .time-text { display: none; }
+.ra-btn {
+  width: 22px; height: 22px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 5px; background: transparent; color: var(--muted); padding: 0;
+}
+.ra-btn svg { width: 13px; height: 13px; display: block; }
+.ra-btn:hover { background: var(--elev); color: var(--text); }
+.ra-btn.is-on { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ra-btn[data-act="delete"]:hover { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+
+.conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--main); }
+.conv-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 18px 22px 14px; border-bottom: 1px solid var(--line);
+}
+.conv-head h2 { margin: 0 0 5px; font-size: 16px; font-weight: 600; }
+.conv-meta { color: var(--muted); font-size: 12px; }
+.conv-status { flex: none; text-align: right; font-size: 12px; font-weight: 600; }
+.conv-status small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.conv-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px; }
+.conv-messages { max-width: 680px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.msg { padding: 11px 14px; border-radius: 9px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
+.msg.user { align-self: flex-end; max-width: 85%; background: var(--elev); border: 1px solid var(--line); }
+.msg.assistant { align-self: flex-start; max-width: 92%; background: var(--win); border: 1px solid var(--line); }
+.msg.system { align-self: center; background: transparent; color: var(--muted); font-size: 12px; padding: 4px 8px; }
+
+.inline-card {
+  max-width: 680px; margin: 16px auto 0;
+  padding: 14px 16px; border-radius: 9px;
+  background: var(--win); border: 1px solid var(--line); border-left: 3px solid var(--amber);
+}
+.inline-card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--amber); }
+.inline-card p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
+.inline-card code {
+  display: block; padding: 8px 10px; margin-bottom: 12px;
+  background: var(--main); border: 1px solid var(--line); border-radius: 6px;
+  font: 12px/1.45 ui-monospace, "SF Mono", Menlo, monospace; overflow-x: auto;
+}
+.inline-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.inline-actions button {
+  border: 1px solid var(--line); background: var(--elev); color: var(--text);
+  padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 550;
+}
+.inline-actions button.primary { border-color: color-mix(in srgb, var(--amber) 55%, transparent); color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, var(--win)); }
+
+.composer { display: flex; gap: 8px; padding: 12px 22px 16px; border-top: 1px solid var(--line); }
+.composer input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 11px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--win); color: var(--text); font-size: 13px; outline: none;
+}
+.composer input:focus { border-color: color-mix(in srgb, var(--cyan) 50%, transparent); }
+.composer button {
+  padding: 0 16px; border: 1px solid var(--line); border-radius: 7px;
+  background: var(--elev); color: var(--text); font-size: 12px; font-weight: 600;
+}
+
+.perf-card { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--win); }
+.perf-card summary { padding: 11px 14px; cursor: pointer; color: var(--text); font-size: 13px; font-weight: 550; user-select: none; }
+.perf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px 24px; padding: 0 16px 14px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.perf-grid h4 { margin: 0 0 6px; color: var(--text); font-size: 12px; }
+.perf-grid ul { margin: 0; padding-left: 16px; }
+.perf-grid code { color: var(--text); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; }
+}
+@media (max-width: 820px) {
+  body { padding: 12px; }
+  .app-window { grid-template-columns: 1fr; height: auto; }
+  .sidebar { height: 480px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .conversation { height: 540px; }
+}
+</style>
+</head>
+<body>
+
+<svg class="svg-defs" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m13.2 13.2 3.4 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.6 5.6a1.8 1.8 0 0 1 1.8-1.8h3.3l1.7 2h6.2a1.8 1.8 0 0 1 1.8 1.8v6.6a1.8 1.8 0 0 1-1.8 1.8H4.4a1.8 1.8 0 0 1-1.8-1.8V5.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 3h3.6l-.6 4.2 2.3 2.3H6.5l2.3-2.3L8.2 3z"/><path d="M10 9.5V17"/></g></symbol>
+    <symbol id="i-archive" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="3.2" rx="1"/><path d="M4.4 7.2v7.6a1.2 1.2 0 0 0 1.2 1.2h8.8a1.2 1.2 0 0 0 1.2-1.2V7.2"/><path d="M8 10.6h4"/></g></symbol>
+    <symbol id="i-trash" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M8 6V4.4h4V6M6 6l.7 9.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9L14 6"/><path d="M8.6 8.8v4.6M11.4 8.8v4.6"/></g></symbol>
+    <symbol id="i-wt" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="14" cy="7" r="2"/><circle cx="6" cy="15" r="2"/><path d="M6 7v6M8 6.2c3 1.8 6 1.8 6 .8M6 13c0-2.5 8-2 8-4"/></g></symbol>
+    <symbol id="i-claude" viewBox="0 0 20 20"><path d="M10 1.8l1.7 4.2 3.6-2.5-1.3 4.2 4.3.4-3.8 2.2 2.8 3.2-4.3-.8-.5 4.3-2.1-3.7-3.4 2.6 1.2-4.2-4.2-.7 3.9-1.9L7.5 4.6 11 6.4 10 1.8z" transform="rotate(12 10 10)" fill="currentColor"/></symbol>
+    <symbol id="i-deepseek" viewBox="0 0 20 20"><path d="M2.4 10.8c1.8.2 3.1-.4 4.4-1.7 1.6-1.7 3.7-2.6 6.1-2.2 1.6.2 2.8 1 3.6 2.1.6-.7 1.1-1.6 1.2-2.6.7 1.4.7 2.9.1 4.2-.6 1.4-1.7 2.4-3.1 2.9-2.1.8-4.5.4-6.4-.5-1.6-.7-3.3-.6-5.9.1-.7.2-1.1-.7-.6-1.1.4-.4.6-.8 1-1.2z" fill="currentColor"/></symbol>
+    <symbol id="i-codex" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2.6l6 3.5v7.8l-6 3.5-6-3.5V6.1l6-3.5z"/><path d="M10 6.5l3 1.7v3.6l-3 1.7-3-1.7V8.2l3-1.7z"/></g></symbol>
+    <symbol id="s-approval" viewBox="0 0 20 20"><g fill="none" stroke="currentColor"><circle cx="10" cy="10" r="7.6" stroke-width="1.8"/><path d="M10 6v5" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="14" r="1.1" fill="currentColor" stroke="none"/></g></symbol>
+    <symbol id="s-question" viewBox="0 0 20 20"><g fill="none" stroke="currentColor"><circle cx="10" cy="10" r="7.6" stroke-width="1.7"/><path d="M8.2 8a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.2" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="13.7" r="1" fill="currentColor" stroke="none"/></g></symbol>
+    <symbol id="s-running" viewBox="0 0 20 20"><g fill="none" stroke="currentColor"><path d="M10 2.8a7.2 7.2 0 1 1-6.5 4.1" stroke-width="2" stroke-linecap="round"/><circle cx="10" cy="10" r="2.4" fill="currentColor" stroke="none"/></g></symbol>
+    <symbol id="s-fail" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10" cy="10" r="7.6"/><path d="m7.3 7.3 5.4 5.4m0-5.4-5.4 5.4"/></g></symbol>
+    <symbol id="s-done" viewBox="0 0 20 20"><path d="m4.5 10.3 3.4 3.4 7.6-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="s-idle" viewBox="0 0 20 20"><circle cx="10" cy="10" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/></symbol>
+  </defs>
+</svg>
+
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>侧边栏电路联动 · 性能优先原型</h1>
+      <p>轻重缓急引导：琥珀实心胶囊＝阻塞待确认（最强提醒，优先处理）· 紫框＝待回答 · 红条＝未读失败 · 薄荷＝跑完待验收 · 青色流动＝自动运行不用管</p>
+    </div>
+    <div class="live-perf" id="livePerf" title="统计当前侧栏正在运行的 WAAPI 合成动画实例数，仅在动画启停事件时更新">侧栏活跃动画 0</div>
+  </header>
+
+  <div class="demo-toolbar">
+    <div class="tool-group">
+      <span class="group-label">后台动态模拟</span>
+      <button type="button" class="t-btn" id="simApprovalBtn">触发新待批准</button>
+      <button type="button" class="t-btn" id="simUnreadBtn">模拟后台跑完</button>
+      <button type="button" class="t-btn" id="nextPendingBtn" title="快捷键 Alt+N 或 ⌥⌘N">下一个待处理</button>
+      <button type="button" class="t-btn" id="newTaskBtn">新建对话任务</button>
+    </div>
+    <div class="tool-group">
+      <span class="group-label">性能档位</span>
+      <div class="seg" role="group" aria-label="性能档位">
+        <button type="button" class="seg-btn on" data-motion="full" aria-pressed="true">完整动效</button>
+        <button type="button" class="seg-btn" data-motion="eco" aria-pressed="false">省电静态</button>
+      </div>
+      <button type="button" class="t-btn" id="themeBtn">浅色主题</button>
+    </div>
+  </div>
+  <div class="style-bar" aria-label="动效样式">
+    <div class="tool-group">
+      <span class="group-label">粒子流动</span>
+      <div class="seg" id="particleStyleSeg" role="group" aria-label="粒子流动样式"></div>
+    </div>
+    <div class="tool-group">
+      <span class="group-label">任务扫描</span>
+      <div class="seg" id="scanStyleSeg" role="group" aria-label="任务扫描样式"></div>
+    </div>
+  </div>
+  <div class="status-line" id="statusHint" aria-live="polite">注意力编排：点击琥珀「待批准」胶囊所在行，右侧立即打开授权卡；当前文件夹最紧急的任务带「›」焦点提示与行边缘光；所有运动任务图标都会随光包汇入触发到达节拍（缩放 + 高亮 + 涟漪），运行中弧线持续自转；处理掉它会自动顺延到下一个待办。</div>
+
+  <main class="app-window">
+    <aside class="sidebar" aria-label="项目任务侧边栏">
+      <div class="side-head">
+        <div class="search-wrap">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="searchInput" type="search" placeholder="搜索任务、模型或分支" autocomplete="off" aria-label="搜索任务">
+        </div>
+        <button type="button" class="icon-btn" id="quickAddBtn" title="在当前项目新建对话任务" aria-label="新建对话任务">＋</button>
+      </div>
+      <div class="filter-tabs" role="tablist" aria-label="按状态筛选">
+        <button type="button" role="tab" aria-selected="true" data-filter="all">全部</button>
+        <button type="button" role="tab" aria-selected="false" data-filter="action">待处理</button>
+        <button type="button" role="tab" aria-selected="false" data-filter="unread">未读</button>
+        <button type="button" role="tab" aria-selected="false" data-filter="running">运行</button>
+      </div>
+      <div class="projects-scroll" id="projectsScroll">
+        <div id="projectsRoot"></div>
+        <div class="empty-hint" id="emptyHint" hidden>没有匹配的任务</div>
+      </div>
+      <div class="side-foot">分叉＝worktree（灰＝无 · 彩＝有）· 图标＝Agent · 文字＝思考等级 · 圆点＝未读</div>
+    </aside>
+
+    <section class="conversation" id="conversation" aria-label="对话详情">
+      <div class="conv-head">
+        <div>
+          <h2 id="convTitle"></h2>
+          <div class="conv-meta" id="convMeta"></div>
+        </div>
+        <div class="conv-status" id="convStatus"></div>
+      </div>
+      <div class="conv-scroll" id="convScroll">
+        <div class="conv-messages" id="convMessages"></div>
+        <div id="inlineActionHost"></div>
+      </div>
+      <form class="composer" id="composerForm">
+        <input id="composerInput" type="text" placeholder="在这条对话里发送新指令（模拟一轮运行）…" autocomplete="off" aria-label="对话输入">
+        <button type="submit">发送</button>
+      </form>
+    </section>
+  </main>
+
+  <details class="perf-card">
+    <summary>性能设计与原生 Core Animation 对应方案（点击展开）</summary>
+    <div class="perf-grid">
+      <div>
+        <h4>这个原型本身就遵守的性能约束</h4>
+        <ul>
+          <li><strong>默认虚线全连 + 运动任务叠加实线</strong>：整个文件夹用 1 个静态虚线 <code>&lt;path class="bus-path"&gt;</code> 绘制从文件夹底边向下的竖直主干并用 <code>Q</code> 圆角弧线连到每个可见任务的居中图标（默认虚线展示、0 动画）；再叠加 1 个实线 <code>&lt;path class="bus-live"&gt;</code>，只描出从文件夹到各运动任务图标的路径，光包沿这条实线飞行；静止任务只有虚线分支、无粒子、无扫描。整组连线只有 2 个 DOM 节点、0 动画。</li>
+          <li><strong>分级抓眼球：静态分级恒在，动效只在「光到」瞬间爆发</strong>：胶囊填充、左侧色条、行底色分级全是<strong>纯静态 CSS</strong>（省电/减少动态效果下完整保留，不靠闪烁辨认轻重缓急）。动效层只在光包汇入图标那一帧（<code>startTime</code> 对齐到达相位）触发一次<strong>图标到达节拍</strong>（字形 <code>scale</code> 轻弹 + hot 高亮层 <code>opacity</code> 淡入 + 图标涟漪 <code>transform: scale</code> + <code>opacity</code>）和<strong>行边缘光</strong>（预绘制的 <code>inset box-shadow</code> 只动 <code>opacity</code>，纯合成器执行不重绘），随后保持隐形直到下一颗光包到达；所有运动任务都回应自己的光包，幅度与时长按 <code>approval &gt; question &gt; fail &gt; unread &gt; running</code> 递减，行边缘光仍只给待批准行与每项目焦点行。running/serving 另让弧线以固定周期连续自转（全局 epoch 锁相同相），像粒子流一样持续流动。悬停只暂停动画不重建，静止/离屏/切后台立即取消。</li>
+          <li><strong>多光包连续流，主干不断流且不重叠</strong>：所有光包共享 <code>~300ms</code> 主干出发节拍，公共周期 <code>P = N × Bstep</code> 的 <strong>N 个槽位全部排满</strong>——主干上光包恒以 <code>46 × 0.3 ≈ 13.8px</code> 间距成串流下，绝不断流。每个任务先保底 <strong>2 颗</strong>，再按轻重缓急权重用最大余数法分配额 <code>K_i</code>（紧急待批准分得多，运行中分得少），并用平滑加权轮询把各任务的槽位均匀穿插到主干上。任意两颗光包出发间隔都是 <code>Bstep</code> 的非零整数倍，同速下行时间差不变 → 任意时刻任意两颗间距 <code>≥13.8px</code>，互不重叠，各进各的目标图标终止。</li>
+          <li><strong>零定时器逐颗锁相：1 颗光包对 1 条柔光带</strong>：每个运动任务配 K 个光包与 K 条柔光带（一一配对）。第 m 个光包与第 m 条柔光带周期都为公共周期 P；光包在飞行段 <code>Tfly</code> 内匀速过弯并到达图标中心消失，柔光带则在 <code>dep_m + Tfly - fHit×TwWash</code> 锚定 <code>startTime</code>，使其波峰在 <code>dep_m + Tfly</code>（该光包到达图标那一帧）恰好落在图标中心，随后停在行右外侧（超出裁剪区、完全不可见）等到下一周期。因此<strong>每一颗到达图标的光包都恰好带来一次柔光扫过图标</strong>，不依赖到达间隔是否均匀；图标节拍与光环也用同一组到达时刻生成周期关键帧（±P 环绕求边界值，跨周期无缝衔接）。</li>
+          <li><strong>图层有界、复用不重建</strong>：每个可见运动行复用 K 个光包层 + K 条柔光带层（K 通常 3–5、槽数 N 有上限），图标涟漪、到达节拍（<code>.m-ico</code> 缩放）、hot 高亮层（<code>.m-hot</code> 透明度）各仍只复用 <strong>1 个节点</strong>（把每次到达时刻写成同一个动画的多个关键帧脉冲，不随 K 增加层数），running 只多 1 个自转层 <code>.m-spin</code>；连线始终只有 1 个 <code>&lt;path&gt;</code>。DOM 节点池化复用，<code>syncAnimations</code> 只在签名（状态/几何/槽位/样式）变化时重建动画。</li>
+          <li><strong>多粒子 / 多扫描样式零额外层</strong>：顶部「粒子流动」与「任务扫描」可实时切换，与原生 <code>CircuitParticleStyle</code> / <code>CircuitScanStyle</code> 一一对应。8 款极简粒子（光标 / 命令符 / 准星 / 数据条 / 菱形节点 / 流星 / 电流 / 光粒子）共用同一张 26×14 mask 精灵：光标与命令符做 8 帧方块/下划线呼吸、数据条做 8 帧起伏，准星、菱形节点、流星、电流、光粒子为单帧极简几何，用 <code>steps(8)</code> 逐帧播放；无光晕、无渐变堆叠，只跑一条路径关键帧（含切线旋转与纵向拉伸）。5 种横向扫描只切换 <code>.scan-band</code> 的 <code>data-mode</code> 与少量伪元素 CSS；「水波涟漪」同样复用 K 条扫描带，不再横向平移，而是把同一层以图标中心为落水点，用 <code>translate3d + scale</code> 与 <code>opacity</code> 关键帧在每颗光包到达同帧起波、向外扩散淡出（幅度按状态分级）；<code>auto</code> 仍按状态映射前 5 种。都不增加节点、不引入逐帧逻辑；粒子关闭只停光包与光环，扫描关闭只停柔光带与行边缘光，两者都关闭才整行归零。</li>
+          <li><strong>默认只展示前 5 条 + 静止/离屏归零</strong>：每个文件夹默认只渲染展示前 5 条任务，其余行 <code>hidden</code>（零光包零扫描），点「展开其余 N 条」再看。任务变已读/静止或离屏（<code>IntersectionObserver</code>）或切后台立即取消全部光包与光带动画并释放 <code>will-change</code>；无 <code>setInterval</code>；「省电静态」一键归零并响应系统减少动态效果。</li>
+        </ul>
+      </div>
+      <div>
+        <h4>后续映射到原生 App 的方式</h4>
+        <ul>
+          <li><strong>默认虚线层 + 运动实线层（各 1 个 CAShapeLayer）</strong>：底层静态虚线 <code>CAShapeLayer</code> 用 <code>lineDashPattern = [2, 4]</code> 画出文件夹到所有可见任务的圆角分支（主干 <code>move/addLine</code>，分支 <code>addQuadCurve(to:control:)</code> + <code>addLine</code> 到图标中心）；上层实线 <code>CAShapeLayer</code> 只包含到运动任务的子路径，光包沿实线路径飞行；没有可见任务时两层 <code>isHidden = true</code>。</li>
+          <li><strong>原生分级注意力层与状态节点动效</strong>：图标涟漪（预烘焙圆环 <code>CGImage</code>，跑 <code>transform.scale</code> + <code>opacity</code>）、状态图标到达节拍（<code>SidebarCircuitMarkLayer</code>：<code>beatLayer</code> 缩放 punch + <code>hotLayer</code> 预烘焙高亮精灵淡入）与行边缘光（预烘焙圆角描边 <code>CGImage</code>，只跑 <code>opacity</code>）的 <code>keyTimes</code> 直接写入该任务全部 K 个到达时刻 <code>slot_j×Bstep + Tfly</code>（<code>±P</code> 环绕求 0/P 边界值，跨周期无缝），<code>duration = P</code>、<code>repeatCount = .infinity</code>、<code>beginTime</code> 对齐 <code>CACurrentMediaTime()</code> 同一时钟基准；running/serving 的 <code>spinLayer</code> 再以每 1.45s 一圈（1 圈/节拍）连续旋转弧线。每行至多各 1 层即可随 K 颗光包每次都响应，不需要为每个粒子建一层。</li>
+          <li><strong>光包池（K 层复用，纯 CA 零定时器）</strong>：每个运动行维护 K 个共享同一套 26×14 粒子帧 <code>CGImage</code>（<code>CircuitSprites.particle</code>，光标 / 命令符 / 准星 / 数据条 / 菱形节点 / 流星 / 电流 / 光粒子均为极简几何图形）的 <code>CALayer</code>（复用池），各自跑 <code>position</code>、<code>transform</code>（沿切线旋转 + 纵向拉伸）与 <code>opacity</code> 的 <code>CAKeyframeAnimation</code>（<code>duration = P</code>、<code>calculationMode = .linear</code>，<code>keyTimes</code> 按弧长占比 × <code>Tfly/P</code> 压缩，圆角段按弧长密采样恒速 46pt/s）；多帧样式再用 <code>contents</code> 关键帧切帧。第 m 颗 <code>beginTime = CACurrentMediaTime() - ((now - epoch - slot_m×Bstep) mod P)</code>，即可让所有光包严格落在 300ms 出发网格上：主干光包间距恒为 <code>v×Bstep ≈ 13.8pt</code>，各进自己的目标图标中心终止；切换样式只换一个精灵缓存 key，不重建层结构。</li>
+          <li><strong>配对柔光带池（1 对 1 同帧锁相）</strong>：每个光包对应 1 条共享柔光 <code>CGImage</code> 的 <code>CALayer</code>，跑 <code>transform.translation.x</code> 关键帧（<code>duration = P</code>，<code>keyTimes = [0, TwWash/P, 1]</code>，第 2 到第 3 个关键帧位置都停在行宽 <code>W</code> 处即行外裁剪区），<code>beginTime</code> 相位对齐到 <code>dep_m + Tfly - fHit×TwWash</code>。这样第 m 条柔光带波峰抵达图标中心与该任务第 m 颗光包抵达图标中心严格同帧，不依赖定时器对时。选择「水波涟漪」时同一池子不跑位移，而是把 160×160 同心环纹理锚定在图标中心，跑 <code>transform.scale</code>（0.28→0.4→3.1）+ <code>opacity</code> 的 <code>CAAnimationGroup</code>（每层仍只 1 个动画，<code>beginTime</code> 对齐同一相位原点），每颗光包到达时起波并向外扩散淡出，自动裁剪在行圆角内。</li>
+          <li><strong>静止 / 折叠 / 遮挡零消耗</strong>：状态快照 diff 使任务转静止时，调用 <code>removeAllAnimations()</code> 并把光包层从父层摘除（或 <code>isHidden = true</code>）放回静态池；离屏行与折叠项目只保留文件夹头（若全静止则连文件夹头也不动）。监听 <code>NSWindow.occlusionState</code> 与 App 活跃状态，窗口被遮挡时 <code>layer.speed = 0</code> 或移除动画，恢复可见后按同一时钟基准重算 <code>beginTime</code> 无缝续相位。</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  // 从文件夹向下只有一根竖线主干：只向运动任务右拐分支；不同任务的光包是不同个体，沿主干匀速下行、各在各的目标图标终止。
+  const RAIL_SPEED = 46; // px/s，主干与分支上所有光包统一慢流速
+  // 光包密度权重（按轻重缓急分配主干槽位配额）：待批准最密，待回答/失败次之，运行中/未读舒缓；每个运动任务保底 2 颗在途粒子流
+  const DENSITY_W = { approval: 1.6, fail: 1.35, question: 1.15, unread: 0.85, running: 0.8 };
+  const MIN_TRUNK_BEAT_MS = 300; // 主干出发节拍 300ms → 主干光包空间间距恒为 13.8px（大于 9px 光点直径，连续不断流）
+  const MAX_VISIBLE_TASKS = 5; // 每个文件夹默认最多展示前 5 条任务
+  const PROFILES = {
+    approval: { arrTarget: 0.82, crestTarget: 2.7, rank: 5 },
+    fail:     { arrTarget: 0.95, crestTarget: 2.9, rank: 3 },
+    question: { arrTarget: 1.10, crestTarget: 3.3, rank: 4 },
+    unread:   { arrTarget: 1.40, crestTarget: 4.2, rank: 2 },
+    running:  { arrTarget: 1.75, crestTarget: 5.0, rank: 1 }
+  };
+  // 状态图标动效分级（对应原生 CircuitProfile.markHalo* / markBeatScale / markGlowAlpha）：
+  // 所有运动任务的光包到达（=柔光带峰值经过图标中心同一帧）都会触发到达节拍——字形缩放 punch +
+  // hot 高亮精灵淡入 + 光环涟漪；幅度与时长按 approval > question > fail > unread > running 递减。
+  const MARK_MOTION = {
+    approval: { haloAlpha: 0.78, haloScale: 1.85, haloMaxMs: 1300, beatScale: 1.12, hotAlpha: 0.95 },
+    question: { haloAlpha: 0.60, haloScale: 1.74, haloMaxMs: 1220, beatScale: 1.10, hotAlpha: 0.90 },
+    fail:     { haloAlpha: 0.58, haloScale: 1.70, haloMaxMs: 1160, beatScale: 1.10, hotAlpha: 0.90 },
+    unread:   { haloAlpha: 0.46, haloScale: 1.58, haloMaxMs: 1020, beatScale: 1.08, hotAlpha: 0.86 },
+    running:  { haloAlpha: 0.42, haloScale: 1.50, haloMaxMs: 900,  beatScale: 1.07, hotAlpha: 0.80 }
+  };
+  const MARK_SPIN_MS = 1450; // running/serving 弧线 1 圈 / 主干节拍（与原生 1.45s 同速，全局 epoch 锁相同相）
+
+  // 粒子流动样式（对应原生 CircuitParticleStyle）：光标 cursor 为默认
+  const PARTICLE_STYLES = [
+    ['cursor', '光标', '终端方块光标 · 拖尾微光'],
+    ['prompt', '命令符', '极客 >_ 提示符 · 下划线呼吸'],
+    ['reticle', '准星', 'HUD 十字准星 · 中心光点'],
+    ['bars', '数据条', '四柱信号条 · 起伏传输'],
+    ['node', '菱形节点', '电路节点 · 空心菱形 + 光核'],
+    ['meteor', '流星', '细线拖尾 · 简洁光点'],
+    ['arc', '电流', '单线折角 · 利落电流'],
+    ['photon', '光粒子', '纯净光点 · 无拖尾'],
+    ['off', '关闭', '关闭主干与分支的粒子流动']
+  ];
+  // 任务扫描样式（对应原生 CircuitScanStyle）：auto 按状态自动搭配
+  const SCAN_STYLES = [
+    ['auto', '自动', '按状态自动搭配：待批准棱镜 / 待回答双轨 / 失败栅格 / 未读柔光 / 运行底边'],
+    ['prism', '棱镜斜光', '斜切亮边 + 渐隐拖尾'],
+    ['edge', '双轨流光', '沿上下边框同步流过'],
+    ['veil', '柔光漫扫', '宽幅光晕，柔和淡出'],
+    ['grid', '数字栅格', '细密短线，逐段点亮'],
+    ['base', '底边彗尾', '只扫底边，避开正文'],
+    ['ripple', '水波涟漪', '光包落点荡开同心水波，扩散淡出'],
+    ['off', '关闭', '关闭行内扫描柔光']
+  ];
+  const AUTO_SCAN = { approval: 'prism', question: 'edge', fail: 'grid', unread: 'veil', running: 'base' };
+  const PARTICLE_FRAME_MS = { cursor: 900, prompt: 1000, bars: 840 };
+  let particleStyle = 'cursor';
+  let scanStyle = 'auto';
+
+  function resolveScanMode(profKey, style = scanStyle) {
+    if (style !== 'auto') return style;
+    return AUTO_SCAN[profKey] || 'base';
+  }
+
+  // 26×14 粒子精灵掩码（白色形状 + alpha，CSS mask 按状态色着色）：与原生 CircuitSprites.particle 同构，
+  // 5 款极客极简粒子（光标 / 命令符 / 准星 / 数据条 / 菱形节点），只画克制几何本体，无光晕、无渐变堆叠；
+  // 光标与命令符做方块/下划线呼吸，数据条做 8 帧起伏，其余单帧，靠沿路径运动呈现科技流动感。
+  const particleSpriteCache = new Map();
+  function particleSprite(style) {
+    if (particleSpriteCache.has(style)) return particleSpriteCache.get(style);
+    const frames = PARTICLE_FRAME_MS[style] ? 8 : 1;
+    const W = 26, H = 14, S = 2;
+    const cv = document.createElement('canvas');
+    cv.width = W * frames * S;
+    cv.height = H * S;
+    const ctx = cv.getContext('2d');
+    ctx.scale(S, S);
+    for (let f = 0; f < frames; f++) {
+      ctx.save();
+      ctx.translate(f * W, 0);
+      drawParticleFrame(ctx, style, frames > 1 ? f / frames : 0);
+      ctx.restore();
+    }
+    const out = { url: cv.toDataURL('image/png'), frames, ms: PARTICLE_FRAME_MS[style] || 0 };
+    particleSpriteCache.set(style, out);
+    return out;
+  }
+
+  function drawParticleFrame(ctx, style, phase) {
+    const tau = Math.PI * 2;
+    const paint = (a) => `rgba(255,255,255,${a})`;
+    const line = (pts, width, alpha = 1) => {
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      ctx.lineWidth = width; ctx.strokeStyle = paint(alpha);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.stroke();
+    };
+    const box = (x, y, w, h, alpha = 1) => {
+      ctx.globalAlpha = 1; ctx.fillStyle = paint(alpha); ctx.fillRect(x, y, w, h);
+    };
+    const gradLine = (x0, x1, w, y, stops) => {
+      const g = ctx.createLinearGradient(x0, 0, x1, 0);
+      stops.forEach(([o, al]) => g.addColorStop(o, paint(al)));
+      ctx.save();
+      ctx.beginPath(); ctx.rect(x0, y - w / 2, x1 - x0, w); ctx.clip();
+      ctx.fillStyle = g;
+      ctx.fillRect(x0, y - w / 2, x1 - x0, w);
+      ctx.restore();
+    };
+    if (style === 'cursor') {
+      // 终端光标：极细拖尾 + 2.8px 方块光标，8 帧亮暗呼吸
+      gradLine(9.5, 19.6, 1, 7, [[0, 0], [1, 0.4]]);
+      box(20.4, 3.3, 2.8, 7.4, phase < 0.5 ? 1 : 0.22);
+    } else if (style === 'prompt') {
+      // 极客提示符 >_：细折角箭头 + 呼吸下划线
+      line([[10.2, 3.2], [14.8, 7], [10.2, 10.8]], 1.35, 0.95);
+      const on = phase < 0.5 ? 0.85 : 0.28;
+      gradLine(16.2, 21.6, 1.35, 10.2, [[0, 0], [0.2, on], [1, on]]);
+    } else if (style === 'reticle') {
+      // HUD 准星：四段细刻度留出中心空隙 + 中心光点
+      line([[12.2, 7], [16.3, 7]], 1.15, 0.92);
+      line([[22.9, 7], [25.6, 7]], 1.15, 0.92);
+      line([[19.6, 1.8], [19.6, 4.7]], 1.15, 0.92);
+      line([[19.6, 9.3], [19.6, 12.2]], 1.15, 0.92);
+      ctx.globalAlpha = 1; ctx.fillStyle = paint(1);
+      ctx.beginPath(); ctx.arc(19.6, 7, 1.2, 0, tau); ctx.fill();
+    } else if (style === 'bars') {
+      // 数据条：四根不同高度的细柱，8 帧错相起伏
+      const base = [4.2, 7.6, 3.0, 5.8];
+      for (let i = 0; i < 4; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(tau * (phase + i * 0.25));
+        const h = base[i] * (0.62 + 0.38 * wave);
+        box(13.0 + i * 2.8, 7 - h / 2, 1.5, h, 0.35 + 0.65 * (i / 3));
+      }
+    } else if (style === 'node') {
+      // 菱形节点：空心菱形描边 + 中心光核
+      line([[20, 2.3], [24.6, 7], [20, 11.7], [15.4, 7], [20, 2.3]], 1.2, 0.9);
+      ctx.globalAlpha = 1; ctx.fillStyle = paint(1);
+      ctx.beginPath(); ctx.arc(20, 7, 1.25, 0, tau); ctx.fill();
+    } else if (style === 'meteor') {
+      // 流星：极细渐变直线尾 + 一个光点
+      const g = ctx.createLinearGradient(1.5, 0, 21, 0);
+      g.addColorStop(0, paint(0)); g.addColorStop(0.55, paint(0.22)); g.addColorStop(1, paint(0.85));
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+      ctx.lineWidth = 1.1; ctx.strokeStyle = g;
+      ctx.beginPath(); ctx.moveTo(1.5, 7); ctx.lineTo(20.4, 7); ctx.stroke();
+      ctx.fillStyle = paint(1);
+      ctx.beginPath(); ctx.arc(22.3, 7, 1.45, 0, tau); ctx.fill();
+    } else if (style === 'arc') {
+      // 电流：单根细折线，两处锐利折角
+      line([[1.5, 7], [6.5, 7], [9.2, 3], [12.8, 11], [15.6, 7], [22, 7]], 1.3, 0.95);
+    } else if (style === 'photon') {
+      // 光粒子：只有一个干净光点
+      ctx.globalAlpha = 1; ctx.fillStyle = paint(1);
+      ctx.beginPath(); ctx.arc(21.6, 7, 1.65, 0, tau); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const NOW = Date.now();
+  const MIN = 60000;
+  const HOUR = 3600000;
+  const DAY = 86400000;
+  const nowDate = new Date(NOW);
+  const yesterdayTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1, 15, 0).getTime();
+
+  const projects = [
+    { id: 'p1', name: 'yguangbxiu-cli', pinned: true, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t1', 't2', 't3', 't4', 't10', 't11', 't12'] },
+    { id: 'p2', name: 'api-server', pinned: false, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t5', 't6', 't7', 't13', 't14', 't15'] },
+    { id: 'p3', name: 'infra-tools', pinned: false, manualCollapsed: true, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t8', 't9'] }
+  ];
+
+  const tasks = new Map();
+  let nextOrder = 100;
+  function makeTask(id, projectId, title, agent, modelShort, modelFull, effort, effortName, wtBranch, wtPath, status, extra = {}) {
+    const t = {
+      id, projectId, title, agent, modelShort, modelFull, effort, effortName, wtBranch, wtPath, status,
+      unread: !!extra.unread,
+      pinned: !!extra.pinned,
+      isNew: !!extra.isNew,
+      archived: false,
+      startedAt: extra.startedAt != null ? extra.startedAt : (extra.startedAgoMs != null ? NOW - extra.startedAgoMs : null),
+      finishedAt: extra.finishedAt != null ? extra.finishedAt : (extra.finishedAgoMs != null ? NOW - extra.finishedAgoMs : null),
+      order: nextOrder++,
+      summary: extra.summary || '',
+      command: extra.command || '',
+      messages: extra.messages || [
+        { role: 'user', text: extra.prompt || ('请帮我处理：' + title) },
+        { role: 'assistant', text: extra.summary || '我已经了解了当前上下文，会按步骤推进。' }
+      ]
+    };
+    tasks.set(id, t);
+    return t;
+  }
+
+  makeTask('t1', 'p1', '推送鉴权改造分支', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 3, 'high', 'feat/auth', '../ygbx-auth', 'approval', {
+    startedAgoMs: 48 * MIN,
+    isNew: true,
+    command: 'git push origin feat/auth',
+    summary: '鉴权中间件和 18 个单测已经改好，正准备推送到远端分支。',
+    prompt: '把 JWT 刷新逻辑改好，补上单测，然后推到 feat/auth 分支。'
+  });
+  makeTask('t2', 'p1', '编译并跑全量测试', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 2, 'medium', 'perf/test', '../ygbx-perf', 'running', {
+    startedAgoMs: 32 * MIN,
+    summary: '正在执行 swift test，已完成 86 / 124 个测试。',
+    prompt: '跑一遍全量测试，把偶发失败的用例找出来。'
+  });
+  makeTask('t3', 'p1', '缓存策略选型', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 5, 'max', 'feat/cache', '../ygbx-cache', 'question', {
+    startedAgoMs: 12 * MIN,
+    isNew: true,
+    summary: '有两个缓存方案：A 用 Redis 集中缓存，B 用本地内存缓存。你倾向哪一个？',
+    prompt: '给会话状态加一层缓存，注意多实例一致性。'
+  });
+  makeTask('t4', 'p1', '整理变更说明', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'done', {
+    finishedAgoMs: 10 * MIN,
+    summary: '变更说明已经整理好，包含接口变更与回滚步骤。'
+  });
+  makeTask('t5', 'p2', '同步接口定义', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'running', {
+    startedAgoMs: 87 * MIN,
+    isNew: true,
+    summary: '正在同步 OpenAPI 定义到各语言 SDK。'
+  });
+  makeTask('t6', 'p2', '补充重试测试', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 3, 'high', 'test/retry', '../api-retry', 'done', {
+    unread: true,
+    finishedAgoMs: 5 * MIN,
+    summary: '已补 12 个网络重试用例，全部通过。要继续把归档逻辑也补上吗？',
+    prompt: '补一下断网重试的单测。'
+  });
+  makeTask('t7', 'p2', '依赖升级回归', 'claude', 'Opus 4.6', 'claude-opus-4-6', 4, 'xhigh', null, null, 'fail', {
+    unread: true,
+    finishedAgoMs: 2 * HOUR,
+    summary: '本轮异常终止：API Error 429（rate_limit），请求触发速率限制，可稍后重试。',
+    prompt: '把核心依赖升到最新并跑回归测试。'
+  });
+  makeTask('t8', 'p3', '监听构建队列', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 3, 'high', null, null, 'running', { startedAgoMs: 190 * MIN, summary: '正在轮询内部构建队列（模拟运行态）。' });
+  makeTask('t9', 'p3', '打包发布产物', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 1, 'low', null, null, 'done', { finishedAt: yesterdayTs, summary: '发布产物已打包完成，校验和已写入。' });
+  makeTask('t10', 'p1', '整理接口变更文档', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'done', { finishedAgoMs: 3 * DAY, summary: '接口文档已同步更新。' });
+  makeTask('t11', 'p1', '清理本地构建缓存', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 1, 'low', null, null, 'done', { finishedAgoMs: 6 * DAY, summary: '已清理过期缓存目录。' });
+  makeTask('t12', 'p1', '夜间定时同步配置', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 1, 'low', null, null, 'idle', { summary: '空闲待命。' });
+  makeTask('t13', 'p2', '补充 API 调用示例', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'done', { finishedAgoMs: 2 * DAY, summary: '调用示例已补齐。' });
+  makeTask('t14', 'p2', '更新 README 说明', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 2, 'medium', null, null, 'done', { finishedAt: yesterdayTs, summary: 'README 已更新。' });
+  makeTask('t15', 'p2', '整理错误码对照表', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 1, 'low', null, null, 'idle', { summary: '空闲待命。' });
+
+  const agentMeta = {
+    claude: { name: 'Claude CLI', icon: '#i-claude' },
+    deepseek: { name: 'DeepSeek TUI', icon: '#i-deepseek' },
+    codex: { name: 'Codex CLI', icon: '#i-codex' }
+  };
+
+  function present(t) {
+    switch (t.status) {
+      case 'approval': return { label: '待批准', tone: 'amber', icon: '#s-approval', tier: 0, profile: 'approval' };
+      case 'question': return { label: '待回答', tone: 'violet', icon: '#s-question', tier: 0, profile: 'question' };
+      case 'running': return { label: '运行中', tone: 'cyan', icon: '#s-running', tier: 3, profile: 'running' };
+      case 'fail': return { label: '运行失败', tone: 'red', icon: '#s-fail', tier: 1, profile: t.unread ? 'fail' : null };
+      case 'done':
+        return t.unread
+          ? { label: '未读', tone: 'mint', icon: '#s-done', tier: 2, profile: 'unread' }
+          : { label: '已完成', tone: 'green', icon: '#s-done', tier: 4, profile: null };
+      default: return { label: '空闲', tone: 'muted', icon: '#s-idle', tier: 4, profile: null };
+    }
+  }
+
+  const projectsRoot = document.getElementById('projectsRoot');
+  const projectsScroll = document.getElementById('projectsScroll');
+  const emptyHint = document.getElementById('emptyHint');
+  const livePerfEl = document.getElementById('livePerf');
+  const statusHintEl = document.getElementById('statusHint');
+
+  let selectedId = 't1';
+  let filterMode = 'all';
+  let searchQuery = '';
+  let motionMode = 'full';
+  const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let reduceMotion = reduceMotionQuery.matches;
+
+  const pEls = new Map();
+  const tEls = new Map();
+  const inView = new Map();
+  const activeAnims = new Set();
+  let perfBadgeQueued = false;
+  let geometryVersion = 0;
+
+  const epoch = document.timeline.currentTime;
+
+  function trackAnim(anim) {
+    activeAnims.add(anim);
+    anim.finished.then(
+      () => { activeAnims.delete(anim); queuePerfBadge(); },
+      () => { activeAnims.delete(anim); queuePerfBadge(); }
+    );
+    return anim;
+  }
+  function cancelAnim(anim) {
+    if (!anim) return;
+    activeAnims.delete(anim);
+    try { anim.cancel(); } catch (_) {}
+  }
+
+  function queuePerfBadge() {
+    if (perfBadgeQueued) return;
+    perfBadgeQueued = true;
+    queueMicrotask(() => {
+      perfBadgeQueued = false;
+      let runningCount = 0;
+      for (const a of activeAnims) {
+        if (a.playState === 'running') runningCount++;
+      }
+      if (motionMode === 'eco' || reduceMotion) {
+        livePerfEl.textContent = '省电静态 · 0 持续动画';
+        livePerfEl.style.color = 'var(--muted)';
+      } else {
+        livePerfEl.textContent = `侧栏活跃动画 ${runningCount}`;
+        livePerfEl.style.color = runningCount > 0 ? 'var(--mint)' : 'var(--muted)';
+      }
+    });
+  }
+
+  const io = new IntersectionObserver((entries) => {
+    let changed = false;
+    for (const entry of entries) {
+      const el = entry.target;
+      const key = el.dataset.ioKey;
+      if (inView.get(key) !== entry.isIntersecting) {
+        inView.set(key, entry.isIntersecting);
+        changed = true;
+      }
+    }
+    if (changed) scheduleSync();
+  }, { root: projectsScroll, rootMargin: '48px 0px', threshold: 0 });
+
+  function iconUse(href, cls = '') {
+    return `<svg class="${cls}" aria-hidden="true"><use href="${href}"/></svg>`;
+  }
+
+  function createProjectEl(p) {
+    const section = document.createElement('section');
+    section.className = 'proj';
+    section.innerHTML = `
+      <svg class="rail-svg" aria-hidden="true"><path class="bus-path" d=""/><path class="bus-live" d=""/></svg>
+      <div class="mote-layer" aria-hidden="true"></div>
+      <div class="proj-head" data-pid="${p.id}">
+        <div class="head-fx" aria-hidden="true"><div class="h-band"></div><div class="h-band"></div></div>
+        <div class="head-inner">
+          <button type="button" class="fold-btn" aria-expanded="true">
+            <span class="chev">${iconUse('#i-chev')}</span><span class="f-ico">${iconUse('#i-folder')}</span><span class="p-name"></span>
+          </button>
+          <div class="head-meta">
+            <span class="h-pin" hidden title="已置顶">${iconUse('#i-pin')}</span>
+            <span class="h-new" hidden></span>
+            <span class="h-badge" hidden></span>
+            <span class="h-count"></span>
+          </div>
+        </div>
+      </div>
+      <div class="tasks"><button type="button" class="more-btn" hidden aria-expanded="false"></button></div>`;
+    projectsRoot.appendChild(section);
+
+    const headEl = section.querySelector('.proj-head');
+    headEl.dataset.ioKey = 'h:' + p.id;
+    inView.set(headEl.dataset.ioKey, true);
+    io.observe(headEl);
+
+    const el = {
+      section,
+      headEl,
+      fIcoEl: section.querySelector('.f-ico'),
+      railSvg: section.querySelector('.rail-svg'),
+      moteLayer: section.querySelector('.mote-layer'),
+      hBands: Array.from(section.querySelectorAll('.h-band')),
+      hAnims: [null, null],
+      hProfile: null,
+      hSig: '',
+      foldBtn: section.querySelector('.fold-btn'),
+      pinEl: section.querySelector('.h-pin'),
+      newEl: section.querySelector('.h-new'),
+      badgeEl: section.querySelector('.h-badge'),
+      countEl: section.querySelector('.h-count'),
+      nameEl: section.querySelector('.p-name'),
+      tasksEl: section.querySelector('.tasks'),
+      moreBtn: section.querySelector('.more-btn'),
+      busPathEl: section.querySelector('.bus-path'),
+      busLiveEl: section.querySelector('.bus-live')
+    };
+    el.nameEl.textContent = p.name;
+    pEls.set(p.id, el);
+    return el;
+  }
+
+  function createTaskEl(t) {
+    const row = document.createElement('div');
+    row.className = 'task-row';
+    row.dataset.tid = t.id;
+    row.dataset.ioKey = 't:' + t.id;
+    row.setAttribute('role', 'button');
+    row.tabIndex = 0;
+    row.innerHTML = `
+      <div class="row-fx" aria-hidden="true">
+        <div class="scan-band"></div>
+        <div class="scan-band"></div>
+        <div class="edge-glow" hidden></div>
+      </div>
+      <div class="row-body">
+        <span class="mark"><span class="m-ico"><span class="m-spin"><span class="m-glyph"></span><span class="m-hot" hidden></span></span></span><i class="halo" hidden></i></span>
+        <div class="row-main">
+          <div class="l1">
+            <span class="title"><span class="t-text"></span><i class="u-dot" hidden></i></span>
+            <span class="state-text"></span>
+          </div>
+          <div class="l2">
+            <span class="wt-slot">${iconUse('#i-wt')}</span>
+            <span class="agent-slot"></span>
+            <span class="model-text"></span>
+            <span class="effort-text"></span>
+            <span class="time-text"></span>
+          </div>
+        </div>
+        <div class="row-actions" role="group" aria-label="任务操作">
+          <button type="button" class="ra-btn" data-act="pin" title="置顶任务" aria-label="置顶任务">${iconUse('#i-pin')}</button>
+          <button type="button" class="ra-btn" data-act="archive" title="归档任务" aria-label="归档任务">${iconUse('#i-archive')}</button>
+          <button type="button" class="ra-btn" data-act="delete" title="删除任务" aria-label="删除任务">${iconUse('#i-trash')}</button>
+        </div>
+      </div>`;
+
+    const pEl = pEls.get(t.projectId);
+    pEl.tasksEl.appendChild(row);
+
+    const el = {
+      row,
+      bands: Array.from(row.querySelectorAll('.scan-band')),
+      bandAnims: [null, null],
+      motes: [],
+      moteAnims: [],
+      moteFrameAnims: [],
+      halo: row.querySelector('.halo'),
+      haloAnim: null,
+      edge: row.querySelector('.edge-glow'),
+      edgeAnim: null,
+      attSig: '',
+      mark: row.querySelector('.mark'),
+      mIco: row.querySelector('.m-ico'),
+      mSpin: row.querySelector('.m-spin'),
+      mGlyph: row.querySelector('.m-glyph'),
+      mHot: row.querySelector('.m-hot'),
+      spinAnim: null,
+      beatAnim: null,
+      hotAnim: null,
+      markSig: '',
+      iconKey: null,
+      tText: row.querySelector('.t-text'),
+      uDot: row.querySelector('.u-dot'),
+      stateText: row.querySelector('.state-text'),
+      wtSlot: row.querySelector('.wt-slot'),
+      agentSvgWrap: row.querySelector('.agent-slot'),
+      agentKey: null,
+      modelText: row.querySelector('.model-text'),
+      effortText: row.querySelector('.effort-text'),
+      timeText: row.querySelector('.time-text'),
+      pinBtn: row.querySelector('.ra-btn[data-act="pin"]'),
+      animSig: '',
+      hover: false
+    };
+
+    row.addEventListener('mouseenter', () => {
+      el.hover = true;
+      for (const a of el.bandAnims) if (a && a.playState === 'running') a.pause();
+      for (const a of el.moteAnims) if (a.playState === 'running') a.pause();
+      for (const a of el.moteFrameAnims) if (a && a.playState === 'running') a.pause();
+      for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'running') a.pause();
+    });
+    row.addEventListener('mouseleave', () => {
+      el.hover = false;
+      if (!document.hidden && motionMode !== 'eco' && !reduceMotion) {
+        for (const a of el.bandAnims) if (a && a.playState === 'paused') a.play();
+        for (const a of el.moteAnims) if (a.playState === 'paused') a.play();
+        for (const a of el.moteFrameAnims) if (a && a.playState === 'paused') a.play();
+        for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'paused') a.play();
+      }
+    });
+
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setSelected(t.id);
+      }
+    });
+
+    inView.set(row.dataset.ioKey, true);
+    io.observe(row);
+    tEls.set(t.id, el);
+    updateTaskRow(t);
+    return el;
+  }
+
+  function formatDuration(ms) {
+    const mins = Math.max(1, Math.round(ms / MIN));
+    if (mins < 60) return `${mins} 分钟`;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    if (h < 24) return m ? `${h} 小时 ${m} 分` : `${h} 小时`;
+    const d = Math.floor(h / 24), hh = h % 24;
+    return hh ? `${d} 天 ${hh} 小时` : `${d} 天`;
+  }
+
+  function formatAgo(ts) {
+    const diff = Math.max(0, Date.now() - ts);
+    if (diff < MIN) return '刚刚';
+    const mins = Math.floor(diff / MIN);
+    const d0 = new Date(ts), d1 = new Date();
+    const dayDiff = Math.floor((new Date(d1.getFullYear(), d1.getMonth(), d1.getDate()) - new Date(d0.getFullYear(), d0.getMonth(), d0.getDate())) / DAY);
+    if (dayDiff === 0) return mins < 60 ? `${mins} 分钟前` : `${Math.floor(mins / 60)} 小时前`;
+    if (dayDiff === 1) return '昨天';
+    if (dayDiff < 30) return `${dayDiff} 天前`;
+    return `${Math.floor(dayDiff / 30)} 个月前`;
+  }
+
+  function timeTextFor(t) {
+    if (t.status === 'running') return t.startedAt ? `持续 ${formatDuration(Date.now() - t.startedAt)}` : '';
+    if (t.status === 'approval' || t.status === 'question') return t.startedAt ? `等待 ${formatDuration(Date.now() - t.startedAt)}` : '';
+    if (t.status === 'done' || t.status === 'fail') return t.finishedAt ? formatAgo(t.finishedAt) : '';
+    return '';
+  }
+
+  function updateTaskRow(t) {
+    const el = tEls.get(t.id);
+    if (!el) return;
+    const p = present(t);
+
+    const toneClasses = ['amber', 'violet', 'cyan', 'red', 'mint', 'green', 'muted'];
+    el.mark.classList.remove(...toneClasses);
+    el.stateText.classList.remove(...toneClasses);
+    el.mark.classList.add(p.tone);
+    el.stateText.classList.add(p.tone);
+    el.mHot.classList.remove(...toneClasses);
+    el.mHot.classList.add(p.tone);
+    if (el.iconKey !== p.icon) {
+      el.iconKey = p.icon;
+      const markSvg = iconUse(p.icon);
+      el.mGlyph.innerHTML = markSvg;
+      el.mHot.innerHTML = markSvg;
+    }
+
+    if (el.tText.textContent !== t.title) el.tText.textContent = t.title;
+    if (el.stateText.textContent !== p.label) el.stateText.textContent = p.label;
+    el.uDot.hidden = !t.unread;
+    el.uDot.className = 'u-dot ' + p.tone;
+    el.row.classList.toggle('is-unread', t.unread);
+    el.row.classList.toggle('is-attention', !!p.profile);
+    el.row.dataset.prof = p.profile || 'quiet';
+    el.row.classList.toggle('is-selected', t.id === selectedId);
+    el.row.setAttribute('aria-pressed', String(t.id === selectedId));
+
+    el.wtSlot.classList.toggle('has-wt', !!t.wtBranch);
+    el.wtSlot.title = t.wtBranch ? `Worktree：${t.wtBranch}（${t.wtPath || ''}）` : '主工作目录（无 worktree）';
+    if (el.agentKey !== t.agent) {
+      el.agentKey = t.agent;
+      el.agentSvgWrap.className = 'agent-slot agent-' + t.agent;
+      el.agentSvgWrap.innerHTML = iconUse(agentMeta[t.agent].icon);
+    }
+    if (el.modelText.textContent !== t.modelShort) el.modelText.textContent = t.modelShort;
+    const effortLabel = t.effortName || '';
+    if (el.effortText.textContent !== effortLabel) el.effortText.textContent = effortLabel;
+    el.effortText.title = '思考等级：' + (t.effortName || '未获取');
+    const timeLabel = timeTextFor(t);
+    if (el.timeText.textContent !== timeLabel) el.timeText.textContent = timeLabel;
+    el.timeText.title = timeLabel ? `最近一次执行：${timeLabel}` : '';
+    el.pinBtn.classList.toggle('is-on', !!t.pinned);
+    el.pinBtn.title = t.pinned ? '取消置顶' : '置顶任务';
+
+    for (const band of el.bands) {
+      band.className = 'scan-band' + (p.profile ? ' ' + p.profile : '');
+      if (p.profile) band.dataset.mode = resolveScanMode(p.profile);
+    }
+    for (const m of el.motes) m.className = 'mote' + (p.profile ? ' ' + p.profile : '');
+
+    const wtText = t.wtBranch ? `Worktree：${t.wtBranch}（${t.wtPath || ''}）` : '主工作目录（无 worktree）';
+    el.row.title = `${t.title}${t.pinned ? '（已置顶）' : ''}\n${agentMeta[t.agent].name} · ${t.modelFull} · 思考等级 ${t.effortName || '未获取'}\n${wtText}\n状态：${p.label}${timeLabel ? ' · ' + timeLabel : ''}${t.summary ? ' · ' + t.summary.slice(0, 48) : ''}\n（点击进入对话处理）`;
+  }
+
+  function dominantGroup(p) {
+    const list = p.taskIds.map((id) => tasks.get(id)).filter((t) => t && !t.archived);
+    const count = (fn) => list.filter(fn).length;
+    const approval = count((t) => t.status === 'approval');
+    const question = count((t) => t.status === 'question');
+    const unreadFail = count((t) => t.status === 'fail' && t.unread);
+    const unreadDone = count((t) => t.status === 'done' && t.unread);
+    const running = count((t) => t.status === 'running');
+
+    if (approval > 0) return { profile: 'approval', badge: '! ' + (approval + question), tone: 'amber', tip: `待批准 ${approval} · 待回答 ${question}` };
+    if (question > 0) return { profile: 'question', badge: '? ' + question, tone: 'violet', tip: `待回答 ${question}` };
+    if (unreadFail > 0) return { profile: 'fail', badge: '× ' + unreadFail, tone: 'red', tip: `未读失败 ${unreadFail}` };
+    if (unreadDone > 0) return { profile: 'unread', badge: '● ' + unreadDone, tone: 'mint', tip: `未读结果 ${unreadDone}` };
+    if (running > 0) return { profile: 'running', badge: '运行 ' + running, tone: 'cyan', tip: `运行中 ${running}` };
+    return null;
+  }
+
+  function updateProjectHeader(p) {
+    const pEl = pEls.get(p.id);
+    if (!pEl) return;
+    const isFiltering = filterMode !== 'all' || searchQuery.length > 0;
+    const visibleCount = p.taskIds.map((id) => tasks.get(id)).filter(matchesFilter).length;
+    const effCollapsed = p.tempCollapsed !== null
+      ? p.tempCollapsed
+      : (isFiltering ? visibleCount === 0 : p.manualCollapsed);
+
+    p.elCollapsed = effCollapsed;
+    p.visibleCount = visibleCount;
+    pEl.section.hidden = isFiltering && visibleCount === 0;
+    pEl.section.classList.toggle('is-collapsed', effCollapsed);
+    pEl.headEl.classList.toggle('is-collapsed', effCollapsed);
+    pEl.tasksEl.hidden = effCollapsed;
+    pEl.foldBtn.setAttribute('aria-expanded', String(!effCollapsed));
+    pEl.headEl.style.setProperty('--ha', effCollapsed ? '18%' : '12%');
+
+    const d = dominantGroup(p);
+    pEl.badgeEl.hidden = !d;
+    pEl.badgeEl.textContent = d ? d.badge : '';
+    pEl.badgeEl.className = 'h-badge' + (d ? ' ' + d.tone : '');
+    pEl.fIcoEl.className = 'f-ico' + (d ? ' ' + d.tone : '');
+    pEl.badgeEl.title = d ? d.tip + '（点击查看所有状态明细）' : '全部安静';
+
+    const activeList = p.taskIds.map((id) => tasks.get(id)).filter((t) => t && !t.archived);
+    const newCount = activeList.filter((t) => t.isNew).length;
+    pEl.pinEl.hidden = !p.pinned;
+    pEl.newEl.hidden = newCount === 0;
+    pEl.newEl.textContent = '+' + newCount;
+    pEl.newEl.title = `新增任务 ${newCount} 条`;
+    pEl.countEl.textContent = String(activeList.length);
+    pEl.countEl.title = `共 ${activeList.length} 条任务`;
+    pEl.headEl.title = `${p.name}${p.pinned ? '（已置顶）' : ''}\n${d ? d.tip : '全部安静'}\n共 ${activeList.length} 条任务${newCount ? ' · 新增 ' + newCount : ''}`;
+
+    const hProfKey = d ? d.profile : null;
+    if (pEl.hProfile !== hProfKey) {
+      pEl.hProfile = hProfKey;
+      for (const band of pEl.hBands) band.className = 'h-band' + (hProfKey ? ' ' + hProfKey : '');
+      pEl.hAnims.forEach((a) => cancelAnim(a));
+      pEl.hAnims = [null, null];
+      pEl.hSig = '';
+    }
+  }
+
+  function matchesFilter(t) {
+    if (t.archived) return false;
+    const p = projects.find((item) => item.id === t.projectId);
+    const passState = filterMode === 'all'
+      || (filterMode === 'action' && (t.status === 'approval' || t.status === 'question'))
+      || (filterMode === 'unread' && t.unread)
+      || (filterMode === 'running' && t.status === 'running');
+    if (!passState) return false;
+    if (!searchQuery) return true;
+    const hay = `${t.title} ${t.modelShort} ${t.modelFull} ${agentMeta[t.agent].name} ${t.wtBranch || ''} ${p ? p.name : ''}`.toLowerCase();
+    return hay.includes(searchQuery);
+  }
+
+  function sortProjectIds(p) {
+    p.taskIds.sort((a, b) => {
+      const ta = tasks.get(a), tb = tasks.get(b);
+      if (!ta || !tb) return 0;
+      const pinDiff = (tb.pinned ? 1 : 0) - (ta.pinned ? 1 : 0);
+      if (pinDiff !== 0) return pinDiff;
+      const tierDiff = present(ta).tier - present(tb).tier;
+      if (tierDiff !== 0) return tierDiff;
+      return ta.order - tb.order;
+    });
+    p.deferOrder = false;
+    p.deferAnchorId = null;
+  }
+
+  function filteredProjectTasks(p) {
+    return p.taskIds.map((id) => tasks.get(id)).filter((t) => t && matchesFilter(t));
+  }
+
+  function applyDomOrder(p) {
+    const pEl = pEls.get(p.id);
+    if (!pEl) return;
+    const filtered = filteredProjectTasks(p);
+    const limit = p.expandRest ? filtered.length : MAX_VISIBLE_TASKS;
+    const shownSet = new Set(filtered.slice(0, limit).map((t) => t.id));
+    const frag = document.createDocumentFragment();
+    for (const id of p.taskIds) {
+      const tEl = tEls.get(id);
+      if (!tEl) continue;
+      tEl.row.hidden = !shownSet.has(id);
+      frag.appendChild(tEl.row);
+    }
+    pEl.tasksEl.appendChild(frag);
+    pEl.tasksEl.appendChild(pEl.moreBtn);
+    const extra = Math.max(0, filtered.length - MAX_VISIBLE_TASKS);
+    pEl.moreBtn.hidden = extra === 0;
+    pEl.moreBtn.textContent = p.expandRest ? '收起多余任务' : `展开其余 ${extra} 条`;
+    pEl.moreBtn.setAttribute('aria-expanded', String(p.expandRest));
+  }
+
+  function animationsEnabled() {
+    return motionMode !== 'eco' && !reduceMotion && !document.hidden;
+  }
+
+  // Chrome 的 element.animate() 在首帧 pending 阶段会丢弃负 delay，因此必须显式赋 startTime 锚定相位。
+  // 锚定后 localTime(t) = t - startTime，永久精确无漂移。
+  function alignedStartMs(residueTimeMs, periodMs, nowTL) {
+    const k = Math.ceil((residueTimeMs - nowTL) / periodMs);
+    return residueTimeMs - k * periodMs;
+  }
+
+  function stopAttentionLayers(el) {
+    const had = el.haloAnim || el.edgeAnim || el.attSig || !el.halo.hidden;
+    if (!had) return;
+    if (el.haloAnim) { cancelAnim(el.haloAnim); el.haloAnim = null; }
+    if (el.edgeAnim) { cancelAnim(el.edgeAnim); el.edgeAnim = null; }
+    el.halo.hidden = true;
+    el.halo.style.opacity = '0';
+    el.halo.style.willChange = 'auto';
+    el.edge.hidden = true;
+    el.edge.style.opacity = '0';
+    el.edge.style.willChange = 'auto';
+    el.attSig = '';
+  }
+
+  function stopMarkMotion(el) {
+    const had = el.spinAnim || el.beatAnim || el.hotAnim || el.markSig;
+    if (!had) return;
+    [el.spinAnim, el.beatAnim, el.hotAnim].forEach((a) => cancelAnim(a));
+    el.spinAnim = el.beatAnim = el.hotAnim = null;
+    el.mSpin.style.willChange = 'auto';
+    el.mSpin.style.transform = '';
+    el.mIco.style.willChange = 'auto';
+    el.mIco.style.transform = '';
+    el.mHot.hidden = true;
+    el.mHot.style.opacity = '0';
+    el.mHot.style.willChange = 'auto';
+    el.markSig = '';
+  }
+
+  function stopTaskLight(el) {
+    stopAttentionLayers(el);
+    stopMarkMotion(el);
+    const had = el.bandAnims.length > 0 || el.moteAnims.length > 0 || el.moteFrameAnims.length > 0 || el.animSig || el.bands.some((b) => b.style.display !== 'none');
+    if (!had) return;
+    el.bandAnims.forEach((a) => cancelAnim(a));
+    el.bandAnims = [];
+    el.moteAnims.forEach((a) => cancelAnim(a));
+    el.moteAnims = [];
+    el.moteFrameAnims.forEach((a) => cancelAnim(a));
+    el.moteFrameAnims = [];
+    for (const m of el.motes) {
+      m.style.display = 'none';
+      m.style.opacity = '0';
+      m.style.willChange = 'auto';
+    }
+    for (const band of el.bands) {
+      band.style.display = 'none';
+      band.style.willChange = 'auto';
+      band.style.transform = 'translate3d(-220px, 0, 0)';
+    }
+    el.animSig = '';
+  }
+
+  // 与原生 CircuitTiming.periodicKeyframes 同构：对每次到达生成「起-峰-落」包络，并把 ±P 的
+  // 环绕事件一并纳入求 0/P 边界真实值，跨周期无缝衔接（不会在周期边界突然跳回静止值）。
+  // lead/peak/trail 为数值数组，返回 [{ offset, v }]。
+  function periodicPulseFrames(P, arrLocals, leadMs, trailMs, lead, peak, trail) {
+    const events = [];
+    for (const a of arrLocals) {
+      for (const shift of [-P, 0, P]) {
+        const b = a + shift;
+        events.push({ t: b - leadMs, v: lead }, { t: b, v: peak }, { t: b + trailMs, v: trail });
+      }
+    }
+    if (!events.length || trailMs <= 0 || P <= 0) return null;
+    events.sort((x, y) => x.t - y.t);
+    const at = (t) => {
+      if (t <= events[0].t) return events[0].v;
+      const lastEv = events[events.length - 1];
+      if (t >= lastEv.t) return lastEv.v;
+      let lo = 0, hi = events.length - 1;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (events[mid].t <= t) lo = mid; else hi = mid;
+      }
+      const e0 = events[lo], e1 = events[hi];
+      const dt = e1.t - e0.t;
+      if (dt < 1e-6) return e1.v;
+      const f = (t - e0.t) / dt;
+      return e0.v.map((v, i) => v + (e1.v[i] - v) * f);
+    };
+    const raw = [{ offset: 0, v: at(0) }];
+    for (const e of events) if (e.t > 1e-6 && e.t < P - 1e-6) raw.push({ offset: e.t / P, v: e.v });
+    raw.push({ offset: 1, v: at(P) });
+    raw.sort((x, y) => x.offset - y.offset);
+    const out = [];
+    for (const fr of raw) {
+      if (out.length && fr.offset <= out[out.length - 1].offset + 1e-6) out[out.length - 1] = fr;
+      else out.push(fr);
+    }
+    if (out.length < 2) return null;
+    out[0].offset = 0;
+    out[out.length - 1].offset = 1;
+    return out;
+  }
+
+  // 在周期 P 内按真实到达时刻序列 arrLocals（已排序）生成多次脉冲动画：每次到达产生一次涟漪或亮边
+  function buildMultiPulseAnim(el, P, arrLocals, pulseDurMs, opts, nowTL) {
+    if (!opts.edge) {
+      const frames = periodicPulseFrames(P, arrLocals, 25, pulseDurMs,
+        [0.85, 0], [0.85, opts.alpha], [opts.scalePeak ?? 1.85, 0]);
+      if (!frames) return null;
+      const kfs = frames.map((fr) => ({
+        offset: fr.offset,
+        transform: `scale(${fr.v[0]})`,
+        opacity: fr.v[1],
+        easing: 'linear'
+      }));
+      const anim = trackAnim(el.animate(kfs, { duration: P, iterations: Infinity, easing: 'linear' }));
+      anim.startTime = alignedStartMs(epoch, P, nowTL);
+      return anim;
+    }
+    const raw = [];
+    arrLocals.forEach((a) => {
+      raw.push({ u: Math.max(0, Math.min(0.999, (a - 25) / P)), f: 'pre' });
+      raw.push({ u: Math.max(0, Math.min(0.999, a / P)), f: 'hit' });
+      raw.push({ u: Math.max(0, Math.min(0.999, (a + pulseDurMs) / P)), f: 'end' });
+    });
+    raw.push({ u: 0, f: 'pre' }, { u: 1, f: 'end' });
+    raw.sort((a, b) => a.u - b.u);
+    const toKf = (it) => {
+      const isHit = it.f === 'hit';
+      const k = { offset: it.u, easing: isHit ? (opts.easing || 'cubic-bezier(0.16,0.7,0.3,1)') : 'linear' };
+      k.opacity = isHit ? opts.alpha : 0;
+      return k;
+    };
+    const kfs = [];
+    for (const it of raw) {
+      const k = toKf(it);
+      if (kfs.length && k.offset <= kfs[kfs.length - 1].offset + 1e-6) {
+        kfs[kfs.length - 1] = k;
+      } else {
+        kfs.push(k);
+      }
+    }
+    kfs[kfs.length - 1].offset = 1;
+    if (kfs[0].offset !== 0) kfs.unshift({ ...kfs[0], offset: 0, opacity: 0 });
+    const anim = trackAnim(el.animate(kfs, { duration: P, iterations: Infinity, easing: 'linear' }));
+    anim.startTime = alignedStartMs(epoch, P, nowTL);
+    return anim;
+  }
+
+  function stopHeaderRelay(pEl) {
+    if (!pEl.hAnims[0] && !pEl.hAnims[1]) return;
+    pEl.hAnims.forEach((a) => cancelAnim(a));
+    pEl.hAnims = [null, null];
+    pEl.hSig = '';
+    for (const band of pEl.hBands) {
+      band.style.willChange = 'auto';
+      band.style.transform = 'translate3d(-190px, 0, 0)';
+    }
+  }
+
+  function buildWashAnims(bands, W, Wwash, Tw, B, fHit, nowTL, phaseEpoch = epoch) {
+    const baseStart = alignedStartMs(phaseEpoch - fHit * Tw, Tw, nowTL);
+    return bands.map((band, k) => {
+      band.style.willChange = 'transform';
+      const anim = trackAnim(band.animate([
+        { transform: `translate3d(${-Wwash}px, 0, 0)`, offset: 0, easing: 'linear' },
+        { transform: `translate3d(${W}px, 0, 0)`, offset: 1, easing: 'linear' }
+      ], { duration: Tw, iterations: Infinity, easing: 'linear' }));
+      anim.startTime = baseStart - k * B;
+      return anim;
+    });
+  }
+
+  // 轻重缓急分级：0 待批准（阻塞确认）> 1 待回答（阻塞选择）> 2 未读失败 > 3 未读验收；运行中/静止不抢注意力。
+  function actionRank(t) {
+    if (!t) return -1;
+    if (t.status === 'approval') return 0;
+    if (t.status === 'question') return 1;
+    if (t.status === 'fail' && t.unread) return 2;
+    if (t.status === 'done' && t.unread) return 3;
+    return -1;
+  }
+
+  function updateFocusRows() {
+    const nextBtn = document.getElementById('nextPendingBtn');
+    let anyActionable = false;
+    for (const p of projects) {
+      let bestEl = null, bestRank = 99, bestOrder = Infinity;
+      for (const id of p.taskIds) {
+        const el = tEls.get(id);
+        if (!el) continue;
+        el.row.classList.remove('is-focus');
+        if (el.row.hidden || p.elCollapsed) continue;
+        const r = actionRank(tasks.get(id));
+        if (r < 0) continue;
+        anyActionable = true;
+        if (r < bestRank || (r === bestRank && tasks.get(id).order < bestOrder)) {
+          bestEl = el; bestRank = r; bestOrder = tasks.get(id).order;
+        }
+      }
+      if (bestEl) bestEl.row.classList.add('is-focus');
+    }
+    if (nextBtn) {
+      const on = anyActionable;
+      if (nextBtn.classList.contains('attn') !== on) nextBtn.classList.toggle('attn', on);
+    }
+  }
+
+  function syncAnimations() {
+    const enabled = animationsEnabled();
+    const nowTL = document.timeline.currentTime;
+    updateFocusRows();
+
+    for (const p of projects) {
+      const pEl = pEls.get(p.id);
+      if (!pEl) continue;
+
+      if (pEl.section.hidden) {
+        stopHeaderRelay(pEl);
+        for (const id of p.taskIds) { const el = tEls.get(id); if (el) stopTaskLight(el); }
+        if (pEl.busPathEl.getAttribute('d')) pEl.busPathEl.setAttribute('d', '');
+        if (pEl.busLiveEl.getAttribute('d')) pEl.busLiveEl.setAttribute('d', '');
+        continue;
+      }
+
+      // 1) 批量读取几何（统一相对分组卡 padding-box 坐标）
+      const secRect = pEl.section.getBoundingClientRect();
+      const originX = secRect.left + pEl.section.clientLeft;
+      const originY = secRect.top + pEl.section.clientTop;
+      const headRect = pEl.headEl.getBoundingClientRect();
+      const fIcoRect = pEl.fIcoEl.getBoundingClientRect();
+      const secW = pEl.section.clientWidth || 322;
+      const secH = pEl.section.clientHeight || 1;
+      const yStart = +(headRect.bottom - originY - 0.5).toFixed(2);
+      const trunkX = 12; // 唯一一根竖直主干在线槽内的 x（相对分组卡 padding-box）
+
+      const infos = [];
+      const visibleInfos = [];
+      const activeInfos = [];
+      for (const id of p.taskIds) {
+        const t = tasks.get(id), el = tEls.get(id);
+        if (!t || !el) continue;
+        const geomVisible = !el.row.hidden && !p.elCollapsed;
+        const rowVisible = geomVisible && inView.get(el.row.dataset.ioKey) !== false;
+        const info = { t, el, geomVisible, rowVisible, iconY: 0, iconX: 0, xIconRel: 15, rowW: 0, rowH: 52, slot: -1, Tfly: 0, P: 0, arrPhase: 0 };
+        if (geomVisible) {
+          const markRect = el.mark.getBoundingClientRect();
+          const rowRect = el.row.getBoundingClientRect();
+          info.iconY = +(markRect.top - originY + markRect.height / 2).toFixed(2);
+          info.iconX = +(markRect.left - originX + markRect.width / 2).toFixed(2);
+          info.xIconRel = markRect.left - rowRect.left + markRect.width / 2;
+          info.rowW = rowRect.width || 280;
+          info.rowH = rowRect.height || 52;
+          visibleInfos.push(info);
+          if (rowVisible && present(t).profile) activeInfos.push(info);
+        }
+        infos.push(info);
+      }
+      activeInfos.sort((a, b) => a.iconY - b.iconY);
+
+      // 2) 默认虚线：文件夹向下的主干 + 到每个可见任务的圆角分支全部画出；运动任务另叠加一条实线（光包沿其飞行）
+      const M = activeInfos.length;
+      const firstIconY = visibleInfos.length ? visibleInfos[0].iconY : yStart + 30;
+      const CORNER_R = Math.min(9, Math.max(3, firstIconY - yStart - 7));
+      let busD = '';
+      let liveD = '';
+      if (visibleInfos.length) {
+        const last = visibleInfos[visibleInfos.length - 1];
+        const lastY = last.iconY - CORNER_R;
+        const branchOf = (info) => {
+          const yc = +(info.iconY - CORNER_R).toFixed(2);
+          return `M ${trunkX} ${yc} Q ${trunkX} ${info.iconY} ${trunkX + CORNER_R} ${info.iconY} L ${info.iconX} ${info.iconY}`;
+        };
+        busD = `M ${trunkX} ${yStart} L ${trunkX} ${+lastY.toFixed(2)} ${visibleInfos.map(branchOf).join(' ')}`;
+        if (M > 0) {
+          liveD = activeInfos.map((info) => {
+            const yc = +(info.iconY - CORNER_R).toFixed(2);
+            return `M ${trunkX} ${yStart} L ${trunkX} ${yc} Q ${trunkX} ${info.iconY} ${trunkX + CORNER_R} ${info.iconY} L ${info.iconX} ${info.iconY}`;
+          }).join(' ');
+        }
+      }
+      if (pEl.busPathEl.getAttribute('d') !== busD) pEl.busPathEl.setAttribute('d', busD);
+      if (pEl.busLiveEl.getAttribute('d') !== liveD) pEl.busLiveEl.setAttribute('d', liveD);
+      const vb = `0 0 ${Math.round(secW)} ${Math.max(1, Math.round(secH))}`;
+      if (pEl.railSvg.getAttribute('viewBox') !== vb) pEl.railSvg.setAttribute('viewBox', vb);
+
+      // 圆角弧长表（局部坐标：起点 (0,0)、控制点 (0,R)、终点 (R,R)，对应 Q trunkX iconY (trunkX+R) iconY）
+      const CN = 16;
+      const cCum = [0];
+      const cBez = (t) => {
+        const mt = 1 - t;
+        return { x: t * t * CORNER_R, y: (2 * mt * t + t * t) * CORNER_R };
+      };
+      let cPrev = cBez(0);
+      for (let j = 1; j <= CN; j++) {
+        const p = cBez(j / CN);
+        cCum.push(cCum[j - 1] + Math.hypot(p.x - cPrev.x, p.y - cPrev.y));
+        cPrev = p;
+      }
+      const Lc = cCum[CN];
+
+      // 主干调度（多光包连续流）：所有光包共享 300ms 主干出发节拍（所有槽位全部排满 → 主干上光包恒以 13.8px 间距连续流下，永不断流）；
+      // 按轻重缓急权重用「保底 2 颗 + 最大余数法」给每个任务分配槽位配额 K_i，再用平滑加权轮询均匀穿插到主干各槽位。
+      // 任意两颗光包的出发时刻差都是 beatMs 的非零整数倍 → 同速 46px/s 下行下间距恒 >= 13.8px，绝不重叠。
+      let beatMs = MIN_TRUNK_BEAT_MS;
+      if (M > 0) {
+        let maxTfly = 0;
+        for (const info of activeInfos) {
+          const L = (info.iconY - CORNER_R - yStart) + Lc + (info.iconX - (trunkX + CORNER_R));
+          info.L = L;
+          info.Lv = info.iconY - CORNER_R - yStart;
+          info.Lh = info.iconX - (trunkX + CORNER_R);
+          info.Tfly = (L / RAIL_SPEED) * 1000; // 精确按真实弧长计算飞行时间 → 全程严格 46px/s
+          maxTfly = Math.max(maxTfly, info.Tfly);
+        }
+        // 若最长飞行超过默认槽数周期，则放大节拍间隔保证单颗光包飞行完才隐退，同时尽量保持槽数适中（DOM 有界）
+        beatMs = Math.max(MIN_TRUNK_BEAT_MS, (maxTfly + 200) / 16);
+        beatMs = Math.round(beatMs * 100) / 100;
+        const N = Math.max(12, 3 * M, Math.ceil((maxTfly + 200) / beatMs));
+        const P = Math.round(N * beatMs * 100) / 100;
+        beatMs = P / N; // 精确整除 P
+
+        // 配额：每个任务先保底 2 颗，剩余 (N - 2M) 个槽位按 DENSITY_W 最大余数法分配 → sum(K_i) === N 恒成立
+        const weights = activeInfos.map((info) => DENSITY_W[present(info.t).profile] || 1);
+        const sumW = weights.reduce((a, b) => a + b, 0);
+        const rem = N - 2 * M;
+        const quotas = activeInfos.map(() => 2);
+        const remainders = activeInfos.map((info, i) => {
+          const exact = (rem * weights[i]) / sumW;
+          quotas[i] += Math.floor(exact);
+          return { i, frac: exact - Math.floor(exact) };
+        });
+        remainders.sort((a, b) => b.frac - a.frac);
+        let assigned = quotas.reduce((a, b) => a + b, 0);
+        for (let k = 0; k < remainders.length && assigned < N; k++, assigned++) quotas[remainders[k % remainders.length].i]++;
+        activeInfos.forEach((info, i) => { info.K = quotas[i]; });
+
+        // 平滑加权轮询：把每个任务的 K_i 个槽位均匀散布到 0..N-1，让不同任务的光包在主干上均匀交织
+        const scores = new Array(M).fill(0);
+        const slotsByTask = activeInfos.map(() => []);
+        for (let s = 0; s < N; s++) {
+          let pick = 0;
+          for (let j = 0; j < M; j++) {
+            scores[j] += activeInfos[j].K;
+            if (scores[j] > scores[pick]) pick = j;
+          }
+          scores[pick] -= N;
+          slotsByTask[pick].push(s);
+        }
+
+        activeInfos.forEach((info, idx) => {
+          info.P = P;
+          info.Bstep = beatMs;
+          info.slots = slotsByTask[idx].sort((a, b) => a - b);
+          const arrLocals = info.slots.map((sl) => (sl * beatMs + info.Tfly) % P).sort((a, b) => a - b);
+          info.arrLocals = arrLocals;
+          let minGap = P;
+          for (let k = 0; k < arrLocals.length; k++) {
+            const next = arrLocals[(k + 1) % arrLocals.length] + (k === arrLocals.length - 1 ? P : 0);
+            minGap = Math.min(minGap, next - arrLocals[k]);
+          }
+          info.minArrGap = minGap;
+          info.TwWash = Math.max(900, Math.min(1500, minGap * 0.95)); // 保持柔和扫行速度
+        });
+      }
+
+      // 3) 每个运动任务：K 颗光包组成连续细流，沿主干各自右拐进自己的图标终止；第 m 条柔光带与第 m 颗光包一一锁相
+      const rowFxByEl = new Map();
+      for (const info of infos) {
+        const { t, el, rowVisible, iconY, iconX, xIconRel, rowW } = info;
+        const profKey = present(t).profile;
+        const Lv = iconY - CORNER_R - yStart;
+        const Lh = iconX - (trunkX + CORNER_R);
+        const K = info.K || 0;
+        const wantBase = enabled && rowVisible && !!profKey && info.P > 0 && Lv >= 6 && Lh >= 8;
+        const wantMotes = wantBase && particleStyle !== 'off';
+        const wantScan = wantBase && scanStyle !== 'off';
+
+        if (!wantBase || (!wantMotes && !wantScan)) { stopTaskLight(el); continue; }
+
+        const P = info.P;
+        const Tfly = info.Tfly;
+        const fFly = Tfly / P;
+        const TwWash = info.TwWash;
+        const scanMode = resolveScanMode(profKey);
+        const sig = `${profKey}|${particleStyle}|${scanMode}|${Math.round(P)}|${K}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(TwWash)}|${Math.round(rowW)}|${Math.round(xIconRel * 10)}|${trunkX}|${iconY}|${iconX}|${Math.round(yStart)}|${CORNER_R}`;
+
+        if (el.animSig !== sig) {
+          el.bandAnims.forEach((a) => cancelAnim(a));
+          el.moteAnims.forEach((a) => cancelAnim(a));
+          el.moteFrameAnims.forEach((a) => cancelAnim(a));
+          el.moteFrameAnims = [];
+          el.moteAnims = [];
+          el.bandAnims = [];
+
+          const R = CORNER_R;
+          const posAt = (s) => {
+            if (s <= Lv) return { x: trunkX, y: yStart + s };
+            if (s <= Lv + Lc) {
+              const sc = s - Lv;
+              let j = 0;
+              while (j < CN - 1 && cCum[j + 1] < sc) j++;
+              const f = (sc - cCum[j]) / Math.max(1e-6, cCum[j + 1] - cCum[j]);
+              const pl = cBez((j + f) / CN);
+              return { x: trunkX + pl.x, y: (iconY - R) + pl.y };
+            }
+            return { x: trunkX + R + (s - Lv - Lc), y: iconY };
+          };
+
+          const L = Lv + Lc + Lh;
+          const dIn = Math.min(8, Lv * 0.45);
+          const dOut = L - Math.min(8, Lh * 0.45);
+          const samples = [{ s: 0, o: 0 }, { s: dIn, o: 1 }, { s: Lv, o: 1 }];
+          for (let j = 1; j < CN; j++) samples.push({ s: Lv + cCum[j], o: 1 });
+          samples.push({ s: Lv + Lc, o: 1 });
+          samples.push({ s: dOut, o: 1 });
+          samples.push({ s: L, o: 0 });
+          const pts = samples.map((sp, idx) => {
+            const p = posAt(sp.s);
+            const u = idx === 0 ? 0 : (idx === samples.length - 1 ? fFly : (sp.s / L) * fFly);
+            const dx = Math.max(0, p.x - trunkX);
+            const dy = Math.max(0, iconY - p.y);
+            const tParam = Math.min(1, Math.sqrt(dx / Math.max(1, R)));
+            const angle = Math.atan2(1 - tParam, tParam);
+            const inset = Math.min(1, Math.max(0.22, (p.y - yStart) / 23));
+            const length = Math.min(inset, Math.max(0.34, Math.max(dx, dy) / 23));
+            return {
+              x: +p.x.toFixed(3), y: +p.y.toFixed(3), o: sp.o, u,
+              angle: +angle.toFixed(4), length: +length.toFixed(3)
+            };
+          });
+          pts.push({ x: trunkX, y: yStart, o: 0, u: 1, angle: Math.PI / 2, length: 0.22 });
+          const keyframes = pts.map((pt) => ({
+            transform: `translate3d(${pt.x}px, ${pt.y}px, 0) rotate(${pt.angle}rad) scaleX(${pt.length})`,
+            opacity: pt.o,
+            offset: pt.u,
+            easing: 'linear'
+          }));
+
+          const Wwash = el.bands[0].offsetWidth || 210;
+          const fHit = (xIconRel + Wwash / 2) / (rowW + Wwash);
+          const fWashEnd = TwWash / P; // < 0.5，扫完后停在行右外侧（rowW）保持隐形直到下次出发
+          const washKf = [
+            { transform: `translate3d(${-Wwash}px, 0, 0)`, offset: 0, easing: 'linear' },
+            { transform: `translate3d(${rowW}px, 0, 0)`, offset: fWashEnd, easing: 'linear' },
+            { transform: `translate3d(${rowW}px, 0, 0)`, offset: 1, easing: 'linear' }
+          ];
+
+          // 光包 DOM 池：外 .mote 走路径变换（切线旋转 + 纵向拉伸），内 .mote-frames 用 mask 精灵条带逐帧播放
+          while (el.motes.length < K) {
+            const dot = document.createElement('div');
+            dot.className = 'mote ' + profKey;
+            const inner = document.createElement('div');
+            inner.className = 'mote-frames';
+            dot.appendChild(inner);
+            pEl.moteLayer.appendChild(dot);
+            el.motes.push(dot);
+          }
+          const sprite = wantMotes ? particleSprite(particleStyle) : null;
+          if (sprite) {
+            for (const m of el.motes) {
+              m.className = 'mote ' + profKey;
+              const inner = m.firstElementChild;
+              if (!inner) continue;
+              inner.style.width = `${26 * sprite.frames}px`;
+              inner.style.webkitMaskImage = `url(${sprite.url})`;
+              inner.style.maskImage = `url(${sprite.url})`;
+              inner.style.transform = 'translate3d(0, 0, 0)';
+            }
+          }
+
+          let rowFx = rowFxByEl.get(el);
+          if (!rowFx) { rowFx = el.bands[0].parentElement; rowFxByEl.set(el, rowFx); }
+          while (el.bands.length < K) {
+            const b = document.createElement('div');
+            b.className = 'scan-band ' + profKey;
+            rowFx.appendChild(b);
+            el.bands.push(b);
+          }
+          for (const b of el.bands) {
+            b.className = 'scan-band ' + profKey;
+            b.dataset.mode = scanMode;
+          }
+
+          if (wantMotes && sprite) {
+            for (let m = 0; m < K; m++) {
+              const depTime = epoch + info.slots[m] * info.Bstep;
+              const dot = el.motes[m];
+              dot._tid = t.id;
+              dot.style.display = 'block';
+              dot.style.willChange = 'transform, opacity';
+              const mAnim = trackAnim(dot.animate(keyframes, { duration: P, iterations: Infinity, easing: 'linear' }));
+              mAnim.startTime = alignedStartMs(depTime, P, nowTL);
+              el.moteAnims.push(mAnim);
+              if (sprite.frames > 1) {
+                const inner = dot.firstElementChild;
+                inner.style.willChange = 'transform';
+                const fAnim = trackAnim(inner.animate(
+                  [{ transform: 'translate3d(0, 0, 0)' }, { transform: `translate3d(${-26 * sprite.frames}px, 0, 0)` }],
+                  { duration: sprite.ms, iterations: Infinity, easing: `steps(${sprite.frames})` }
+                ));
+                fAnim.startTime = alignedStartMs(epoch, sprite.ms, nowTL);
+                el.moteFrameAnims.push(fAnim);
+              }
+            }
+            for (let m = K; m < el.motes.length; m++) {
+              el.motes[m].style.display = 'none';
+              el.motes[m].style.opacity = '0';
+              el.motes[m].style.willChange = 'auto';
+            }
+          } else {
+            for (const m of el.motes) {
+              m.style.display = 'none';
+              m.style.opacity = '0';
+              m.style.willChange = 'auto';
+            }
+          }
+
+          if (wantScan) {
+            if (scanMode === 'ripple') {
+              // 水波涟漪：以图标中心为落水点，每次到达从到达时刻起同心环扩散 + 淡出（与光包/光环同帧锁相）
+              const mm = MARK_MOTION[profKey] || MARK_MOTION.running;
+              const rippleDur = Math.min(1350, mm.haloMaxMs * 1.1);
+              const peakAlpha = mm.haloAlpha * 0.85;
+              const midY = (info.rowH || 52) / 2;
+              for (let m = 0; m < K; m++) {
+                const bEl = el.bands[m];
+                bEl.style.display = 'block';
+                bEl.style.willChange = 'transform, opacity';
+                const arrLocal = (((info.slots[m] * info.Bstep + Tfly) % P) + P) % P;
+                const frames = periodicPulseFrames(P, [arrLocal], 30, rippleDur,
+                  [0.28, 0], [0.4, peakAlpha], [3.1, 0]);
+                if (!frames) continue;
+                const rippleKf = frames.map((fr) => ({
+                  offset: fr.offset,
+                  transform: `translate3d(${xIconRel}px, ${midY}px, 0) scale(${fr.v[0]})`,
+                  opacity: fr.v[1],
+                  easing: 'linear'
+                }));
+                const bAnim = trackAnim(bEl.animate(rippleKf, { duration: P, iterations: Infinity, easing: 'linear' }));
+                bAnim.startTime = alignedStartMs(epoch, P, nowTL);
+                el.bandAnims.push(bAnim);
+              }
+            } else {
+              for (let m = 0; m < K; m++) {
+                // 一一锁相：第 m 条柔光带在该光包抵达图标中心（depTime + Tfly）时，波峰恰好落在图标 x 上；周期 P 内只扫这一次
+                const depTime = epoch + info.slots[m] * info.Bstep;
+                const bEl = el.bands[m];
+                bEl.style.display = 'block';
+                bEl.style.willChange = 'transform';
+                const bAnim = trackAnim(bEl.animate(washKf, { duration: P, iterations: Infinity, easing: 'linear' }));
+                bAnim.startTime = alignedStartMs(depTime + Tfly - fHit * TwWash, P, nowTL);
+                el.bandAnims.push(bAnim);
+              }
+            }
+            for (let b = K; b < el.bands.length; b++) {
+              el.bands[b].style.display = 'none';
+              el.bands[b].style.willChange = 'auto';
+            }
+          } else {
+            for (const band of el.bands) {
+              band.style.display = 'none';
+              band.style.willChange = 'auto';
+            }
+          }
+          el.animSig = sig;
+          if (el.hover) {
+            for (const a of [...el.bandAnims, ...el.moteAnims, ...el.moteFrameAnims]) {
+              if (a && a.playState === 'running') a.pause();
+            }
+          }
+        }
+
+        // 分级抓眼球层：每一颗该任务的光包到达图标时都触发一次涟漪与边缘光（脉冲窗口互不重叠）
+        const isFocus = el.row.classList.contains('is-focus');
+        const spec = MARK_MOTION[profKey] || MARK_MOTION.running;
+        const wantHalo = wantMotes; // 粒子流动开启时，光包到达触发光环涟漪
+        const wantEdge = wantScan && (profKey === 'approval' || isFocus); // 行边缘光属于扫描层
+        const attSig = `${profKey}|${wantHalo ? 1 : 0}|${wantEdge ? 1 : 0}|${Math.round(P)}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.minArrGap)}`;
+        if (el.attSig !== attSig) {
+          stopAttentionLayers(el);
+          const pulseDur = Math.min(spec.haloMaxMs, info.minArrGap * 0.72);
+          if (wantHalo) {
+            el.halo.hidden = false;
+            el.halo.style.willChange = 'transform, opacity';
+            el.haloAnim = buildMultiPulseAnim(el.halo, P, info.arrLocals, pulseDur, { alpha: spec.haloAlpha, scalePeak: spec.haloScale, edge: false }, nowTL);
+          }
+          if (wantEdge) {
+            el.edge.hidden = false;
+            el.edge.className = 'edge-glow ' + profKey;
+            el.edge.style.willChange = 'opacity';
+            el.edgeAnim = buildMultiPulseAnim(el.edge, P, info.arrLocals, pulseDur * 0.85, { alpha: profKey === 'approval' ? 0.85 : 0.6, edge: true, easing: 'ease-out' }, nowTL);
+          }
+          el.attSig = attSig;
+        }
+
+        // 状态图标动效：到达节拍（字形缩放 + hot 高亮淡入）与光环、柔光带峰值、光包到达同帧锁相；
+        // running/serving 额外让弧线按 MARK_SPIN_MS 连续自转，像粒子流一样；悬停只暂停不重建。
+        const markSig = `${profKey}|${Math.round(P)}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.minArrGap)}`;
+        if (el.markSig !== markSig) {
+          stopMarkMotion(el);
+          const attackMs = 70;
+          const decayMs = Math.min(620, Math.max(220, info.minArrGap * 0.55));
+          const beatFrames = periodicPulseFrames(P, info.arrLocals, attackMs, decayMs,
+            [1, 0], [spec.beatScale, spec.hotAlpha], [1, 0]);
+          if (beatFrames) {
+            el.mIco.style.willChange = 'transform';
+            const scaleKf = beatFrames.map((fr) => ({ offset: fr.offset, transform: `scale(${fr.v[0]})`, easing: 'linear' }));
+            const beat = trackAnim(el.mIco.animate(scaleKf, { duration: P, iterations: Infinity, easing: 'linear' }));
+            beat.startTime = alignedStartMs(epoch, P, nowTL);
+            el.beatAnim = beat;
+
+            el.mHot.hidden = false;
+            el.mHot.style.willChange = 'opacity';
+            el.mHot.style.opacity = '0';
+            const hotKf = beatFrames.map((fr) => ({ offset: fr.offset, opacity: fr.v[1], easing: 'linear' }));
+            const hot = trackAnim(el.mHot.animate(hotKf, { duration: P, iterations: Infinity, easing: 'linear' }));
+            hot.startTime = alignedStartMs(epoch, P, nowTL);
+            el.hotAnim = hot;
+          }
+          if (profKey === 'running') {
+            el.mSpin.style.willChange = 'transform';
+            const spin = trackAnim(el.mSpin.animate(
+              [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
+              { duration: MARK_SPIN_MS, iterations: Infinity, easing: 'linear' }
+            ));
+            spin.startTime = alignedStartMs(epoch, MARK_SPIN_MS, nowTL);
+            el.spinAnim = spin;
+          }
+          el.markSig = markSig;
+          if (el.hover) {
+            for (const a of [el.spinAnim, el.beatAnim, el.hotAnim]) if (a && a.playState === 'running') a.pause();
+          }
+        }
+
+        if (!el.hover) {
+          for (const a of el.bandAnims) if (a && a.playState === 'paused') a.play();
+          for (const a of el.moteAnims) if (a.playState === 'paused') a.play();
+          for (const a of el.moteFrameAnims) if (a && a.playState === 'paused') a.play();
+          for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'paused') a.play();
+        }
+      }
+
+      // 4) 文件夹头柔光：展开时只有当下行线存在（有可见运动任务）才呼吸；折叠时按整组是否有运动任务汇总呼吸
+      const headerActive = p.elCollapsed ? !!pEl.hProfile : (M > 0 && !!pEl.hProfile);
+      const canHeader = enabled && headerActive && inView.get(pEl.headEl.dataset.ioKey) !== false;
+      if (canHeader) {
+        const prof = PROFILES[pEl.hProfile];
+        const arrRef = M > 0 ? beatMs * 2 : (prof.arrTarget * 1000);
+        const phaseRef = M > 0 ? (epoch + activeInfos[0].arrLocals[0]) : epoch;
+        const B = M > 0 ? Math.max(1, Math.round(prof.crestTarget / (arrRef / 1000))) * arrRef : Math.max(1, Math.round(prof.crestTarget / (arrRef / 1000))) * arrRef;
+        const Tw = 2 * B;
+        const W = headRect.width || 324;
+        const Wwash = pEl.hBands[0].offsetWidth || 180;
+        const xPortInHead = fIcoRect.left - headRect.left + fIcoRect.width / 2;
+        const fHit = (xPortInHead + Wwash / 2) / (W + Wwash);
+        const hSig = `${pEl.hProfile}|${p.elCollapsed ? 'c' : 'e'}|${Math.round(Tw)}|${Math.round(W)}|${Math.round(xPortInHead * 10)}|${Math.round(phaseRef - epoch)}`;
+        if (pEl.hSig !== hSig || !pEl.hAnims[0] || !pEl.hAnims[1]) {
+          stopHeaderRelay(pEl);
+          pEl.hAnims = buildWashAnims(pEl.hBands, W, Wwash, Tw, B, fHit, nowTL, phaseRef);
+          pEl.hSig = hSig;
+        }
+      } else {
+        stopHeaderRelay(pEl);
+      }
+    }
+
+    queuePerfBadge();
+  }
+
+  let syncScheduled = false;
+  function scheduleSync() {
+    if (syncScheduled) return;
+    syncScheduled = true;
+    requestAnimationFrame(() => {
+      syncScheduled = false;
+      syncAnimations();
+    });
+  }
+
+  function rebuildSidebar(reorder = true) {
+    for (const p of projects) {
+      if (reorder && !p.deferOrder) sortProjectIds(p);
+      updateProjectHeader(p);
+      applyDomOrder(p);
+    }
+    let anyVisible = false;
+    for (const p of projects) {
+      if (pEls.get(p.id) && !pEls.get(p.id).section.hidden) anyVisible = true;
+    }
+    emptyHint.hidden = anyVisible;
+    scheduleSync();
+  }
+
+  function handleStateChange(t, tierChanged) {
+    updateTaskRow(t);
+    const p = projects.find((item) => item.id === t.projectId);
+    if (p && tierChanged) {
+      if (selectedId && tasks.get(selectedId) && tasks.get(selectedId).projectId === p.id) {
+        p.deferOrder = true;
+        p.deferAnchorId = selectedId;
+      } else if (!p.deferOrder) {
+        sortProjectIds(p);
+      }
+    }
+    for (const proj of projects) {
+      updateProjectHeader(proj);
+      applyDomOrder(proj);
+    }
+    scheduleSync();
+    if (selectedId === t.id) {
+      renderConversation();
+      resetReadTimer();
+    }
+  }
+
+  let readTimer = null;
+  function clearReadTimer() {
+    if (readTimer !== null) {
+      clearTimeout(readTimer);
+      readTimer = null;
+    }
+  }
+
+  function isActivelyWatching(taskId) {
+    return selectedId === taskId && !document.hidden && document.hasFocus();
+  }
+
+  function resetReadTimer() {
+    clearReadTimer();
+    const t = tasks.get(selectedId);
+    if (!t || !t.unread || !isActivelyWatching(t.id)) return;
+    readTimer = setTimeout(() => {
+      readTimer = null;
+      const current = tasks.get(selectedId);
+      if (!current || !current.unread || !isActivelyWatching(current.id)) return;
+      current.unread = false;
+      handleStateChange(current, true);
+      setHint(`已在当前对话停留 2 秒：「${current.title}」标记为已读（位置保持不动，切走后归位）。`);
+    }, 2000);
+  }
+
+  const simTimers = new Map();
+  function clearSimTimer(id) {
+    const timer = simTimers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      simTimers.delete(id);
+    }
+  }
+
+  function setRunningSim(t, durationMs, resultSummary) {
+    clearSimTimer(t.id);
+    t.status = 'running';
+    t.unread = false;
+    t.startedAt = Date.now();
+    t.finishedAt = null;
+    t.summary = '正在执行新一轮指令…';
+    handleStateChange(t, true);
+    simTimers.set(t.id, setTimeout(() => {
+      simTimers.delete(t.id);
+      if (t.status !== 'running') return;
+      t.status = 'done';
+      t.finishedAt = Date.now();
+      t.summary = resultSummary;
+      t.messages.push({ role: 'assistant', text: resultSummary });
+      t.unread = !isActivelyWatching(t.id);
+      handleStateChange(t, true);
+      if (!t.unread) resetReadTimer();
+      setHint(t.unread ? `后台任务「${t.title}」已完成但你不在看 → 变为未读，接通薄荷绿光包流与柔光。` : `「${t.title}」在你眼前跑完 → 直接显示已完成，光包与柔光同步停歇。`);
+    }, durationMs));
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function renderConversation() {
+    const t = tasks.get(selectedId);
+    if (!t) return;
+    const p = present(t);
+    document.getElementById('convTitle').textContent = t.title;
+    const wtInfo = t.wtBranch ? ` · Worktree ${t.wtBranch}` : ' · 主目录';
+    document.getElementById('convMeta').textContent = `${agentMeta[t.agent].name} · ${t.modelFull} · 思考等级 ${t.effortName || '未获取'}${wtInfo}`;
+    const convStatus = document.getElementById('convStatus');
+    convStatus.className = 'conv-status ' + p.tone;
+    const sub = t.unread ? '未读 · 前台停留 2 秒标为已读' : (t.status === 'fail' ? '已读 · 上轮失败保留至下轮' : '');
+    convStatus.innerHTML = `${escapeHtml(p.label)}<small>${escapeHtml(sub)}</small>`;
+
+    document.getElementById('convMessages').innerHTML = t.messages.map((m) =>
+      `<div class="msg ${m.role}">${escapeHtml(m.text)}</div>`
+    ).join('');
+
+    const host = document.getElementById('inlineActionHost');
+    if (t.status === 'approval') {
+      host.innerHTML = `
+        <div class="inline-card">
+          <h3>等待你确认（对话内部处理，侧栏不放授权按钮）</h3>
+          <p>智能体请求执行以下命令，允许或拒绝后它会继续往下走：</p>
+          <code>${escapeHtml(t.command || 'npm run verify:release')}</code>
+          <div class="inline-actions">
+            <button type="button" class="primary" data-inline="allow">允许执行</button>
+            <button type="button" data-inline="deny">拒绝，换方案</button>
+          </div>
+        </div>`;
+    } else if (t.status === 'question') {
+      host.innerHTML = `
+        <div class="inline-card" style="border-left-color: var(--violet)">
+          <h3 style="color: var(--violet)">等待你回答（在对话里选择）</h3>
+          <p>缓存策略：多实例一致性优先，还是本地低延迟优先？</p>
+          <div class="inline-actions">
+            <button type="button" class="primary" data-inline="redis" style="border-color: color-mix(in srgb, var(--violet) 50%, transparent); color: var(--violet)">选 Redis 集中缓存</button>
+            <button type="button" data-inline="local">选本地内存缓存</button>
+          </div>
+        </div>`;
+    } else {
+      host.innerHTML = '';
+    }
+
+    const scroll = document.getElementById('convScroll');
+    scroll.scrollTop = scroll.scrollHeight;
+  }
+
+  function settleDeferredOrders(exceptTaskId) {
+    for (const p of projects) {
+      if (p.deferOrder && p.deferAnchorId !== exceptTaskId) {
+        sortProjectIds(p);
+      }
+    }
+  }
+
+  function setSelected(id, opts = {}) {
+    const t = tasks.get(id);
+    if (!t) return;
+    settleDeferredOrders(id);
+    const p = projects.find((item) => item.id === t.projectId);
+    if (p && !p.expandRest) {
+      const filtered = filteredProjectTasks(p);
+      const idx = filtered.findIndex((item) => item.id === id);
+      if (idx >= MAX_VISIBLE_TASKS) p.expandRest = true;
+    }
+    selectedId = id;
+    if (t.isNew) t.isNew = false;
+    for (const task of tasks.values()) {
+      const el = tEls.get(task.id);
+      if (el) el.row.classList.toggle('is-selected', task.id === selectedId);
+    }
+    rebuildSidebar(false);
+    renderConversation();
+    resetReadTimer();
+    const el = tEls.get(id);
+    if (el && opts.scroll !== false) {
+      el.row.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
+    }
+  }
+
+  function setHint(text) {
+    statusHintEl.textContent = text;
+  }
+
+  projects.forEach((p) => {
+    createProjectEl(p);
+    p.taskIds.forEach((id) => createTaskEl(tasks.get(id)));
+  });
+  buildStyleControls();
+  rebuildSidebar(true);
+  renderConversation();
+
+  const projectsRootEl = document.getElementById('projectsRoot');
+  projectsRootEl.addEventListener('click', (e) => {
+    const moreBtn = e.target.closest('.more-btn');
+    if (moreBtn) {
+      const sec = moreBtn.closest('.proj');
+      const head = sec && sec.querySelector('.proj-head');
+      const p = head && projects.find((item) => item.id === head.dataset.pid);
+      if (!p) return;
+      p.expandRest = !p.expandRest;
+      applyDomOrder(p);
+      scheduleSync();
+      setHint(p.expandRest
+        ? `已展开「${p.name}」下收起的任务；点击「收起多余任务」恢复默认只展示前 ${MAX_VISIBLE_TASKS} 条。`
+        : `「${p.name}」已恢复默认：只展示前 ${MAX_VISIBLE_TASKS} 条任务，其余收起。`);
+      return;
+    }
+    const foldBtn = e.target.closest('.fold-btn');
+    if (foldBtn) {
+      const pid = foldBtn.closest('.proj-head').dataset.pid;
+      const p = projects.find((item) => item.id === pid);
+      if (!p) return;
+      const currentlyCollapsed = pElCollapsed(p);
+      if (p.tempCollapsed !== null || (filterMode === 'all' && !searchQuery)) {
+        p.manualCollapsed = !currentlyCollapsed;
+        p.tempCollapsed = null;
+      } else {
+        p.tempCollapsed = !currentlyCollapsed;
+      }
+      updateProjectHeader(p);
+      scheduleSync();
+      return;
+    }
+    const raBtn = e.target.closest('.ra-btn');
+    if (raBtn) {
+      const rowEl = raBtn.closest('.task-row');
+      const t = tasks.get(rowEl && rowEl.dataset.tid);
+      if (!t) return;
+      const p = projects.find((item) => item.id === t.projectId);
+      const act = raBtn.dataset.act;
+      if (act === 'pin') {
+        t.pinned = !t.pinned;
+        updateTaskRow(t);
+        if (p) sortProjectIds(p);
+        rebuildSidebar(true);
+        setHint(t.pinned ? `已置顶「${t.title}」，排在文件夹最前。` : `已取消置顶「${t.title}」。`);
+        return;
+      }
+      if (act === 'archive' || act === 'delete') {
+        clearSimTimer(t.id);
+        if (act === 'archive') {
+          t.archived = true;
+        } else {
+          const el = tEls.get(t.id);
+          if (el) {
+            stopTaskLight(el);
+            el.bandAnims.forEach((a) => cancelAnim(a));
+            el.moteAnims.forEach((a) => cancelAnim(a));
+            el.moteFrameAnims.forEach((a) => cancelAnim(a));
+            [el.haloAnim, el.edgeAnim].forEach((a) => cancelAnim(a));
+            el.motes.forEach((m) => m.remove());
+            el.row.remove();
+          }
+          tEls.delete(t.id);
+          tasks.delete(t.id);
+          if (p) p.taskIds = p.taskIds.filter((id) => id !== t.id);
+        }
+        if (selectedId === t.id) {
+          const nextId = firstVisibleTaskId(t.id);
+          if (nextId) {
+            setSelected(nextId, { scroll: false });
+          } else {
+            selectedId = null;
+            document.getElementById('convTitle').textContent = '';
+            document.getElementById('convMeta').textContent = '';
+            document.getElementById('convStatus').innerHTML = '';
+            document.getElementById('convMessages').innerHTML = '';
+            document.getElementById('inlineActionHost').innerHTML = '';
+          }
+        }
+        rebuildSidebar(true);
+        setHint(act === 'archive' ? `已归档「${t.title}」，从侧栏列表收起。` : `已删除「${t.title}」。`);
+        return;
+      }
+    }
+    const row = e.target.closest('.task-row');
+    if (row) setSelected(row.dataset.tid);
+  });
+
+  function firstVisibleTaskId(exceptId) {
+    for (const proj of projects) {
+      for (const item of filteredProjectTasks(proj)) {
+        if (item.id !== exceptId) return item.id;
+      }
+    }
+    return null;
+  }
+
+  function pElCollapsed(p) {
+    return !!p.elCollapsed;
+  }
+
+  document.getElementById('conversation').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-inline]');
+    if (!btn) return;
+    const t = tasks.get(selectedId);
+    if (!t) return;
+    const act = btn.dataset.inline;
+    if (act === 'allow') {
+      t.messages.push({ role: 'system', text: '你允许了执行：' + (t.command || 'npm run verify:release') });
+      setRunningSim(t, 4800, '命令已执行完成，相关检查通过。你可以直接看这段总结。');
+      setHint('已在右侧允许执行 → 任务回到「运行中」；如果切去别的任务，跑完会变成「未读」。');
+    } else if (act === 'deny') {
+      t.messages.push({ role: 'system', text: '你拒绝了该命令，让智能体换方案。' });
+      setRunningSim(t, 4200, '明白，已跳过这条命令，改用只读检查并给出替代方案。');
+      setHint('拒绝后智能体继续工作 → 同样回到「运行中」，而不是直接算完成。');
+    } else if (act === 'redis' || act === 'local') {
+      const choice = act === 'redis' ? 'Redis 集中缓存' : '本地内存缓存';
+      t.messages.push({ role: 'user', text: '我选：' + choice });
+      setRunningSim(t, 4500, `已按「${choice}」方案落地实现，测试通过。`);
+      setHint('已回答提问 → 状态立即回到「运行中」。');
+    }
+  });
+
+  document.getElementById('composerForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('composerInput');
+    const text = input.value.trim();
+    if (!text) return;
+    const t = tasks.get(selectedId);
+    if (!t) return;
+    t.messages.push({ role: 'user', text });
+    input.value = '';
+    setRunningSim(t, 4200, `已处理你的新指令「${text.slice(0, 30)}」，本轮正常结束。`);
+    setHint('已发送新指令：新一轮立即进入「运行中」，上一轮旧失败/完成不再盖住它。');
+  });
+
+  document.querySelectorAll('.filter-tabs [data-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      filterMode = btn.dataset.filter;
+      document.querySelectorAll('.filter-tabs [data-filter]').forEach((b) => {
+        b.setAttribute('aria-selected', String(b === btn));
+      });
+      rebuildSidebar(true);
+    });
+  });
+
+  let searchDebounce = null;
+  document.getElementById('searchInput').addEventListener('input', (e) => {
+    const value = e.target.value.trim().toLowerCase();
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+      searchQuery = value;
+      rebuildSidebar(true);
+    }, 100);
+  });
+
+  document.getElementById('themeBtn').addEventListener('click', (e) => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    e.currentTarget.textContent = next === 'dark' ? '浅色主题' : '深色主题';
+  });
+
+  function buildStyleControls() {
+    const fill = (hostId, list, current, attr, onPick) => {
+      const host = document.getElementById(hostId);
+      if (!host) return;
+      list.forEach(([key, label, tip]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'seg-btn' + (key === current() ? ' on' : '');
+        b.dataset[attr] = key;
+        b.textContent = label;
+        b.title = tip;
+        b.setAttribute('aria-pressed', String(key === current()));
+        b.addEventListener('click', () => {
+          onPick(key, label, tip);
+          syncStyleControls();
+          scheduleSync();
+        });
+        host.append(b);
+      });
+    };
+    fill('particleStyleSeg', PARTICLE_STYLES, () => particleStyle, 'particleStyle', (key, label, tip) => {
+      particleStyle = key;
+      setHint(key === 'off' ? '粒子流动已关闭。' : `粒子流动：${label}（${tip}）`);
+    });
+    fill('scanStyleSeg', SCAN_STYLES, () => scanStyle, 'scanStyle', (key, label, tip) => {
+      scanStyle = key;
+      setHint(key === 'off' ? '任务扫描已关闭（行内柔光与边缘光停止）。' : `任务扫描：${label}（${tip}）`);
+    });
+  }
+
+  function syncStyleControls() {
+    document.querySelectorAll('#particleStyleSeg [data-particle-style]').forEach((b) => {
+      const on = b.dataset.particleStyle === particleStyle;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    document.querySelectorAll('#scanStyleSeg [data-scan-style]').forEach((b) => {
+      const on = b.dataset.scanStyle === scanStyle;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  document.querySelectorAll('[data-motion]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      motionMode = btn.dataset.motion;
+      document.querySelectorAll('[data-motion]').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      });
+      scheduleSync();
+      queuePerfBadge();
+      setHint(motionMode === 'eco'
+        ? '省电静态已开启：侧栏持续扫描和粒子全部停止（0 动画），保留图标、颜色、主干分支线、圆点，识别能力不变。'
+        : '完整动效已恢复。');
+    });
+  });
+
+  document.getElementById('simApprovalBtn').addEventListener('click', () => {
+    const candidate = Array.from(tasks.values()).find((t) => t.status === 'running') || Array.from(tasks.values()).find((t) => t.status === 'done');
+    if (!candidate) return;
+    clearSimTimer(candidate.id);
+    if (candidate.status !== 'running') candidate.startedAt = Date.now();
+    candidate.finishedAt = null;
+    candidate.status = 'approval';
+    candidate.unread = false;
+    candidate.command = 'npm run release:staging';
+    candidate.summary = '准备执行预发布部署，正在等你确认是否允许。';
+    candidate.messages.push({ role: 'assistant', text: '代码已经构建通过。下一步要执行 npm run release:staging，需要你确认后我才继续。' });
+    handleStateChange(candidate, true);
+    setHint(`后台「${candidate.title}」变为「待批准」：立刻升级为琥珀实心胶囊 + 左色条 + 到达涟漪提醒，并自动抢占当前项目焦点（›），当前对话不被抢走。`);
+  });
+
+  document.getElementById('simUnreadBtn').addEventListener('click', () => {
+    const candidate = Array.from(tasks.values()).find((t) => t.id !== selectedId && t.status !== 'approval' && t.status !== 'question');
+    if (!candidate) return;
+    clearSimTimer(candidate.id);
+    candidate.status = 'done';
+    candidate.unread = true;
+    candidate.finishedAt = Date.now();
+    candidate.summary = '后台这轮已经跑完并验证通过，你还没有查看结果。';
+    candidate.messages.push({ role: 'assistant', text: candidate.summary });
+    handleStateChange(candidate, true);
+    setHint(`后台「${candidate.title}」跑完且你不在看 → 亮起未读圆点并接通专属薄荷绿专线与柔光。点进去停留 2 秒看它断流。`);
+  });
+
+  let lastTriagedId = null;
+  function goNextPending() {
+    const order = [];
+    for (const p of projects) for (const id of p.taskIds) order.push(tasks.get(id));
+    const rank = (t) => {
+      if (t.status === 'approval') return 0;
+      if (t.status === 'question') return 1;
+      if (t.status === 'fail') return t.unread ? 2 : 3;
+      if (t.status === 'done' && t.unread) return 4;
+      return -1;
+    };
+    const candidates = order.filter((t) => t && rank(t) >= 0).sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+    if (!candidates.length) {
+      setHint('当前没有需要你处理或未读的任务，全部清爽。');
+      return;
+    }
+    let idx = candidates.findIndex((t) => t.id === lastTriagedId);
+    const next = candidates[(idx + 1) % candidates.length];
+    lastTriagedId = next.id;
+    const p = projects.find((item) => item.id === next.projectId);
+    if (p && p.elCollapsed) {
+      p.manualCollapsed = false;
+      p.tempCollapsed = null;
+    }
+    setSelected(next.id);
+    setHint(`巡检跳转 → 「${next.title}」（跳过运行中与已读项，共 ${candidates.length} 项待处理/未读）。`);
+  }
+
+  document.getElementById('nextPendingBtn').addEventListener('click', goNextPending);
+
+  function addNewTask() {
+    const current = tasks.get(selectedId);
+    const p = projects.find((item) => item.id === (current ? current.projectId : 'p1')) || projects[0];
+    const id = 't-new-' + (++nextOrder);
+    const count = p.taskIds.length + 1;
+    const t = makeTask(id, p.id, '新对话任务 ' + count, 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 3, 'high', p.id === 'p1' ? 'feat/auth' : null, null, 'idle', {
+      isNew: true,
+      summary: '新对话已就绪，在下方输入第一条指令。',
+      prompt: '（尚未发送指令）'
+    });
+    t.messages = [];
+    p.taskIds.push(id);
+    p.tempCollapsed = null;
+    p.manualCollapsed = false;
+    createTaskEl(t);
+    setSelected(id);
+    setHint(`已在「${p.name}」增量新增 1 条任务（复用节点架构，不重建其他行）。`);
+  }
+  document.getElementById('newTaskBtn').addEventListener('click', addNewTask);
+  document.getElementById('quickAddBtn').addEventListener('click', addNewTask);
+
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented) return;
+    const tag = document.activeElement && document.activeElement.tagName;
+    if ((e.metaKey && e.altKey && e.key.toLowerCase() === 'n') || (e.altKey && !e.metaKey && !e.ctrlKey && e.key.toLowerCase() === 'n' && tag !== 'INPUT' && tag !== 'TEXTAREA')) {
+      e.preventDefault();
+      goNextPending();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    scheduleSync();
+    resetReadTimer();
+    if (document.hidden) {
+      for (const el of tEls.values()) stopTaskLight(el);
+    }
+  });
+  window.addEventListener('focus', resetReadTimer);
+  window.addEventListener('blur', clearReadTimer);
+  reduceMotionQuery.addEventListener('change', (e) => {
+    reduceMotion = e.matches;
+    scheduleSync();
+    queuePerfBadge();
+  });
+
+  let resizeRaf = null;
+  const ro = new ResizeObserver(() => {
+    if (resizeRaf !== null) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = null;
+      scheduleSync();
+    });
+  });
+  ro.observe(projectsScroll);
+
+  setInterval(() => {
+    for (const t of tasks.values()) {
+      const el = tEls.get(t.id);
+      if (!el) continue;
+      const label = timeTextFor(t);
+      if (el.timeText.textContent !== label) el.timeText.textContent = label;
+    }
+  }, 30000);
+
+  setTimeout(() => {
+    scheduleSync();
+    queuePerfBadge();
+  }, 50);
+})();
+</script>
+</body>
+</html>

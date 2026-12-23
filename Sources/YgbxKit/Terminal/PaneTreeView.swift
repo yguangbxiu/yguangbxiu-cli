@@ -1879,16 +1879,18 @@ private struct PaneComposerBar: View {
     let pane: Pane
     let workspace: Workspace
     let store: WorkspaceStore
-    /// Bumped when this composer's workspace becomes visible again — C2 never
+    /// Bumped after finishing a quote or returning to this workspace. C2 never
     /// re-mounts on a switch, so the mount-time focus grab can't re-run; the
     /// token tells the text view to re-claim the caret (Codex P1). The host's
     /// `syncFocus` yields to open editors for the same reason.
-    @State private var workspaceRefocus = UUID()
+    @State private var composerRefocus = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !session.quotes.isEmpty {
-                QuoteTrayView(session: session)
+                QuoteTrayView(session: session, onRemove: removeQuote) {
+                    composerRefocus = UUID()
+                }
             }
             ComposerTextView(
                 text: $session.composerDraft,
@@ -1896,7 +1898,7 @@ private struct PaneComposerBar: View {
                 pane: pane,
                 workspace: workspace,
                 store: store,
-                refocusToken: workspaceRefocus,
+                refocusToken: composerRefocus,
                 onSend: send,
                 onCancel: close
             )
@@ -1932,6 +1934,19 @@ private struct PaneComposerBar: View {
                 Spacer(minLength: 0)
                 hint("⏎", "send")
                 hint("⇧⏎", "newline")
+                Button(action: close) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.down")
+                        Text(verbatim: QuoteL10n.text("Dismiss"))
+                        Text(verbatim: "Esc")
+                            .foregroundStyle(Theme.chromeMuted)
+                    }
+                    .font(Theme.mono(10, weight: .medium))
+                    .padding(.horizontal, 6)
+                    .frame(height: 19)
+                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: 4))
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(12)
@@ -1951,7 +1966,7 @@ private struct PaneComposerBar: View {
         })
         .onAppear { store.focusPane(pane, in: workspace) }
         .onChange(of: store.activeWorkspaceId) { _, active in
-            if active == workspace.id { workspaceRefocus = UUID() }
+            if active == workspace.id { composerRefocus = UUID() }
         }
         .onChange(of: session.composerDraft) { _, _ in
             // A failed-send notice belongs to the payload the user just tried;
@@ -1991,6 +2006,17 @@ private struct PaneComposerBar: View {
         }
     }
 
+    private func removeQuote(_ id: UUID) {
+        if session.openQuoteID == id { session.openQuoteID = nil }
+        session.quotes.removeAll { $0.id == id }
+        session.composerNotice = nil
+        if session.quotes.isEmpty && session.composerDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            close()
+        } else if session.openQuoteID == nil {
+            composerRefocus = UUID()
+        }
+    }
+
     private func close() {
         session.composerActive = false
         // Hand first responder back to the terminal surface. The composer's
@@ -2010,7 +2036,7 @@ private struct PaneComposerBar: View {
 /// that both terminal paste entry points use, so the composer can't drift from
 /// them. Plain text falls through to NSTextView's native paste, keeping undo
 /// coalescing + smart behaviors.
-private final class ComposerNSTextView: NSTextView {
+final class ComposerNSTextView: NSTextView {
     var onFocusGained: (() -> Void)?
 
     /// Session's spawn-pinned SSH host — same paste routing signal the
@@ -2030,25 +2056,32 @@ private final class ComposerNSTextView: NSTextView {
         super.mouseDown(with: event)
     }
 
+    // AppKit validates Paste before calling paste(_:). A plain NSTextView
+    // otherwise rejects screenshots that have no text representation.
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        [.fileURL, .png, .tiff] + super.readablePasteboardTypes
+    }
+
     override func paste(_ sender: Any?) {
-        let pb = NSPasteboard.general
-        // SSH workspace tab: the composed prompt runs on the remote, so a
-        // pasted file/image must be uploaded and referenced by remote path.
-        // Shared tier ladder; `.callerHandles` keeps plain text on
-        // NSTextView's native paste (undo coalescing) while files and
-        // images still deliver escaped paths — async ones insert at
-        // wherever the caret is when they land.
-        if YgbxShellIntegration.paste(
-            from: pb,
-            host: remotePasteHost,
-            plainText: .callerHandles,
-            deliver: { [weak self] text in
-                self?.insertText(text, replacementRange: self?.selectedRange() ?? NSRange())
-            }
-        ) {
-            return
+        if !pasteAttachment(from: .general) { super.paste(sender) }
+    }
+
+    override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if type == .fileURL || type == .png || type == .tiff {
+            return pasteAttachment(from: pasteboard)
         }
-        super.paste(sender)
+        return super.readSelection(from: pasteboard, type: type)
+    }
+
+    private func pasteAttachment(from pasteboard: NSPasteboard) -> Bool {
+        YgbxShellIntegration.paste(
+            from: pasteboard,
+            host: remotePasteHost,
+            plainText: .callerHandles
+        ) { [weak self] text in
+            guard let self else { return }
+            self.insertText(text, replacementRange: self.selectedRange())
+        }
     }
 }
 
@@ -2153,6 +2186,12 @@ private struct ComposerTextView: NSViewRepresentable {
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             switch selector {
             case #selector(NSResponder.insertNewline(_:)):
+                // Holding Return across the quote popover's dismissal must
+                // not submit the draft when the composer regains focus.
+                if let event = NSApp.currentEvent, event.type == .keyDown,
+                   event.isARepeat, !event.modifierFlags.contains(.shift) {
+                    return true
+                }
                 // Shift+Return → newline (let the text view handle it);
                 // plain Return → send.
                 if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {

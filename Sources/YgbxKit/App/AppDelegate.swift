@@ -332,7 +332,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if ids.isEmpty {
             addWindow()
         } else {
-            for id in ids { addWindow(windowId: id) }
+            for id in ids { addWindow(windowId: id, atLaunch: true) }
         }
         // `addWindow` keys each as it's created, so the last restored window
         // ends up frontmost — ygbx doesn't persist which window was key.
@@ -352,7 +352,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// `⌘⇧N` default) gets an empty store, which opens one default
     /// workspace; a restored id loads that window's persisted slice.
     @discardableResult
-    private func addWindow(windowId: UUID = UUID()) -> YgbxWindowController {
+    private func addWindow(windowId: UUID = UUID(), atLaunch: Bool = false) -> YgbxWindowController {
         let persistence = WindowPersistence(windowId: windowId, app: appPersistence)
         let store = WorkspaceStore(
             persistence: persistence,
@@ -368,29 +368,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         controller.onDidBecomeKey = { [weak self] in self?.lastKeyController = $0 }
         windowControllers.append(controller)
         if let window = controller.window {
-            place(window, restoring: appPersistence.frame(for: windowId))
+            let step = atLaunch ? 0 : min(windowControllers.count - 1, 6) * 24
+            place(window, restoring: appPersistence.frame(for: windowId), inset: CGFloat(step))
             window.makeKeyAndOrderFront(nil)
         }
         return controller
     }
 
-    /// Opening placement for every ygbx window.
-    ///
-    /// A window with a saved frame comes back exactly where and at the size
-    /// the user left it — `WindowPlacement.launchFrame` only clamps it to the
-    /// current screen layout (display gone / shrank, layout minimum grew).
-    /// ygbx remembers its size across launches; the launch is not the place
-    /// to override the user's own resize.
-    ///
-    /// A window WITHOUT a saved frame — fresh install, pre-frame state.json,
-    /// `⌘⇧N` — fills the usable screen area instead of appearing as a
-    /// 1100×720 panel in the middle, stepped in 24pt when other windows are
-    /// already open so it can't hide exactly behind them.
-    private func place(_ window: NSWindow, restoring saved: PersistedFrame?) {
+    private func place(_ window: NSWindow, restoring saved: PersistedFrame?, inset: CGFloat) {
         let screens = NSScreen.screens.map(\.visibleFrame)
-        let step = CGFloat(min(max(windowControllers.count - 1, 0), 6)) * 24
         guard let frame = WindowPlacement.launchFrame(
-            saved: saved?.rect, minSize: window.minSize, screens: screens, inset: step
+            saved: saved?.rect, minSize: window.minSize, screens: screens, inset: inset
         ) else {
             // No screen at all (only during a session handover): there is
             // nothing sensible to place against, let AppKit find a spot.
@@ -1912,9 +1900,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// ⌘W never drops the focused TASK outright: it routes through the same
     /// `ConfirmCloseTab` path as the tab's ✕ and right-click Close, which
     /// asks first and — on agree — ARCHIVES a task with real content (its
-    /// record moves to 已归档, resumable later). Only an empty shell with no
-    /// live process closes straight away, and a running process or the
-    /// folder's last task always keeps its confirmation. The red traffic
+    /// record moves to 已归档, resumable later). An empty task is removed
+    /// immediately without a confirmation or archive record. A running
+    /// meaningful task or the folder's last task keeps its confirmation. The red traffic
     /// light / the unbound Close Window menu row remain the explicit "close
     /// the window" gestures.
     @objc private func handleCloseTask() {

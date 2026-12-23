@@ -417,12 +417,10 @@ struct SidebarView: View {
                 // is showing — not one inside every project.
                 SidebarArchiveSection(store: store)
             }
-            // Source-list rows use an 8pt hover-fill inset. Their own 8pt
-            // content inset then places the 20pt mark at x = 16...36. The
-            // 40pt header already owns the vertical separation above the
-            // source list, so don't double that gap with extra top padding.
-            .padding(.horizontal, Theme.space2)
-            .padding(.bottom, Theme.space2)
+            // Prototype `.projects-scroll` (6pt horizontal + 2px `.proj` margin = 8pt visual inset).
+            .padding(.horizontal, 6)
+            .padding(.top, 2)
+            .padding(.bottom, 8)
             // The gaps and margins around the rows. Same as the rest of the
             // sidebar for Finder folders; for a tab, see `handleDroppedURLs`.
             .dropDestination(for: URL.self) { urls, _ in
@@ -647,10 +645,7 @@ struct SidebarView: View {
         let canCreate = canCreateWorktree(from: parent)
 
         // One folder block per workspace (v4): neutral rounded container that
-        // holds the header strip and the flat task list. The whole container
-        // carries the activity chrome (breathing border + body sheen) when
-        // anything inside is running / blocked / unread / failed.
-        let folderActive = parent.sidebarFolderActive
+        // Project group card holds the folder head strip and the task tree.
         VStack(alignment: .leading, spacing: 0) {
             DraggableWorkspaceRow(
                 workspace: parent,
@@ -665,8 +660,7 @@ struct SidebarView: View {
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
                 onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
-                keyLabel: keyLabel,
-                folderActive: folderActive
+                keyLabel: keyLabel
             )
 
             if !isCollapsed {
@@ -713,16 +707,22 @@ struct SidebarView: View {
                         // badge: worktree children sit one rhythm step inside their
                         // source workspace while keeping the row itself lightweight.
                         .padding(.leading, Theme.space3)
+                        .padding(.trailing, 4)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // `.project` (v4) — neutral container fill + 1px outline + breathing
-        // cool glow and a full-height body sheen when active. Clipped to the
-        // 12pt radius; header and rows live inside it.
-        .sidebarFolderChrome(active: folderActive)
-        .padding(.bottom, 5)
+        // Prototype `.proj`: neutral rounded group card (`--proj-bg`, 1px `--proj-line`, radius 11).
+        // Folder head sits flush at top with its own `--proj-head` surface and bottom rule.
+        .background(Color(nsColor: CircuitPalette.projBg))
+        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(Color(nsColor: CircuitPalette.projLine), lineWidth: 1)
+        )
+        .padding(.horizontal, 2)
+        .padding(.bottom, 12)
     }
 
     private func toggleCollapsed(_ id: UUID) {
@@ -823,7 +823,6 @@ private struct DraggableWorkspaceRow: View {
     /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
     /// rather than entries in the folder list the keys count.
     var keyLabel: String? = nil
-    var folderActive: Bool = false
 
     @State private var isTargeted = false
 
@@ -889,8 +888,7 @@ private struct DraggableWorkspaceRow: View {
             bulkCount: store.bulkCount(for: workspace),
             bulkSelecting: store.isBulkSelecting,
             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace),
-            keyLabel: keyLabel,
-            folderActive: folderActive
+            keyLabel: keyLabel
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }

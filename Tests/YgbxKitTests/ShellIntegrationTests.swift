@@ -128,6 +128,11 @@ final class ShellIntegrationTests: XCTestCase {
                       "preamble must pass through when both stdin and stdout are non-terminals")
     }
 
+    func testCodexNotifyReportsTurnCompletion() {
+        let script = YgbxShellIntegration.codexWrapperScript
+        XCTAssertTrue(script.contains(#"notify=[\"$YGBX_CLI_HOOK_BIN\",\"codex\",\"done\"]"#))
+    }
+
     func testCodexWrapperGuardsBackgroundCallBeforeInstrumenting() {
         // The reported hang: a broker spawns `codex app-server` (JSON-RPC over
         // piped stdin+stdout) and `codex:review` freezes. The guard must run
@@ -138,7 +143,7 @@ final class ShellIntegrationTests: XCTestCase {
         XCTAssertTrue(script.contains(guardLine), "codex wrapper must pass through a pipe-driven background call")
 
         let guardIdx = script.range(of: guardLine)!.lowerBound
-        let pingIdx = script.range(of: "\"$YGBX_CLI_HOOK_BIN\" codex running")!.lowerBound
+        let pingIdx = script.range(of: "\"$YGBX_CLI_HOOK_BIN\" codex idle")!.lowerBound
         let notifyIdx = script.range(of: "notify=")!.lowerBound
         XCTAssertLessThan(guardIdx, pingIdx, "tty guard must precede the YgbxHook running ping")
         XCTAssertLessThan(guardIdx, notifyIdx, "tty guard must precede the -c notify injection")
@@ -948,6 +953,31 @@ final class ShellIntegrationTests: XCTestCase {
             YgbxShellIntegration.readTerminalPasteText(from: pb),
             "/tmp/a.png /tmp/b.png"
         )
+    }
+
+    @MainActor
+    func testComposerAcceptsImageOnlyPasteAndInsertsPathAtCaret() async throws {
+        let editor = ComposerNSTextView()
+        editor.isRichText = false
+        editor.string = "ab"
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        for type in [NSPasteboard.PasteboardType.png, .tiff] {
+            XCTAssertEqual(editor.preferredPasteboardType(from: [type], restrictedToTypesFrom: nil), type)
+        }
+
+        let pb = makeIsolatedPasteboard()
+        pb.declareTypes([.png], owner: nil)
+        pb.setData(Self.oneByOnePNG, forType: .png)
+        XCTAssertTrue(editor.readSelection(from: pb, type: .png))
+        for _ in 0..<200 where editor.string == "ab" {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(editor.string.hasPrefix("a") && editor.string.hasSuffix("b"))
+        let path = editor.string.dropFirst().dropLast().replacingOccurrences(of: "\\", with: "")
+        guard path.hasSuffix(".png") else { return XCTFail("Expected a pasted PNG path") }
+        let url = URL(fileURLWithPath: path)
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertEqual(try Data(contentsOf: url), Self.oneByOnePNG)
     }
 
     func testReadTerminalPasteTextSpillsPNGImageDataToCacheFile() throws {

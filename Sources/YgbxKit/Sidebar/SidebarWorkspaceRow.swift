@@ -256,7 +256,10 @@ struct SidebarWorkspaceRow: View {
     /// True when the folder holds any task that is running / blocked / unread
     /// / failed (v4 `flow-loop`): turns on the cold sheen, hairline glint and
     /// glyph breath. Idle folders keep a completely still head.
-    var folderActive: Bool = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("sidebar.circuitStaticMotion") private var staticMotion = false
 
     @State private var isHovered = false
     /// A click that lands on a row action is not a request to fold the row.
@@ -280,11 +283,7 @@ struct SidebarWorkspaceRow: View {
         // tooltip all read this answer, and each one walking the tree again
         // would make one redraw cost four.
         let unread = workspace.unseenResultCount
-        // "Cannot move until you answer" is the more perishable debt of the two,
-        // and the one a folded folder must not hide. Counted here as well so the
-        // head can speak for it.
-        let blocked = workspace.attentionTaskCount
-        fullBody(runningCount: workspace.runningTaskCount, unread: unread, blocked: blocked)
+        fullBody()
         .background(rowBackground)
         // `.selbox` on a project head: 全选 = tick, 部分 = dash, 未选 = empty.
         // Indicator only — the whole head is the click target.
@@ -329,6 +328,13 @@ struct SidebarWorkspaceRow: View {
         .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 0) {
+                if let onAddTask {
+                    YgbxMenuRow(title: "New task in project", shortcut: "⌘T", systemName: "plus") {
+                        isContextMenuOpen = false
+                        onAddTask()
+                    }
+                    YgbxMenuDivider()
+                }
                 if let onTogglePin {
                     YgbxMenuRow(title: workspace.isPinned ? "Unpin project" : "Pin project") {
                         isContextMenuOpen = false
@@ -450,113 +456,165 @@ struct SidebarWorkspaceRow: View {
     /// something. On a project row an agent glyph and a folder looked the same,
     /// which is exactly what made "which of these is a project?" unanswerable.
     /// The path still reaches the user through the row tooltip.
-    private func fullBody(runningCount: Int, unread: Int, blocked: Int) -> some View {
-        // One signal capsule + the tally in the head: blocked > unread > running.
-        let signal = blocked > 0 ? 3 : (unread > 0 ? 2 : (runningCount > 0 ? 1 : 0))
+    private func fullBody() -> some View {
+        let sessions = workspace.taskRows.map(\.session)
+        let summary = SidebarCircuitModel.headerSummary(sessions: sessions)
+        let newCount = SidebarCircuitModel.newTaskCount(sessions: sessions)
+        let taskCount = workspace.taskRows.count
+        let isCollapsed = disclosure?.isCollapsed == true
+        let isWorktreeRow = workspace.worktreeParentId != nil
         let showsKeyHint = keyLabel != nil && SidebarKeyHints.shared.isShowing && !bulkSelecting
-        return HStack(spacing: 7) {
-            // Two marks: the fold chevron owns a 12pt slot, the folder is a
-            // neutral outline glyph in its 20pt slot (v4).
-            HStack(spacing: 4) {
-                if let disclosure {
+        let profileColor = summary.map { CircuitPalette.color(for: $0.tone) }
+
+        return HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                if disclosure != nil {
                     Image(systemName: "chevron.down")
-                        .font(Theme.sidebarSystem(size: 9, weight: .semibold))
-                        .foregroundStyle(Theme.chromeMuted)
-                        .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: CircuitPalette.muted))
+                        .rotationEffect(.degrees(isCollapsed ? -90 : 0))
                         .frame(width: 12, height: 12)
-                } else {
-                    Color.clear.frame(width: 12, height: 12)
+                        .animation(.easeOut(duration: 0.16), value: isCollapsed)
                 }
-                SidebarFolderGlyph(active: folderActive)
+                CircuitFolderGlyph(tone: summary?.tone, size: 17)
+
+                Text(workspace.title)
+                    .font(.system(size: isWorktreeRow ? 12 : 13, weight: .semibold))
+                    .foregroundStyle(Color(nsColor: CircuitPalette.text))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(0)
+
+                if workspace.sidebarWorktreeDetail != nil, isWorktreeRow {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(Color(nsColor: CircuitPalette.wt))
+                        .accessibilityHidden(true)
+                }
             }
-            .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(workspace.title)
-                .font(Theme.sidebarDisplay(13.5, weight: .semibold))
-                .foregroundStyle(Theme.chromeForeground)
-                .lineLimit(1)
-                .truncationMode(.tail)
-
-            // Worktree rows answer "is this a worktree?" with the same cyan
-            // mark task rows use; branch + path are in its tooltip and
-            // clicking asks to remove the worktree.
-            if let detail = workspace.sidebarWorktreeDetail {
-                SidebarWorktreeMark(
-                    detail: detail,
-                    // Only an app-created worktree child has a removal action;
-                    // a discovered worktree row keeps plain-folder close
-                    // semantics and its mark must not promise a removal.
-                    onTap: (bulkSelecting || workspace.worktreeParentId == nil) ? nil : {
-                        suppressRowTap()
-                        onClose()
+            HStack(spacing: 5) {
+                if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
+                if newCount > 0 {
+                    Text(verbatim: "+\(newCount)")
+                        .font(Theme.sidebarMono(10.5, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: CircuitPalette.green))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(Color(nsColor: CircuitPalette.green).opacity(0.12)))
+                        .overlay(Capsule().strokeBorder(Color(nsColor: CircuitPalette.green).opacity(0.26), lineWidth: 1))
+                        .fixedSize()
+                        .accessibilityLabel(Text(String.localizedStringWithFormat(
+                            String(localized: "New tasks %d (created in last 24h)", bundle: .ygbxResources),
+                            newCount
+                        )))
+                        .help(String.localizedStringWithFormat(
+                            String(localized: "New tasks %d (created in last 24h)", bundle: .ygbxResources),
+                            newCount
+                        ))
+                }
+                if let summary, let profileColor {
+                    Text(summary.badgeText)
+                        .font(Theme.sidebarMono(11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(summary.isSolidAmber ? Color(nsColor: CircuitPalette.onAmber) : profileColor)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule().fill(
+                                summary.isSolidAmber ? Color(nsColor: CircuitPalette.amber) : profileColor.opacity(0.12)
+                            )
+                        )
+                        .overlay(
+                            Capsule().strokeBorder(
+                                summary.isSolidAmber ? Color.clear : profileColor.opacity(0.24),
+                                lineWidth: 1
+                            )
+                        )
+                        .fixedSize()
+                        .accessibilityLabel(summary.tooltip)
+                }
+                Text(verbatim: "\(taskCount)")
+                    .font(Theme.sidebarMono(11, weight: .medium))
+                    .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.82))
+                    .fixedSize()
+                    .accessibilityLabel(Text(String.localizedStringWithFormat(
+                        String(localized: "%d tasks", bundle: .ygbxResources),
+                        taskCount
+                    )))
+                    .help(String.localizedStringWithFormat(
+                        String(localized: "%d tasks", bundle: .ygbxResources),
+                        taskCount
+                    ))
+                // `.project-acts`: pin toggle / create worktree / new task — always visible so the
+                // folder head keeps its direct actions (not just the right-click menu).
+                HStack(spacing: 1) {
+                    if let onTogglePin {
+                        HoverableIconButton(
+                            systemName: workspace.isPinned ? "pin.fill" : "pin",
+                            fontSize: 10,
+                            size: 20,
+                            help: workspace.isPinned ? "Unpin project" : "Pin project",
+                            action: { suppressRowTap(); onTogglePin() },
+                            activeTint: workspace.isPinned ? Color(nsColor: CircuitPalette.violet) : nil
+                        )
+                    } else if workspace.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: CircuitPalette.text).opacity(0.62))
+                            .frame(width: 20, height: 20)
+                            .accessibilityLabel(Text(String(localized: "Pinned", bundle: .ygbxResources)))
                     }
-                )
+                    if let onCreateWorktree {
+                        HoverableIconButton(
+                            systemName: "arrow.triangle.branch",
+                            fontSize: 10,
+                            size: 20,
+                            help: "Create worktree",
+                            action: { suppressRowTap(); onCreateWorktree() }
+                        )
+                    }
+                    if let onAddTask {
+                        HoverableIconButton(
+                            systemName: "plus",
+                            fontSize: 11,
+                            size: 20,
+                            help: "New task in project",
+                            action: { suppressRowTap(); onAddTask() }
+                        )
+                    }
+                }
+                .fixedSize()
             }
-
-            Spacer(minLength: 0)
-
-            if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
-            if signal == 1 { liveBadge(runningCount) }
-            if signal == 2 { UnreadBadge(count: unread) }
-            if signal == 3 { AttentionBadge(count: blocked) }
-
-            // `.project-count` — a plain muted mono tally (no capsule); the
-            // folder head reads as a quiet title line, not a toolbar.
-            Text(verbatim: "\(workspace.taskRows.count)")
-                .font(Theme.sidebarMono(10))
-                .foregroundStyle(Theme.chromeMuted.opacity(0.86))
-                .padding(.horizontal, 2)
-
-            // `.project-acts` (v4 refined): ghost actions, invisible at rest
-            // and revealed on header hover; a pinned folder keeps only its
-            // blue-tinted pin visible.
-            HStack(spacing: 2) {
-                if let onTogglePin {
-                    SidebarGlassButton(
-                        systemName: "pin",
-                        help: workspace.isPinned
-                            ? String(localized: "Unpin project", bundle: .ygbxResources)
-                            : String(localized: "Pin project", bundle: .ygbxResources),
-                        isOn: workspace.isPinned,
-                        reveals: isHovered,
-                        action: { suppressRowTap(); onTogglePin() }
-                    )
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 11)
+        .padding(.vertical, isWorktreeRow ? 6 : 8)
+        .frame(minHeight: isWorktreeRow ? 32 : 40)
+        .background {
+            ZStack {
+                Color(nsColor: isWorktreeRow ? CircuitPalette.projBg : CircuitPalette.projHead)
+                if isSelected || bulkCount > 0 || (bulkSelecting && bulkWorkspaceSelected) {
+                    Theme.sidebarSelectedCardFill
                 }
-                if onCreateWorktree != nil {
-                    SidebarGlassButton(
-                        systemName: "arrow.triangle.branch",
-                        help: "Create worktree",
-                        reveals: isHovered,
-                        action: { suppressRowTap(); onCreateWorktree?() }
-                    )
-                }
-                if onAddTask != nil {
-                    SidebarGlassButton(
-                        systemName: "plus",
-                        help: String.localizedStringWithFormat(
-                            String(localized: "New task in “%@”", bundle: .ygbxResources),
-                            workspace.title),
-                        reveals: isHovered,
-                        action: { suppressRowTap(); onAddTask?() }
+                if !isWorktreeRow {
+                    SidebarCircuitHeaderFlow(
+                        profile: summary?.profile,
+                        collapsed: isCollapsed,
+                        animated: !reduceMotion && !staticMotion,
+                        light: colorScheme == .light
                     )
                 }
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .padding(.vertical, 6)
-        .frame(minHeight: Theme.sidebarFolderRowHeight)
-        .background {
-            ZStack(alignment: .leading) {
-                if isSelected || bulkCount > 0 || (bulkSelecting && bulkWorkspaceSelected) {
-                    Theme.sidebarSelectedCardFill
-                }
-                FolderHeaderBackdrop(
-                    active: folderActive,
-                    isPinned: workspace.isPinned,
-                    isHovered: isHovered,
-                    showsHairline: disclosure?.isCollapsed != true
-                )
+        .overlay(alignment: .bottom) {
+            if !isCollapsed && !isWorktreeRow {
+                Rectangle()
+                    .fill(Color(nsColor: CircuitPalette.projLine))
+                    .frame(height: 1)
+                    .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .trailing) {
@@ -565,114 +623,7 @@ struct SidebarWorkspaceRow: View {
                     .padding(.trailing, 5)
             }
         }
-        // Current folder (v4): a short cool-blue pill on the leading edge,
-        // always on while it is the active workspace — no violet bar/outline.
-        .overlay(alignment: .leading) {
-            if isActive {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Theme.sidebarGlintCore, Theme.sidebarIce],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(width: 3, height: 15)
-                    .shadow(color: Theme.sidebarIce.opacity(0.55), radius: 4)
-                    .padding(.leading, 1)
-                    .allowsHitTesting(false)
-            }
-        }
-    }
-
-    /// `.proj-live` — blue capsule with a live spinner and the count. Same
-    /// glyph language as a running row, one size down, so "in progress" is
-    /// one visual idea across the whole sidebar.
-    private func liveBadge(_ count: Int) -> some View {
-        let label = String.localizedStringWithFormat(
-            String(localized: "%d tasks running", bundle: .ygbxResources), count
-        )
-        return HStack(spacing: 4) {
-            // v4 refined: static 5pt dot + muted blue capsule (no spinner).
-            Circle()
-                .fill(Theme.runningWire)
-                .frame(width: 5, height: 5)
-            Text(verbatim: "\(count)")
-                .font(Theme.sidebarMono(9, weight: .semibold))
-                .monospacedDigit()
-        }
-        .foregroundStyle(Theme.runningWire)
-        .padding(.horizontal, 5)
-        .frame(height: 15)
-        .background(Capsule().fill(Theme.runningWire.opacity(0.08)))
-        .overlay(Capsule().strokeBorder(Theme.runningWire.opacity(0.24), lineWidth: 1))
-        .help(label)
-        .accessibilityLabel(label)
-    }
-
-    /// Subtitle below the workspace title. Source workspaces show their
-    /// cwd path (tilde-abbreviated); worktree rows show the branch glyph
-    /// + branch name — more informative than the path (which is usually
-    /// `<repo>-<branch>` and just repeats the title) and the inline glyph
-    /// makes the worktree-vs-source distinction obvious without any
-    /// extra chrome. Cwd path still reaches the user via the row-level
-    /// `.help(...)` tooltip.
-    @ViewBuilder
-    private var subtitleRow: some View {
-        if let branch = workspace.worktreeBranch, !branch.isEmpty {
-            // Worktree row's brand mark — a solid-filled rounded square
-            // with the branch glyph reverse-cut in `chromeBackground`.
-            // The solid-fill-over-tint approach reads cleanly against
-            // both light and dark themes (no opacity haze on the glyph)
-            // and gives the worktree row the same visual weight a tab
-            // pill carries — distinct from source rows without needing
-            // an extra column or stripe.
-            subtitleBadge(glyph: "arrow.triangle.branch", glyphSize: 6, text: branch)
-        } else if let branch = workspace.detectedWorktree?.branch, !branch.isEmpty {
-            // A worktree discovered on disk (created outside ygbx): same
-            // badge language, branch read live from the worktree's HEAD.
-            subtitleBadge(glyph: "arrow.triangle.branch", glyphSize: 6, text: branch)
-        } else if let host = workspace.sshRemoteHost {
-            // SSH workspace — same badge language, network glyph. The host
-            // replaces the local path: these tabs live on the remote.
-            subtitleBadge(glyph: "network", glyphSize: 7, text: host)
-        } else {
-            Text((workspace.workingDirectory.path as NSString).abbreviatingWithTildeInPath)
-                .font(Theme.sidebarMono(10.5))
-                .foregroundStyle(Theme.chromeMuted)
-                .lineLimit(1)
-                .truncationMode(.head)
-        }
-    }
-
-    /// Shared subtitle badge: solid rounded tile with a reverse-cut glyph +
-    /// mono label — the worktree-branch and ssh-host rows differ only in
-    /// glyph and text.
-    private func subtitleBadge(glyph: String, glyphSize: CGFloat, text: String) -> some View {
-        let badgeColor = Theme.chromeForeground.opacity(0.82)
-        return HStack(spacing: 6) {
-            Image(systemName: glyph)
-                .font(Theme.sidebarSystem(size: glyphSize, weight: .semibold))
-                .foregroundStyle(Theme.chromeBackground)
-                .frame(width: 12, height: 12)
-                .background(badgeColor, in: RoundedRectangle(cornerRadius: 3))
-            Text(text)
-                .font(Theme.sidebarMono(10.5, weight: .medium))
-                .foregroundStyle(badgeColor)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-    }
-
-    /// Trailing hover icon strip min width — accommodates each optional
-    /// hover button (chevron, create-worktree) plus the always-present
-    /// close × slot so the trailing edge doesn't shift when a hover
-    /// icon appears.
-    private var trailingHoverMinWidth: CGFloat {
-        var width: CGFloat = 20
-        if disclosure != nil { width += 22 }
-        if onCreateWorktree != nil { width += 22 }
-        return width
+        .animation(.easeOut(duration: 0.14), value: summary)
     }
 
     /// Row fill plus the user's colour tag — the tag stripe is drawn behind

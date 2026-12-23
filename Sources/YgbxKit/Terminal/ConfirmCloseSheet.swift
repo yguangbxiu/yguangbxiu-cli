@@ -1,15 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// `confirm-archive-task`: a task is never dropped outright. Any task with
-/// real content (an agent event, a non-navigation command, a rename, a resumed
-/// conversation — `Session.hasMeaningfulActivity`) is ARCHIVED instead: the
-/// sheet asks first and, on agree, the block closes while its record moves to
-/// 已归档, where it can be resumed later. Only an EMPTY shell — never typed
-/// into, nothing beyond `cd`/`ls`-style navigation — closes without asking,
-/// and only while nothing runs in it. A live process always confirms (even on
-/// an empty shell, whose close terminates it), and so does the last live task
-/// in a plain folder (that close takes the whole folder with it). Only
+/// `confirm-archive-task`: any task with real content (an agent event, a
+/// non-navigation command, a rename, a resumed conversation —
+/// `Session.hasMeaningfulActivity`) is ARCHIVED: the sheet asks first and, on
+/// agree, the block closes while its record moves to 已归档, where it can be
+/// resumed later. An EMPTY shell — never typed into, nothing beyond `cd`/`ls`
+/// navigation — has nothing to recover and is removed immediately, even if a
+/// process is still running or it is the folder's last task. Only
 /// USER-initiated single-tab closes route here (⌘W, the tab's ✕, right-click
 /// Close) — workspace/window cascades and process-exit auto-close call
 /// `closeTab`/`archiveTask` directly, so closing a window can't stack N
@@ -63,6 +61,13 @@ enum ConfirmCloseTab {
         // The tab bar's ✕ can target a background tab whose engine view is
         // detached (window nil) — anchor on the key window then.
         let archivable = session.hasMeaningfulActivity
+        // Empty tasks have no recoverable state. Remove them immediately,
+        // including when a process or the last-task rule would otherwise make
+        // the confirmation sheet appear.
+        guard archivable else {
+            store.deleteTaskRecord(session, in: workspace)
+            return .closed
+        }
         // The core's own guard (`needsConfirmQuit` = config × live child) is
         // pinned off in ygbx's baseline, so the sidebar's activity readout —
         // the same "running" every row paints — is what actually catches a

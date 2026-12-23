@@ -389,6 +389,7 @@ final class WorkspaceStore {
     /// rows are gone and the numbers would drift.
     struct BulkDeletionSummary {
         var total = 0
+        var meaningfulTasks = 0
         var running = 0
         var sideTasks = 0
         /// Folders that hold no tasks and will be closed rather than "emptied".
@@ -401,6 +402,9 @@ final class WorkspaceStore {
             guard let target = bulkTarget(for: id) else { continue }
             summary.total += 1
             let session = target.session
+            if session.hasMeaningfulActivity {
+                summary.meaningfulTasks += 1
+            }
             let activity = SessionActivityReadout(session: session)
             if activity.isRunning || session.engine.needsConfirmQuit {
                 summary.running += 1
@@ -2361,7 +2365,7 @@ final class WorkspaceStore {
     /// `pane.activeTabId`, which is exactly what clicking the block itself
     /// writes (through `activateTab`), so both directions agree by
     /// construction.
-    func focusTask(_ session: Session, in workspace: Workspace) {
+    func focusTask(_ session: Session, in workspace: Workspace, markingUnreadSeen: Bool = true) {
         // The clicked row is the one going on screen, not the row this folder
         // left active — see `activate(_:markingActiveSeen:)`. The files panel
         // follows the click too: a task belongs to its folder, so pointing at
@@ -2369,12 +2373,15 @@ final class WorkspaceStore {
         focusFilesPanel(on: workspace.id)
         activate(workspace, markingActiveSeen: false)
         session.lastActivityAt = Date()
-        // Opening the task is the read: the row's 待查看 badge and the folder's
-        // guide go out together, whether the task was already visible or not.
-        markUnreadSeen(for: session)
+        // Default is immediate read (⌘L, switcher, external callers); the sidebar
+        // row click passes `markingUnreadSeen: false` so its 2s dwell timer can
+        // hold unread while the user actually looks at the conversation.
+        if markingUnreadSeen {
+            markUnreadSeen(for: session)
+        }
         guard let pane = pane(containing: session, in: workspace) else { return }
         if pane.tabs.count > 1, pane.activeTabId != session.id {
-            activateTab(session, in: workspace)
+            activateTab(session, in: workspace, markingUnreadSeen: markingUnreadSeen)
         }
         focusPane(pane, in: workspace)
         // Every gesture that lands the user on a task feeds the app-wide
@@ -2973,13 +2980,16 @@ final class WorkspaceStore {
         activateWorkspace(workspaces[workspaces.cyclicIndex(from: currentIdx, step: direction)])
     }
 
-    func activateTab(_ session: Session, in workspace: Workspace) {
+    func activateTab(_ session: Session, in workspace: Workspace, markingUnreadSeen: Bool = true) {
         // Switching to a tab counts as reading any notification that pointed at
         // it — clears the inbox entry + the bell dot without an explicit click.
         NotificationInbox.shared.markRead(forSession: session.id)
         // The same gesture is what "I have seen this task's results" means, so
-        // it also retires the unread guide.
-        markUnreadSeen(for: session)
+        // it also retires the unread guide (deferred to the 2s dwell timer when
+        // `markingUnreadSeen` is false).
+        if markingUnreadSeen {
+            markUnreadSeen(for: session)
+        }
         // 上次活动 follows the user's attention, so selecting a tab is one of
         // the moments that counts. It is the row's fallback time for a task
         // that never ended a turn — the sort itself reads the end stamp.
@@ -3287,12 +3297,11 @@ final class WorkspaceStore {
             session.syncRunningStamp()
             if event.activityState == .attention { onSessionAlert(session.id, .attention(detail: nil)) }
         }
-        // 上次活动: an agent event is the task doing work, so it counts even
-        // when the state value itself did not change (a new turn re-fires
-        // `.running`). `.ended` is the agent leaving, not activity.
+        // Lifecycle markers update recency, but do not prove that the user
+        // submitted a prompt. Startup can emit `running` and `done` for an
+        // untouched conversation.
         if event != .ended {
             session.lastActivityAt = Date()
-            markMeaningfulActivity(session)
             scheduleSave()
         }
         if session.agent.id != agentBefore { scheduleSave() }
@@ -3366,6 +3375,10 @@ final class WorkspaceStore {
 
         switch event {
         case .pre:
+            // A tool call can only happen after a real agent turn. The
+            // lifecycle `running` marker alone is emitted while an agent is
+            // starting and must not make an untouched conversation resumable.
+            markMeaningfulActivity(session)
             session.recordToolCallStart(
                 toolName: toolName,
                 identifier: identifier,
@@ -4374,12 +4387,12 @@ final class WorkspaceStore {
             session.syncRunningStamp()
             if event.activityState == .attention { onSessionAlert(session.id, .attention(detail: nil)) }
         }
-        // 上次活动: an agent event is the task doing work, so it counts even
-        // when the state value itself did not change (a new turn re-fires
-        // `.running`). `.ended` is the agent leaving, not activity.
+        // Lifecycle markers update recency, but they do not prove that the
+        // user ever submitted a prompt. An untouched agent session can emit
+        // `running`/`done` during startup, so leave meaningful-activity to a
+        // user prompt, a tool call, an explicit resume, or real shell work.
         if event != .ended {
             session.lastActivityAt = Date()
-            markMeaningfulActivity(session)
             scheduleSave()
         }
         if session.agent.id != agentBefore { scheduleSave() }
@@ -4491,6 +4504,9 @@ final class WorkspaceStore {
             conversationUpdate: { [weak self, weak session] id in
                 guard let self, let session else { return }
                 self.applyConversationId(conversationId: id, sessionId: session.id)
+            },
+            turnUpdate: { [weak session] turn in
+                session?.applyCodexTurn(turn)
             }
         ) { [weak session] usage in
             guard let session, session.codexUsage != usage else { return }

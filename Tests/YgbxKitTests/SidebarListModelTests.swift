@@ -481,9 +481,7 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(searching.hiddenTasks, 0)
     }
 
-    func testTaskFoldGrowsOnePageAtATime() {
-        // 更多 opens one batch of five families; the remainder stays folded
-        // until another page is requested.
+    func testTaskFoldRespectsRequestedLimit() {
         let counts = Array(repeating: 1, count: 12)
         let first = SidebarListRules.foldedFamilies(
             rowCounts: counts,
@@ -537,58 +535,30 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(folded.hiddenTasks, 0)
     }
 
-    func testTaskFoldScrollGateOpensOnePagePerDownwardScroll() {
-        var gate = TaskFoldScrollGate()
-        let viewport: CGFloat = 600
-
-        // The first page is an explicit fold: scrolling to 更多 alone never
-        // auto-loads.
-        XCTAssertFalse(gate.observe(minY: 700, viewportHeight: viewport, canAutoLoad: false))
-        XCTAssertFalse(gate.observe(minY: 640, viewportHeight: viewport, canAutoLoad: false))
-
-        // Clicking 更多 inserts rows above the row (pushes it down) and
-        // disarms the gate, so one click opens exactly one batch.
-        gate.disarm()
-        XCTAssertFalse(gate.observe(minY: 880, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 860, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 720, viewportHeight: viewport, canAutoLoad: true))
-
-        // Scrolling into the bottom load zone opens one page; the inserted
-        // rows push the 更多 row back out of the zone.
-        XCTAssertTrue(gate.observe(minY: 650, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 890, viewportHeight: viewport, canAutoLoad: true))
-
-        // Scrolling up does not open a page.
-        XCTAssertFalse(gate.observe(minY: 940, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 1000, viewportHeight: viewport, canAutoLoad: true))
-
-        // Downward again: arms above the zone, loads when it enters.
-        XCTAssertFalse(gate.observe(minY: 970, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 700, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertTrue(gate.observe(minY: 660, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 900, viewportHeight: viewport, canAutoLoad: true))
-
-        // A row already scrolled off the top (negative y) must not chain-load
-        // the folder while the user keeps scrolling past it.
-        XCTAssertFalse(gate.observe(minY: -40, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: -120, viewportHeight: viewport, canAutoLoad: true))
-        // Scrolling back up into view does not load either.
-        XCTAssertFalse(gate.observe(minY: -10, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertFalse(gate.observe(minY: 30, viewportHeight: viewport, canAutoLoad: true))
+    func testContinuousTaskLoadingFillsViewportAndTracksScroll() {
+        func limit(_ current: Int, _ y: CGFloat, height: CGFloat = 600) -> Int {
+            SidebarListRules.taskLimitToFillViewport(
+                current: current, total: 52, footerY: y, viewportHeight: height
+            )
+        }
+        XCTAssertEqual(limit(6, 350), 12)
+        XCTAssertEqual(limit(6, 350, height: 900), 17)
+        XCTAssertEqual(limit(12, 686), 12)
+        XCTAssertEqual(limit(12, 650), 13)
+        XCTAssertEqual(limit(13, 706), 13)
+        XCTAssertEqual(limit(13, 510), 16)
+        XCTAssertEqual(limit(51, 350), 52)
     }
 
-    func testTaskFoldScrollGateStaysQuietWhileScrollingUpInAZone() {
-        // Tall viewport: even when the 更多 row sits inside the load zone,
-        // rows inserted above only disarm the gate — scrolling up never loads.
-        var gate = TaskFoldScrollGate()
-        let viewport: CGFloat = 1200
-
-        XCTAssertFalse(gate.observe(minY: 500, viewportHeight: viewport, canAutoLoad: true))
-        XCTAssertTrue(gate.observe(minY: 450, viewportHeight: viewport, canAutoLoad: true))
-        // Inserted rows push it down: not a scroll, no second page.
-        XCTAssertFalse(gate.observe(minY: 690, viewportHeight: viewport, canAutoLoad: true))
-        // Scrolling up increases minY; still inside the zone but disarmed.
-        XCTAssertFalse(gate.observe(minY: 720, viewportHeight: viewport, canAutoLoad: true))
+    func testContinuousTaskLoadingIgnoresInvalidOrOffscreenPositions() {
+        for y: CGFloat in [-20, .infinity, .nan, 900] {
+            XCTAssertEqual(SidebarListRules.taskLimitToFillViewport(
+                current: 7, total: 52, footerY: y, viewportHeight: 600
+            ), 7)
+        }
+        XCTAssertEqual(SidebarListRules.taskLimitToFillViewport(
+            current: 7, total: 52, footerY: 0, viewportHeight: 0
+        ), 7)
     }
 
     // MARK: - Locate

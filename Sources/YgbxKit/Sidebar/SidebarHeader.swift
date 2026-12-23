@@ -32,9 +32,7 @@ struct SidebarHeader: View {
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
 
-            // 批量选择 takes the chips' place rather than pushing them down:
-            // the chips stay laid out (invisible, inert) so the list below
-            // never jumps when the mode opens or closes.
+            // 批量选择 takes the tabs' place rather than pushing them down.
             ZStack(alignment: .center) {
                 SidebarFilterChips(
                     selection: store.sidebarFilter,
@@ -57,7 +55,7 @@ struct SidebarHeader: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
         }
     }
 
@@ -76,6 +74,10 @@ struct SidebarHeader: View {
         let summary = store.bulkDeletionSummary()
         let itemCount = summary.total + summary.emptyFolders
         guard itemCount > 0 else { return }
+        if summary.meaningfulTasks == 0, summary.emptyFolders == 0 {
+            store.bulkDeleteSelection()
+            return
+        }
         var reasons: [String] = []
         if summary.total > 0 {
             reasons.append(String.localizedStringWithFormat(
@@ -194,8 +196,21 @@ struct SidebarHeader: View {
             ) {
                 BulkToggleGlyph()
             }
+            // 省电静态 (prototype motion toggle): turns off motes, washes and header bands
+            // while keeping wires, accents, pills and badges fully legible.
+            HoverableIconButton(
+                systemName: staticMotion ? "play.circle" : "leaf",
+                fontSize: 12,
+                size: 26,
+                help: String(localized: "Static motion mode", bundle: .ygbxResources),
+                action: { staticMotion.toggle() },
+                activeTint: staticMotion ? Color(nsColor: CircuitPalette.mint) : nil,
+                activePlate: false
+            )
         }
     }
+
+    @AppStorage("sidebar.circuitStaticMotion") private var staticMotion = false
 
     private var sortHelp: String {
         let sort = store.sidebarSort
@@ -417,110 +432,77 @@ private struct SidebarSearchField: View {
     }
 }
 
-/// `.filter-chips` (v4 refined): one quiet horizontal row of 24pt neutral
-/// pills — the active chip is a faint white capsule, not a blue pill; numbers
-/// are small muted mono counts and the running chip carries a 5pt dot.
+/// Prototype `.filter-tabs`: 全部 / 待处理 / 未读 / 运行 — plain 12px text with a 2px inset bottom bar on the
+/// active tab and a 1px bottom rule across the strip. No capsule fills.
 private struct SidebarFilterChips: View {
     let selection: SidebarTaskFilter
     let counts: [SidebarTaskFilter: Int]
     let onSelect: (SidebarTaskFilter) -> Void
 
+    private static let tabs: [SidebarTaskFilter] = [.all, .attention, .unread, .running]
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(SidebarTaskFilter.allCases) { filter in
-                    // Only the two actionable chips report a number; 全部 and
-                    // 已完成 stay quiet so the row reads as "what needs doing".
-                    let counted = filter == .running || filter == .attention
-                    let count = counted ? (counts[filter] ?? 0) : 0
-                    SidebarChip(
-                        filter: filter,
-                        isOn: filter == selection,
-                        count: count,
-                        showsLiveGlyph: filter == .running && count > 0,
-                        countTint: filter == .attention ? Theme.sidebarMetaApproval : Theme.chromeMuted
-                    ) {
-                        onSelect(filter)
-                    }
+        HStack(spacing: 18) {
+            ForEach(Self.tabs) { filter in
+                FilterUnderlineTab(
+                    title: label(for: filter),
+                    isOn: filter == selection,
+                    help: help(for: filter)
+                ) {
+                    onSelect(filter)
                 }
             }
-            .padding(.vertical, 1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 4)
+        .padding(.top, 4)
+        .padding(.bottom, 7)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color(nsColor: CircuitPalette.projLine))
+                .frame(height: 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private func label(for filter: SidebarTaskFilter) -> String {
+        if filter == .running { return String(localized: "Run", bundle: .ygbxResources) }
+        return filter.title
+    }
+
+    private func help(for filter: SidebarTaskFilter) -> String {
+        let count = filter == .attention ? (counts[.attention] ?? 0) : (filter == .running ? (counts[.running] ?? 0) : 0)
+        guard count > 0 else { return label(for: filter) }
+        return "\(label(for: filter)) · \(count)"
+    }
 }
 
-private struct SidebarChip: View {
-    let filter: SidebarTaskFilter
+private struct FilterUnderlineTab: View {
+    let title: String
     let isOn: Bool
-    /// Shown only for the actionable chips — see `SidebarHeader.filterCounts`.
-    var count: Int = 0
-    /// 运行中 carries a small cool dot so the chip reads as "work in flight".
-    var showsLiveGlyph = false
-    var countTint: Color = Theme.chromeMuted
+    let help: String
     let action: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if showsLiveGlyph {
-                    Circle()
-                        .fill(Theme.runningWire)
-                        .frame(width: 5, height: 5)
-                }
-                Text(filter.title)
-                if count > 0 {
-                    Text(verbatim: "\(count)")
-                        .font(Theme.sidebarMono(9.5, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(countTint)
-                }
+            VStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color(nsColor: isOn || isHovered ? CircuitPalette.text : CircuitPalette.muted))
+                    .lineLimit(1)
+                Rectangle()
+                    .fill(isOn ? Color(nsColor: CircuitPalette.text) : Color.clear)
+                    .frame(height: 2)
+                    .offset(y: 1)
             }
-            .font(Theme.sidebarDisplay(11))
-            .foregroundStyle(
-                isOn
-                    ? Theme.chromeForeground
-                    : (isHovered ? Theme.chromeMuted : Theme.chromeFaint)
-            )
-            .padding(.horizontal, 9)
-            .frame(height: 24)
-            .background(
-                Capsule().fill(
-                    isOn
-                        ? Theme.chromeForeground.opacity(0.085)
-                        : (isHovered ? Theme.chromeForeground.opacity(0.035) : .clear)
-                )
-            )
-            .overlay(
-                Capsule().strokeBorder(
-                    isOn
-                        ? Theme.chromeForeground.opacity(0.15)
-                        : Theme.chromeForeground.opacity(isHovered ? 0.11 : 0.07),
-                    lineWidth: 1
-                )
-            )
-            .contentShape(Capsule())
+            .padding(.top, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help(chipHelp)
-    }
-
-    private var title: String { filter.title }
-
-    private var chipHelp: String {
-        guard count > 0 else { return title }
-        // Switch on the filter, never on the (translated) display title: the
-        // old comparison silently stopped matching the moment the copy changed.
-        return filter == .running
-            ? String.localizedStringWithFormat(
-                String(localized: "%d tasks running", bundle: .ygbxResources), count
-            )
-            : String.localizedStringWithFormat(
-                String(localized: "%d tasks waiting for you", bundle: .ygbxResources), count
-            )
+        .help(help)
     }
 }
 

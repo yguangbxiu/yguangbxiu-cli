@@ -38,6 +38,28 @@ final class UnreadResultTests: XCTestCase {
 
     // MARK: - What counts
 
+    func testCodexResumeAndNextTurn() throws {
+        let (store, background, _) = makeTwoFolders()
+        let session = try XCTUnwrap(background.activeSession)
+        store.applyHookEvent(agent: .codex, event: .idle, sessionId: session.id)
+        let completed = Date().addingTimeInterval(-1500)
+        session.applyCodexTurn(CodexTurn(phase: .completed, timestamp: completed))
+        engine(for: session).emitUserInput()
+        XCTAssertEqual(SidebarRowStatus(session: session), .done)
+        XCTAssertEqual(session.lastTurnEndedAt, completed)
+        XCTAssertEqual(session.unseenResultCount, 0)
+        XCTAssertNil(session.runningSince)
+
+        let started = CodexTurn(phase: .started, timestamp: Date())
+        session.applyCodexTurn(started)
+        XCTAssertEqual(SidebarRowStatus(session: session), .running)
+        XCTAssertNil(session.lastTurnCompletedAt)
+        store.applyHookEvent(agent: .codex, event: .done, sessionId: session.id)
+        session.applyCodexTurn(started)
+        XCTAssertEqual(SidebarRowStatus(session: session), .unread)
+        XCTAssertEqual(session.unseenResultCount, 1)
+    }
+
     func testDoneOnAnOffscreenTaskCounts() throws {
         let (store, background, _) = makeTwoFolders()
         let session = try XCTUnwrap(background.activeSession)

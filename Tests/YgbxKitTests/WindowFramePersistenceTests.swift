@@ -11,55 +11,30 @@ final class WindowFramePersistenceTests: XCTestCase {
     private let external = NSRect(x: 1512, y: 0, width: 2560, height: 1415)
     private let minSize = NSSize(width: 600, height: 300)
 
-    // MARK: - Launch placement: the saved size is remembered, not overridden
+    // MARK: - Launch placement
 
-    func testLaunchRestoresTheSavedSizeAndPosition() {
-        // 1400×900 in the middle of the external display comes back exactly
-        // there — ygbx remembers the size the user left it at.
-        let saved = NSRect(x: 1700, y: 200, width: 1400, height: 900)
+    func testLaunchFillsVisibleFrameAfterManualResize() {
+        let visible = NSRect(x: 56, y: 0, width: 1992, height: 1122)
+        let saved = NSRect(x: 100, y: 100, width: 1100, height: 720)
+        XCTAssertEqual(
+            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [visible]),
+            visible
+        )
+    }
+
+    func testLaunchFillsDisplayWithMostOverlap() {
+        let saved = NSRect(x: 1400, y: 200, width: 1400, height: 900)
         XCTAssertEqual(
             WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main, external]),
-            saved
+            external
         )
     }
 
-    func testLaunchPullsASavedFrameInsideItsScreen() {
-        // Half off the right edge and taller than the menu bar allows: the
-        // size survives, the origin is pulled inside the usable area.
-        let saved = NSRect(x: 1200, y: 900, width: 900, height: 600)
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main]),
-            NSRect(x: 612, y: 350, width: 900, height: 600)
-        )
-        // Larger than the display it comes back on: capped to the screen.
-        let oversize = NSRect(x: 0, y: 0, width: 4000, height: 3000)
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: oversize, minSize: minSize, screens: [main]),
-            main
-        )
-    }
-
-    func testLaunchGrowsASavedFrameToTheLayoutMinimum() {
-        // A state.json from before the sidebar / split tree got wider: grow to
-        // the minimum, keep it on screen instead of cropping it.
-        let saved = NSRect(x: 100, y: 100, width: 400, height: 200)
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main]),
-            NSRect(x: 100, y: 100, width: 600, height: 300)
-        )
-    }
-
-    func testLaunchOnAGoneDisplayKeepsTheSizeAndCentersOnTheNearestScreen() {
-        // Off in the void where no current screen reaches: the display it
-        // lived on is gone. Keep the size, center it on the nearest one.
+    func testLaunchOnAGoneDisplayFillsNearestScreen() {
         let saved = NSRect(x: 5000, y: 3000, width: 900, height: 600)
         XCTAssertEqual(
             WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main, external]),
-            NSRect(x: 2342, y: 407.5, width: 900, height: 600)
-        )
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main]),
-            NSRect(x: 306, y: 175, width: 900, height: 600)
+            external
         )
     }
 
@@ -110,11 +85,11 @@ final class WindowFramePersistenceTests: XCTestCase {
         XCTAssertEqual(huge.width, main.width - 800)
         XCTAssertTrue(main.contains(huge))
 
-        // A remembered window keeps its own rect: the step is not its business.
+        // Restored windows always fill their display.
         let saved = NSRect(x: 100, y: 100, width: 1200, height: 800)
         XCTAssertEqual(
             WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main], inset: 72),
-            saved
+            main
         )
     }
 

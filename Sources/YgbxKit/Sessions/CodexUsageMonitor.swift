@@ -1,5 +1,35 @@
 import Foundation
 
+struct CodexTurn: Equatable, Sendable {
+    enum Phase: String, Sendable {
+        case started = "task_started"
+        case completed = "task_complete"
+        case aborted = "turn_aborted"
+    }
+
+    let phase: Phase
+    let timestamp: Date
+
+    static func latest(inTail tail: String) -> CodexTurn? {
+        latest(inLines: tail.split(whereSeparator: \.isNewline))
+    }
+
+    static func latest(inLines lines: [Substring]) -> CodexTurn? {
+        for line in lines.reversed() {
+            guard line.contains("task_started") || line.contains("task_complete") || line.contains("turn_aborted"),
+                  let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  json["type"] as? String == "event_msg",
+                  let payload = json["payload"] as? [String: Any],
+                  let type = payload["type"] as? String, let phase = Phase(rawValue: type),
+                  let raw = json["timestamp"] as? String,
+                  let timestamp = (try? Date(raw, strategy: .iso8601.time(includingFractionalSeconds: true)))
+                      ?? (try? Date(raw, strategy: .iso8601)) else { continue }
+            return CodexTurn(phase: phase, timestamp: timestamp)
+        }
+        return nil
+    }
+}
+
 /// Snapshot of a Codex account's rate-limit usage, parsed from the active
 /// session's rollout JSONL. Codex writes a `token_count` event after every
 /// turn carrying `rate_limits` (the 5-hour + weekly windows it enforces) plus
@@ -83,9 +113,12 @@ final class CodexUsageMonitor {
         let cwd: URL
         let sessionsRoot: URL
         let source: DispatchSourceFileSystemObject
+        let turnUpdate: @MainActor (CodexTurn) -> Void
+        var lastTurn: CodexTurn?
         var pendingRead: DispatchWorkItem?
     }
 
+    private var monitoringSince: [UUID: Date] = [:]
     private var watches: [UUID: Watch] = [:]
     /// Monotonic per-session token, bumped on every `start`, debounced read, and
     /// `stop`. Each async hop captures it and commits only if still current —
@@ -121,8 +154,12 @@ final class CodexUsageMonitor {
         attempt: Int = 0,
         resumingConversationId: String? = nil,
         conversationUpdate: @MainActor @escaping (String) -> Void = { _ in },
+        turnUpdate: @MainActor @escaping (CodexTurn) -> Void = { _ in },
         update: @MainActor @escaping (CodexUsage?) -> Void
     ) {
+        if monitoringSince[sessionId] == nil { monitoringSince[sessionId] = Date() }
+        watches[sessionId]?.pendingRead?.cancel()
+        watches[sessionId]?.pendingRead = nil
         // Snapshot once, on the first start — taken before Codex has written its
         // file (the first call is at tab spawn / the `running` event, both ahead
         // of codex's ~10–15s session_meta write). Reused across retries and the
@@ -177,14 +214,14 @@ final class CodexUsageMonitor {
                         self.start(sessionId: sessionId, cwd: cwd, sessionsRoot: sessionsRoot,
                                    attempt: attempt + 1,
                                    resumingConversationId: resumedConversationId,
-                                   conversationUpdate: conversationUpdate,
+                                   conversationUpdate: conversationUpdate, turnUpdate: turnUpdate,
                                    update: update)
                     }
                     return
                 }
                 if self.watches[sessionId]?.path != active.path {
                     self.install(sessionId: sessionId, path: active.path, cwd: cwd,
-                                 sessionsRoot: sessionsRoot, update: update)
+                                 sessionsRoot: sessionsRoot, turnUpdate: turnUpdate, update: update)
                 }
                 self.scheduleRead(sessionId: sessionId, update: update)
             }
@@ -197,6 +234,7 @@ final class CodexUsageMonitor {
         // shells.
         guard watches[sessionId] != nil || generation[sessionId] != nil else { return }
         generation[sessionId] = (generation[sessionId] ?? 0) + 1  // invalidate in-flight start / read / retry
+        monitoringSince[sessionId] = nil
         preexisting[sessionId] = nil
         resumedConversationIds[sessionId] = nil
         if let watch = watches.removeValue(forKey: sessionId) {
@@ -214,6 +252,7 @@ final class CodexUsageMonitor {
         path: String,
         cwd: URL,
         sessionsRoot: URL,
+        turnUpdate: @MainActor @escaping (CodexTurn) -> Void,
         update: @MainActor @escaping (CodexUsage?) -> Void
     ) {
         // Replace any existing watcher for this session (relaunch → new file).
@@ -238,7 +277,7 @@ final class CodexUsageMonitor {
                 // re-resolve from the cwd so a new rollout is picked up without
                 // waiting for the next lifecycle event.
                 self.stop(sessionId: sessionId)
-                self.start(sessionId: sessionId, cwd: cwd, sessionsRoot: sessionsRoot, update: update)
+                self.start(sessionId: sessionId, cwd: cwd, sessionsRoot: sessionsRoot, turnUpdate: turnUpdate, update: update)
                 return
             }
             self.scheduleRead(sessionId: sessionId, update: update)
@@ -246,29 +285,38 @@ final class CodexUsageMonitor {
         source.setCancelHandler { close(fd) }
         source.resume()
         watches[sessionId] = Watch(path: path, cwd: cwd, sessionsRoot: sessionsRoot,
-                                   source: source, pendingRead: nil)
+                                   source: source, turnUpdate: turnUpdate, pendingRead: nil)
     }
 
-    /// Debounced tail read — Codex can append several lines per turn; coalesce
-    /// into one parse ~200ms after the burst settles (matches `GitWatcher`).
+    /// Coalesce writes without waiting for a streaming turn to go quiet.
     private func scheduleRead(
         sessionId: UUID,
         update: @MainActor @escaping (CodexUsage?) -> Void
     ) {
-        guard var watch = watches[sessionId] else { return }
-        watch.pendingRead?.cancel()
+        guard var watch = watches[sessionId], watch.pendingRead == nil else { return }
         let path = watch.path
         let token = (generation[sessionId] ?? 0) + 1
         generation[sessionId] = token
         let work = DispatchWorkItem { [weak self] in
-            DispatchQueue.global(qos: .utility).async {
-                let usage = Self.currentUsage(activePath: path)
+            guard let self, self.generation[sessionId] == token else { return }
+            self.watches[sessionId]?.pendingRead = nil
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let snapshot = Self.rolloutSnapshot(atPath: path)
                 DispatchQueue.main.async {
                     // Drop a slow read that a newer one (or a stop) superseded,
                     // so an out-of-order completion can't overwrite fresher data
                     // or publish onto a closed session.
                     guard let self, self.generation[sessionId] == token else { return }
-                    update(usage)
+                    update(snapshot.usage?.hasQuota == true ? snapshot.usage : nil)
+                    guard let turn = snapshot.turn, let since = self.monitoringSince[sessionId],
+                          var current = self.watches[sessionId], current.lastTurn != turn else { return }
+                    current.lastTurn = turn
+                    self.watches[sessionId] = current
+                    // A previous process may have died mid-turn. Only a new start
+                    // can establish liveness, but historical completions survive.
+                    if turn.phase != .started || turn.timestamp >= since {
+                        current.turnUpdate(turn)
+                    }
                 }
             }
         }
@@ -502,7 +550,11 @@ final class CodexUsageMonitor {
 
     /// Reads the tail of the rollout and returns the merged latest usage.
     nonisolated static func latestUsage(atPath path: String) -> CodexUsage? {
-        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        rolloutSnapshot(atPath: path).usage
+    }
+
+    nonisolated static func rolloutSnapshot(atPath path: String) -> (usage: CodexUsage?, turn: CodexTurn?) {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return (nil, nil) }
         defer { try? fh.close() }
         let size = (try? fh.seekToEnd()) ?? 0
         let window: UInt64 = 256 * 1024
@@ -511,7 +563,13 @@ final class CodexUsageMonitor {
         // even for a small file (`start == 0`), or `readToEnd` reads nothing.
         try? fh.seek(toOffset: start)
         let data = (try? fh.readToEnd()) ?? Data()
-        return latestUsage(inTail: String(decoding: data, as: UTF8.self), droppingPartialHead: start > 0)
+        let tail = String(decoding: data, as: UTF8.self)
+        // Split once for both quota and turn parsing: dispatch-source writes
+        // trigger this on every rollout append, so a 256 KB tail split twice
+        // is avoidable work on the utility queue.
+        var lines = tail.split(whereSeparator: \.isNewline)
+        if start > 0, !lines.isEmpty { lines.removeFirst() }
+        return (latestUsage(inLines: lines), CodexTurn.latest(inLines: lines))
     }
 
     /// Merges the `token_count` lines in `tail`, keeping each field's newest
@@ -524,7 +582,10 @@ final class CodexUsageMonitor {
     nonisolated static func latestUsage(inTail tail: String, droppingPartialHead: Bool) -> CodexUsage? {
         var lines = tail.split(whereSeparator: \.isNewline)
         if droppingPartialHead, !lines.isEmpty { lines.removeFirst() }
+        return latestUsage(inLines: lines)
+    }
 
+    nonisolated static func latestUsage(inLines lines: [Substring]) -> CodexUsage? {
         var result: CodexUsage?
         for line in lines.reversed() {
             guard let fields = parseTokenCountLine(String(line)) else { continue }

@@ -669,8 +669,14 @@ final class ForegroundActivityProbeTests: XCTestCase {
         // stop and restart on the probe's quiet/active flips (prototype rule:
         // running is an always-on conveyor).
         XCTAssertEqual(
-            SidebarUnreadWire.particleStyle(for: .serving).count,
-            SidebarUnreadWire.particleStyle(for: .running).count
+            SidebarCircuitModel.profile(
+                isAttention: false, isQuestion: false, hasFailure: false,
+                hasUnread: false, isRunning: true, isServing: true, isDone: false
+            ),
+            SidebarCircuitModel.profile(
+                isAttention: false, isQuestion: false, hasFailure: false,
+                hasUnread: false, isRunning: true, isServing: false, isDone: false
+            )
         )
         XCTAssertEqual(
             SidebarFlowMotion.rowScanCycle(for: .serving),

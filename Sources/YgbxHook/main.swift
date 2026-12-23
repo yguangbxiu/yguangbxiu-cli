@@ -19,7 +19,7 @@ import YgbxHookKit
 //
 // Usage: ygbx-hook <agent> <event>
 //   <agent> ∈ claude | codex | pi (or any AgentTemplate.id)
-//   <event> ∈ running | attention | idle    (lifecycle events)
+//   <event> ∈ running | attention | idle | done | ended
 //           | PreToolUse | PostToolUse      (Claude tool events — stdin JSON)
 //           | conversation <id>             (extension-reported resume id — Pi)
 //           | tool <pre|post> <id> <name> <identifier> [ok|fail]
@@ -116,7 +116,8 @@ if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "env" {
         payloadObject = YgbxHookKit.buildLifecyclePayload(
             agent: agent,
             event: event,
-            surface: surface
+            surface: surface,
+            notification: CommandLine.arguments.count >= 4 ? CommandLine.arguments[3] : nil
         )
     }
 } else {

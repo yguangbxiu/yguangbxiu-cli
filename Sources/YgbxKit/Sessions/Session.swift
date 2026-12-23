@@ -442,6 +442,25 @@ final class Session: Identifiable {
         runWasUserDriven = true
     }
 
+    /// A restored rollout can contain a completion from a previous process.
+    /// Reconcile silently: only the live notify hook books an unread result.
+    func applyCodexTurn(_ turn: CodexTurn) {
+        guard displayAgent.rosterId == AgentTemplate.codex.id,
+              effectiveRemoteHost == nil, activityState != .attention else { return }
+        if let completed = lastTurnCompletedAt, completed >= turn.timestamp { return }
+        switch turn.phase {
+        case .started:
+            lastTurnCompletedAt = nil
+            clearDoneCelebration()
+            activityState = .running
+        case .completed, .aborted:
+            activityState = .idle
+            lastTurnCompletedAt = turn.phase == .completed ? turn.timestamp : nil
+        }
+        syncRunningStamp()
+        if turn.phase != .started { lastTurnEndedAt = turn.timestamp }
+    }
+
     /// Fast cadence while the tab is active/recently outputting; after a few
     /// quiet ticks the shared monitor stretches it to `idleInterval` (a burst
     /// of PTY output immediately pulls it back via `notePTYOutput`).

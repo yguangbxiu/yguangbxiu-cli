@@ -1660,22 +1660,20 @@ enum YgbxShellIntegration {
     /// config.toml — fired after each agent turn with a JSON payload appended
     /// as the final argv. We override `notify` inline via `-c` so user's
     /// ~/.codex/config.toml is left untouched. The single signal we get is
-    /// "turn complete" which we map to `attention`.
+    /// "turn complete", so it must be reported as `done`, not as an approval
+    /// request. The local rollout reports actual turn starts.
     static let codexWrapperScript = """
     \(wrapperPreamble(binary: "codex"))
 
     \(agentEntryGuards)
 
     if [[ -n "$YGBX_CLI_SURFACE_ID" || -n "$YGBX_CLI_AGENT_MARKERS" ]]; then
-        # Codex doesn't expose SessionStart / SessionEnd lifecycle hooks
-        # we can override per-invocation. Bracket the run from the wrapper:
-        # send `running` before codex starts (immediate icon promotion),
-        # then `ended` after exit (revert to terminal). Mid-run state
-        # transitions still come from Codex's `notify` config below.
+        # Starting the local TUI (including resume) does not start a turn.
+        # Remote marker-only sessions have no local rollout to observe.
         \(agentMarkerCommand(slug: "codex", event: .running))
         if [[ -n "$YGBX_CLI_SURFACE_ID" && -n "$YGBX_CLI_HOOK_BIN" ]]; then
-            "$YGBX_CLI_HOOK_BIN" codex running 2>/dev/null
-            "$real" -c "notify=[\\"$YGBX_CLI_HOOK_BIN\\",\\"codex\\",\\"attention\\"]" "$@"
+            "$YGBX_CLI_HOOK_BIN" codex idle 2>/dev/null
+            "$real" -c "notify=[\\"$YGBX_CLI_HOOK_BIN\\",\\"codex\\",\\"done\\"]" "$@"
         else
             "$real" "$@"
         fi

@@ -29,7 +29,13 @@ struct AgentSessionRecord: Identifiable, Hashable, Sendable {
     /// hidden-sessions file stores, so its shape is wire format.
     let id: String
 
-    init(agentId: String, conversationId: String, title: String, cwd: URL, lastActivity: Date) {
+    init(
+        agentId: String,
+        conversationId: String,
+        title: String,
+        cwd: URL,
+        lastActivity: Date
+    ) {
         self.agentId = agentId
         self.conversationId = conversationId
         self.title = title
@@ -275,7 +281,7 @@ enum AgentSessionScanner {
         }
         // No cwd means no place to resume in — a wrong directory would break
         // every file reference in the conversation, so skip instead.
-        guard let cwd else { return nil }
+        guard let cwd, firstUserText != nil else { return nil }
         return AgentSessionRecord(
             agentId: AgentTemplate.claudeCodeID,
             conversationId: conversationId,
@@ -354,6 +360,7 @@ enum AgentSessionScanner {
                 break
             }
         }
+        guard title != nil else { return nil }
         return AgentSessionRecord(
             agentId: AgentTemplate.codex.id,
             conversationId: conversationId,

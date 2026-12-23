@@ -2,6 +2,20 @@ import XCTest
 @testable import YgbxHookKit
 
 final class YgbxHookKitTests: XCTestCase {
+    func testLegacyCodexNotifyOnlyConvertsTurnCompletion() {
+        func event(_ notification: String?, agent: String = "codex") -> String? {
+            YgbxHookKit.buildLifecyclePayload(
+                agent: agent, event: "attention", surface: "test", notification: notification
+            )["event"]
+        }
+        let completed = #"{"type":"agent-turn-complete"}"#
+        XCTAssertEqual(event(completed), "done")
+        XCTAssertEqual(event(completed, agent: "claude"), "attention")
+        XCTAssertEqual(event(nil), "attention")
+        XCTAssertEqual(event("invalid"), "attention")
+        XCTAssertEqual(event(#"{"type":"approval-requested"}"#), "attention")
+    }
+
     // MARK: env payload
 
     func testBuildEnvPayloadFullArgs() {

@@ -2,6 +2,48 @@ import XCTest
 @testable import YgbxKit
 
 final class CodexUsageMonitorTests: XCTestCase {
+    @MainActor
+    func testResumedTurnSurvivesSettingsAndTracksNextTurnWithoutQuota() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let day = root.appendingPathComponent("2026/12/23")
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        let file = day.appendingPathComponent("rollout-2026-12-23T14-10-10-test-id.jsonl")
+        try """
+        {"type":"session_meta","payload":{"id":"test-id","cwd":"/tmp"}}
+        {"timestamp":"2026-12-23T08:06:21.683Z","type":"event_msg","payload":{"type":"task_complete"}}
+        {"timestamp":"2026-12-23T08:31:02.887Z","type":"event_msg","payload":{"type":"thread_settings_applied"}}
+        {"type":"response_item","payload":{"type":"task_started"}}
+        """.write(to: file, atomically: true, encoding: .utf8)
+        let monitor = CodexUsageMonitor()
+        let id = UUID()
+        defer { monitor.stop(sessionId: id) }
+        let restored = expectation(description: "restored")
+        let started = expectation(description: "started")
+        let aborted = expectation(description: "aborted")
+        monitor.start(sessionId: id, cwd: root, sessionsRoot: root, resumingConversationId: "test-id",
+                      turnUpdate: { turn in
+            switch turn.phase {
+            case .completed: restored.fulfill()
+            case .started: started.fulfill()
+            case .aborted: aborted.fulfill()
+            }
+        }, update: { _ in })
+        await fulfillment(of: [restored], timeout: 3)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        func append(_ type: String) throws {
+            let stamp = Date().ISO8601Format(.iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .colon))
+            let line = #"{"timestamp":"\#(stamp)","type":"event_msg","payload":{"type":"\#(type)"}}"#
+            try handle.write(contentsOf: Data(("\n" + line).utf8))
+        }
+        try append("task_started")
+        await fulfillment(of: [started], timeout: 3)
+        try append("turn_aborted")
+        await fulfillment(of: [aborted], timeout: 3)
+    }
+
     /// A real-shaped `token_count` rollout line (trimmed).
     private let tokenCountLine = """
     {"timestamp":"2026-05-08T10:08:33.984Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":26994,"cached_input_tokens":8576,"output_tokens":12,"reasoning_output_tokens":0,"total_tokens":27006},"last_token_usage":{"input_tokens":97981,"cached_input_tokens":8576,"output_tokens":567,"total_tokens":98548},"model_context_window":258400},"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":8.0,"window_minutes":300,"resets_at":1778248098},"secondary":{"used_percent":10.0,"window_minutes":10080,"resets_at":1778746993},"credits":null,"plan_type":"plus","rate_limit_reached_type":null}}}

@@ -236,10 +236,21 @@ final class SidebarModelReadoutTests: XCTestCase {
             ),
             .done
         )
-        XCTAssertTrue(SidebarUnreadWire.reportsWire(
-            isRunning: false, hasUnread: false, isAttention: false,
-            isSelected: true, isDone: true
-        ))
+        // Circuit rule: a watched finish with no unseen result is stationary
+        // (no trunk branch, no motes, no wash); an unseen finish still flows.
+        XCTAssertNil(
+            SidebarCircuitModel.profile(
+                isAttention: false, isQuestion: false, hasFailure: false,
+                hasUnread: false, isRunning: false, isServing: false, isDone: true
+            )
+        )
+        XCTAssertEqual(
+            SidebarCircuitModel.profile(
+                isAttention: false, isQuestion: false, hasFailure: false,
+                hasUnread: true, isRunning: false, isServing: false, isDone: true
+            ),
+            .unread
+        )
         // Unread still outranks done when the finished result is unseen.
         XCTAssertEqual(
             StatusFlowKind.forRow(

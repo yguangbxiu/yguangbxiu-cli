@@ -139,6 +139,35 @@ final class YgbxSettingsModelTests: XCTestCase {
         }.first)
     }
 
+    // MARK: - Left-sidebar motion styles
+    func testSidebarMotionStyleConfigParsing() {
+        XCTAssertEqual(YgbxSettingsModel.resolvedParticleStyle(nil), .cursor)
+        XCTAssertEqual(YgbxSettingsModel.resolvedParticleStyle(""), .cursor)
+        XCTAssertEqual(YgbxSettingsModel.resolvedParticleStyle("  PROMPT "), .prompt)
+        for style in CircuitParticleStyle.allCases {
+            XCTAssertEqual(YgbxSettingsModel.resolvedParticleStyle(style.rawValue), style)
+        }
+        XCTAssertEqual(YgbxSettingsModel.resolvedParticleStyle("unknown"), .cursor)
+
+        XCTAssertEqual(YgbxSettingsModel.resolvedScanStyle(nil), .auto)
+        XCTAssertEqual(YgbxSettingsModel.resolvedScanStyle(" RIPPLE "), .ripple)
+        for style in CircuitScanStyle.allCases {
+            XCTAssertEqual(YgbxSettingsModel.resolvedScanStyle(style.rawValue), style)
+        }
+        XCTAssertEqual(YgbxSettingsModel.resolvedScanStyle("unknown"), .auto)
+    }
+
+    func testSidebarMotionDefaultValuesAreOmittedFromConfig() {
+        XCTAssertNil(YgbxSettingsModel.storedParticleStyle(.cursor))
+        XCTAssertEqual(YgbxSettingsModel.storedParticleStyle(.meteor), "meteor")
+        XCTAssertEqual(YgbxSettingsModel.storedParticleStyle(.photon), "photon")
+        XCTAssertNil(YgbxSettingsModel.storedScanStyle(.auto))
+        XCTAssertEqual(YgbxSettingsModel.storedScanStyle(.ripple), "ripple")
+        XCTAssertEqual(YgbxSettingsModel.storedScanStyle(.off), "off")
+        XCTAssertTrue(YgbxSettings.defaultTemplate.contains("cursor, prompt, reticle, bars, node, meteor, arc, photon, off"))
+        XCTAssertTrue(YgbxSettings.defaultTemplate.contains("auto, prism, edge, veil, grid, base, ripple, off"))
+    }
+
     // MARK: - Left-sidebar font size
 
     func testSidebarFontSizeCodecClampsAndDefaults() {

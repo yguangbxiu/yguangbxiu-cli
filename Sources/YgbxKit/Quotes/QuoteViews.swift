@@ -4,6 +4,8 @@ import SwiftUI
 /// session has quotes; adding one opens the composer automatically.
 struct QuoteTrayView: View {
     @Bindable var session: Session
+    let onRemove: (UUID) -> Void
+    let onDone: () -> Void
     @State private var previewing = false
 
     var body: some View {
@@ -65,53 +67,66 @@ struct QuoteTrayView: View {
 
     private func chip(_ quote: QuoteItem) -> some View {
         let isOpen = session.openQuoteID == quote.id
-        return Button {
-            session.openQuoteID = isOpen ? nil : quote.id
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: quote.origin == .recentOutput
-                    ? "clock.arrow.circlepath"
-                    : "text.cursor")
-                    .font(.system(size: 8, weight: .semibold))
-                // The chip names the CONTENT, not a generic capture mode:
-                // two quotes from the same pane must read differently.
-                // `chipLabel` (not `previewLine`) so an inline image badge
-                // keeps its default form — see `QuoteItem.chipLabel`.
-                Text(verbatim: quote.chipLabel.isEmpty ? quote.source : quote.chipLabel)
-                    .lineLimit(1)
-                    .frame(maxWidth: 150, alignment: .leading)
-                Text("\(quote.rowCount)")
-                    .foregroundStyle(Theme.chromeMuted)
-                if quote.delivery == .file {
-                    Text("@")
+        let title = quote.chipLabel.isEmpty ? quote.source : quote.chipLabel
+        return HStack(spacing: 0) {
+            Button {
+                session.openQuoteID = isOpen ? nil : quote.id
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: quote.origin == .recentOutput
+                        ? "clock.arrow.circlepath"
+                        : "text.cursor")
+                        .font(.system(size: 8, weight: .semibold))
+                    // The chip names the CONTENT, not a generic capture mode:
+                    // two quotes from the same pane must read differently.
+                    // `chipLabel` (not `previewLine`) so an inline image badge
+                    // keeps its default form — see `QuoteItem.chipLabel`.
+                    Text(verbatim: title)
+                        .lineLimit(1)
+                        .frame(maxWidth: 150, alignment: .leading)
+                    Text("\(quote.rowCount)")
                         .foregroundStyle(Theme.chromeMuted)
+                    if quote.delivery == .file {
+                        Text("@")
+                            .foregroundStyle(Theme.chromeMuted)
+                    }
+                    if !quote.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 7.5, weight: .semibold))
+                            .foregroundStyle(Theme.chromeMuted)
+                    }
                 }
-                if !quote.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Image(systemName: "pencil")
-                        .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundStyle(Theme.chromeMuted)
-                }
+                .font(Theme.mono(9.5))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.leading, 6)
+                .frame(height: 19)
+                .contentShape(Rectangle())
             }
-            .font(Theme.mono(9.5))
-            .foregroundStyle(Theme.chromeForeground)
-            .padding(.horizontal, 6)
-            .frame(height: 19)
-            .background(
-                RoundedRectangle(cornerRadius: 5)
-                    // Open editor reads as pressed, so "which chip is that
-                    // popover for" needs no guessing and closing it again
-                    // (same click) is discoverable.
-                    .fill(isOpen ? Theme.chromeActive : Theme.chromeHover.opacity(0.6))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5)
-                            .stroke(Theme.chromeHairline, lineWidth: 1)
-                    )
-            )
+            .help(QuoteL10n.format("%@ · %d rows · %@", quote.source, quote.rowCount, byteText(quote.byteCount)))
+
+            Button {
+                onRemove(quote.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .frame(width: 19, height: 19)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text(verbatim: QuoteL10n.text("Remove") + " " + title))
+            .help(QuoteL10n.text("Remove"))
         }
         .buttonStyle(.plain)
-        .help(QuoteL10n.format("%@ · %d rows · %@", quote.source, quote.rowCount, byteText(quote.byteCount)))
+        .background(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(isOpen ? Theme.chromeActive : Theme.chromeHover.opacity(0.6))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5)
+                        .stroke(Theme.chromeHairline, lineWidth: 1)
+                )
+        )
         .popover(isPresented: binding(for: quote.id), arrowEdge: .bottom) {
-            QuoteEditorPopover(session: session, quoteID: quote.id)
+            QuoteEditorPopover(session: session, onRemove: onRemove, onDone: onDone, quoteID: quote.id)
                 // Force a fresh popover per quote. Without this SwiftUI can
                 // reuse one hosting view across chips, and the second note
                 // lands on the first quote — "reply 1 + reply 2 together".
@@ -135,11 +150,14 @@ struct QuoteTrayView: View {
 /// is open must not shift another quote's note onto the wrong block.
 private struct QuoteEditorPopover: View {
     @Bindable var session: Session
+    let onRemove: (UUID) -> Void
+    let onDone: () -> Void
     let quoteID: UUID
     @State private var previewing = false
     /// The popover opens right after a capture; put the caret in the note so
     /// "quote → reply" lands on this block instead of the shared composer.
     @FocusState private var noteFocused: Bool
+    @State private var doneHovered = false
 
     private var quote: QuoteItem? {
         session.quotes.first(where: { $0.id == quoteID })
@@ -212,6 +230,7 @@ private struct QuoteEditorPopover: View {
                         .focused($noteFocused)
                         .padding(4)
                         .frame(height: 46)
+                        .padding(.bottom, 20)
                         .overlay(alignment: .topLeading) {
                             if quote.note.isEmpty {
                                 Text(verbatim: QuoteL10n.text("e.g. the timestamp on line 3 is wrong"))
@@ -221,6 +240,9 @@ private struct QuoteEditorPopover: View {
                                     .padding(.top, 8)
                                     .allowsHitTesting(false)
                             }
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            doneButton
                         }
                         .background(
                             RoundedRectangle(cornerRadius: 5)
@@ -256,8 +278,7 @@ private struct QuoteEditorPopover: View {
                         .foregroundStyle(Theme.chromeMuted)
                     Spacer()
                     Button(QuoteL10n.text("Remove")) {
-                        session.quotes.removeAll { $0.id == quoteID }
-                        session.openQuoteID = nil
+                        onRemove(quoteID)
                     }
                     .buttonStyle(.plain)
                     .font(Theme.mono(10))
@@ -275,6 +296,7 @@ private struct QuoteEditorPopover: View {
                 // after the popover's presentation animation settles.
                 noteFocused = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                    guard session.openQuoteID == quoteID else { return }
                     noteFocused = true
                 }
             }
@@ -286,6 +308,32 @@ private struct QuoteEditorPopover: View {
                 )
             }
         }
+    }
+
+    private var doneButton: some View {
+        Button {
+            guard session.openQuoteID == quoteID, !previewing else { return }
+            // Leave an in-progress input method composition with the editor.
+            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+               editor.hasMarkedText() { return }
+            close()
+            onDone()
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: "⌘ ↵")
+                    .padding(.horizontal, 4)
+                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: 3))
+                Text(verbatim: QuoteL10n.text("Done"))
+            }
+            .font(Theme.mono(10))
+            .foregroundStyle(doneHovered ? Theme.chromeForeground : Theme.chromeMuted)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.return, modifiers: .command)
+        .onHover { doneHovered = $0 }
     }
 
     /// One owner for "the editor is closed": `session.openQuoteID` is the only

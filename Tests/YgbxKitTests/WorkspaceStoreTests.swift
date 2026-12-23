@@ -753,6 +753,20 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(session.displayAgent.id, AgentTemplate.terminal.id)
     }
 
+    func testAgentStartupLifecycleDoesNotMakeAnEmptyConversationMeaningful() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let session = firstPane(ws).tabs[0]
+
+        store.applyHookEvent(agent: .claudeCode, event: .running, sessionId: session.id)
+        store.applyHookEvent(agent: .claudeCode, event: .done, sessionId: session.id)
+
+        XCTAssertFalse(session.hasMeaningfulActivity)
+
+        store.applyUserPrompt("inspect the failing test", sessionId: session.id)
+        XCTAssertTrue(session.hasMeaningfulActivity)
+    }
+
     func testTransientAgentClearedWhenLocalCommandFinishes() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: projectA)

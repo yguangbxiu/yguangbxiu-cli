@@ -7,8 +7,7 @@ import SwiftUI
 /// *announce itself* without you opening every task. In the v4 sidebar the
 /// folder's announcement moved to the cool activity chrome in
 /// `SidebarV4RowViews`; what remains here is the shared flow language
-/// (`StatusFlowKind`, read by `SidebarUnreadWire`), the folder-head count
-/// capsules (`AttentionBadge` / `UnreadBadge`) and the row's unread numeral.
+/// (`StatusFlowKind`) and the conversation row's unread numeral.
 /// The old warm head wash, horizontal scan layer, block veil and per-row washes
 /// were retired by the redesign — their geometry helpers went with them in the
 /// same batch, so "tests all green" cannot vouch for a component that no longer
@@ -139,64 +138,7 @@ enum StatusFlowKind: Equatable {
     var showsSpark: Bool { self == .unread }
 }
 
-// MARK: - Folder-head badges
-
-struct AttentionBadge: View {
-    let count: Int
-
-    var body: some View {
-        Text(verbatim: "\(count)")
-            .font(Theme.sidebarMono(9, weight: .bold))
-            .monospacedDigit()
-            .foregroundStyle(Theme.sidebarMetaApproval)
-            .padding(.horizontal, 5)
-            .frame(height: 15)
-            .fixedSize()
-            .background(Capsule().fill(Theme.activityAttention.opacity(0.10)))
-            .overlay(
-                Capsule().strokeBorder(Theme.activityAttention.opacity(0.32), lineWidth: 1)
-            )
-            .help(count == 1
-                  ? String(localized: "1 task is waiting for you", bundle: .ygbxResources)
-                  : String.localizedStringWithFormat(
-                        String(localized: "%d tasks are waiting for you", bundle: .ygbxResources), count))
-            .accessibilityLabel(count == 1
-                  ? String(localized: "1 task is waiting for you", bundle: .ygbxResources)
-                  : String.localizedStringWithFormat(
-                        String(localized: "%d tasks are waiting for you", bundle: .ygbxResources), count))
-    }
-}
-
-/// `.proj-unread` — a solid amber capsule. The strongest single element in the
-/// guide on purpose: it is the only part that changes *shape*, which the eye
-/// picks up far earlier than any brightness difference.
-struct UnreadBadge: View {
-    let count: Int
-
-    var body: some View {
-        Text(verbatim: "\(count)")
-            .font(Theme.sidebarMono(9, weight: .bold))
-            .monospacedDigit()
-            // v4: the folder head keeps a calm glass capsule (gold ink on a
-            // faint amber fill) rather than a solid flashing badge.
-            .foregroundStyle(Theme.sidebarMetaUnread)
-            .padding(.horizontal, 5)
-            .frame(height: 15)
-            .fixedSize()
-            .background(Capsule().fill(Theme.taskUnread.opacity(0.09)))
-            .overlay(
-                Capsule().strokeBorder(Theme.taskUnread.opacity(0.28), lineWidth: 1)
-            )
-            .help(count == 1
-                  ? String(localized: "1 result to review", bundle: .ygbxResources)
-                  : String.localizedStringWithFormat(
-                        String(localized: "%d results to review", bundle: .ygbxResources), count))
-            .accessibilityLabel(count == 1
-                  ? String(localized: "1 result to review", bundle: .ygbxResources)
-                  : String.localizedStringWithFormat(
-                        String(localized: "%d results to review", bundle: .ygbxResources), count))
-    }
-}
+// MARK: - Unread numeral chip (used by 会话 list)
 
 /// `.unread-pip` (has-n) — the row's count, in the head badge's own language:
 /// same solid amber, same 9pt mono bold, same dark ink. Deliberately the same

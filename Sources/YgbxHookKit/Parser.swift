@@ -89,13 +89,18 @@ public enum YgbxHookKit {
         ]
     }
 
-    /// Lifecycle payload (running / attention / idle / ended).
-    public static func buildLifecyclePayload(agent: String, event: String, surface: String) -> [String: String] {
-        [
-            "agent": agent,
-            "event": event,
-            "surface": surface,
-        ]
+    public static func buildLifecyclePayload(
+        agent: String, event: String, surface: String, notification: String? = nil
+    ) -> [String: String] {
+        // Already-running Codex processes retain the old notify command.
+        // Only override attention when Codex identifies a completed turn.
+        var resolvedEvent = event
+        if agent == "codex", event == "attention", let notification,
+           let json = try? JSONSerialization.jsonObject(with: Data(notification.utf8)) as? [String: Any],
+           json["type"] as? String == "agent-turn-complete" {
+            resolvedEvent = "done"
+        }
+        return ["agent": agent, "event": resolvedEvent, "surface": surface]
     }
 
     /// Marker appended only to commands launched by a real agent hook. Shell
