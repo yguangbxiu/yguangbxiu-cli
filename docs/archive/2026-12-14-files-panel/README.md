@@ -7,7 +7,7 @@
 - 状态与手势看 `WorkspaceStore.rightSidebarContent(.files)`、`toggleFilesPanel()`、`focusFilesPanel(on:)`、`fileTreeRoot`。
 - 视图在 `Sources/YgbxKit/Sidebar/FileTreeView.swift`（面板里挂的就是这一份），面板页签在 `AgentOverviewSidebar` 的 footer。
 - 入口：顶栏文件夹按钮与 `⌃⌘E` 是同一个手势（同一份代码），再按一次关面板。
-- 需要改设计请改仓库根目录的 `prototype-gui-v3-quote-breathe.html`（当前唯一维护的原型）。
+- 需要改设计请改 `docs/prototypes/prototype-gui-v5.html`（当前主维护原型；谱系见 `docs/prototypes/README.md`）。
 
 | 文件 | 内容 |
 |---|---|

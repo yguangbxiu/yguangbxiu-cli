@@ -835,6 +835,13 @@ final class Session: Identifiable {
 
     var shellControlPID: pid_t?
     private var shellCommandRunning = false
+    /// True while a shell-control replay (`eval` inside the zle widget) is
+    /// running. That path bypasses zsh's preexec, so no `ygbx-command:` title
+    /// or OSC 133 boundary reaches us; this flag pairs with
+    /// `shellCommandActive` so the replay opens the command boundary on
+    /// `takeShellCommand` and closes it again on the widget's `finished`
+    /// marker instead of letting a quiet long-running process settle to idle.
+    @ObservationIgnored private var replayedCommandActive = false
     @ObservationIgnored private var pendingShellCommand: (command: String, deadline: ContinuousClock.Instant)?
     /// True while the shell's line editor is actually reading keys. zsh
     /// announces that from a `zle-line-init` widget (the `zle` marker). The
@@ -859,6 +866,24 @@ final class Session: Identifiable {
     /// stale commands minutes later. Released the moment the shell reports it
     /// is back at the prompt. Runtime-only, like the pending slot.
     @ObservationIgnored private var queuedReplayCommand: String?
+    /// Watchdog for a stop-and-replay: SIGTERM fallback when the Ctrl-C the
+    /// interrupt path wrote to the PTY was trapped or ignored.
+    @ObservationIgnored private var interruptEscalationTask: Task<Void, Never>?
+    /// How long SIGINT gets before the interrupt escalates. Injectable so
+    /// tests can pin either side of the timeout without waiting seconds.
+    @ObservationIgnored var replayInterruptEscalationDelay: Duration = .seconds(3)
+    /// How the escalation kills. Default SIGTERMs the whole foreground
+    /// process group (a pipeline dies together, like Ctrl-C would), falling
+    /// back to the single pid when the group can't be read or is our own.
+    /// Injectable so tests never kill real processes.
+    @ObservationIgnored var replayForegroundTerminator: @MainActor (pid_t) -> Void = { pid in
+        let pgid = getpgid(pid)
+        if pgid > 0, pgid != getpgrp() {
+            killpg(pgid, SIGTERM)
+        } else {
+            kill(pid, SIGTERM)
+        }
+    }
 
     var canRunShellCommand: Bool {
         guard let shellControlPID, effectiveRemoteHost == nil, !shellCommandRunning,
@@ -944,6 +969,10 @@ final class Session: Identifiable {
         case executedNow
         /// The shell was busy; the command waits for the next prompt.
         case queued
+        /// The shell was busy and a stop signal (Ctrl-C, escalating to
+        /// SIGTERM) was sent to whatever owns the foreground; the command
+        /// waits for the prompt that interrupt produces.
+        case interrupting
         /// No shell integration installed (no hook can fetch the command).
         case unavailable
     }
@@ -953,11 +982,16 @@ final class Session: Identifiable {
     /// Return on the user's behalf — callers must have already cleared any
     /// destructive-command confirmation (see `ShellCommandRisk`).
     ///
+    /// With `interruptingForeground`, a busy shell's foreground gets a stop
+    /// signal first (see `interruptForeground`), so the replay lands on the
+    /// prompt that interrupt produces instead of waiting on the running
+    /// program's own schedule.
+    ///
     /// Remote shells are refused: the control protocol deliberately rejects
     /// injected commands there, so queueing would only strand one that can
     /// never be fetched.
     @discardableResult
-    func requestReplay(_ command: String) -> ReplayDisposition {
+    func requestReplay(_ command: String, interruptingForeground: Bool = false) -> ReplayDisposition {
         guard shellControlPID != nil, effectiveRemoteHost == nil,
               let normalized = YgbxHookKit.normalizedShellCommand(command) else { return .unavailable }
         if canRunShellCommand {
@@ -966,7 +1000,38 @@ final class Session: Identifiable {
         // Agent owns the foreground / a command is still running. Hold the
         // raw-normalized command and let the prompt marker release it.
         queuedReplayCommand = normalized
+        if interruptingForeground, interruptForeground() { return .interrupting }
         return .queued
+    }
+
+    /// Ctrl-C into the PTY: the tty's line discipline delivers SIGINT to the
+    /// whole foreground process group. Only aimed when a program (not the
+    /// shell itself) owns the foreground — at a prompt the bytes would merely
+    /// paint `^C` on the user's line. Returns false when there is nothing
+    /// interruptible to aim at, leaving the plain queue semantics intact.
+    @discardableResult
+    private func interruptForeground() -> Bool {
+        guard let target = engine.foregroundPid, target > 0,
+              target != shellControlPID else { return false }
+        engine.sendInput(ShellCommandIntegration.interruptSequence)
+        armInterruptEscalation(target: target)
+        return true
+    }
+
+    /// Some programs trap or ignore SIGINT (TUIs especially). If the same
+    /// process still owns the foreground when the window closes, escalate to
+    /// SIGTERM. Never re-aim at a newer pid: the user may have started
+    /// something else, and a drained queue cancels this task outright.
+    private func armInterruptEscalation(target: pid_t) {
+        interruptEscalationTask?.cancel()
+        let delay = replayInterruptEscalationDelay
+        interruptEscalationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, !Task.isCancelled,
+                  self.queuedReplayCommand != nil,
+                  self.engine.foregroundPid == target else { return }
+            self.replayForegroundTerminator(target)
+        }
     }
 
     /// True when a replay is waiting for the shell to come back to the prompt.
@@ -981,6 +1046,9 @@ final class Session: Identifiable {
         guard let queued = queuedReplayCommand, canRunShellCommand else { return false }
         guard runShellCommand(queued) else { return false }
         queuedReplayCommand = nil
+        // The prompt arrived — a stop-and-replay that already released must
+        // not SIGTERM whatever the user starts next under a recycled pid.
+        interruptEscalationTask?.cancel()
         return true
     }
 
@@ -1038,6 +1106,22 @@ final class Session: Identifiable {
         guard let pending, now < pending.deadline else { return nil }
         shellCommandRunning = true
         shellCommandFetchCount += 1
+        // A replay runs through the widget's `eval`, which bypasses zsh's
+        // preexec hook — no `ygbx-command:` title and no OSC 133 boundary
+        // will arrive. Open the command boundary here so the foreground
+        // probe keeps treating the process as in flight (常驻运行 once
+        // quiet) instead of dropping the row back to idle after
+        // `outputWorkingHold`. `.finished` closes it again.
+        if displayAgent.isShell, effectiveRemoteHost == nil, !shellCommandActive {
+            noteShellCommandStarted()
+            replayedCommandActive = true
+            shellCommandActive = true
+            resetForegroundServing()
+            if !foregroundBusy {
+                foregroundBusy = true
+                syncRunningStamp()
+            }
+        }
         return pending.command
     }
 
@@ -1069,6 +1153,15 @@ final class Session: Identifiable {
                 shellCommandRunning = false
                 // The widget returned to ZLE, which resumes reading keys.
                 shellZleReady = true
+                if replayedCommandActive {
+                    replayedCommandActive = false
+                    shellCommandActive = false
+                    resetForegroundServing()
+                    if foregroundBusy {
+                        foregroundBusy = false
+                        syncRunningStamp()
+                    }
+                }
             }
         }
         return true
@@ -1080,6 +1173,9 @@ final class Session: Identifiable {
     /// between Enter and the child taking the foreground.
     func noteShellCommandStarted() {
         shellZleReady = false
+        // A submitted line means the previous replay boundary is no longer
+        // ours to close; the preexec path owns `shellCommandActive` now.
+        replayedCommandActive = false
         lastPTYOutputAt = nil
         clearDoneCelebration()
     }

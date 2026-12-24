@@ -1,6 +1,6 @@
 import AppKit
 
-/// Menu-bar mark for the app icon (docs/branding-icons-10.html · 01 反白屏).
+/// Menu-bar mark for the app icon (docs/design/branding-icons-10.html · 01 反白屏).
 ///
 /// The Dock icon is a three-layer picture — dark body, light screen, negative
 /// prompt. None of that survives an 18pt menu bar: the body eats the canvas,

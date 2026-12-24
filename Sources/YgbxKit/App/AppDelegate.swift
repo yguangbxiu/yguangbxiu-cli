@@ -370,6 +370,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if let window = controller.window {
             let step = atLaunch ? 0 : min(windowControllers.count - 1, 6) * 24
             place(window, restoring: appPersistence.frame(for: windowId), inset: CGFloat(step))
+            controller.recordIntendedFrame()
             window.makeKeyAndOrderFront(nil)
         }
         return controller

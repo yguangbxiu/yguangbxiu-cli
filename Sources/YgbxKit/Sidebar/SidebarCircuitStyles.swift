@@ -70,6 +70,37 @@ extension CircuitScanStyle {
     }
 }
 
+enum CircuitFlowSpeed: String, CaseIterable {
+    case slow, standard, fast
+
+    /// Multiplier on every flow timing (flight time, departure gap, trunk beat).
+    /// `standard` deliberately runs at ~0.55× of the original per-task stream speed;
+    /// `fast` restores it and `slow` drifts at ~0.4×.
+    var durationScale: Double {
+        switch self {
+        case .slow: 2.6
+        case .standard: 1.8
+        case .fast: 1.0
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .slow: String(localized: "Slow", bundle: .ygbxResources)
+        case .standard: String(localized: "Standard", bundle: .ygbxResources)
+        case .fast: String(localized: "Fast", bundle: .ygbxResources)
+        }
+    }
+}
+
+extension CircuitFlowSpeed {
+    /// Parses `sidebar.flowSpeed` from settings.json; unknown values fall back to `.standard`.
+    init(configValue raw: String?) {
+        let normalized = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        self = CircuitFlowSpeed(rawValue: normalized) ?? .standard
+    }
+}
+
 @MainActor
 extension CircuitSprites {
     // Draw once per style, tone and appearance. All slots reuse the same Retina image.

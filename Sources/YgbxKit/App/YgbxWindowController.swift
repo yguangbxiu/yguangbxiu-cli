@@ -167,9 +167,40 @@ final class YgbxWindowController: NSWindowController, NSWindowDelegate {
     /// state save; nil once the window is gone (the saved value is kept).
     var persistableFrame: PersistedFrame? {
         guard let window else { return nil }
-        return PersistedFrame(preFullScreenFrame ?? window.frame)
+        if let preFullScreenFrame { return PersistedFrame(preFullScreenFrame) }
+        // A frame clamped while a display wake burst is still settling is
+        // transient; keep reporting the intended layout so an unrelated save
+        // can't write the shifted frame to state.json.
+        if screenChangePending, let intendedFrame { return PersistedFrame(intendedFrame) }
+        return PersistedFrame(window.frame)
     }
     private var preFullScreenFrame: NSRect?
+
+    /// Last frame the window was actually meant to have (launch placement or
+    /// a settled user move/resize). Frames AppKit clamps during a display
+    /// reconfiguration burst never update this.
+    private var intendedFrame: NSRect?
+    /// Whether `intendedFrame` was the launch/settled full-workspace fill.
+    private var windowWasFilled = false
+    /// True from the first screen-parameter change until the debounced settle
+    /// pass runs. Transient frames clamped during this window must neither be
+    /// remembered as intent nor persisted.
+    private var screenChangePending = false
+
+    /// Owns the screen-change observer tokens and pending settle work item so
+    /// a nonisolated Swift 6 `deinit` can clean them up without touching
+    /// `@MainActor` state. The cleanup closures capture the center each token
+    /// belongs to (NotificationCenter, NSWorkspace's center and
+    /// DistributedNotificationCenter are separate instances).
+    private final class ScreenChangeResources: @unchecked Sendable {
+        var cleanups: [() -> Void] = []
+        var settle: DispatchWorkItem?
+        deinit {
+            settle?.cancel()
+            for cleanup in cleanups { cleanup() }
+        }
+    }
+    private nonisolated let screenChangeResources = ScreenChangeResources()
 
     init(windowId: UUID, store: WorkspaceStore) {
         self.windowId = windowId
@@ -177,6 +208,7 @@ final class YgbxWindowController: NSWindowController, NSWindowDelegate {
         self.paneHost = PaneTreeHostView(store: store)
         super.init(window: Self.makeWindow())
         window?.delegate = self
+        installScreenChangeObserver()
         window?.contentView = NSHostingView(
             rootView: ContentView(store: store, paneHost: paneHost) { [weak self] expandIfNeeded, animate in
                 self?.updateMinimumWindowSize(expandIfNeeded: expandIfNeeded, animate: animate)
@@ -301,7 +333,131 @@ final class YgbxWindowController: NSWindowController, NSWindowDelegate {
     /// state.json with what's already on disk.
     private func noteFrameChanged() {
         guard preFullScreenFrame == nil else { return }
+        // A frame change while the screen configuration is still settling is
+        // AppKit clamping the window to a transient display — remember it as
+        // neither intent nor a save-worthy move; `settleScreenChange` owns the
+        // frame recovery once the burst finishes.
+        if screenChangePending { return }
+        recordIntendedFrame()
         store.scheduleSave()
+    }
+
+    /// Records the current window frame as the intended (non-transient)
+    /// layout. Called at launch after `place`, on every settled move/resize,
+    /// and after a screen-change settle pass.
+    func recordIntendedFrame() {
+        guard let frame = window?.frame else { return }
+        intendedFrame = frame
+        windowWasFilled = WindowPlacement.fillsScreen(frame, among: Self.visibleScreenFrames)
+    }
+
+    private static var visibleScreenFrames: [NSRect] {
+        NSScreen.screens.map(\.visibleFrame)
+    }
+
+    /// Watches every signal a display sleep / wake / reconfiguration cycle
+    /// produces:
+    /// - `screensDidSleep` / `willSleep` open the settle window *before* the
+    ///   display goes away, so any frame AppKit clamps while the screen/lock is
+    ///   transitioning is never mistaken for the user's intent (the clamp can
+    ///   land before `didChangeScreenParameters` is delivered).
+    /// - `screensDidWake` / `didWake` / `didChangeScreenParameters` request
+    ///   the debounced settle pass.
+    /// - `com.apple.screenIsUnlocked` requests a short settle pass once the
+    ///   user is actually back in: unlock is where a late clamp / wake-time
+    ///   frame must be reconciled, and AppKit activation is not guaranteed.
+    private func installScreenChangeObserver() {
+        let center = NotificationCenter.default
+        let paramsToken = center.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleScreenChangeNotification() }
+        }
+        screenChangeResources.cleanups.append { center.removeObserver(paramsToken) }
+
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+            let token = workspaceCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.beginScreenChange() }
+            }
+            screenChangeResources.cleanups.append { workspaceCenter.removeObserver(token) }
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            let token = workspaceCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.handleScreenChangeNotification() }
+            }
+            screenChangeResources.cleanups.append { workspaceCenter.removeObserver(token) }
+        }
+
+        let distributed = DistributedNotificationCenter.default()
+        let unlockToken = distributed.addObserver(
+            forName: NSNotification.Name("com.apple.screenIsUnlocked"),
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleScreenChangeNotification(settleDelay: 0.3) }
+        }
+        screenChangeResources.cleanups.append { distributed.removeObserver(unlockToken) }
+    }
+
+    /// Freezes the intended frame the moment a display sleep / reconfiguration
+    /// begins. Called before the display goes away (sleep) and when a wake
+    /// burst starts; idempotent while `screenChangePending` is already set.
+    private func beginScreenChange() {
+        guard window != nil else { return }
+        guard !screenChangePending else { return }
+        screenChangePending = true
+        if intendedFrame == nil { recordIntendedFrame() }
+    }
+
+    /// Starts/extends the settle window after a screen-parameter change (or a
+    /// display wake / unlock). The wake burst can transiently expose another
+    /// display shape (e.g. a 1920×1080 pass between 2048×1152 modes); AppKit
+    /// clamps a full-height window to it, keeping the bottom edge anchored so
+    /// the top edge drops ("the window shifted down"). Wait for the burst to
+    /// finish before restoring the intended layout, and keep transient clamps
+    /// out of intent and persistence in the meantime.
+    private func handleScreenChangeNotification(settleDelay: Double = 1.0) {
+        beginScreenChange()
+        guard window != nil else { return }
+        screenChangeResources.settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.settleScreenChange() }
+        }
+        screenChangeResources.settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + settleDelay, execute: work)
+    }
+
+    /// Restores the intended layout once the screen configuration has settled.
+    private func settleScreenChange() {
+        screenChangePending = false
+        screenChangeResources.settle = nil
+        guard let window, preFullScreenFrame == nil else { return }
+        let screens = Self.visibleScreenFrames
+        let current = window.frame
+        guard let target = WindowPlacement.settledFrame(
+            previous: intendedFrame,
+            current: current,
+            wasFilled: windowWasFilled,
+            minSize: window.minSize,
+            screens: screens
+        ) else { return }
+        if !Self.framesMatch(current, target) {
+            window.setFrame(target, display: true, animate: false)
+            store.scheduleSave()
+        }
+        intendedFrame = target
+        windowWasFilled = WindowPlacement.fillsScreen(target, among: screens)
+    }
+
+    private static func framesMatch(_ a: NSRect, _ b: NSRect) -> Bool {
+        abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
+            && abs(a.width - b.width) <= 0.5 && abs(a.height - b.height) <= 0.5
     }
 
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
@@ -402,6 +558,71 @@ enum WindowPlacement {
         rect.origin.x.isFinite && rect.origin.y.isFinite
             && rect.width.isFinite && rect.height.isFinite
             && rect.width > 0 && rect.height > 0
+    }
+
+    /// True when `frame` fills one of the visible screen frames (within a
+    /// point of rounding) — the launch / settled full-workspace layout.
+    static func fillsScreen(_ frame: NSRect, among screens: [NSRect]) -> Bool {
+        screenFilled(frame, among: screens) != nil
+    }
+
+    /// The visible frame `rect` exactly fills, if any. A display sleep/wake
+    /// burst can expose a transient shorter display (e.g. a 1920×1080 pass
+    /// between 2048×1152 modes) and AppKit clamps a full-height window to it
+    /// while keeping the bottom edge anchored — the top edge drops by the
+    /// height difference (the "window shifted down" symptom). Keeping the
+    /// pre-burst rect lets the settle pass recognize and undo that clamp.
+    private static func screenFilled(_ rect: NSRect, among screens: [NSRect]) -> NSRect? {
+        screens.first { screen in
+            abs(rect.minX - screen.minX) <= 1
+                && abs(rect.minY - screen.minY) <= 1
+                && abs(rect.width - screen.width) <= 1
+                && abs(rect.height - screen.height) <= 1
+        }
+    }
+
+    /// The frame a window should settle on once a display wake or screen
+    /// parameter burst returns to a stable configuration.
+    ///
+    /// A window that was filling its screen's visible frame before the burst
+    /// (`wasFilled`) fills the settled screen's visible frame again — undoing
+    /// AppKit's transient clamp. Any other (user-sized) frame comes back
+    /// (`previous`), only fitted inside the settled screen so a genuinely
+    /// changed display layout never strands it off-screen. `current` is the
+    /// frame the window has right now, used to pick the settled screen when
+    /// the burst moved it. Nil when there is no screen at all.
+    static func settledFrame(
+        previous: NSRect?,
+        current: NSRect,
+        wasFilled: Bool,
+        minSize: NSSize,
+        screens: [NSRect]
+    ) -> NSRect? {
+        guard let main = screens.first else { return nil }
+        if wasFilled {
+            return screenOverlapping(current, among: screens)
+                ?? previous.flatMap { screenOverlapping($0, among: screens) }
+                ?? nearestScreen(to: current, among: screens)
+                ?? main
+        }
+        let base = previous.flatMap { isUsable($0) ? $0 : nil } ?? current
+        guard isUsable(base) else { return fit(current, in: main, minSize: minSize) }
+        let screen = screenOverlapping(current, among: screens)
+            ?? screenOverlapping(base, among: screens)
+            ?? nearestScreen(to: base, among: screens)
+            ?? main
+        return fit(base, in: screen, minSize: minSize)
+    }
+
+    /// The rect grown to the layout minimum, capped at the screen size and
+    /// pulled fully inside it.
+    private static func fit(_ frame: NSRect, in screen: NSRect, minSize: NSSize) -> NSRect {
+        var f = frame
+        f.size.width = min(max(f.width, minSize.width), screen.width)
+        f.size.height = min(max(f.height, minSize.height), screen.height)
+        f.origin.x = min(max(f.minX, screen.minX), screen.maxX - f.width)
+        f.origin.y = min(max(f.minY, screen.minY), screen.maxY - f.height)
+        return f
     }
 
     /// The usable screen area, minus `inset`, never off the screen and never

@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>侧边栏任务流 · 交互原型</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  color-scheme:light;
+  --page:#e9eef5;--dot:#d4ddea;--paper:#fff;--side:#f7f9fc;--ink:#172337;
+  --muted:#627189;--line:#dfe5ee;--rail:#cdd6e3;--accent:#305fde;
+  --amber:#aa5200;--purple:#7343d8;--mint:#007964;--blue:#1466ce;--red:#c43b51;
+  --code:#f6f8fb;--shadow:#1735681c
+}
+:root.dark{
+  color-scheme:dark;
+  --page:#0b101a;--dot:#1b2434;--paper:#151e2c;--side:#111925;--ink:#eaf1ff;
+  --muted:#9baec7;--line:#2b384c;--rail:#374961;--accent:#8caeff;
+  --amber:#ffb657;--purple:#b294ff;--mint:#4fdcc0;--blue:#64bcff;--red:#ff8192;
+  --code:#101824;--shadow:#0006
+}
+body{margin:0;background:radial-gradient(var(--dot) .8px,transparent 1px) 0 0/16px 16px var(--page);
+  font:13px/1.5 Inter,-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:var(--ink)}
+button{cursor:pointer;font:inherit;color:inherit;border:0;background:none;padding:0;border-radius:7px}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:hover{background:color-mix(in srgb,var(--muted) 9%,transparent)}
+svg{display:block;flex:none}
+.wrap{max-width:1096px;margin:auto;padding:clamp(16px,5vh,66px) 22px}
+.flex,button{display:flex;align-items:center;gap:8px}
+.between{justify-content:space-between}
+.tools{margin-bottom:16px;flex-wrap:wrap}
+.tools strong{font-size:16px;letter-spacing:.3px}
+.logo{display:grid;place-items:center;width:31px;height:31px;border-radius:9px;color:white;background:linear-gradient(135deg,#55adff,#3853dc 80%)}
+.options{padding:4px;border:1px solid var(--line);background:var(--paper);border-radius:11px;gap:2px}
+.options button{padding:6px 10px;font-size:12px;font-weight:500}
+.options button[aria-pressed=true]{color:var(--accent);background:var(--side)}
+main{border-radius:16px;overflow:hidden;box-shadow:0 24px 65px var(--shadow),0 3px 10px var(--shadow);border:1px solid var(--rail);
+  background:var(--paper);display:grid;grid-template-columns:410px minmax(0,1fr);min-height:664px}
+main.narrow{grid-template-columns:312px minmax(0,1fr)}
+aside{background:var(--side);border-right:1px solid var(--line);padding-bottom:12px;min-width:0}
+header{height:50px;border-bottom:1px solid var(--line);padding:0 19px;font-weight:550}
+.lights{width:11px;height:11px;border-radius:50%;background:#ff6059;box-shadow:18px 0 #ffbc3f,36px 0 #2bc840;margin-right:45px}
+small,.meta,.quiet,footer{font-size:12px;color:var(--muted);font-weight:400}
+.filters{margin:13px 14px 10px;gap:4px}
+.filters button{padding:6px 10px;font-size:12px;color:var(--muted);font-weight:550}
+.filters button.active{box-shadow:0 1px 3px var(--shadow),inset 0 0 0 1px var(--line);background:var(--paper);color:var(--ink)}
+.count{font:600 11px ui-monospace,monospace;color:var(--accent)}
+.project{margin:0 9px}
+.folder{width:100%;padding:9px 6px;gap:6px;font-weight:650}
+.folder .name{flex:1;text-align:left}
+.folder .folderIcon{color:var(--accent);fill:color-mix(in srgb,currentColor 12%,transparent)}
+.summary{font-size:11px;color:var(--amber);font-weight:600}
+.tree{position:relative;display:grid;gap:5px;padding:5px 3px 0 53px}
+.rail{position:absolute;inset:0;pointer-events:none;overflow:visible}
+.row{--tone:var(--muted);width:100%;position:relative;text-align:left;padding:8px 10px 8px 12px;display:grid;gap:4px;
+  grid-template-columns:minmax(0,1fr) auto;column-gap:8px;border-radius:10px;min-height:56px;
+  border:1px solid transparent;transition:background .18s,border-color .18s}
+.approve{--tone:var(--amber)}.input{--tone:var(--purple)}.review{--tone:var(--mint)}.run{--tone:var(--blue)}.fail{--tone:var(--red)}
+.row.live{background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 6%,var(--paper)),var(--paper) 78%);
+  border-color:color-mix(in srgb,var(--tone) 16%,var(--line))}
+.row.live.chosen,.row.live:hover{border-color:color-mix(in srgb,var(--tone) 65%,var(--paper));box-shadow:0 2px 7px color-mix(in srgb,var(--tone) 10%,transparent)}
+.row.live.chosen{background:linear-gradient(105deg,color-mix(in srgb,var(--tone) 11%,var(--paper)),var(--paper))}
+.row.chosen:not(.live){background:var(--paper);border-color:var(--rail)}
+.title,.name,.meta span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.title{font-size:13px;font-weight:500}
+.live .title{font-weight:620}
+.meta{display:flex;align-items:center;gap:6px;min-width:0;font-size:11.5px}
+.meta span{min-width:0}
+.meta em{font-style:normal;font-size:10px;border:1px solid var(--line);padding:0 4px;border-radius:4px}
+.time{justify-self:end;font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.approve .time,.input .time{color:var(--tone)}
+.badge{justify-self:end;color:var(--tone);display:inline-flex;align-items:center;gap:4px;font-weight:500;font-size:11px;line-height:19px;white-space:nowrap}
+.live .badge{padding:1px 7px;border-radius:6px;background:color-mix(in srgb,var(--tone) 11%,transparent);font-weight:650}
+.approve .badge,.fail .badge{color:var(--paper);background:var(--tone)}
+.spin{animation:turn 2s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+.paused .spin{animation-play-state:paused}
+.more{justify-self:start;margin-left:9px;color:var(--muted);padding:6px;font-size:12px}
+article header{color:var(--muted);font-size:12px}
+.detail{padding:32px clamp(18px,3vw,40px)}
+.detail .badge{font-size:12px}
+h1{font-size:21px;letter-spacing:-.35px;line-height:1.45;margin:14px 0 9px}
+hr{border:none;border-top:1px solid var(--line);margin:26px 0}
+p{line-height:1.8;margin:10px 0 20px;color:var(--muted)}
+.panel{border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:18px 0 24px}
+.panel .flex{padding:11px 15px;font-size:12px;font-weight:550;border-bottom:1px solid var(--line)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--code);margin:0;padding:17px;font:12px/1.95 "SF Mono",Menlo,monospace}
+.actions{flex-wrap:wrap}
+.actions button{padding:8px 15px;border:1px solid var(--line);font-weight:550}
+.actions .primary{background:var(--ink);color:var(--paper);border-color:transparent}
+.actions .primary:hover{opacity:.85}
+footer{padding:15px 3px;flex-wrap:wrap}
+footer button{padding:4px 7px}
+.back{display:none}
+.narrow .meta em{display:none}
+@media(max-width:850px){
+  .wrap{max-width:458px;padding:16px 10px}
+  main,main.narrow{display:block;min-height:0;margin:auto}
+  main.narrow{max-width:312px}
+  article,main.open aside{display:none}
+  main.open article{display:block;min-height:560px}
+  .back{display:flex}
+  aside{border:0}
+  .options button{padding:6px}
+  .meta em{display:none}
+}
+#compare{display:none}
+.tabs button{padding:6px 9px}
+.tabs [aria-pressed=true]{color:var(--ink);background:var(--line)}
+.gallery{padding:20px}
+.gallery h2{margin:0;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.sample{display:block;min-width:0;text-align:left;border:1px solid var(--line);border-radius:12px;
+  padding:14px;background:var(--side)}
+.sample[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.sample b{font-size:14px}
+.sample i{width:14px;height:14px;border-radius:50%;border:1px solid var(--rail)}
+.sample[aria-pressed=true] i{background:var(--accent);border:3px solid var(--side);outline:1px solid var(--accent)}
+.sample canvas{display:block;width:100%;height:74px;margin:4px 0;
+  background:radial-gradient(var(--line) .75px,transparent 1px) center/12px 12px}
+.sample small{font-size:11px}
+select{font:inherit;color:var(--ink);border:1px solid var(--line);padding:5px;border-radius:6px;background:var(--side)}
+[hidden]{display:none!important}
+@media(max-width:950px){.gallery{padding:12px}.sample{padding:10px}.grid{gap:8px}}
+@media(max-width:850px){.options{flex-wrap:wrap}#compare{display:flex}}
+.row{isolation:isolate}
+.scanClip{position:absolute;inset:-1px;overflow:hidden;border-radius:inherit;pointer-events:none;z-index:-1;color:var(--tone)}
+.scanBeam{display:block;position:absolute;inset:0;opacity:0;transform:translateX(-50%)}
+.scanBeam:before,.scanBeam:after{content:"";position:absolute}
+.scanBeam:before{inset:0}
+.scanBeam:after{box-shadow:0 0 9px currentColor;background:currentColor}
+.scanBeam[data-mode="prism"]:before{
+  background:linear-gradient(90deg,transparent 11%,currentColor 49%,transparent 60%);opacity:.23;transform:skewX(-17deg)}
+.scanBeam[data-mode="prism"]:after{left:49%;top:0;bottom:0;width:1.5px;transform:skewX(-17deg);opacity:.8;mask-image:linear-gradient(black, #0005 30%, #0005 70%, black)}
+.scanBeam[data-mode="edge"]:before{
+  background:linear-gradient(90deg,transparent 13%,currentColor 48%,transparent 54%) 0 0/100% 2px no-repeat,
+    linear-gradient(90deg,transparent 13%,currentColor 48%,transparent 54%) 0 100%/100% 2px no-repeat;
+  filter:drop-shadow(0 0 4px currentColor)}
+.scanBeam[data-mode="edge"]:after{inset:0;background:radial-gradient(ellipse 17% 45% at 47% 0,currentColor,transparent),
+  radial-gradient(ellipse 17% 45% at 47% 100%,currentColor,transparent);opacity:.28;box-shadow:none}
+.scanBeam[data-mode="veil"]:before{background:radial-gradient(ellipse 36% 105% at 50% 50%,currentColor,transparent);opacity:.27}
+.scanBeam[data-mode="veil"]:after{inset:0;background:linear-gradient(90deg,transparent 42%,currentColor 50%,transparent 58%);opacity:.08;box-shadow:none}
+.scanBeam[data-mode="grid"]:before{background:repeating-linear-gradient(90deg,currentColor 0 2px,transparent 2px 6px);
+  mask-image:linear-gradient(90deg,transparent 23%,black 50%,transparent 51%);opacity:.42}
+.scanBeam[data-mode="grid"]:after{left:50%;width:2px;top:0;bottom:0;background:repeating-linear-gradient(currentColor 0 4px,transparent 4px 6px)}
+.scanBeam[data-mode="base"]:before{top:auto;height:12px;background:radial-gradient(ellipse 26% 100% at 42% 105%,currentColor,transparent);opacity:.35}
+.scanBeam[data-mode="base"]:after{bottom:0;left:14%;width:38%;height:2px;background:linear-gradient(90deg,transparent,currentColor 94%,transparent);box-shadow:none}
+.scanList{display:grid;gap:8px;margin:14px 0}
+.scanChoice{display:grid;grid-template-columns:140px minmax(0,1fr);gap:10px;padding:9px 12px;align-items:center}
+.scanChoice .row{pointer-events:none}
+.scanChoice b{font-size:13px}
+.scanChoice small{display:block;margin-top:4px}
+.scanChoice i{display:inline-block;vertical-align:-2px;margin-right:7px}
+#auto{padding:6px 10px;border:1px solid var(--line);color:var(--muted);font-size:12px}
+#auto[aria-pressed=true]{color:var(--accent);border-color:currentColor}
+#combo{margin-top:12px;display:block}
+@media(max-width:1010px){.scanChoice{grid-template-columns:105px minmax(0,1fr);padding:7px}.scanChoice small{font-size:10px}}
+@media(max-width:850px){.scanChoice{grid-template-columns:1fr;gap:5px}.scanChoice small{display:inline;margin-left:10px}
+  article header{padding:0 7px;gap:3px;font-size:11px}.tabs{gap:0}.tabs button{padding:6px}.tabs+select{padding:4px 0}.back{font-size:0}.back:before{content:'‹';font-size:22px}}
+</style>
+<div class="wrap">
+  <div class="tools flex between">
+    <div class="flex"><span class="logo" data-icon="wave"></span><strong>侧边栏任务流</strong><small>交互原型</small></div>
+    <div class="options flex">
+      <button id="compare">动效对比</button><button id="width"></button><button id="motion"></button><button id="theme"></button>
+    </div>
+  </div>
+  <main>
+    <aside>
+      <header class="flex between"><div class="flex"><i class="lights"></i>任务</div><small id="totals"></small></header>
+      <nav class="filters flex" aria-label="任务筛选"></nav>
+      <div class="project">
+        <button class="folder" aria-expanded="true"></button>
+        <div class="tree"></div>
+      </div>
+    </aside>
+    <article>
+      <header class="flex between"><button class="back">‹ 返回任务</button><div class="flex tabs"><button id="scans">任务扫光</button><button id="styles">粒子流动</button><button id="info">任务详情</button></div>
+        <select aria-label="播放速度" id="speed"><option value=".35">慢放 0.35×</option><option value="1" selected>正常 1×</option><option value="1.6">快速 1.6×</option></select>
+      </header>
+      <section class="gallery">
+        <div id="scanPanel">
+          <div class="flex between"><h2>选择任务扫光</h2><button id="auto">按状态自动搭配</button></div>
+          <div class="scanList"></div>
+          <small id="mapping">审批用斜光，确认走双轨，待查看用柔光，运行中扫底边，失败用栅格。</small>
+        </div>
+        <div id="particlePanel">
+        <div class="flex between"><h2>选择流动效果</h2><small id="current"></small></div>
+        <div class="grid"></div>
+        </div>
+        <small id="combo"></small>
+        <input id="scrub" type="range" min="0" max="1000" value="500" style="width:100%;accent-color:var(--accent)" aria-label="光迹位置" hidden>
+      </section>
+      <div class="detail" aria-live="polite"></div>
+    </article>
+  </main>
+  <footer class="flex between"><span>点击任务查看详情，操作仅在本页模拟。</span><button id="reset">恢复初始状态</button></footer>
+</div>
+<script>
+const $ = selector => document.querySelector(selector)
+const paths = {
+  wave:'M2 12h5l3-8 4 16 3-8h5',
+  folder:'M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
+  down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',up:'m6 15 6-6 6 6',
+  moon:'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2',
+  width:'M3 4h18v16H3zM10 4v16',pause:'M8 5v14M16 5v14',play:'M6 4v16l13-8Z',
+  approve:'M12 2 3 6v6q1 6 9 10 8-4 9-10V6zM12 8v5m0 3v.2',
+  input:'M4 4h16v13H9l-5 4zM9 10h.2m3 0h.2m3 0h.2',
+  review:'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  run:'M12 3a9 9 0 0 1 9 9m-9 9a9 9 0 0 1-9-9M12 9v6M9 12h6',
+  fail:'M12 3 2 21h20zM12 10v4m0 3v.1',done:'m4 12 5 5L20 6',
+  shell:'m4 6 6 6-6 6m9 0h7',code:'m7 6-5 6 5 6m10-12 5 6-5 6M14 3l-4 18',
+  agent:'m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10',
+  branch:'M6 3v14m12-9q0 6-12 6M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0'
+}
+function icon(name,size=15,cls=''){
+  return '<svg aria-hidden="true" class="'+cls+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[name]+'"/></svg>'
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon,el.className==='logo'?21:15))
+const labels={approve:'待审批',input:'待确认',review:'待查看',run:'运行中',fail:'运行失败',done:'已完成',idle:'空闲'}
+const initial=[
+  ['approve','定位群智引擎执行中对话框消失问题','Codex','等待 1 分钟','需要运行定向测试，检查任务切换时对话框能否保持打开。','pnpm test --filter dialog-lifecycle\n  --runInBand','执行命令'],
+  ['input','确认会话恢复策略','Claude Sonnet 4.5','等待 3 分钟','连接恢复后，是否自动继续上次中断的任务？','自动继续    恢复连接后重新执行\n手动恢复    等待用户点击继续','选择恢复方式'],
+  ['review','更新代码提交并同步 DSH 项目','DeepSeek V4.1 Flash','5 分钟前','同步已完成，等待验收。请核对本次变更和测试结果。','✓  更新任务状态映射\n✓  同步会话列表\n✓  通过 24 项回归测试','执行结果'],
+  ['run','重构任务流状态同步逻辑','Codex','已运行 8 分钟','正在验证多个会话并发更新时的状态顺序。','✓  加载会话快照\n✓  合并增量事件\n›  校验任务排序…','运行日志'],
+  ['run','服务启动','命令行','已运行 12 分钟','开发服务正在运行。','›  pnpm dev\n✓  Ready in 462 ms','终端'],
+  ['done','整理工作区快捷键','Claude Sonnet 4.5','22 分钟前','已完成快捷键冲突检查。','✓  未发现重复绑定','执行结果'],
+  ['idle','Terminal 52','命令行','','终端等待输入。','~/qingqi-dsh-enterprise  ›','终端'],
+  ['idle','本地调试','命令行','','调试环境已就绪。','debug  ›','终端'],
+  ['idle','构建环境','命令行','','等待构建。','build  ›','终端']
+]
+let tasks,selected,filter,expanded,collapsed
+let paused=matchMedia('(prefers-reduced-motion: reduce)').matches
+const tree=$('.tree')
+const actionable=t=>['approve','input','review','fail'].includes(t.state)
+const active=t=>actionable(t)||t.state==='run'
+function reset(){
+  tasks=initial.map(([state,title,model,time,description,log,caption],id)=>({id,state,title,model,time,description,log,caption}))
+  selected=0
+  filter=0
+  expanded=collapsed=false
+  $('main').classList.remove('open')
+  render()
+}
+function badge(t){
+  const glyph=t.state==='idle'?'':icon(t.state,13,t.state==='run'?'spin':'')
+  return '<span class="badge">'+glyph+labels[t.state]+'</span>'
+}
+function render(){
+  const pending=tasks.filter(actionable)
+  const groups=[tasks,pending,tasks.filter(t=>t.state==='run')]
+  const list=groups[filter]
+  $('#totals').textContent=groups[2].length+' 项运行中'
+  $('.filters').innerHTML=['全部','待处理','运行中'].map((name,i)=>
+    `<button class="${filter===i?'active':''}" aria-pressed="${filter===i}">${name}<span class="count">${groups[i].length}</span></button>`).join('')
+  $('.filters').querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>{
+    filter=i
+    collapsed=false
+    if(groups[i].length&&!groups[i].includes(tasks[selected]))selected=groups[i][0].id
+    render()
+  })
+  $('.folder').setAttribute('aria-expanded',!collapsed)
+  $('.folder').innerHTML=icon(collapsed?'right':'down',13)+icon('folder',18,'folderIcon')+
+    '<span class="name">qingqi-dsh-enterprise</span><span class="summary">'+(pending.length?pending.length+' 待处理':'')+'</span>'
+  tree.replaceChildren()
+  if(!collapsed){
+    const shown=expanded?list:list.slice(0,7)
+    for(const t of shown){
+      const row=document.createElement('button')
+      row.className='row '+t.state+(active(t)?' live':'')+(t.id===selected?' chosen':'')
+      row.setAttribute('aria-pressed',t.id===selected)
+      row.title=t.title
+      row.innerHTML=`<span class="title">${t.title}</span>${badge(t)}
+        <span class="meta">${icon(t.model==='命令行'?'shell':'agent',14)}<span>${t.model}</span>${t.id===2?'<em>high</em>':''}</span>
+        <span class="time">${t.time}</span>`
+      if(active(t)){
+        row.dataset.state=t.state
+        attachScan(row,t.state)
+      }
+      row.onclick=()=>{
+        selected=t.id
+        tree.querySelectorAll('.row').forEach(el=>{
+          el.classList.toggle('chosen',el===row)
+          el.setAttribute('aria-pressed',el===row)
+        })
+        $('main').classList.add('open')
+        showGallery(false)
+        detail()
+      }
+      tree.append(row)
+    }
+    if(!shown.length)tree.innerHTML='<p>当前没有匹配的任务</p>'
+    if(list.length>7){
+      const more=document.createElement('button')
+      more.className='more'
+      more.innerHTML=icon(expanded?'up':'down',13)+(expanded?'收起其余任务':'展开其余 '+(list.length-7)+' 条')
+      more.onclick=()=>{expanded=!expanded;render()}
+      tree.append(more)
+    }
+  }
+  detail()
+  drawRail()
+}
+function detail(){
+  const t=tasks[selected]
+  const box=$('.detail')
+  box.className='detail '+t.state+(active(t)?' live':'')
+  box.innerHTML=`${badge(t)}<h1>${t.title}</h1>
+    <div class="flex quiet">${icon(t.model==='命令行'?'shell':'agent')}${t.model}　${t.time}</div>
+    <hr><strong>${t.caption}</strong><p>${t.description}</p>
+    <section class="panel"><div class="flex">${icon('branch')} main</div><pre>${t.log}</pre></section>
+    <div class="actions flex"></div>`
+  function action(name,state,description){
+    const button=document.createElement('button')
+    button.textContent=name
+    if(!$('.actions').children.length)button.className='primary'
+    button.onclick=()=>{
+      t.state=state
+      t.description=description
+      t.time=state==='run'?'刚刚启动':'刚刚'
+      t.caption='任务记录'
+      t.log+='\n›  '+name
+      render()
+    }
+    $('.actions').append(button)
+  }
+  switch(t.state){
+    case 'approve':action('允许本次执行','run','已批准，正在运行测试。');action('拒绝','idle','已拒绝本次请求。');break
+    case 'input':action('自动继续','run','已选择自动继续。');action('手动恢复','run','已选择手动恢复。');break
+    case 'review':action('验收通过','done','已验收。');action('继续修改','run','已发回修改。');break
+    case 'run':action('模拟完成','review','执行完成，等待验收。');action('模拟失败','fail','执行中断，请检查日志后重试。');break
+    case 'fail':action('重试','run','正在重新执行。');break
+  }
+}
+const styles=[
+  ['脉冲电弧','分叉放电 · 短促跳跃'],
+  ['星尘流星','高亮星核 · 碎光散落'],
+  ['双螺旋','双色交织 · 环绕前行'],
+  ['数字信号','分段光栅 · 编队传输'],
+  ['心跳波形','尖峰起伏 · 脉冲推进'],
+  ['极光丝带','多层光纤 · 柔和飘移']
+]
+let selectedStyle=0
+let sidebar=null
+let previews=[]
+let elapsed=1120
+let scrubbed=paused
+let lastTime=0
+let frame=0
+const scrub=$('#scrub')
+const grid=$('.grid')
+styles.forEach(([name,caption],index)=>{
+  const button=document.createElement('button')
+  button.className='sample'
+  button.innerHTML=`<span class="flex between"><b>${name}</b><i></i></span><canvas aria-hidden="true"></canvas><small>${caption}</small>`
+  button.onclick=()=>{
+    selectedStyle=index
+    updateSelection()
+    if(matchMedia('(max-width:850px)').matches)$('main').classList.remove('open')
+    drawRail()
+  }
+  grid.append(button)
+})
+const scanStyles=[
+  ['prism','棱镜斜光','斜切亮边，渐隐拖尾'],
+  ['edge','双轨流光','沿上下边框同步流过'],
+  ['veil','柔光漫扫','宽幅光晕，柔和淡出'],
+  ['grid','数字栅格','细密短线，逐段点亮'],
+  ['base','底边彗尾','扫过底边，避开正文']
+]
+const scanByState={approve:'prism',input:'edge',fail:'grid',review:'veil',run:'base'}
+let scanMode='auto'
+let galleryTab='scans'
+const scanList=$('.scanList')
+function attachScan(row,state){
+  const clip=document.createElement('span')
+  clip.className='scanClip'
+  clip.setAttribute('aria-hidden','true')
+  const beam=document.createElement('span')
+  beam.className='scanBeam'
+  beam.dataset.mode=scanMode==='auto'?scanByState[state]:scanMode
+  clip.append(beam)
+  row.append(clip)
+  return beam
+}
+const sampleBeams=scanStyles.map(([mode,name,caption])=>{
+  const button=document.createElement('button')
+  button.className='sample scanChoice'
+  button.innerHTML=`<span><i></i><b>${name}</b><small>${caption}</small></span>
+    <span class="row live run"><span class="title">同步任务状态</span>${badge({state:'run'})}
+    <span class="meta">${icon('agent',14)}Codex</span><span class="time">8 分钟</span></span>`
+  const beam=attachScan(button.querySelector('.row'),'run')
+  beam.dataset.mode=mode
+  button.onclick=()=>chooseScan(mode)
+  scanList.append(button)
+  return beam
+})
+function chooseScan(mode){
+  scanMode=mode
+  for(const row of tree.querySelectorAll('.live')){
+    row.querySelector('.scanBeam').dataset.mode=mode==='auto'?scanByState[row.dataset.state]:mode
+  }
+  updateSelection()
+  if(matchMedia('(max-width:850px)').matches)$('main').classList.remove('open')
+  drawRail()
+  if(sidebar?.signals.length && !paused){
+    const signal=sidebar.signals.find(s=>elapsed%sidebar.cycle<s.start+s.duration*1.16)
+    elapsed=signal.start+signal.duration*.82
+  }
+}
+$('#auto').onclick=()=>chooseScan('auto')
+function sweep(beam,p,intensity=1){
+  if(p<=0||p>=1){
+    if(beam.style.opacity!=='0')beam.style.opacity='0'
+    return
+  }
+  const fade=Math.min(1,p*8,(1-p)*6)
+  beam.style.opacity=fade*intensity
+  beam.style.transform='translateX('+((p-.5)*104)+'%)'
+}
+function updateSelection(){
+  const auto=scanMode==='auto'
+  $('#auto').setAttribute('aria-pressed',auto)
+  $('#mapping').hidden=!auto
+  Array.from(scanList.children).forEach((button,i)=>button.setAttribute('aria-pressed',scanStyles[i][0]===scanMode))
+  const name=auto?'按状态自动搭配':scanStyles.find(s=>s[0]===scanMode)[1]
+  $('#combo').textContent='当前组合　'+styles[selectedStyle][0]+'  →  '+name
+  Array.from(grid.children).forEach((button,i)=>button.setAttribute('aria-pressed',i===selectedStyle))
+  $('#current').textContent='已应用 · '+styles[selectedStyle][0]
+}
+function showGallery(visible,tab=galleryTab){
+  galleryTab=tab
+  $('#particlePanel').hidden=tab!=='styles'
+  $('#scanPanel').hidden=tab!=='scans'
+  $('#scans').setAttribute('aria-pressed',visible&&tab==='scans')
+  $('.gallery').hidden=!visible
+  $('.detail').hidden=visible
+  $('#styles').setAttribute('aria-pressed',visible&&tab==='styles')
+  $('#info').setAttribute('aria-pressed',!visible)
+  $('#speed').hidden=!visible
+  preparePreviews()
+}
+$('#compare').onclick=()=>{
+  $('main').classList.add('open')
+  showGallery(true)
+}
+$('#styles').onclick=()=>showGallery(true,'styles')
+$('#scans').onclick=()=>showGallery(true,'scans')
+$('#info').onclick=()=>showGallery(false)
+function surface(canvas,w,h){
+  const scale=Math.min(3,devicePixelRatio)
+  canvas.width=Math.round(w*scale)
+  canvas.height=Math.round(h*scale)
+  canvas.style.width=w+'px'
+  canvas.style.height=h+'px'
+  const ctx=canvas.getContext('2d')
+  ctx.scale(scale,scale)
+  ctx.lineCap='round'
+  ctx.lineJoin='round'
+  return ctx
+}
+// 预采样路径和法线。绘制时沿弧长移动，偏移量始终垂直于轨道。
+function route(d,color){
+  const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+  path.setAttribute('d',d)
+  const length=Math.ceil(path.getTotalLength())
+  const points=Array.from({length:length+1},(_,i)=>path.getPointAtLength(i))
+  const normals=points.map((point,i)=>{
+    const a=points[Math.max(0,i-1)],b=points[Math.min(i+1,length)]
+    const scale=Math.hypot(b.x-a.x,b.y-a.y)||1
+    return {x:(a.y-b.y)/scale,y:(b.x-a.x)/scale}
+  })
+  function at(distance,offset=0){
+    const s=Math.max(0,Math.min(distance,length))
+    const i=Math.min(Math.floor(s),length-1)
+    const a=points[i],b=points[i+1],n=normals[i]
+    return [a.x+(s-i)*(b.x-a.x)+offset*n.x,a.y+(s-i)*(b.y-a.y)+offset*n.y]
+  }
+  return {at,length,color,path:new Path2D(d)}
+}
+function tokens(){
+  const css=getComputedStyle(document.documentElement)
+  return {rail:css.getPropertyValue('--rail'),blue:css.getPropertyValue('--blue'),
+    purple:css.getPropertyValue('--purple'),dark:document.documentElement.classList.contains('dark')}
+}
+let palette=tokens()
+function preparePreviews(){
+  palette=tokens()
+  previews=[]
+  if(!grid.clientWidth)return
+  for(const canvas of grid.querySelectorAll('canvas')){
+    const w=canvas.parentElement.clientWidth-2*parseFloat(getComputedStyle(canvas.parentElement).paddingLeft)
+    const mid=Math.round(w/2)
+    const d='M9 20H'+(mid-22)+'q10 0 14 10l7 14q4 10 14 10H'+(w-9)
+    previews.push({ctx:surface(canvas,w,74),w,track:route(d,palette.blue)})
+  }
+  paint()
+}
+function drawRail(){
+  palette=tokens()
+  sidebar=null
+  for(const beam of tree.querySelectorAll('.scanBeam'))beam.style.opacity='0'
+  tree.querySelector('.rail')?.remove()
+  const rows=[...tree.querySelectorAll('.row')]
+  if(!rows.length||!tree.clientWidth)return
+  const origin=tree.getBoundingClientRect()
+  const folder=$('.folderIcon').getBoundingClientRect()
+  const x=folder.left+folder.width/2-origin.left
+  const canvas=document.createElement('canvas')
+  canvas.className='rail'
+  canvas.setAttribute('aria-hidden','true')
+  tree.prepend(canvas)
+  const ctx=surface(canvas,62,origin.height)
+  const routes=rows.map(row=>{
+    const rect=row.getBoundingClientRect()
+    const y=rect.top+rect.height/2-origin.top
+    const end=rect.left-origin.left
+    const bend='q0 12 12 12H'+end
+    const live=row.classList.contains('live')
+    const color=live?getComputedStyle(row).getPropertyValue('--tone').trim():palette.rail
+    const branch=new Path2D('M'+x+' '+(y-12)+bend)
+    const track=live?route('M'+x+' 0V'+(y-12)+bend,color):null
+    return {branch,track,y,end,color,beam:row.querySelector('.scanBeam'),running:row.dataset.state==='run'}
+  })
+  const trunk=new Path2D('M'+x+' 0V'+(routes.at(-1).y-12))
+  const signals=routes.filter(r=>r.track)
+  let cycle=0
+  for(const signal of signals){
+    signal.start=cycle
+    signal.duration=620+signal.track.length*3.4
+    cycle+=signal.duration*1.16
+  }
+  sidebar={ctx,routes,trunk,signals,cycle}
+  paint()
+}
+function stroke(ctx,path,color,width,alpha=1){
+  ctx.globalAlpha=alpha
+  ctx.lineWidth=width
+  ctx.strokeStyle=color
+  ctx.stroke(path)
+}
+function dot(ctx,[x,y],radius,color,alpha=1){
+  ctx.globalAlpha=alpha
+  ctx.fillStyle=color
+  ctx.beginPath()
+  ctx.arc(x,y,radius,0,Math.PI*2)
+  ctx.fill()
+}
+function noise(seed){
+  const value=Math.sin(seed*41.371)*13758.545
+  return value-Math.floor(value)
+}
+function effect(ctx,track,style,progress,mini){
+  const {length,color}=track
+  const size=mini?1:.68
+  const head=Math.min(1,progress)*length
+  const time=elapsed/1000
+  const remaining=Math.max(0,Math.min(1,(1.16-progress)/.16))
+  if(!remaining)return
+  const tail=Math.min(length*.8,94*size)
+  const core=palette.dark?'#f6ffff':color
+  const secondary=mini?palette.purple:color
+  // 到达后沿原弯道收尾，避免跨过拐角。
+  const at=(distance,offset=0)=>track.at(head-(head-distance)*remaining,offset*remaining)
+  const tip=at(head)
+  ctx.save()
+  if(remaining<1){
+    ctx.translate(...tip)
+    ctx.scale(Math.sqrt(remaining),Math.sqrt(remaining))
+    ctx.translate(-tip[0],-tip[1])
+  }
+  ctx.shadowColor=color
+  ctx.shadowBlur=palette.dark?7:3
+  // 所有风格都在轨道的局部坐标中绘制，侧栏内缩小横向振幅。
+  function trace(from,to,step,offset,width,tint,alpha){
+    if(head<from)return
+    const path=new Path2D()
+    const stop=Math.min(head,to)
+    for(let d=from;d<stop;d+=step)path.lineTo(...at(head-d,offset(d)*size))
+    path.lineTo(...at(head-stop,offset(stop)*size))
+    stroke(ctx,path,tint,width,alpha)
+  }
+  const straight=()=>0
+  switch(style){
+    case 0:{
+      const tick=Math.floor(time*14)
+      const jitter=d=>Math.sin(Math.PI*d/tail)*(noise(tick*83+d)*12-6)
+      trace(0,tail,4,jitter,4,color,.32)
+      trace(0,tail,4,jitter,1.9,color,1)
+      trace(0,tail,4,jitter,.85,core,.95)
+      for(let i=1;i<=3;i++){
+        const start=4*i*3
+        const drift=(noise(tick+i)>.5?1:-1)*.57
+        trace(start,start+16,3,d=>jitter(start)+(d-start)*drift+noise(d+tick)*2-1,1,color,.75)
+      }
+      dot(ctx,tip,1.7,core)
+      break
+    }
+    case 1:{
+      for(let i=0;i<14;i++){
+        const f=i/14
+        trace(tail*f,tail*(i+1)/14+1,2,straight,3.6*(1-f)+.4,color,(1-f)**1.5)
+      }
+      for(let i=0;i<32;i++){
+        const age=(noise(i*7)+time*.85)%1
+        const d=tail*age
+        if(d>head)continue
+        const scatter=(noise(i+8)-.5)*23*Math.sin(age*2.7)*size
+        dot(ctx,at(head-d,scatter),.4+noise(i+71)*.8,color,1-age)
+      }
+      dot(ctx,tip,5*size,color,.4)
+      dot(ctx,tip,3*size,color)
+      dot(ctx,tip,1.9*size,'white')
+      const star=new Path2D()
+      for(const [dx,dy] of [[7,0],[0,7]]){
+        star.moveTo(tip[0]-dx*size,tip[1]-dy*size)
+        star.lineTo(tip[0]+dx*size,tip[1]+dy*size)
+      }
+      stroke(ctx,star,core,.9,.92)
+      break
+    }
+    case 2:{
+      for(const sign of [-1,1]){
+        const wave=d=>sign*7*Math.sin(d*.19+time*5)*Math.sin(Math.PI*d/tail)
+        const tint=sign===1?color:secondary
+        trace(0,tail,1,wave,1.65,tint,.94)
+        for(let d=6;d<Math.min(head,tail);d+=16)dot(ctx,at(head-d,wave(d)*size),1.55,tint)
+      }
+      break
+    }
+    case 3:{
+      for(let i=0;i<7;i++){
+        const start=i*12*size
+        trace(start,start+(i%3===0?7:3)*size,1,straight,3.5*size,color,1-i*.12)
+      }
+      trace(0,4,1,straight,1.2,core,1)
+      break
+    }
+    case 4:{
+      const wave=d=>14*Math.exp(-(((d-16)/10)**2))*Math.sin((d-7)*.45)
+      trace(0,tail,1,wave,4,color,.24)
+      trace(0,tail,1,wave,1.8,color,1)
+      trace(0,30,1,wave,.7,core,.9)
+      break
+    }
+    case 5:{
+      for(let i=0;i<9;i++){
+        const wave=d=>9*Math.sin(d*.07+time*3+i*.35)*Math.sin(Math.PI*d/tail)
+        trace(0,tail,2,wave,1.4,i<4?secondary:color,.37)
+      }
+      break
+    }
+  }
+  ctx.restore()
+}
+function paint(){
+  const position=scrubbed?Number(scrub.value)/1000:(elapsed%1900)/1900*1.16
+  previews.forEach(({ctx,w,track},i)=>{
+    ctx.clearRect(0,0,w,74)
+    stroke(ctx,track.path,palette.rail,1.5)
+    dot(ctx,track.at(0),3,palette.blue)
+    dot(ctx,track.at(track.length),3,palette.blue)
+    effect(ctx,track,i,position,true)
+  })
+  if(!$('.gallery').hidden&&galleryTab==='scans'){
+    const phase=scrubbed?position:(elapsed%2050)/1550
+    for(const beam of sampleBeams)sweep(beam,phase)
+  }
+  if(!sidebar)return
+  const {ctx,trunk,routes,cycle,signals}=sidebar
+  ctx.clearRect(0,0,62,ctx.canvas.height)
+  stroke(ctx,trunk,palette.rail,1.2)
+  for(const {branch,track,color,end,y} of routes){
+    stroke(ctx,branch,color,1.25,track ? .58 : 1)
+    if(track){
+      ctx.globalAlpha=1
+      ctx.fillStyle=color
+      ctx.fillRect(end-2,y-4,3,8)
+    }
+  }
+  if(!cycle)return
+  const local=elapsed%cycle
+  const signal=signals.find(s=>local<s.start+s.duration*1.16)
+  const progress=scrubbed?position:(local-signal.start)/signal.duration
+  const inspectingScan=scrubbed&&galleryTab==='scans'
+  // 从入射点开始扫描。跨过周期边界时继续完成上一行的尾迹。
+  for(const target of signals){
+    const sinceArrival=(local-target.start-target.duration+cycle)%cycle
+    const duration=Math.min(970,cycle*.9)
+    const phase=scrubbed?(inspectingScan&&target===signal?position:0):sinceArrival/duration
+    sweep(target.beam,phase,target.running ? .75 : 1)
+  }
+  if(inspectingScan)return
+  effect(ctx,signal.track,selectedStyle,progress,false)
+  if(progress>.9){
+    const radius=2+Math.min(1,(progress-.9)*4)*6
+    dot(ctx,[signal.end,signal.y],radius,signal.color,.25*(1.16-progress)/.26)
+  }
+}
+function animate(now){
+  if(lastTime)elapsed+=Math.min(60,now-lastTime)*Number($('#speed').value)
+  lastTime=now
+  paint()
+  frame=requestAnimationFrame(animate)
+}
+function playback(){
+  cancelAnimationFrame(frame)
+  lastTime=0
+  scrub.hidden=!paused
+  if(!paused)frame=requestAnimationFrame(animate)
+  paint()
+}
+scrub.oninput=()=>{
+  scrubbed=true
+  paint()
+}
+function controls(){
+  const dark=document.documentElement.classList.contains('dark')
+  const narrow=$('main').classList.contains('narrow')
+  document.body.classList.toggle('paused',paused)
+  $('#motion').innerHTML=icon(paused?'play':'pause')+(paused?'播放动效':'暂停动效')
+  $('#width').innerHTML=icon('width')+(narrow?'标准侧栏':'窄侧栏')
+  $('#theme').innerHTML=icon(dark?'sun':'moon')+(dark?'浅色':'深色')
+  drawRail()
+  preparePreviews()
+}
+$('#theme').onclick=()=>{document.documentElement.classList.toggle('dark');controls()}
+$('#width').onclick=()=>{$('main').classList.toggle('narrow');controls()}
+$('#motion').onclick=()=>{
+  paused=!paused
+  scrubbed=false
+  if(paused)scrub.value=1000*(galleryTab==='scans'?(elapsed%2050)/1550:(elapsed%1900)/1900*1.16)
+  controls()
+  playback()
+}
+$('.folder').onclick=()=>{collapsed=!collapsed;render()}
+$('.back').onclick=()=>$('main').classList.remove('open')
+$('#reset').onclick=reset
+reset()
+controls()
+updateSelection()
+showGallery(true)
+playback()
+new ResizeObserver(preparePreviews).observe(grid)
+new ResizeObserver(drawRail).observe(tree)
+</script>
+</html>

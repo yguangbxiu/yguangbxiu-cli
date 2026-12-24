@@ -27,13 +27,16 @@ VERSION="$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.
 DMG="dist/${APP_NAME}-v${VERSION}.dmg"
 STAGING="dist/dmg-staging"
 
-# dist/ 是构建产物目录，不是发布归档：旧版本 dmg 留在这里只会被当成多余副本
-# （构建产物、废纸篓、/Applications 混在一起时更难分辨哪份是最新的）。
-# 生成新包前清掉所有旧版本 dmg，只保留本次这一份。
-for old in dist/"${APP_NAME}"-v*.dmg; do
+# dist/ 是构建产物目录，不是发布归档：旧版本 dmg / 校验文件 / 发布说明留在这里
+# 只会被当成多余副本（历史版本已归档在 GitHub Release 和 workflow artifact）。
+# 生成新包前清掉所有旧版本产物，只保留本次这一份；dist/ 里手动放的预览图、
+# 备份 .app 等不属版本产物，不动。
+for old in dist/*.dmg dist/*.dmg.sha256 dist/release-notes-v*.md dist/release-body-v*.md; do
     [ -e "$old" ] || continue
-    [ "$old" = "$DMG" ] && continue
-    echo "==> 删除旧版本 dmg：${old}"
+    case "$(basename "$old")" in
+        "${APP_NAME}-v${VERSION}.dmg"|"${APP_NAME}-v${VERSION}.dmg.sha256") continue ;;
+    esac
+    echo "==> 删除旧版本产物：${old}"
     rm -f "$old"
 done
 
@@ -58,8 +61,10 @@ codesign --force --sign - "$DMG"
 
 rm -rf "$STAGING"
 
+(cd dist && shasum -a 256 "${DMG##*/}" > "${DMG##*/}.sha256")
+
 SIZE="$(du -h "$DMG" | awk '{print $1}')"
 echo ""
 echo "✓ Built ${DMG} (${SIZE})"
 echo "  open ${DMG}                # mount + see drag-to-install layout"
-echo "  shasum -a 256 ${DMG}       # checksum for release notes"
+echo "  cat ${DMG}.sha256          # checksum for release notes"

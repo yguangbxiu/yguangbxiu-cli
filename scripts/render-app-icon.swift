@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// Renders the app icon (docs/branding-icons-10.html · 01 反白屏) into the
+// Renders the app icon (docs/design/branding-icons-10.html · 01 反白屏) into the
 // asset set `scripts/build-app.sh` consumes.
 //
 // Two things make this "system compliant" rather than just a picture:

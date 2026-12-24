@@ -4,6 +4,7 @@ import SwiftUI
 struct SidebarMotionPreview: View {
     let particle: CircuitParticleStyle
     let scan: CircuitScanStyle
+    let speed: CircuitFlowSpeed
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
@@ -22,6 +23,7 @@ struct SidebarMotionPreview: View {
     private struct Playback: Equatable {
         let particle: CircuitParticleStyle
         let scan: CircuitScanStyle
+        let speed: CircuitFlowSpeed
         let status: CircuitProfile
         let visible: Bool
         let paused: Bool
@@ -34,7 +36,7 @@ struct SidebarMotionPreview: View {
     }
 
     var body: some View {
-        let playback = Playback(particle: particle, scan: scan, status: profile, visible: visible,
+        let playback = Playback(particle: particle, scan: scan, speed: speed, status: profile, visible: visible,
                                 paused: paused, replay: replay)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
@@ -92,7 +94,7 @@ struct SidebarMotionPreview: View {
         .task(id: start) {
             guard playingOnce else { return }
             do {
-                try await Task.sleep(for: .milliseconds(Int(SidebarCircuitModel.minTrunkBeatMs)))
+                try await Task.sleep(for: .milliseconds(Int(SidebarCircuitModel.minTrunkBeatMs * speed.durationScale)))
                 playingOnce = false
             } catch { return }
         }
@@ -115,14 +117,13 @@ struct SidebarMotionPreview: View {
             id: rowID, rowRect: CGRect(x: 28, y: 12, width: 0, height: 52),
             profile: profile, isFocus: status.isFocus, isHovered: false
         )
-        let bundle = SidebarCircuitModel.computeScheduleBundle(rows: [(rowID, profile, row.rowRect, row.iconXRel)])
+        let bundle = SidebarCircuitModel.computeScheduleBundle(rows: [(rowID, profile, row.rowRect, row.iconXRel)], speed: speed)
         let schedule = bundle.schedule
         return HStack(spacing: 9) {
             CircuitMarkView(
                 presentation: status,
                 rowSurface: surface,
                 fxPlan: schedule.plans[rowID],
-                periodMs: schedule.periodMs,
                 beatMs: schedule.beatMs,
                 isHovered: false,
                 animated: animated,
@@ -146,7 +147,7 @@ struct SidebarMotionPreview: View {
             if animated && scan != .off {
                 SidebarCircuitRowFXView(
                     profile: profile, isFocus: status.isFocus, isHovered: false,
-                    plan: schedule.plans[rowID], periodMs: schedule.periodMs, beatMs: schedule.beatMs,
+                    plan: schedule.plans[rowID],
                     animated: true, light: scheme == .light, style: scan, previewStart: start
                 )
             }

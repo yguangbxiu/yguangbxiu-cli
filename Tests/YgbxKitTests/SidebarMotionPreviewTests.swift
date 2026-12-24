@@ -11,7 +11,7 @@ final class SidebarMotionPreviewTests: XCTestCase {
 
         var body: some View {
             ScrollView {
-                SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle)
+                SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle, speed: $model.flowSpeed)
                     .defaultAppStorage(defaults)
             }
         }
@@ -61,6 +61,8 @@ final class SidebarMotionPreviewTests: XCTestCase {
         XCTAssertTrue(waitForPreview(particle: true, scan: true))
         model.scanStyle = .ripple
         XCTAssertTrue(waitForPreview(particle: true, scan: true))
+        model.flowSpeed = .slow
+        XCTAssertTrue(waitForPreview(particle: true, scan: true), "speed tier change re-tempoed the preview without stopping it")
         defaults.set(true, forKey: "sidebar.circuitStaticMotion")
         XCTAssertTrue(waitForPreview(particle: false, scan: false))
     }

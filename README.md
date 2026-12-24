@@ -7,27 +7,59 @@
 
 🇬🇧 English  ·  🇨🇳 [中文](README_CN.md)  ·  🇯🇵 [日本語](README_JA.md)
 
-![YguangbxiuCli](img/screenshot-1.png)
+[![YguangbxiuCli — interactive prototype preview](img/preview-hero-dark.png)](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html)
 
-A minimal modern terminal built for AI coding. A sidebar that lists every project and every task — searchable with ⌘F, numbered with ⌘1…⌘9 while ⌘ is held; horizontal / vertical split panes; one-click agent launch; each task's status read off its own mark; live workspace state with one-click Node and branch switching; in-app updates. Open-source, MIT-licensed. No accounts, no telemetry; app state stays local. GPU rendering via [libghostty](https://github.com/ghostty-org/ghostty).
+*Latest interactive prototype preview — click the image to try the sidebar circuit motion, light/dark theme and approval flow right in your browser.*
+
+A minimal modern terminal built for AI coding. A sidebar that lists every project and every task — searchable with ⌘F, numbered with ⌘1…⌘9 while ⌘ is held; horizontal / vertical split panes; one-click agent launch; each task's status read off its own mark, with unread results and pending work travelling along circuit-style wires; live workspace state with one-click Node and branch switching; in-app updates. Open-source, MIT-licensed. No accounts, no telemetry; app state stays local. GPU rendering via [libghostty](https://github.com/ghostty-org/ghostty).
 
 > **Fork note.** YguangbxiuCli is a downstream fork of [kooky](https://github.com/iAmCorey/kooky) (MIT). The upstream copyright notice and every third-party notice are preserved in [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md); that attribution is a condition of the license, not a courtesy.
 
-**[Download latest](https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest)**  ·  [Changelog](CHANGELOG.md)
+**[Download latest](https://github.com/yguangbxiu/yguangbxiu-cli/releases/latest)**  ·  [Changelog](CHANGELOG.md)  ·  [Try the latest interactive prototype](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html)
 
 ---
 
+## Interactive preview
+
+Explore the interface before installing anything — the latest [sidebar circuit motion prototype](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html) is a self-contained HTML page that runs directly in your browser (GitHub READMEs don't execute JavaScript, so the link opens a live interactive page):
+
+| Dark theme | Light theme |
+| :---: | :---: |
+| ![Dark theme preview](img/preview-hero-dark.png) | ![Light theme preview](img/preview-hero-light.png) |
+
+**30-second tour** (in the interactive prototype):
+
+1. Click **浅色主题** at the top right to switch between dark and light themes.
+2. Click **模拟后台跑完** / **触发新待批准** to watch unread results and approval requests flow along the task wires; **下一个待处理** steps through what needs you.
+3. Pick particle-flow and task-sweep styles under **粒子流动** / **任务扫描**, and switch between **完整动效** and **省电静态**.
+4. Click the amber **待批准** pill's row to open its approval card on the right.
+
+> Preview images are rendered from the latest interactive prototype to show the current visual language and interaction design; details in the released app may differ.
+
 ## Features
 
-**The sidebar: 项目 and 会话.** Two lists over the same tasks. 项目 groups them under the folder they belong to — 已置顶 first, then 全部项目 — with worktrees nested under their source repo and finished ones folded into 已归档 on each folder; 会话 is one flat list across every project, for when you care about recent activity rather than where it lives. Every row wears one leading mark: the agent's glyph says who is running, and the ring around it says what it is doing. Four chips under the header narrow the list to 全部 / 运行中 / 待处理 / 已完成. Text size is a setting (10–20, default 16) that scales the sidebar only, since the two columns are read at different distances. `⌘⌃S` collapses the sidebar; drag its right edge to widen it, and the width sticks per window.
+| At a glance | Where / how |
+| --- | --- |
+| Sidebar task tree: projects / conversations, status marks, circuit motion | `⌘F` search; hold `⌘` for `⌘1…⌘9` |
+| Split panes, multiple windows, drag tabs across windows | `⌘D` / `⌘⇧D` split; `⌘⇧E` zoom active pane |
+| 15 built-in AI agents + custom agents, resume across restarts | `+` menu to launch; History page to resume |
+| Git worktrees, SSH workspaces, live workspace state | Right-click → Create Worktree…; File → New SSH Workspace… |
+| Quick Open, saved commands, files panel, prompt composer | `⌘P` / `⌘⇧P` / `⌃⌘E` / `⌘L` |
+| Local-first, MIT-licensed, libghostty GPU rendering | No account, no telemetry, in-app updates |
 
-**Gather and act on tasks in one go.** The checklist button in the sidebar header switches the list into selection mode: the filter chips give way to 已选 count, 归档, 删除, 全选, 反选 and 取消. Every row swaps its chevron for a leading checkbox — the lane is reserved either way, so titles never shift — a click anywhere on a row toggles it, ⇧-click extends from the anchor, and dragging across rows draws a selection band. The set can span projects, folder heads show 全选 / 半选 with a ✓N badge, and archiving keeps the usual 已归档 records while deleting asks once for the whole batch and spells out how many are running.
+**The sidebar: Projects and Conversations.** Two lists over the same tasks. 项目 (Projects) groups them under the folder they belong to — 已置顶 first, then 全部项目 — with worktrees nested under their source repo and finished ones folded into 已归档 on each folder; 会话 (Conversations) is one flat list across every project, for when you care about recent activity rather than where it lives. Every row wears one leading mark: the agent's glyph says who is running, and the ring around it says what it is doing. Four underline tabs under the header narrow the list to 全部 / 待处理 / 未读 / 运行. Text size is a setting (10–20, default 16) that scales the sidebar only, since the two columns are read at different distances. `⌘⌃S` collapses the sidebar; drag its right edge to widen it, and the width sticks per window.
+
+**Gather and act on tasks in one go.** The checklist button in the sidebar header switches the list into selection mode: the filter tabs give way to 已选 count, 归档, 删除, 全选, 反选 and 取消. Every row swaps its chevron for a leading checkbox — the lane is reserved either way, so titles never shift — a click anywhere on a row toggles it, ⇧-click extends from the anchor, and dragging across rows draws a selection band. The set can span projects, folder heads show 全选 / 半选 with a ✓N badge, and archiving keeps the usual 已归档 records while deleting asks once for the whole batch and spells out how many are running.
 
 **Search the sidebar (⌘F / ⌘⇧F).** With the keyboard in the sidebar — a row or the field was just clicked — `⌘F` searches the folder you are in: its tasks and their side tasks, with a 仅：<folder> chip whose 搜索全部 widens the net. Anywhere else `⌘F` keeps its old job, the terminal's own find bar, and the menu row retitles itself so it never promises the wrong one. `⌘⇧F` always searches every folder. Once a row has been clicked, plain typing starts the folder search with no shortcut at all: the key is swallowed and replayed into the field, so it can never leak into a shell, and clicking the terminal ends that mode. `↑↓` walks the results, `Enter` opens the row under the cursor (a folder-name-only hit falls back to the folder itself) and leaves search, `Esc` clears the needle, a second `Esc` leaves the field. Archived records stay out of the results, matching the tree.
 
 **Hold ⌘ to see where a keystroke lands.** After a 170ms hold — a quick `⌘C` never flashes anything — every row shows its shortcut. The folder you are in numbers its visible tasks `⌘1…⌘9`; folders number themselves `⌥⌘1…⌥⌘9` in the list's own order, and that numbering is the menu's numbering too. Only rows actually drawn take a number, so a row folded behind 更多 N is neither numbered nor reachable, and a search narrows both sets to what is on screen. `⌘1…⌘9` therefore moves off tab switching: tabs stay on `⌃⇥` / `⌃⇧⇥` and in the View menu. Folder keys use ⌥⌘ rather than ⌘⇧ because `⌘⇧3/4/5` are macOS's screenshot shortcuts and never reach the app.
 
-![The sidebar on the left, one pane split into four](img/screenshot-2.png)
+**Circuit motion, tuned to urgency.** Every task row is wired into its project card: unread results, approvals, questions, running agents and failures each send a distinct particle shape, rhythm and speed along the wire, paired with a task sweep and a glow around the folder edge. One shared beat schedule drives both the wires and the sweeps, so the list breathes together. Settings offers particle-flow and task-sweep style pickers plus a battery-saver static mode in the sidebar header; with Reduce Motion on, every animation stops while status colours and glyphs stay readable. See every effect side by side in the [latest interactive prototype](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html).
+
+![Sidebar task flow and sweep / particle effect gallery (interactive prototype)](img/preview-circuit-flow.png)
+
+![Light theme with sidebar, split panes and files panel (interactive prototype)](img/preview-hero-light.png)
 
 **Split panes, windows, and moving things around.** Each pane owns its own tab strip and active tab; split it right or down from the two buttons on its tab bar, or with ⌘D / ⌘⇧D. Rename a tab with ⌘R, a workspace with ⌘⇧R. `⌘⇧N` opens another window. Drag a tab to reorder it, move it across panes, drop it onto another workspace in the sidebar, or drop it into a different window — the live session moves whole, scrollback and running process intact. State persists across launches; every open window is restored, at the size and position you left it. Open any folder as a new workspace: drop it onto the sidebar from Finder, or use ⌘O. Press `⌘⇧E` to zoom the active pane to fullscreen and back — the other panes slide off-screen but their processes keep running.
 
@@ -54,8 +86,6 @@ A minimal modern terminal built for AI coding. A sidebar that lists every projec
 | Droid | `droid` | ✓ | ✗ | ✓ |
 
 **Waiting signal** — the ring around the agent's glyph — switches to its waiting line style the moment the agent stops and needs an answer, including a pending tool approval; Grok Build and Kiro CLI expose no such signal, so their ring only reports running and finished. **Tool pill** shows the tool running right now in the pane status bar. **Session history** marks the agents whose past conversations can be browsed and resumed from the agent panel's history page — see below. Hide any agent you don't use under Settings → Agents.
-
-![Every supported agent, each toggleable in Settings](img/screenshot-4.png)
 
 **Bring your own agent.** Not on that list? Add it in Settings → Agents: a name and a command is enough to put it in the `+` menu and launch it like any other tab. Base it on a built-in agent and it also inherits that agent's launch binary, brand mark, and activity tracking — the sidebar mark is reported by the built-in's wrapper, so a standalone command runs fine but its ring never changes. Either way you can upload your own logo (PNG, JPEG, or SVG; 64×64 recommended), and it shows up on tabs, the sidebar, the agent panel, and Quick Open. Claude-based entries can carry their own environment variables, so a mirror or proxy endpoint becomes a real agent instead of a shell alias.
 
@@ -87,13 +117,9 @@ A minimal modern terminal built for AI coding. A sidebar that lists every projec
 
 **Notifications.** When an agent in a tab you're not looking at starts waiting on you, or a command there fails, YguangbxiuCli posts a macOS notification — turn each kind on or off in Settings → Notifications. Terminal programs can post their own too (OSC 9/777, `printf '\e]9;done\a'`): they banner when the tab isn't visible and land in the inbox either way. The terminal bell (`\a`) requests Dock attention by default; `bell-features` adds a system beep or a custom sound. A bell in the top bar (⇧⌘I) keeps a running inbox of those alerts across every window — who's waiting, what failed, what finished — with a red dot when something's unread. Click an entry to jump straight to that tab; switching to a tab clears its alerts on its own.
 
-![The notification center, collected across every window](img/screenshot-3.png)
-
 **Agent panel.** A right-side sidebar — toggle in the top bar, open or collapsed like the left one — lists every agent across all your windows at once, sorted by who needs you first: waiting on you, then failed, then running, then idle. Click any row to jump straight to that tab.
 
 **Session history.** Flip the agent panel to its second page — the clock at the bottom — to browse past conversations from most of the built-in agents (see the table above), newest first, including ones started outside YguangbxiuCli. Search by title or project, filter by agent or narrow to the current workspace (local workspaces only — an SSH workspace's sessions live on the remote), and click a row to pick that conversation back up: a new tab opens in the conversation's own folder and resumes it with the agent's exact session ID.
-
-![Search and resume any past Claude Code or Codex conversation](img/screenshot-5.webp)
 
 **Session Info.** The agent panel's third page — the ⓘ at the bottom — inspects the active tab: workspace, directory, remote host, git branch / repo / diff, Python venv, Node version, proxy, a live process tree with CPU, memory, and listening ports, the last completed command with its exit code and duration (zsh/fish), and the terminal title. It's hands-on, too: hover a field to copy its full value, click a port to open it in your browser, right-click a process to copy its PID or end it, and a failed command in a local session grows an **Ask AI** button that hands the command, exit code, and directory to your agent in a new tab. Sections collapse and stay collapsed across restarts, everything updates live as you work, and command lines are kept in memory only — never written to disk.
 
@@ -210,7 +236,7 @@ Both setup scripts are idempotent, and `build-app.sh` runs them for you — but 
 - A push to `main` runs tests, builds the `.app`, and attaches `YguangbxiuCli-vX.Y.Z.dmg` plus its `.sha256` to the workflow run as an artifact.
 - Pushing a `vX.Y.Z` tag — or running the workflow manually with an existing tag — does the same build and publishes those two files **and `appcast.xml`** to [GitHub Releases](https://github.com/yguangbxiu/yguangbxiu-cli/releases). That feed is what installed copies read, so a release is not finished until the published appcast is downloaded back and checked.
 
-Signing is part of the pipeline, not a local detail: CI imports the project's fixed certificate, refuses to publish a tag without it (an ad-hoc build is fine as a `main` artifact, never as a release), pins the certificate's leaf so a same-named wrong identity fails the build, signs each appcast entry with the EdDSA key, and validates the generated feed against the DMG it describes before uploading. Neither credential can be rotated — the certificate keeps the designated requirement stable and the EdDSA key is what installed copies verify against — so both are documented, backed up, and their rules spelled out in [`docs/自动更新-运维配置.md`](docs/自动更新-运维配置.md).
+Signing is part of the pipeline, not a local detail: CI imports the project's fixed certificate, refuses to publish a tag without it (an ad-hoc build is fine as a `main` artifact, never as a release), pins the certificate's leaf so a same-named wrong identity fails the build, signs each appcast entry with the EdDSA key, and validates the generated feed against the DMG it describes before uploading. Neither credential can be rotated — the certificate keeps the designated requirement stable and the EdDSA key is what installed copies verify against — so both are documented, backed up, and their rules spelled out in [`docs/guides/自动更新-运维配置.md`](docs/guides/自动更新-运维配置.md).
 
 To cut a release, bump `displayVersion` in `Sources/YgbxKit/App/AppInfo.swift`, add a dated `## vX.Y.Z — YYYY-MM-DD` section to `CHANGELOG.md`, commit, then:
 

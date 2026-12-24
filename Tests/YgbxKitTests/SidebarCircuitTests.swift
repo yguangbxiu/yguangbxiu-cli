@@ -177,9 +177,9 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(speed, L / (Tfly / 1000), accuracy: 0.5)
     }
 
-    // MARK: - Shared trunk schedule (beat grid, quotas, slots)
+    // MARK: - Per-task flow schedule (independent streams, multi-mote concurrency)
 
-    func testScheduleBeatQuotasAndFullSlotCoverage() {
+    func testScheduleGivesEveryActiveTaskItsOwnConcurrentFlow() {
         let u1 = UUID(), u2 = UUID(), u3 = UUID(), u4 = UUID()
         let bundle = SidebarCircuitModel.computeScheduleBundle(
             yStart: 0,
@@ -193,34 +193,60 @@ final class SidebarCircuitTests: XCTestCase {
         let schedule = bundle.schedule
         XCTAssertEqual(schedule.plans.count, 3, "stationary tasks are absent from schedule")
         XCTAssertNil(schedule.plans[u4])
-        XCTAssertGreaterThanOrEqual(schedule.beatMs, SidebarCircuitModel.minTrunkBeatMs)
+        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.minTrunkBeatMs * CircuitFlowSpeed.standard.durationScale,
+                       "trunk beat still drives the running-arc spin, scaled with the default flow speed")
 
-        let nFloat = schedule.periodMs / schedule.beatMs
-        let N = Int(nFloat.rounded())
-        XCTAssertEqual(nFloat, Double(N), accuracy: 1e-6, "period is an integer multiple of beat")
-
-        var allSlots: [Int] = []
-        var sumK = 0
+        let profiles: [UUID: CircuitProfile] = [u1: .approval, u2: .unread, u3: .running]
         for id in [u1, u2, u3] {
             let plan = schedule.plans[id]!
-            XCTAssertGreaterThanOrEqual(plan.K, 2, "every active task gets a base quota of at least 2 motes")
-            XCTAssertEqual(plan.slots.count, plan.K)
-            XCTAssertEqual(plan.K, Set(plan.slots).count, "slots of a single task never collide")
-            allSlots.append(contentsOf: plan.slots)
-            sumK += plan.K
+            let profile = profiles[id]!
+            XCTAssertEqual(plan.startMs.count, plan.K)
+            XCTAssertGreaterThanOrEqual(plan.K, 2, "every active task pools at least 2 motes")
+            XCTAssertEqual(plan.periodMs, Double(plan.K) * plan.minArrGapMs, accuracy: 1e-9, "evenly spaced departures")
+            for j in 1..<plan.K {
+                XCTAssertEqual(plan.startMs[j] - plan.startMs[j - 1], plan.minArrGapMs, accuracy: 1e-9)
+            }
+            let scale = CircuitFlowSpeed.standard.durationScale
+            let expectedGap = min(SidebarCircuitModel.maxFlowGapMs * scale,
+                                  max(SidebarCircuitModel.minFlowGapMs * scale, plan.TflyMs / Double(profile.flowConcurrent)))
+            XCTAssertEqual(plan.minArrGapMs, expectedGap, accuracy: 1e-9, "urgency sets the stream density")
+            // Multi-mote concurrency: every active wire always carries at least two motes in flight,
+            // up to its profile target when the flight is long enough.
+            XCTAssertGreaterThanOrEqual(plan.TflyMs / plan.minArrGapMs, 2 - 1e-9,
+                "\(profile.rawValue) keeps multiple concurrent motes")
+            // Arrivals are the departures shifted by the flight time, wrapped into the cycle.
+            let expected = plan.startMs.map { ($0 + plan.TflyMs).truncatingRemainder(dividingBy: plan.periodMs) }.sorted()
+            XCTAssertEqual(plan.arrLocals.count, expected.count)
+            for (a, b) in zip(plan.arrLocals, expected) { XCTAssertEqual(a, b, accuracy: 1e-9) }
         }
-        XCTAssertEqual(sumK, N)
-        XCTAssertEqual(allSlots.sorted(), Array(0..<N), "every beat slot is filled -> continuous trunk stream, zero gaps")
 
-        let kApproval = schedule.plans[u1]!.K
-        let kUnread = schedule.plans[u2]!.K
-        XCTAssertGreaterThanOrEqual(kApproval, kUnread, "higher urgency profile gets >= density share")
+        // Urgency still densifies the stream: approval departs at least as often as unread/running.
+        XCTAssertLessThanOrEqual(schedule.plans[u1]!.minArrGapMs, schedule.plans[u2]!.minArrGapMs)
+        XCTAssertLessThanOrEqual(schedule.plans[u1]!.minArrGapMs, schedule.plans[u3]!.minArrGapMs)
+    }
 
-        // Beat spacing: every departure on the trunk is at least beatMs apart.
-        let deps = allSlots.map { Double($0) * schedule.beatMs }.sorted()
-        for i in 0..<(deps.count - 1) {
-            XCTAssertGreaterThanOrEqual(deps[i + 1] - deps[i], schedule.beatMs - 1e-6)
-        }
+    func testFlowSpeedTiersScaleTheWholeTimeline() {
+        let id = UUID()
+        let rows: [(id: UUID, profile: CircuitProfile?, rect: CGRect, iconXRel: CGFloat)] =
+            [(id, .running, CGRect(x: 28, y: 140, width: 236, height: 50), 20)]
+        let fp = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .fast).schedule.plans[id]!
+        let schedule = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .standard).schedule
+        let sp = schedule.plans[id]!
+        let wp = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .slow).schedule.plans[id]!
+
+        XCTAssertEqual(sp.TflyMs, fp.TflyMs * CircuitFlowSpeed.standard.durationScale, accuracy: 1e-9)
+        XCTAssertGreaterThan(wp.periodMs, sp.periodMs, "slow drifts below standard")
+        XCTAssertGreaterThan(sp.periodMs, fp.periodMs, "standard is slower than fast")
+        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.minTrunkBeatMs * CircuitFlowSpeed.standard.durationScale, accuracy: 1e-9)
+        XCTAssertEqual(sp.K, fp.K, "speed changes tempo, never mote concurrency")
+        XCTAssertEqual(sp.arrLocals.count, fp.arrLocals.count)
+    }
+
+    func testFlowSpeedConfigValueParsing() {
+        XCTAssertEqual(CircuitFlowSpeed(configValue: "slow"), .slow)
+        XCTAssertEqual(CircuitFlowSpeed(configValue: " FAST "), .fast)
+        XCTAssertEqual(CircuitFlowSpeed(configValue: "turbo"), .standard)
+        XCTAssertEqual(CircuitFlowSpeed(configValue: nil), .standard)
     }
 
     // MARK: - 1:1 mote-to-wash phase lock & aligned beginTime
@@ -242,37 +268,40 @@ final class SidebarCircuitTests: XCTestCase {
 
     func testMoteArrivalMatchesWashPeakOnIconAcrossCycles() {
         // Simulate the exact residue & beginTime math used by TreeLayer (motes) and RowFXLayer (bands).
-        let beatMs = 360.0
-        let periodMs = 3600.0
-        let Psec = periodMs / 1000
-        let TflyMs = 740.25
-        let twWashMs = 1200.0
+        let id = UUID()
+        let bundle = SidebarCircuitModel.computeScheduleBundle(
+            yStart: 0, rows: [(id, .approval, CGRect(x: 28, y: 140, width: 236, height: 50), 20)]
+        )
+        let plan = bundle.schedule.plans[id]!
+        let Psec = plan.periodMs / 1000
+        let TflySec = plan.TflyMs / 1000
+        let twWashSec = plan.twWashMs / 1000
         let rowW: CGFloat = 236
         let bandW: CGFloat = 210
         let xIconRel: CGFloat = 20
         let fHit = Double(xIconRel + bandW / 2) / Double(rowW + bandW)
-        let fWashEnd = (twWashMs / 1000) / Psec
+        let fWashEnd = twWashSec / Psec
 
-        for slot in [0, 3, 7, 9] {
+        for k in 0..<plan.K {
+            let startSec = plan.startMs[k] / 1000
             let localNow: CFTimeInterval = 50_123.4567
             let moteBegin = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + Double(slot) * (beatMs / 1000),
+                residue: CircuitTiming.phaseOrigin + startSec,
                 period: Psec, now: localNow
             )
             let washBegin = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + Double(slot) * (beatMs / 1000) + (TflyMs / 1000) - fHit * (twWashMs / 1000),
+                residue: CircuitTiming.phaseOrigin + startSec + TflySec - fHit * twWashSec,
                 period: Psec, now: localNow
             )
 
             // Check across 5 cycles: at each mote arrival instant, wash peak center == icon center.
             for cycle in 0..<5 {
-                let arrivalWallTime = moteBegin + Double(slot) * 0 // moteBegin already congruent to slot departure
-                    + (TflyMs / 1000) + Double(cycle) * Psec
+                let arrivalWallTime = moteBegin + TflySec + Double(cycle) * Psec
                 let moteLocal = (arrivalWallTime - moteBegin).truncatingRemainder(dividingBy: Psec)
                 let washLocal = (arrivalWallTime - washBegin).truncatingRemainder(dividingBy: Psec)
 
                 // Mote at arrival is on the branch / destination: offset fraction == fFly (<1)
-                XCTAssertEqual(moteLocal / Psec, (TflyMs / 1000) / Psec, accuracy: 1e-9)
+                XCTAssertEqual(moteLocal / Psec, TflySec / Psec, accuracy: 1e-9)
 
                 // Wash sweep fraction at this moment (0 before fWashEnd)
                 let u = washLocal / Psec
@@ -375,7 +404,7 @@ final class SidebarCircuitTests: XCTestCase {
         )
         let schedule = bundle.schedule
         let plan = try XCTUnwrap(schedule.plans[id])
-        let P = schedule.periodMs / 1000
+        let P = plan.periodMs / 1000
         let arrs = plan.arrLocals.map { $0 / 1000 }
         XCTAssertFalse(arrs.isEmpty)
         let beat = CircuitTiming.markBeatSamples(
@@ -404,7 +433,7 @@ final class SidebarCircuitTests: XCTestCase {
         let size = CGSize(width: 20, height: 20)
 
         layer.configure(size: size, profile: .running, kind: "running", plan: plan,
-                        periodMs: schedule.periodMs, beatMs: schedule.beatMs,
+                        beatMs: schedule.beatMs,
                         isHovered: false, animated: true, light: false)
         XCTAssertTrue(layer.hasFlowSpin, "running arc rotates continuously")
         XCTAssertTrue(layer.hasArrivalBeat)
@@ -418,13 +447,13 @@ final class SidebarCircuitTests: XCTestCase {
 
         // Hover pauses via speed only: animations stay attached, no rebuild.
         layer.configure(size: size, profile: .running, kind: "running", plan: plan,
-                        periodMs: schedule.periodMs, beatMs: schedule.beatMs,
+                        beatMs: schedule.beatMs,
                         isHovered: true, animated: true, light: false)
         XCTAssertTrue(layer.isHoverPaused)
         XCTAssertTrue(layer.isMotionFrozen)
         XCTAssertEqual(layer.runningAnimationCount, 3)
         layer.configure(size: size, profile: .running, kind: "running", plan: plan,
-                        periodMs: schedule.periodMs, beatMs: schedule.beatMs,
+                        beatMs: schedule.beatMs,
                         isHovered: false, animated: true, light: false)
         XCTAssertFalse(layer.isHoverPaused)
         XCTAssertFalse(layer.isMotionFrozen)
@@ -435,7 +464,7 @@ final class SidebarCircuitTests: XCTestCase {
         let qBundle = SidebarCircuitModel.computeScheduleBundle(yStart: 0, rows: [(qID, .question, rect, 20)])
         let qPlan = try XCTUnwrap(qBundle.schedule.plans[qID])
         layer.configure(size: size, profile: .question, kind: "question", plan: qPlan,
-                        periodMs: qBundle.schedule.periodMs, beatMs: qBundle.schedule.beatMs,
+                        beatMs: qBundle.schedule.beatMs,
                         isHovered: false, animated: true, light: false)
         XCTAssertFalse(layer.hasFlowSpin)
         XCTAssertTrue(layer.hasArrivalBeat)
@@ -444,7 +473,7 @@ final class SidebarCircuitTests: XCTestCase {
 
         // Eco / Reduce Motion: zero animations, static glyph still present.
         layer.configure(size: size, profile: .question, kind: "question", plan: qPlan,
-                        periodMs: qBundle.schedule.periodMs, beatMs: qBundle.schedule.beatMs,
+                        beatMs: qBundle.schedule.beatMs,
                         isHovered: false, animated: false, light: false)
         XCTAssertEqual(layer.runningAnimationCount, 0)
         let staticQ = try XCTUnwrap(CircuitSprites.glyph("question", profile: .question, light: false, hot: false))
@@ -532,20 +561,20 @@ final class SidebarCircuitTests: XCTestCase {
         let plan = bundle.schedule.plans[id]!
         let size = CGSize(width: 236, height: 50)
 
-        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, periodMs: bundle.schedule.periodMs, beatMs: bundle.schedule.beatMs, xIconRel: 20, animated: true, light: false)
+        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, xIconRel: 20, animated: true, light: false)
         XCTAssertEqual(layer.visibleBandCount, plan.K)
         XCTAssertFalse(layer.hasEdgeLayer, "unread is not focus and not approval -> no edge glow")
         let bandsAnimCount = layer.runningAnimationCount
         XCTAssertGreaterThan(bandsAnimCount, 0)
 
         // Hover toggles pause via speed only — does not rebuild animations.
-        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: true, plan: plan, periodMs: bundle.schedule.periodMs, beatMs: bundle.schedule.beatMs, xIconRel: 20, animated: true, light: false)
+        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: true, plan: plan, xIconRel: 20, animated: true, light: false)
         XCTAssertEqual(layer.runningAnimationCount, bandsAnimCount, "hover pause keeps animations attached")
-        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, periodMs: bundle.schedule.periodMs, beatMs: bundle.schedule.beatMs, xIconRel: 20, animated: true, light: false)
+        layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, xIconRel: 20, animated: true, light: false)
         XCTAssertEqual(layer.runningAnimationCount, bandsAnimCount)
 
         // Stationary: zero layers animated.
-        layer.configure(size: size, profile: nil, isFocus: false, isHovered: false, plan: nil, periodMs: bundle.schedule.periodMs, beatMs: bundle.schedule.beatMs, xIconRel: 20, animated: true, light: false)
+        layer.configure(size: size, profile: nil, isFocus: false, isHovered: false, plan: nil, xIconRel: 20, animated: true, light: false)
         XCTAssertEqual(layer.runningAnimationCount, 0)
         XCTAssertEqual(layer.visibleBandCount, 0)
         XCTAssertFalse(layer.hasEdgeLayer)
@@ -553,9 +582,9 @@ final class SidebarCircuitTests: XCTestCase {
         // Approval: edge glow enabled; eco turns it off.
         let appr = SidebarCircuitModel.computeScheduleBundle(yStart: 0, rows: [(id, CircuitProfile.approval, CGRect(x: 28, y: 3, width: 236, height: 50), 20)])
         let apprPlan = appr.schedule.plans[id]!
-        layer.configure(size: size, profile: .approval, isFocus: false, isHovered: false, plan: apprPlan, periodMs: appr.schedule.periodMs, beatMs: appr.schedule.beatMs, xIconRel: 20, animated: true, light: false)
+        layer.configure(size: size, profile: .approval, isFocus: false, isHovered: false, plan: apprPlan, xIconRel: 20, animated: true, light: false)
         XCTAssertTrue(layer.hasEdgeLayer)
-        layer.configure(size: size, profile: .approval, isFocus: false, isHovered: false, plan: apprPlan, periodMs: appr.schedule.periodMs, beatMs: appr.schedule.beatMs, xIconRel: 20, animated: false, light: false)
+        layer.configure(size: size, profile: .approval, isFocus: false, isHovered: false, plan: apprPlan, xIconRel: 20, animated: false, light: false)
         XCTAssertEqual(layer.runningAnimationCount, 0)
         XCTAssertFalse(layer.hasEdgeLayer)
     }
@@ -646,8 +675,7 @@ final class SidebarCircuitTests: XCTestCase {
         let plan = try XCTUnwrap(schedule.plans[id])
         let layer = SidebarCircuitRowFXLayer()
         layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
-                        plan: plan, periodMs: schedule.periodMs, beatMs: schedule.beatMs,
-                        xIconRel: 20, animated: true, light: false, style: .ripple)
+                        plan: plan, xIconRel: 20, animated: true, light: false, style: .ripple)
         XCTAssertEqual(layer.visibleBandCount, plan.K)
         XCTAssertEqual(layer.runningAnimationCount, plan.K + 1)
         let band = try XCTUnwrap(layer.visibleBandLayers.first)
@@ -656,11 +684,10 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(band.position.y, rect.height / 2, accuracy: 0.001)
         let group = try XCTUnwrap(band.animation(forKey: "ripple") as? CAAnimationGroup)
         XCTAssertEqual(group.animations?.count, 2)
-        XCTAssertEqual(group.duration, schedule.periodMs / 1000, accuracy: 1e-9)
+        XCTAssertEqual(group.duration, plan.periodMs / 1000, accuracy: 1e-9)
 
         layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
-                        plan: plan, periodMs: schedule.periodMs, beatMs: schedule.beatMs,
-                        xIconRel: 20, animated: true, light: false, style: .prism)
+                        plan: plan, xIconRel: 20, animated: true, light: false, style: .prism)
         XCTAssertEqual(layer.runningAnimationCount, plan.K + 1)
         let swept = try XCTUnwrap(layer.visibleBandLayers.first)
         XCTAssertNil(swept.animation(forKey: "ripple"))
@@ -674,7 +701,7 @@ final class SidebarCircuitTests: XCTestCase {
         let bundle = SidebarCircuitModel.computeScheduleBundle(rows: [(id, .approval, rect, 20)])
         let schedule = bundle.schedule
         let plan = try XCTUnwrap(schedule.plans[id])
-        XCTAssertLessThan(plan.TflyMs, schedule.beatMs)
+        XCTAssertLessThan(plan.TflyMs, plan.periodMs, "the flight leaves idle time before the mote cycles again")
         let tree = SidebarCircuitTreeLayer()
         let item = SidebarCircuitTreeLayer.RowItem(id: id, rowRect: rect, profile: .approval, isFocus: true, isHovered: false)
         for style in CircuitParticleStyle.allCases + [.cursor] {
@@ -700,8 +727,7 @@ final class SidebarCircuitTests: XCTestCase {
         let layer = SidebarCircuitRowFXLayer()
         for style in CircuitScanStyle.allCases + [.auto] {
             layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
-                            plan: plan, periodMs: schedule.periodMs, beatMs: schedule.beatMs,
-                            xIconRel: 20, animated: true, light: false, style: style)
+                            plan: plan, xIconRel: 20, animated: true, light: false, style: style)
             XCTAssertEqual(layer.visibleBandCount, style == .off ? 0 : plan.K)
             XCTAssertEqual(layer.hasEdgeLayer, style != .off)
             XCTAssertEqual(layer.runningAnimationCount, style == .off ? 0 : plan.K + 1)
@@ -841,8 +867,7 @@ final class SidebarCircuitTests: XCTestCase {
         host.updateParameters { [weak host] size in
             host?.managedLayer.configure(
                 size: size, profile: .approval, isFocus: true, isHovered: false,
-                plan: plan, periodMs: bundle.schedule.periodMs, beatMs: bundle.schedule.beatMs,
-                xIconRel: 20, animated: true, light: false
+                plan: plan, xIconRel: 20, animated: true, light: false
             )
         }
         XCTAssertEqual(host.managedLayer.runningAnimationCount, 0)
@@ -943,5 +968,102 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]), [a, b])
         book.clearDeferredOrder(projectId: pid)
         XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]), [b, a])
+    }
+
+    func testPinnedRowLeadsUrgencyTiers() {
+        let pid = UUID()
+        let idle = UUID(), unread = UUID(), running = UUID(), approval = UUID()
+        let base = [idle, unread, running, approval] // `sortTasks` output: pinned-first native order
+        let tiers = [idle: 4, unread: 2, running: 3, approval: 0]
+        var book = CircuitOrderBook()
+
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: base, tiers: tiers, pinnedIDs: [idle]),
+            [idle, approval, unread, running],
+            "a pinned idle task leads the folder ahead of urgent unpinned tasks"
+        )
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: tiers, selectedId: unread, pinnedIDs: [idle])
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: base, tiers: tiers),
+            [idle, approval, unread, running],
+            "orderedIDs records the pinned set and keeps it on re-render"
+        )
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: tiers, selectedId: unread, pinnedIDs: [])
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: base, tiers: tiers),
+            [approval, unread, running, idle],
+            "unpinning returns the idle row to its tier slot"
+        )
+    }
+
+    func testPinReleasesDeferredOrderImmediately() {
+        let pid = UUID()
+        let a = UUID(), b = UUID(), c = UUID()
+        var book = CircuitOrderBook()
+        let base = [a, b, c]
+        let t0: [UUID: Int] = [a: 4, b: 4, c: 2]
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: t0), [c, a, b])
+
+        book.setSelected(c)
+        let t1: [UUID: Int] = [a: 4, b: 4, c: 4]
+        book.noteExplicitStateChange(
+            projectId: pid, baseIDs: base, newTiers: t1, selectedId: c,
+            tierChanged: true, taskId: c, preTiers: t0
+        )
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: t1), [c, a, b], "frozen while reading")
+
+        // Explicit pin while c is still selected: lands immediately, releases the read-defer anchor.
+        let basePinned = [a, c, b]
+        book.noteTiers(projectId: pid, baseIDs: basePinned, newTiers: t1, selectedId: c, pinnedIDs: [a])
+        XCTAssertNil(book.deferAnchors[pid])
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: basePinned, tiers: t1), [a, c, b])
+    }
+
+    func testPinnedLeadsEvenWhileDeferAnchorIsActive() {
+        let pid = UUID()
+        let a = UUID(), b = UUID()
+        var book = CircuitOrderBook()
+        book.noteTiers(projectId: pid, baseIDs: [a, b], newTiers: [a: 4, b: 4], selectedId: b)
+        book.noteExplicitStateChange(
+            projectId: pid, baseIDs: [a, b], newTiers: [a: 4, b: 0], selectedId: b,
+            tierChanged: true, taskId: b, preTiers: [a: 4, b: 4]
+        )
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]), [a, b])
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0], pinnedIDs: [a]),
+            [a, b],
+            "pinned row stays in front even if a frozen order is still held"
+        )
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: [b, a], tiers: [a: 4, b: 0], pinnedIDs: [a]),
+            [a, b],
+            "pinning the second row pulls it ahead of the frozen order"
+        )
+    }
+
+    func testPinnedIdleTaskStaysFirstWhenOthersBecomeRunningOrApproval() {
+        let pid = UUID()
+        let pinnedIdle = UUID(), a = UUID(), b = UUID()
+        let base = [pinnedIdle, a, b] // `sortTasks` output: pinned-first
+        let pinned = Set([pinnedIdle])
+        var book = CircuitOrderBook()
+
+        let calm = [pinnedIdle: 4, a: 4, b: 4]
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: calm, selectedId: nil, pinnedIDs: pinned)
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: calm), [pinnedIdle, a, b])
+
+        // Unpinned tasks turn approval (tier 0) and running (tier 3); pinned idle still leads.
+        let active = [pinnedIdle: 4, a: 0, b: 3]
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: active, selectedId: nil, pinnedIDs: pinned)
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: active), [pinnedIdle, a, b])
+
+        // Read-defer freeze cannot promote an urgent unpinned task above the pinned one either.
+        book.setSelected(b)
+        let frozen = [pinnedIdle: 4, a: 3, b: 0]
+        book.noteExplicitStateChange(
+            projectId: pid, baseIDs: base, newTiers: frozen, selectedId: b,
+            tierChanged: true, taskId: b, preTiers: active, pinnedIDs: pinned
+        )
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: frozen), [pinnedIdle, a, b])
     }
 }

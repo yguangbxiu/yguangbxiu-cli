@@ -239,6 +239,115 @@ final class ShellReplayTests: XCTestCase {
         XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
     }
 
+    // MARK: - Replay activity boundary
+
+    func testReplayOpensCommandBoundaryForTheForegroundProbe() {
+        let (session, _) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertEqual(session.requestReplay("npm run dev:first -- --env test"), .executedNow)
+        XCTAssertFalse(session.shellCommandActive)
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm run dev:first -- --env test")
+        // The widget's eval bypasses preexec: the fetch itself opens the
+        // boundary so a quiet long-running process still reads 运行中/常驻
+        // instead of settling back to idle after outputWorkingHold.
+        XCTAssertTrue(session.shellCommandActive)
+        XCTAssertTrue(session.foregroundBusy)
+        XCTAssertEqual(session.displayActivityState, .running)
+
+        _ = session.consumeShellControlTitle("ygbx-shell-control:finished:123")
+        XCTAssertFalse(session.shellCommandActive)
+        XCTAssertFalse(session.foregroundBusy)
+        XCTAssertEqual(session.displayActivityState, .idle)
+    }
+
+    func testSubmittedLineTakesOverFromAnAbandonedReplayBoundary() {
+        // A widget that never printed `finished` (interrupted) must not let
+        // its replay flag close the next real command's preexec boundary.
+        let (session, _) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertEqual(session.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+
+        session.noteShellCommandStarted()
+        session.shellCommandActive = true
+        _ = session.consumeShellControlTitle("ygbx-shell-control:finished:123")
+        XCTAssertTrue(session.shellCommandActive, "finished must not clear a preexec-owned boundary")
+    }
+
+    // MARK: - Stop-and-replay (foreground interrupt)
+
+    func testInterruptingReplaySendsCtrlCAndQueues() {
+        let (session, engine) = fixture()
+        engine.foregroundPid = 456 // an agent / command owns the foreground
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .interrupting)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.interruptSequence])
+        XCTAssertTrue(session.hasQueuedReplay)
+    }
+
+    func testInterruptingReplayRunsNowIfShellIsAtPrompt() {
+        // The busy check raced: by the answer the shell is free again, so the
+        // interrupt is pointless and the plain immediate path must win.
+        let (session, engine) = fixture()
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .executedNow)
+        XCTAssertEqual(engine.sentInputs, [ShellCommandIntegration.keySequence])
+    }
+
+    func testInterruptingReplayNeverAimsAtTheShellItself() {
+        // Busy only in the cooked precmd window (foreground IS the shell):
+        // Ctrl-C would just paint `^C` on the prompt, so it stays a plain queue.
+        let (session, engine) = fixture()
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        session.noteShellCommandStarted() // shellZleReady false, foreground still 123
+        XCTAssertFalse(session.canRunShellCommand)
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .queued)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    func testInterruptEscalatesToTerminatorWhenCtrlCIgnored() async {
+        let (session, engine) = fixture()
+        engine.foregroundPid = 456
+        var killed: [pid_t] = []
+        session.replayInterruptEscalationDelay = .milliseconds(40)
+        session.replayForegroundTerminator = { killed.append($0) }
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .interrupting)
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(killed, [456])
+        XCTAssertTrue(session.hasQueuedReplay) // still waiting for the prompt
+    }
+
+    func testInterruptEscalationSkippedWhenPromptReturnsFirst() async {
+        let (session, engine) = fixture()
+        engine.foregroundPid = 456
+        var killed: [pid_t] = []
+        session.replayInterruptEscalationDelay = .milliseconds(120)
+        session.replayForegroundTerminator = { killed.append($0) }
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .interrupting)
+
+        // Ctrl-C worked: the shell is back at the prompt and the queue drains.
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertFalse(session.hasQueuedReplay)
+        XCTAssertEqual(session.takeShellCommand(shellPID: 123), "npm test")
+
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(killed.isEmpty, "a released replay must never SIGTERM the recycled pid")
+    }
+
+    func testInterruptEscalationSkippedWhenTargetChanged() async {
+        // The target exited on its own and a NEW process took the foreground
+        // while the replay still waits (e.g. the user started something).
+        // Escalation must not fire at the old pid, and must not re-aim either.
+        let (session, engine) = fixture()
+        engine.foregroundPid = 456
+        var killed: [pid_t] = []
+        session.replayInterruptEscalationDelay = .milliseconds(40)
+        session.replayForegroundTerminator = { killed.append($0) }
+        XCTAssertEqual(session.requestReplay("npm test", interruptingForeground: true), .interrupting)
+        engine.foregroundPid = 789
+        try? await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(killed.isEmpty)
+    }
+
     // MARK: - Idle queue
 
     func testDrainIsANoOpWhenNothingIsQueued() {

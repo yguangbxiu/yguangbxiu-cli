@@ -468,15 +468,36 @@ struct SidebarWorkspaceRow: View {
 
         return HStack(spacing: 8) {
             HStack(spacing: 6) {
-                if disclosure != nil {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color(nsColor: CircuitPalette.muted))
-                        .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                        .frame(width: 12, height: 12)
-                        .animation(.easeOut(duration: 0.16), value: isCollapsed)
+                if let disclosure {
+                    // The fold toggle's guaranteed hit target. The row-wide
+                    // `.onTapGesture` below is the convenient path, but it
+                    // shares the row with the wrapper's `.onDrag`: a click
+                    // that drifts a pixel (or a drag session that ended
+                    // outside any row) can leave the tap dead until the row
+                    // view is rebuilt. A Button tracks its own mouse like the
+                    // pin / ＋ do, so folding always has one reliable spot.
+                    Button {
+                        suppressRowTap()
+                        disclosure.toggle()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Color(nsColor: CircuitPalette.muted))
+                                .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
+                                .frame(width: 12, height: 12)
+                            CircuitFolderGlyph(tone: summary?.tone, size: 17)
+                        }
+                        // Grow the hit strip without growing the row: a plain
+                        // vertical padding would push the 40pt head taller and
+                        // shift the circuit wiring geometry.
+                        .contentShape(Rectangle().inset(by: -5))
+                    }
+                    .buttonStyle(.plain)
+                    .animation(.easeOut(duration: 0.16), value: disclosure.isCollapsed)
+                } else {
+                    CircuitFolderGlyph(tone: summary?.tone, size: 17)
                 }
-                CircuitFolderGlyph(tone: summary?.tone, size: 17)
 
                 Text(workspace.title)
                     .font(.system(size: isWorktreeRow ? 12 : 13, weight: .semibold))

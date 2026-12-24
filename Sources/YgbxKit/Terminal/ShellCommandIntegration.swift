@@ -3,6 +3,10 @@ import Darwin
 
 enum ShellCommandIntegration {
     static let keySequence = "\u{18}\u{1F}"
+    /// Ctrl-C written to the PTY: the tty line discipline turns it into SIGINT
+    /// for the whole foreground process group — the stop half of 「重放」 when
+    /// a program (or an agent TUI) owns the terminal.
+    static let interruptSequence = "\u{0003}"
     static let titlePrefix = "ygbx-shell-control:"
 
     /// Per-shell FIFO used to wake zsh's ZLE asynchronously. The bridge rc
@@ -69,6 +73,11 @@ enum ShellCommandIntegration {
         local _ygbx_control_buffer=$BUFFER _ygbx_control_cursor=$CURSOR
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
             zle -I
+            # `eval` bypasses ZLE, so the command would never be echoed and the
+            # output would appear with no visible cause. Print the exact line
+            # first — a bare command row, not a fake prompt, so it reads as a
+            # replay rather than a typed submission.
+            printf '\n%s\n' "$_ygbx_control_text"
             eval "$_ygbx_control_text"
             _ygbx_control_status=$?
             # Rebuild cached prompts (vcs_info / Starship / p10k) before
@@ -136,7 +145,7 @@ enum ShellCommandIntegration {
     _ygbx_shell_control() {
         local _ygbx_control_text
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
-            printf '\n'
+            printf '\n%s\n' "$_ygbx_control_text"
             eval "$_ygbx_control_text"
             _ygbx_env_status
             _ygbx_osc7_pwd
@@ -166,7 +175,7 @@ enum ShellCommandIntegration {
     function __ygbx_shell_control
         set -l _ygbx_control_text ("$YGBX_CLI_HOOK_BIN" shell-command $fish_pid </dev/null)
         if test -n "$_ygbx_control_text"
-            printf '\n'
+            printf '\n%s\n' "$_ygbx_control_text"
             eval $_ygbx_control_text
             __ygbx_env_status
             __ygbx_prompt

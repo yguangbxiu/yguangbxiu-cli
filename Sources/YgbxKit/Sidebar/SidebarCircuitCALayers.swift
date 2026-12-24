@@ -223,7 +223,6 @@ final class SidebarCircuitRowFXLayer: CALayer {
         let profile: CircuitProfile
         let focus: Bool
         let plan: SidebarCircuitModel.SlotPlan
-        let period, beat: Double
         let size: CGSize
         let icon: CGFloat
         let light: Bool
@@ -263,8 +262,6 @@ final class SidebarCircuitRowFXLayer: CALayer {
         isFocus: Bool,
         isHovered: Bool,
         plan: SidebarCircuitModel.SlotPlan?,
-        periodMs: Double,
-        beatMs: Double,
         xIconRel: CGFloat,
         animated: Bool,
         light: Bool,
@@ -283,16 +280,16 @@ final class SidebarCircuitRowFXLayer: CALayer {
             return
         }
 
-        let Psec = periodMs / 1000
+        let Psec = plan.periodMs / 1000
         let rowW = size.width
         let rowH = size.height
         let K = plan.K
         let wantEdge = profile == .approval || isFocus
         let key = BandKey(style: style, profile: profile, focus: isFocus, plan: plan,
-                          period: periodMs, beat: beatMs, size: size, icon: xIconRel, light: light)
+                          size: size, icon: xIconRel, light: light)
 
         if sig != key || bandLayers.count < K {
-            rebuildBands(style: style, profile: profile, plan: plan, Psec: Psec, beatSec: beatMs / 1000, rowW: rowW, rowH: rowH, xIconRel: xIconRel, light: light, localNow: localNow)
+            rebuildBands(style: style, profile: profile, plan: plan, Psec: Psec, rowW: rowW, rowH: rowH, xIconRel: xIconRel, light: light, localNow: localNow)
             updateEdge(profile: profile, plan: plan, Psec: Psec, rowW: rowW, rowH: rowH,
                        wantEdge: wantEdge, light: light, localNow: localNow)
             sig = key
@@ -316,7 +313,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
         if let e = edgeLayer { e.removeAllAnimations(); e.isHidden = true; resetLayerTiming(e) }
     }
 
-    private func rebuildBands(style: CircuitScanStyle, profile: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, Psec: CFTimeInterval, beatSec: CFTimeInterval, rowW: CGFloat, rowH: CGFloat, xIconRel: CGFloat, light: Bool, localNow: CFTimeInterval) {
+    private func rebuildBands(style: CircuitScanStyle, profile: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, Psec: CFTimeInterval, rowW: CGFloat, rowH: CGFloat, xIconRel: CGFloat, light: Bool, localNow: CFTimeInterval) {
         bandHolder.frame = CGRect(x: 0, y: 0, width: rowW, height: rowH)
         bandHolder.isHidden = false
         resetLayerTiming(bandHolder)
@@ -336,7 +333,6 @@ final class SidebarCircuitRowFXLayer: CALayer {
             let flySec = plan.TflyMs / 1000
             let begin = CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin, period: Psec, now: localNow)
             for k in 0..<plan.K {
-                let slot = plan.slots[k]
                 let b = bandLayers[k]
                 b.opacity = profile == .running ? 0.78 : 1
                 b.contents = image
@@ -348,7 +344,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
                 resetLayerTiming(b)
                 b.removeAllAnimations()
 
-                let travel = Double(slot) * beatSec + flySec
+                let travel = plan.startMs[k] / 1000 + flySec
                 let aLocal = travel - floor(travel / Psec) * Psec
                 let samples = CircuitTiming.rippleSamples(
                     arrLocalsSec: [aLocal], periodSec: Psec, pulseDurSec: rippleSec,
@@ -385,7 +381,6 @@ final class SidebarCircuitRowFXLayer: CALayer {
         let flySec = plan.TflyMs / 1000
 
         for k in 0..<plan.K {
-            let slot = plan.slots[k]
             let b = bandLayers[k]
             b.opacity = profile == .running ? 0.78 : 1
             b.contents = bandImage
@@ -402,7 +397,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
             sweep.repeatCount = .infinity
             sweep.calculationMode = .linear
             sweep.beginTime = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + Double(slot) * beatSec + flySec - fHit * twWashSec,
+                residue: CircuitTiming.phaseOrigin + plan.startMs[k] / 1000 + flySec - fHit * twWashSec,
                 period: Psec, now: localNow
             )
             sweep.isRemovedOnCompletion = false
@@ -471,7 +466,6 @@ final class SidebarCircuitTreeLayer: CALayer {
         let style: CircuitParticleStyle
         let profile: CircuitProfile
         let plan: SidebarCircuitModel.SlotPlan
-        let period, beat: Double
         let origin, destination: CGPoint
         let radius: CGFloat
         let light: Bool
@@ -582,8 +576,6 @@ final class SidebarCircuitTreeLayer: CALayer {
             wireLayer.path = nil
         }
 
-        let Psec = schedule.periodMs / 1000
-        let beatSec = schedule.beatMs / 1000
         let keep = Set(rows.map(\.id))
         for (id, rm) in rowFX where !keep.contains(id) {
             for m in rm.motes { m.removeAllAnimations(); m.removeFromSuperlayer() }
@@ -601,7 +593,7 @@ final class SidebarCircuitTreeLayer: CALayer {
                 continue
             }
             let key = FlightKey(
-                style: style, profile: prof, plan: plan, period: schedule.periodMs, beat: schedule.beatMs,
+                style: style, profile: prof, plan: plan,
                 origin: CGPoint(x: trunkX, y: yStart),
                 destination: CGPoint(x: row.rowRect.minX + row.iconXRel, y: row.rowRect.midY),
                 radius: radius, light: light
@@ -610,7 +602,7 @@ final class SidebarCircuitTreeLayer: CALayer {
             let rm = rowFX[row.id] ?? RowMotes()
             rowFX[row.id] = rm
             if rm.sig != key {
-                rebuildRowMotes(rm, style: style, row: row, prof: prof, plan: plan, Psec: Psec, beatSec: beatSec, yStart: yStart, trunkX: trunkX, iconXInset: row.iconXRel, light: light, localNow: localNow, radius: radius)
+                rebuildRowMotes(rm, style: style, row: row, prof: prof, plan: plan, yStart: yStart, trunkX: trunkX, iconXInset: row.iconXRel, light: light, localNow: localNow, radius: radius)
                 rm.sig = key
                 rm.paused = false
             }
@@ -621,7 +613,8 @@ final class SidebarCircuitTreeLayer: CALayer {
         }
     }
 
-    private func rebuildRowMotes(_ rm: RowMotes, style: CircuitParticleStyle, row: RowItem, prof: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, Psec: CFTimeInterval, beatSec: CFTimeInterval, yStart: CGFloat, trunkX: CGFloat, iconXInset: CGFloat, light: Bool, localNow: CFTimeInterval, radius rCurve: CGFloat) {
+    private func rebuildRowMotes(_ rm: RowMotes, style: CircuitParticleStyle, row: RowItem, prof: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, yStart: CGFloat, trunkX: CGFloat, iconXInset: CGFloat, light: Bool, localNow: CFTimeInterval, radius rCurve: CGFloat) {
+        let Psec = plan.periodMs / 1000
         while rm.motes.count < plan.K {
             let m = CALayer()
             m.bounds = CGRect(x: 0, y: 0, width: 26, height: 14)
@@ -664,7 +657,6 @@ final class SidebarCircuitTreeLayer: CALayer {
         }
 
         for k in 0..<plan.K {
-            let slot = plan.slots[k]
             let m = rm.motes[k]
             m.contents = frames.first
             m.contentsScale = 2
@@ -675,7 +667,7 @@ final class SidebarCircuitTreeLayer: CALayer {
             m.opacity = 0
             m.zPosition = 4
 
-            let start = CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin + Double(slot) * beatSec, period: Psec, now: localNow)
+            let start = CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin + plan.startMs[k] / 1000, period: Psec, now: localNow)
             if frames.count > 1 {
                 let texture = CAKeyframeAnimation(keyPath: "contents")
                 texture.calculationMode = .discrete
@@ -782,7 +774,6 @@ final class SidebarCircuitMarkLayer: CALayer {
         let profile: CircuitProfile
         let kind: String
         let plan: SidebarCircuitModel.SlotPlan
-        let periodMs: Double
         let beatMs: Double
         let light: Bool
     }
@@ -840,7 +831,6 @@ final class SidebarCircuitMarkLayer: CALayer {
         profile: CircuitProfile,
         kind: String,
         plan: SidebarCircuitModel.SlotPlan?,
-        periodMs: Double,
         beatMs: Double,
         isHovered: Bool,
         animated: Bool,
@@ -854,15 +844,15 @@ final class SidebarCircuitMarkLayer: CALayer {
         layoutLayers(size: frame.size)
         let localNow = convertTime(CACurrentMediaTime(), from: nil)
 
-        guard animated, let plan, periodMs > 0, size.width > 4, size.height > 4 else {
+        guard animated, let plan, plan.periodMs > 0, size.width > 4, size.height > 4 else {
             teardown(staticProfile: profile, kind: kind, light: light)
             paused = false
             return
         }
 
-        let key = MotionKey(profile: profile, kind: kind, plan: plan, periodMs: periodMs, beatMs: beatMs, light: light)
+        let key = MotionKey(profile: profile, kind: kind, plan: plan, beatMs: beatMs, light: light)
         if sig != key {
-            rebuild(profile: profile, kind: kind, plan: plan, periodMs: periodMs, beatMs: beatMs, light: light, localNow: localNow)
+            rebuild(profile: profile, kind: kind, plan: plan, beatMs: beatMs, light: light, localNow: localNow)
             sig = key
             paused = false
         }
@@ -896,7 +886,7 @@ final class SidebarCircuitMarkLayer: CALayer {
         hotLayer.contents = CircuitSprites.glyph(kind, profile: staticProfile, light: light, hot: true)
     }
 
-    private func rebuild(profile: CircuitProfile, kind: String, plan: SidebarCircuitModel.SlotPlan, periodMs: Double, beatMs: Double, light: Bool, localNow: CFTimeInterval) {
+    private func rebuild(profile: CircuitProfile, kind: String, plan: SidebarCircuitModel.SlotPlan, beatMs: Double, light: Bool, localNow: CFTimeInterval) {
         for l in [beatLayer, spinLayer, hotLayer] {
             l.removeAllAnimations()
             resetLayerTiming(l)
@@ -905,7 +895,7 @@ final class SidebarCircuitMarkLayer: CALayer {
         hotLayer.contents = CircuitSprites.glyph(kind, profile: profile, light: light, hot: true)
         hotLayer.opacity = 0
 
-        let Psec = periodMs / 1000
+        let Psec = plan.periodMs / 1000
         let arrs = plan.arrLocals.map { $0 / 1000 }
         if Psec > 0, !arrs.isEmpty {
             let minGap = plan.minArrGapMs / 1000
@@ -1085,8 +1075,6 @@ struct SidebarCircuitRowFXView: NSViewRepresentable {
     let isFocus: Bool
     let isHovered: Bool
     let plan: SidebarCircuitModel.SlotPlan?
-    let periodMs: Double
-    let beatMs: Double
     let animated: Bool
     let light: Bool
     var style: CircuitScanStyle = .auto
@@ -1104,7 +1092,7 @@ struct SidebarCircuitRowFXView: NSViewRepresentable {
             if let previewStart { view.managedLayer.beginTime = previewStart }
             view.managedLayer.configure(
                 size: size, profile: profile, isFocus: isFocus, isHovered: isHovered,
-                plan: plan, periodMs: periodMs, beatMs: beatMs, xIconRel: xIconRel,
+                plan: plan, xIconRel: xIconRel,
                 animated: animated, light: light, style: style
             )
         }
@@ -1115,7 +1103,6 @@ struct SidebarCircuitMarkFXView: NSViewRepresentable {
     let profile: CircuitProfile
     let kind: String
     let plan: SidebarCircuitModel.SlotPlan?
-    let periodMs: Double
     let beatMs: Double
     let isHovered: Bool
     let animated: Bool
@@ -1133,7 +1120,7 @@ struct SidebarCircuitMarkFXView: NSViewRepresentable {
             if let previewStart { view.managedLayer.beginTime = previewStart }
             view.managedLayer.configure(
                 size: size, profile: profile, kind: kind, plan: plan,
-                periodMs: periodMs, beatMs: beatMs, isHovered: isHovered,
+                beatMs: beatMs, isHovered: isHovered,
                 animated: animated, light: light
             )
         }

@@ -46,6 +46,7 @@ enum YgbxSettings {
       //   "mode": "full",
       //   "particleStyle": "cursor", // cursor, prompt, reticle, bars, node, meteor, arc, photon, off
       //   "scanStyle": "auto", // auto, prism, edge, veil, grid, base, ripple, off
+      //   "flowSpeed": "standard", // slow, standard, fast
       //   "fontSize": 16  // left sidebar text; 10...20, scales all rows
       // },
       "appearance": {

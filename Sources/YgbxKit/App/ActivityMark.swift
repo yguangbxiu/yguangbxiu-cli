@@ -507,9 +507,43 @@ private final class RunningClockLabel: NSTextField {
         usesSingleLineMode = true
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Inside a layer-backed SwiftUI host the cell anchors its single line to
+    /// the *bottom* of the frame, so the digits hang ~4pt below the status
+    /// `Text` beside them. Draw the line centered in bounds instead — the box
+    /// is already the font's line height, so this is the only honest place.
+    override func draw(_ dirtyRect: NSRect) {
+        Self.drawCenteredLine(
+            stringValue, font: font, color: textColor, alignment: alignment,
+            lineBreakMode: lineBreakMode, in: bounds
+        )
+    }
+
+    static func drawCenteredLine(
+        _ text: String, font: NSFont?, color: NSColor?, alignment: NSTextAlignment,
+        lineBreakMode: NSLineBreakMode, in bounds: NSRect
+    ) {
+        guard !text.isEmpty, let font, let color else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = lineBreakMode
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: color, .paragraphStyle: paragraph
+        ]
+        let size = text.size(withAttributes: attrs)
+        let rect = NSRect(
+            x: bounds.minX,
+            y: bounds.minY + (bounds.height - size.height) / 2,
+            width: bounds.width,
+            height: size.height
+        )
+        text.draw(in: rect, withAttributes: attrs)
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -521,7 +555,12 @@ private final class RunningClockLabel: NSTextField {
         self.active = active
         let nextFont = NSFont(name: Self.monoName, size: size)
             ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
-        if font != nextFont { font = nextFont }
+        if font != nextFont {
+            font = nextFont
+            // Re-measure with the real font: the box SwiftUI centers must be the
+            // 9pt line height, not the default-font height measured at creation.
+            invalidateIntrinsicContentSize()
+        }
         let nextColor = NSColor(tint).usingColorSpace(.sRGB) ?? NSColor(tint)
         if textColor != nextColor { textColor = nextColor }
         syncRegistration()
@@ -656,9 +695,19 @@ private final class RelativeTimeLabelView: NSTextField {
         usesSingleLineMode = true
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .vertical)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// Same bottom-anchoring fix as `RunningClockLabel`.
+    override func draw(_ dirtyRect: NSRect) {
+        RunningClockLabel.drawCenteredLine(
+            stringValue, font: font, color: textColor, alignment: alignment,
+            lineBreakMode: lineBreakMode, in: bounds
+        )
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -669,7 +718,10 @@ private final class RelativeTimeLabelView: NSTextField {
         self.date = date
         let nextFont = NSFont(name: Self.monoName, size: size)
             ?? NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
-        if font != nextFont { font = nextFont }
+        if font != nextFont {
+            font = nextFont
+            invalidateIntrinsicContentSize()
+        }
         let nextColor = NSColor(color).usingColorSpace(.sRGB) ?? NSColor(color)
         if textColor != nextColor { textColor = nextColor }
         syncRegistration()

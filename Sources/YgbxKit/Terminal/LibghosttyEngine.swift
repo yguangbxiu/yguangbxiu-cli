@@ -90,8 +90,14 @@ final class LibghosttyApp {
         // occlusion notification before the next frame, so fan visibility
         // out to every surface explicitly: hidden apps must stop rendering
         // and release their Metal renderers instead of drawing invisible
-        // frames at display cadence.
-        for name in [NSApplication.didHideNotification, NSApplication.didUnhideNotification] {
+        // frames at display cadence. Activation runs the same fan-out so a
+        // display-wake rebuild deferred by the lock screen is consumed the
+        // moment the user unlocks back into the app.
+        for name in [
+            NSApplication.didHideNotification,
+            NSApplication.didUnhideNotification,
+            NSApplication.didBecomeActiveNotification,
+        ] {
             NotificationCenter.default.addObserver(
                 forName: name, object: nil, queue: .main
             ) { _ in
@@ -106,21 +112,41 @@ final class LibghosttyApp {
         // blank forever. AppKit reports no visibility change across it (the
         // window was, and stays, visible), so the unrealize/realize path in
         // `updateRenderVisibility` never runs and nothing repairs the
-        // renderer. Rebuild every on-screen renderer once the reconfiguration
-        // burst settles. The CG callback is the only signal that fires for a
-        // pure display sleep — the system may never sleep (keep-awake
-        // assertions) so NSWorkspace.didWake alone misses it; didWake/didRecover
-        // cover lid cycles where reconfiguration can be coalesced.
+        // renderer. Rebuild every marked renderer once the reconfiguration
+        // burst settles. Three signals cover the cases: the CG callback for a
+        // reconfiguration, `didWake` for system sleep/lid cycles, and
+        // `screensDidWake` for a display that slept on its own (idle display
+        // off while keep-awake assertions hold the system awake — the case
+        // where `didWake` never fires). Marks that cannot be consumed yet
+        // (lock screen, occluded or hidden window) stay pending and are
+        // consumed by the next render-visible transition — see
+        // `rebuildRendererForDisplayChange`.
         CGDisplayRegisterReconfigurationCallback({ _, _, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { LibghosttyApp.shared.scheduleRendererRebuild() }
             }
         }, nil)
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(
+                forName: name, object: nil, queue: .main
+            ) { _ in
+                MainActor.assumeIsolated {
+                    LibghosttyApp.shared.scheduleRendererRebuild()
+                }
+            }
+        }
+        // A rebuild requested while the lock screen is still up is deferred
+        // (the GPU has the display parked), and neither AppKit activation nor
+        // a key-window change is guaranteed to arrive when the user gets back
+        // in. Listen for the unlock notification itself and re-run the pass:
+        // it marks every surface again and consumes the marks now that the
+        // session is unlocked.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsUnlocked"),
+            object: nil, queue: .main
         ) { _ in
             MainActor.assumeIsolated {
-                LibghosttyApp.shared.scheduleRendererRebuild()
+                LibghosttyApp.shared.scheduleRendererRebuild(delay: .milliseconds(300))
             }
         }
     }
@@ -128,10 +154,10 @@ final class LibghosttyApp {
     /// Coalesces the burst of notifications one display wake produces
     /// (Will/Did-Reconfigure, HardwareChanged, …) into a single rebuild pass.
     private var rendererRebuildTask: Task<Void, Never>?
-    func scheduleRendererRebuild() {
+    func scheduleRendererRebuild(delay: Duration = .seconds(1.5)) {
         rendererRebuildTask?.cancel()
         rendererRebuildTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             GhosttySurfaceRegistry.rebuildRenderersAfterDisplayChange()
         }
@@ -372,11 +398,11 @@ enum GhosttySurfaceRegistry {
         for view in views.allObjects { view.updateRenderVisibility() }
     }
 
-    /// Forces one unrealize/realize transaction on every on-screen renderer
-    /// after a display wake/reconfiguration. A renderer left defunct keeps
-    /// its Swift-side realized flag (AppKit saw no visibility change), so
-    /// only an explicit rebuild repaints the pane. Hidden surfaces need
-    /// nothing: their next reveal runs the same realize path.
+    /// Marks every live surface for a display-wake rebuild. A renderer left
+    /// defunct keeps its Swift-side realized flag (AppKit saw no visibility
+    /// change), so only an explicit rebuild repaints the pane; surfaces that
+    /// cannot render right now keep the mark until their next render-visible
+    /// transition instead of dropping it.
     static func rebuildRenderersAfterDisplayChange() {
         for view in views.allObjects { view.rebuildRendererForDisplayChange() }
     }
@@ -808,6 +834,14 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// GPU-backed memory per tab while keeping the PTY, terminal state and
     /// scrollback alive; visibility returns call realize before drawing.
     private var rendererRealized = true
+    /// Set when a display sleep/wake or reconfiguration may have left the
+    /// Metal renderer defunct. AppKit reports no visibility change across a
+    /// display sleep, so the normal unrealize/realize path in
+    /// `updateRenderVisibility` never runs for the surface that stayed on
+    /// screen. The mark is consumed by the next render-visible transition
+    /// (unlock activation, window reveal, key restore) so a rebuild that
+    /// arrives while the screen is still locked is retried instead of lost.
+    private var needsDisplayRebuild = false
     private let scrollIndicator = ScrollIndicator()
     private var lastScrollbar: (total: UInt64, offset: UInt64, len: UInt64)?
     /// Whether the viewport is currently pinned to the bottom (latest output).
@@ -899,8 +933,11 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     private(set) var surface: ghostty_surface_t? {
         didSet {
             // A new surface starts realized; `updateRenderVisibility` releases
-            // it immediately when it was created behind a hidden tab.
+            // it immediately when it was created behind a hidden tab. A fresh
+            // surface (and a released one) carries no defunct renderer, so a
+            // pending display-wake rebuild no longer applies.
             rendererRealized = true
+            needsDisplayRebuild = false
             // force: a fresh surface must be sized even if the pixel size matches
             // what a prior surface on this view was last sent (dedup would skip).
             if surface != nil { propagateSizeToSurface(force: true) }
@@ -1241,6 +1278,7 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
                 ghostty_surface_refresh(surface)
             }
             ghostty_surface_set_occlusion(surface, true)
+            rebuildMarkedRendererIfPossible()
             startRenderLink()
         } else {
             stopRenderLink()
@@ -1259,24 +1297,51 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         updateRenderVisibility()
     }
 
-    /// Recovers a renderer a display sleep/wake or reconfiguration left
-    /// defunct: every draw fails (error.Defunct) so the pane renders blank
-    /// while the PTY, grid and scrollback stay healthy. This is what a
-    /// hide/show cycle repairs — run it without waiting for the user to
-    /// switch tabs. Only surfaces AppKit still considers visible need it;
-    /// hidden ones re-realize on their next reveal.
+    /// Marks the renderer as possibly defunct after a display sleep/wake or
+    /// reconfiguration and rebuilds it as soon as the surface can render:
+    /// every draw fails with error.Defunct (blank pane, healthy PTY) and a
+    /// hide/show cycle is what repairs it, so this runs without waiting for
+    /// the user to switch tabs. A wake that arrives while the screen is still
+    /// locked, or the window is hidden/occluded, only sets the mark —
+    /// `updateRenderVisibility` consumes it on the first render-visible
+    /// transition instead of burning the attempt on a parked display.
     func rebuildRendererForDisplayChange() {
-        guard let surface, rendererRealized, isVisibleForRendering else { return }
+        guard surface != nil else { return }
+        needsDisplayRebuild = true
+        rebuildMarkedRendererIfPossible()
+    }
+
+    /// Consumes a display-wake rebuild mark once the surface is render-visible.
+    /// `ghostty_surface_rebuild_renderer` forces one renderer-thread unrealize/
+    /// realize transaction; if the core declines, fall back to the same
+    /// unrealize→realize flip the visibility path performs on a reveal.
+    private func rebuildMarkedRendererIfPossible() {
+        guard needsDisplayRebuild,
+              let surface,
+              rendererRealized,
+              isVisibleForRendering,
+              !Self.screenIsLocked
+        else { return }
+        needsDisplayRebuild = false
         if ghostty_surface_rebuild_renderer(surface) {
             ghostty_surface_refresh(surface)
             setNeedsRender()
         } else {
-            // Rebuild unavailable/failed: drive the same unrealize→realize
-            // flip the visibility path performs on a reveal.
             rendererRealized = false
             _ = ghostty_surface_set_renderer_realized(surface, false)
             updateRenderVisibility()
         }
+    }
+
+    /// True while the login session's screen is locked. A pure display sleep
+    /// locks the session on macOS; the wake notifications arrive while the
+    /// lock screen is still up, so a rebuild attempted then runs against a
+    /// display the GPU has parked and leaves the renderer defunct. Deferring
+    /// until unlock (activation / window key / reveal) is what makes the
+    /// single deferred attempt count.
+    private static var screenIsLocked: Bool {
+        guard let raw = CGSessionCopyCurrentDictionary() else { return false }
+        return ((raw as NSDictionary)["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
     override func viewDidUnhide() {

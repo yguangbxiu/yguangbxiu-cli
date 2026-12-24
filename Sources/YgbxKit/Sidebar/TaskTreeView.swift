@@ -75,7 +75,9 @@ struct TaskTreeView: View {
             guard let rf = circuitRowFrames[id] else { return nil }
             return (id: id, profile: rf.profile, rect: rf.rect, iconXRel: rf.iconXRel)
         }
-        let scheduleBundle = SidebarCircuitModel.computeScheduleBundle(yStart: 0, rows: visibleFrameInputs)
+        let scheduleBundle = SidebarCircuitModel.computeScheduleBundle(
+            yStart: 0, rows: visibleFrameInputs, speed: YgbxSettingsModel.shared.flowSpeed
+        )
         let treeItems: [SidebarCircuitTreeLayer.RowItem] = visibleIds.compactMap { id in
             guard let rf = circuitRowFrames[id] else { return nil }
             let isF = id == focusId
@@ -85,7 +87,12 @@ struct TaskTreeView: View {
             )
         }
         let animated = !reduceMotion && !staticMotion
-        let tierSyncSignature = Self.signatureString(baseIDs: mainInfo.baseIDs, tiers: mainInfo.tiers, active: workspace.activeSession?.id)
+        let tierSyncSignature = Self.signatureString(
+            baseIDs: mainInfo.baseIDs,
+            tiers: mainInfo.tiers,
+            pinnedIDs: mainInfo.pinnedIDs,
+            active: workspace.activeSession?.id
+        )
 
         VStack(alignment: .leading, spacing: 4) {
             ForEach(visibleFamilies, id: \.row.id) { family in
@@ -142,6 +149,7 @@ struct TaskTreeView: View {
                 projectId: workspace.id,
                 baseIDs: mainInfo.baseIDs,
                 tiers: mainInfo.tiers,
+                pinnedIDs: mainInfo.pinnedIDs,
                 selectedId: workspace.activeSession?.id
             )
         }
@@ -178,8 +186,14 @@ struct TaskTreeView: View {
         .onAppear { revealFlashRow(flashingId) }
     }
 
-    private static func signatureString(baseIDs: [UUID], tiers: [UUID: Int], active: UUID?) -> String {
+    private static func signatureString(
+        baseIDs: [UUID],
+        tiers: [UUID: Int],
+        pinnedIDs: Set<UUID>,
+        active: UUID?
+    ) -> String {
         var parts = baseIDs.map { "\($0.uuidString.prefix(8)):\(tiers[$0] ?? 4)" }
+        parts.append("pin:\(pinnedIDs.map { String($0.uuidString.prefix(8)) }.sorted().joined(separator: ","))")
         parts.append("sel:\(active?.uuidString ?? "-")")
         return parts.joined(separator: "|")
     }
@@ -191,7 +205,13 @@ struct TaskTreeView: View {
             || store.sidebarFilter != .all
     }
 
-    private func circuitMainRows() -> (rows: [TaskRow], tiers: [UUID: Int], baseIDs: [UUID], children: [UUID: [TaskRow]]) {
+    private func circuitMainRows() -> (
+        rows: [TaskRow],
+        tiers: [UUID: Int],
+        baseIDs: [UUID],
+        pinnedIDs: Set<UUID>,
+        children: [UUID: [TaskRow]]
+    ) {
         let all = workspace.taskRows
         var children: [UUID: [TaskRow]] = [:]
         for row in all {
@@ -215,9 +235,15 @@ struct TaskTreeView: View {
         for row in baseSorted {
             tiers[row.id] = SidebarCircuitModel.tier(for: SidebarCircuitModel.profile(for: row.session))
         }
-        let displayed = readCoordinator.displayedIDs(projectId: workspace.id, baseIDs: baseIDs, tiers: tiers)
+        let pinnedIDs = Set(visible.filter { $0.session.isPinned }.map(\.id))
+        let displayed = readCoordinator.displayedIDs(
+            projectId: workspace.id,
+            baseIDs: baseIDs,
+            tiers: tiers,
+            pinnedIDs: pinnedIDs
+        )
         let byID = Dictionary(uniqueKeysWithValues: baseSorted.map { ($0.id, $0) })
-        return (displayed.compactMap { byID[$0] }, tiers, baseIDs, children)
+        return (displayed.compactMap { byID[$0] }, tiers, baseIDs, pinnedIDs, children)
     }
 
     private var mainRows: [TaskRow] { circuitMainRows().rows }
@@ -295,7 +321,6 @@ struct TaskTreeView: View {
             searchSelectionId: searchSelectionId,
             isFocus: row.id == focusId,
             fxPlan: scheduleBundle.schedule.plans[row.id],
-            schedulePeriodMs: scheduleBundle.schedule.periodMs,
             scheduleBeatMs: scheduleBundle.schedule.beatMs
         )
         .id(row.id)
@@ -317,7 +342,6 @@ struct TaskTreeView: View {
                         searchSelectionId: searchSelectionId,
                         isFocus: kid.id == focusId,
                         fxPlan: scheduleBundle.schedule.plans[kid.id],
-                        schedulePeriodMs: scheduleBundle.schedule.periodMs,
                         scheduleBeatMs: scheduleBundle.schedule.beatMs
                     )
                     .id(kid.id)
@@ -395,7 +419,6 @@ private struct TaskRowView: View {
     var searchSelectionId: UUID? = nil
     var isFocus = false
     var fxPlan: SidebarCircuitModel.SlotPlan? = nil
-    var schedulePeriodMs: Double = 3600
     var scheduleBeatMs: Double = 300
 
     private let readCoordinator = SidebarCircuitReadCoordinator.shared
@@ -614,8 +637,6 @@ private struct TaskRowView: View {
                 isFocus: pres.isFocus,
                 isHovered: isHovered,
                 plan: fxPlan,
-                periodMs: schedulePeriodMs,
-                beatMs: scheduleBeatMs,
                 animated: !reduceMotion && !staticMotion,
                 light: colorScheme == .light,
                 style: YgbxSettingsModel.shared.scanStyle,
@@ -702,7 +723,6 @@ private struct TaskRowView: View {
                 presentation: presentation,
                 rowSurface: surface,
                 fxPlan: fxPlan,
-                periodMs: schedulePeriodMs,
                 beatMs: scheduleBeatMs,
                 isHovered: isHovered,
                 animated: markAnimated,
@@ -929,6 +949,7 @@ private struct TaskRowView: View {
                 systemName: row.session.isPinned ? "pin.slash" : "pin"
             ) {
                 isContextMenuOpen = false
+                readCoordinator.settleOrder(projectId: workspace.id)
                 store.setPinned(!row.session.isPinned, for: row.session)
             }
             YgbxMenuRow(title: "Rename task…", systemName: "pencil") {

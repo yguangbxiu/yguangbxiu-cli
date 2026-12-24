@@ -426,6 +426,14 @@ struct SidebarView: View {
             .dropDestination(for: URL.self) { urls, _ in
                 handleDroppedURLs(urls, tabOpensWorkspace: false)
             } isTargeted: { dropHover.insideList = $0 }
+            // A workspace drag released in a list gap never reaches a row's
+            // `dropDestination` — the only other place `draggingWorkspaceId`
+            // clears. Left stale, the row keeps re-rendering in its
+            // self-drag state; clear it here so the next click starts clean.
+            .dropDestination(for: String.self) { _, _ in
+                draggingWorkspaceId = nil
+                return false
+            }
         }
         // 批量选择: rows report their boxes in this space, and the marquee
         // gesture draws in the same one — mixing spaces would put the band a

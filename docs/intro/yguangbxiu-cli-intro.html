@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YguangbxiuCli · 项目介绍</title>
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#161b22; --panel:#1c2128; --line:#30363d;
+    --fg:#e6edf3; --muted:#8b949e;
+    --accent:#58a6ff; --green:#3fb950; --amber:#d29922; --red:#f85149; --purple:#bc8cff;
+    --mono:"SF Mono","JetBrains Mono",ui-monospace,Menlo,monospace;
+    --sans:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);font-family:var(--sans)}
+  .deck{height:100%;position:relative}
+  .slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;
+    padding:56px 84px 88px;max-width:1180px;margin:0 auto;overflow-y:auto}
+  .slide.active{display:flex;animation:fade .35s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  .kicker{font-family:var(--mono);font-size:13px;letter-spacing:.18em;color:var(--accent);text-transform:uppercase;margin-bottom:14px}
+  h1{font-size:56px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+  h2{font-size:34px;font-weight:750;letter-spacing:-.01em;margin-bottom:8px}
+  .sub{color:var(--muted);font-size:17px;margin-top:14px;line-height:1.7;max-width:820px}
+  .divider{height:1px;background:var(--line);margin:26px 0}
+  .grid{display:grid;gap:16px;margin-top:24px}
+  .g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+  .card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:20px 22px}
+  .card h3{font-size:16px;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+  .card p{font-size:13.5px;color:var(--muted);line-height:1.65}
+  .dot{width:9px;height:9px;border-radius:50%;flex:none}
+  code,.cmd{font-family:var(--mono)}
+  code{background:#262c36;border:1px solid var(--line);border-radius:5px;padding:1px 7px;font-size:.86em;color:#a5d6ff;white-space:nowrap}
+  pre{background:#0a0d12;border:1px solid var(--line);border-radius:12px;padding:18px 22px;overflow-x:auto;
+    font-family:var(--mono);font-size:13.5px;line-height:1.75;color:#c9d1d9}
+  pre .c{color:#6a737d}pre .k{color:#ff7b72}pre .s{color:#a5d6ff}pre .f{color:#3fb950}pre .v{color:#d29922}
+  table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:18px}
+  th{text-align:left;color:var(--muted);font-weight:600;border-bottom:1px solid var(--line);padding:8px 12px;font-size:12.5px}
+  td{border-bottom:1px solid #21262d;padding:8px 12px;line-height:1.5}
+  td code{white-space:nowrap}
+  .tag{display:inline-block;font-family:var(--mono);font-size:11.5px;padding:2px 10px;border-radius:20px;
+    border:1px solid var(--line);color:var(--muted);margin:0 6px 6px 0}
+  .arch{display:flex;flex-direction:column;gap:14px;margin-top:22px}
+  .layer{border:1px solid var(--line);border-radius:12px;padding:16px 20px;background:var(--bg2)}
+  .layer .lt{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+  .boxes{display:flex;flex-wrap:wrap;gap:10px}
+  .box{border-radius:9px;padding:10px 14px;font-size:13px;line-height:1.45;flex:1;min-width:150px}
+  .box b{display:block;font-family:var(--mono);font-size:13.5px;margin-bottom:3px}
+  .box span{color:var(--muted);font-size:12px}
+  .b-blue{background:#12233b;border:1px solid #1f4a7a}.b-blue b{color:var(--accent)}
+  .b-green{background:#0f2318;border:1px solid #1f5c33}.b-green b{color:var(--green)}
+  .b-purple{background:#1f1530;border:1px solid #4a2f75}.b-purple b{color:var(--purple)}
+  .b-amber{background:#261d0b;border:1px solid #6e5214}.b-amber b{color:var(--amber)}
+  .b-gray{background:#171c23;border:1px solid var(--line)}.b-gray b{color:var(--fg)}
+  .arrowrow{display:flex;justify-content:center;color:var(--muted);font-family:var(--mono);font-size:13px;gap:24px}
+  .flow{font-family:var(--mono);font-size:13px;color:var(--muted);text-align:center;margin-top:4px}
+  .stat{font-size:38px;font-weight:800;font-family:var(--mono);letter-spacing:-.02em}
+  .statrow{display:flex;gap:44px;margin-top:26px;flex-wrap:wrap}
+  .statrow div small{display:block;color:var(--muted);font-size:13px;margin-top:4px}
+  .nav{position:fixed;bottom:0;left:0;right:0;height:56px;display:flex;align-items:center;justify-content:center;
+    gap:18px;background:linear-gradient(transparent,var(--bg) 40%);z-index:10}
+  .nav button{background:var(--bg2);border:1px solid var(--line);color:var(--fg);border-radius:8px;
+    padding:7px 18px;font-size:14px;cursor:pointer;font-family:var(--mono)}
+  .nav button:hover{border-color:var(--accent);color:var(--accent)}
+  #pageinfo{font-family:var(--mono);font-size:13px;color:var(--muted);min-width:70px;text-align:center}
+  .progress{position:fixed;top:0;left:0;height:2px;background:var(--accent);z-index:11;transition:width .3s}
+  .hint{position:fixed;bottom:64px;right:28px;font-family:var(--mono);font-size:11.5px;color:#484f58}
+  ul.clean{margin-top:16px;list-style:none}
+  ul.clean li{padding:7px 0 7px 24px;position:relative;font-size:14.5px;color:#c9d1d9;line-height:1.6}
+  ul.clean li::before{content:"▸";position:absolute;left:4px;color:var(--accent)}
+  ul.clean li b{color:var(--fg)}
+  .foot{margin-top:26px;font-size:12.5px;color:#484f58;font-family:var(--mono)}
+</style>
+</head>
+<body>
+<div class="progress" id="prog"></div>
+<div class="deck">
+
+<!-- 1 封面 -->
+<section class="slide">
+  <div class="kicker">Open Source · macOS 14+ · MIT</div>
+  <h1>YguangbxiuCli</h1>
+  <p class="sub" style="font-size:22px;margin-top:20px">专为 <b style="color:var(--fg)">AI coding</b> 优化的极简 macOS 终端。<br>
+  侧边栏把每个项目、每个任务都列出来 —— 谁在跑、谁等你批准、谁出了结果，一眼可见。</p>
+  <div style="margin-top:34px">
+    <span class="tag">SwiftUI 原生</span><span class="tag">libghostty GPU 渲染</span>
+    <span class="tag">15 个内置 AI Agent</span><span class="tag">本地优先 · 无账号 · 无遥测</span>
+    <span class="tag">kooky 下游分支</span>
+  </div>
+  <div class="statrow">
+    <div><span class="stat" style="color:var(--accent)">15</span><small>内置 AI agent</small></div>
+    <div><span class="stat" style="color:var(--green)">1400+</span><small>单元测试</small></div>
+    <div><span class="stat" style="color:var(--purple)">150</span><small>Swift 源文件</small></div>
+    <div><span class="stat" style="color:var(--amber)">0</span><small>遥测 / 云同步</small></div>
+  </div>
+  <p class="foot">github.com/yguangbxiu/yguangbxiu-cli</p>
+</section>
+
+<!-- 2 解决什么问题 -->
+<section class="slide">
+  <div class="kicker">Why</div>
+  <h2>它解决什么问题？</h2>
+  <p class="sub">AI coding 时代，开发者同时开着 N 个终端 tab，让 Claude Code、Codex、Gemini 等 agent 在不同项目里并行干活。传统终端对此完全失明：</p>
+  <div class="grid g2">
+    <div class="card"><h3><span class="dot" style="background:var(--red)"></span>任务状态不可见</h3>
+      <p>哪个 agent 跑完了？哪个在等你批准工具调用？哪个失败了？只能逐个 tab 切过去看，agent 停住等输入时你浑然不知。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--red)"></span>多项目并行难管理</h3>
+      <p>会话散落在各窗口，重启即丢；Git worktree、SSH 远程工作区各管各的，没有统一视图。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--red)"></span>终端与工具链脱节</h3>
+      <p>选中报错要复制粘贴去问 AI；不知道当前目录的 git 状态、Node/Python 环境、代理配置。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--red)"></span>信任与安全</h3>
+      <p>从网页复制的多行命令 ⌘V 直接落地执行；云端终端工具让人担心代码外流。</p></div>
+  </div>
+  <p class="sub" style="margin-top:24px"><b style="color:var(--fg)">YguangbxiuCli 的答案：</b>把终端升级成「AI 任务驾驶舱」—— 状态写进侧边栏每一行，交互围绕 agent 重做，同时保持本地优先、开源可审计。</p>
+</section>
+
+<!-- 3 核心特性 -->
+<section class="slide">
+  <div class="kicker">What</div>
+  <h2>核心能力</h2>
+  <div class="grid g3">
+    <div class="card"><h3><span class="dot" style="background:var(--accent)"></span>侧栏任务树 + 电路动效</h3>
+      <p>项目/会话双视图；行首标记的<b>字形</b>说是哪个 agent 在跑、<b>外圈线型</b>说状态（转弧=运行、虚线=待批准、实线=完成）。未读结果沿任务连线以粒子动效流动；<code>⌘F</code> 就地搜索，按住 <code>⌘</code> 亮出 <code>⌘1…⌘9</code> 直达任意任务。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--green)"></span>15 个内置 Agent + 自定义</h3>
+      <p>Claude Code、Codex、Gemini CLI、OpenCode、Cursor、Copilot…… 一键启动，跨应用重启用各家 session ID 自动恢复；也可自定义 agent 并继承内置包装器。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--purple)"></span>分屏 · 多窗口 · 拖拽</h3>
+      <p><code>⌘D</code>/<code>⌘⇧D</code> 水平垂直分屏，tab 可跨窗口拖动（会话连同 scrollback 和进程整体迁移）；<code>⌘⇧E</code> 放大当前 pane；重启后窗口位置状态全部还原。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--amber)"></span>Git Worktree & SSH Workspace</h3>
+      <p>右键创建 worktree，缩进挂在源仓库下，让 agent 在 feature branch 干活不打扰 main；SSH 工作区自动重连、远端启动 agent、本地文件粘贴自动上传。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--accent)"></span>工作区状态实时上屏</h3>
+      <p>pane 底部状态栏显示 Git 分支 + diff（<code>N files +X −Y</code>）、Python venv、Node 版本、代理、<code>user@host</code>；工具 pill 显示 agent 当前正在跑的工具。</p></div>
+    <div class="card"><h3><span class="dot" style="background:var(--green)"></span>安全与本地优先</h3>
+      <p>危险粘贴先弹预览确认；OSC 52 剪贴板读取需授权；输密码时持有 Secure Keyboard Input；无账号无遥测，应用状态全留本机，Sparkle 自动更新带 EdDSA 验签。</p></div>
+  </div>
+  <p class="sub" style="margin-top:20px">另有：Quick Open（<code>⌘P</code>）、常用命令架（支持 <code>{{branch}}</code> 模板变量）、Prompt composer（<code>⌘L</code>）、文件面板、右键选中即「Ask agent」、菜单栏 Agent 概览、防睡眠三档、40+ 内置配色、中日韩 IME 完整支持。</p>
+</section>
+
+<!-- 4 架构 -->
+<section class="slide">
+  <div class="kicker">Architecture</div>
+  <h2>整体架构</h2>
+  <p class="sub" style="margin-top:6px">Swift Package（<code>Package.swift</code>）划分 5 个 target，依赖严格单向，CLI 二进制刻意保持轻量：</p>
+  <div class="arch">
+    <div class="layer">
+      <div class="lt" style="color:var(--accent)">应用侧 · YgbxKit（核心库，全部逻辑所在）</div>
+      <div class="boxes">
+        <div class="box b-blue"><b>App</b><span>生命周期 / 窗口 / 深层链接 / 命令面板 / 通知 / 菜单栏 / 自动更新</span></div>
+        <div class="box b-blue"><b>Terminal</b><span>libghostty 引擎封装、pane 树、剪贴板安全、shell 集成</span></div>
+        <div class="box b-blue"><b>Sessions</b><span>agent 模板与状态探测、会话历史、Git/环境检测、进程嗅探</span></div>
+        <div class="box b-blue"><b>Sidebar</b><span>任务树、电路动效 CALayer、worktree/SSH 面板、文件树</span></div>
+        <div class="box b-blue"><b>Settings / Quotes</b><span>偏好设置；引用/片段发送子系统</span></div>
+      </div>
+      <div class="flow">↑ 可执行入口 <code>Ygbx</code> 只含 main.swift（薄壳，便于 @testable）</div>
+    </div>
+    <div class="arrowrow"><span>▼ unix socket（仅属主可访问）</span></div>
+    <div class="layer">
+      <div class="lt" style="color:var(--green)">外部进程侧 · YgbxHookKit（Foundation-only，不链 AppKit）</div>
+      <div class="boxes">
+        <div class="box b-green"><b>ygbx-cli</b><span>用户/脚本控制 CLI：open / resume / list / focus / close / rename / status，请求-响应式</span></div>
+        <div class="box b-green"><b>YgbxHook</b><span>挂在 Claude Code / Codex 等 agent 的 hook 里，读 <code>$YGBX_SURFACE_ID</code> 上报事件，fire-and-forget</span></div>
+        <div class="box b-gray"><b>CLIProtocol / Parser</b><span>两端共用的 wire 类型与参数解析 —— 协议不可能漂移</span></div>
+      </div>
+    </div>
+    <div class="arrowrow"><span>▼ 二进制依赖（Vendor/，setup 脚本拉取）</span></div>
+    <div class="layer">
+      <div class="lt" style="color:var(--purple)">第三方运行时</div>
+      <div class="boxes">
+        <div class="box b-purple"><b>GhosttyKit (libghostty)</b><span>与 ghostty 同源的 GPU 终端渲染引擎，Metal，跟随 120Hz 刷新率</span></div>
+        <div class="box b-purple"><b>Sparkle</b><span>自动更新引擎，EdDSA 签名 appcast</span></div>
+        <div class="box b-amber"><b>shell 集成</b><span>zsh / bash / fish 注入：cwd 跟踪、命令标记、agent 识别</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5 数据流 -->
+<section class="slide">
+  <div class="kicker">Data Flow</div>
+  <h2>一条状态是怎么亮起来的</h2>
+  <pre>
+<span class="c"># agent 在某个 tab 里跑起来之后 ——</span>
+<span class="f">Claude Code</span> 触发内置 hook
+   └─<span class="k">▶</span> 执行 <span class="v">YgbxHook</span> <span class="s">"&lt;agent&gt;" "&lt;event&gt;"</span>   <span class="c"># 读 $YGBX_SURFACE_ID 定位是哪个 tab</span>
+        └─<span class="k">▶</span> 向 app 拥有的 <span class="s">unix socket</span> 写一行 JSON，退出
+
+<span class="f">YguangbxiuCli.app</span> 收到事件
+   ├─<span class="k">▶</span> 更新该会话状态机 → 侧边栏行首标记换线型（转弧 / 虚线 / 实线）
+   ├─<span class="k">▶</span> 待批准 / 未读结果 → 沿「电路」连线播放粒子动效
+   └─<span class="k">▶</span> 你不在看这个 tab → macOS 系统通知 + 收件箱红点
+
+<span class="c"># 反向通道：脚本 / 外部应用驱动 app ——</span>
+<span class="v">ygbx-cli</span> open <span class="s">--cwd ~/proj --agent claude-code --no-focus</span>
+   └─<span class="k">▶</span> 同一 socket 请求-响应 → app 后台开 tab 启动 agent，CLI 拿回结果
+   <span class="c"># app 没在跑？除 status 外每个命令都会先把它拉起来</span></pre>
+  <ul class="clean">
+    <li><b>状态双保险</b>：agent hook 上报 + <b>AgentProcessSniffer</b> 进程级探测，即使 agent 没接 hook 也能识别手输的 CLI。</li>
+    <li><b>会话恢复</b>：关掉 tab、重启应用，用各家 agent 自己的 session ID 从离开的地方接上。</li>
+    <li><b>深层链接</b> <code>ygbx-cli://resume?agent=…&amp;id=…</code>：其他 app 也能把会话跳回来；id 严格校验，链接无法携带命令。</li>
+  </ul>
+</section>
+
+<!-- 6 怎么用：装与跑 -->
+<section class="slide">
+  <div class="kicker">Usage</div>
+  <h2>怎么用起来</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3><span class="dot" style="background:var(--green)"></span>普通用户：装就用</h3>
+      <p style="font-size:14px">从 GitHub <b>Releases</b> 下载 <code>.dmg</code>，拖进 Applications。首次启动因自签名固定证书会被 Gatekeeper 拦一次（系统设置 →「Open Anyway」，或 <code>xattr -d com.apple.quarantine</code>）；此后应用内 Sparkle 自动更新，证书不变、权限不再重批。</p>
+      <p style="font-size:14px;margin-top:12px">日常动线：<code>⌘O</code> 打开项目 → <code>+</code> 菜单一键起 agent → 侧边栏看状态、<code>⌘F</code> 搜索、<code>⌘1…⌘9</code> 跳转 → <code>⌘P</code> Quick Open 跨窗口直达。</p>
+    </div>
+    <div class="card">
+      <h3><span class="dot" style="background:var(--accent)"></span>开发者：从源码构建</h3>
+      <pre style="margin-top:4px;font-size:12.5px">./scripts/setup-libghostty.sh  <span class="c"># 一次性拉取 xcframework</span>
+./scripts/setup-sparkle.sh
+swift build && swift run       <span class="c"># 开发模式直接跑</span>
+swift test                     <span class="c"># 1400+ 单测</span>
+./scripts/build-app.sh         <span class="c"># 产出 dist/YguangbxiuCli.app</span>
+./scripts/build-dmg.sh --build <span class="c"># 产出可发布 DMG</span></pre>
+      <p style="font-size:13px;color:var(--muted);margin-top:10px">需要 Xcode 26+ / macOS 14+。发版 = 改 <code>displayVersion</code> + 补 CHANGELOG + 打 <code>vX.Y.Z</code> 标签，GitHub Actions 自动测试、签名、出 DMG 并发布 appcast。</p>
+    </div>
+  </div>
+  <div class="card" style="margin-top:16px">
+    <h3><span class="dot" style="background:var(--purple)"></span>ygbx-cli：让脚本和别的 app 驱动终端</h3>
+    <pre style="margin-top:4px;font-size:12.5px">ygbx-cli open <span class="s">--cwd</span> ~/Github/vibex <span class="s">-e</span> <span class="v">"npm run dev"</span> <span class="s">--title</span> <span class="v">"dev server"</span> <span class="s">--no-focus</span>
+ygbx-cli open <span class="s">--agent</span> claude-code          <span class="c"># 新 tab 里启动 agent 模板</span>
+ygbx-cli resume <span class="s">--agent</span> codex <span class="s">--id</span> &lt;会话id&gt;  <span class="c"># 恢复历史会话</span>
+ygbx-cli list <span class="s">--json</span>                       <span class="c"># 窗口→workspace→tab 树</span>
+ygbx-cli focus/close/rename <span class="s">--tab</span> &lt;uuid&gt; · ygbx-cli status</pre>
+    <p style="font-size:13px;color:var(--muted);margin-top:10px">建议 symlink <code>~/Library/Application Support/yguangbxiu-cli/bin/ygbx-cli</code> 进 PATH —— 该路径跨版本稳定。</p>
+  </div>
+</section>
+
+<!-- 7 收尾 -->
+<section class="slide">
+  <div class="kicker">Summary</div>
+  <h2>为什么值得关注</h2>
+  <ul class="clean" style="max-width:860px">
+    <li><b>把「AI 并行干活」做成一等公民</b> —— 状态、待批准、未读结果全部外化到侧边栏，agent 停下来等你时不再被漏掉。</li>
+    <li><b>工程严谨</b> —— 薄入口 + 核心库分层让 1400+ 单测可 <code>@testable</code>；CLI 与 app 共用 wire 类型防协议漂移；CI 固定证书 + EdDSA 全链路验签。</li>
+    <li><b>性能与体验</b> —— libghostty Metal GPU 渲染跟随 ProMotion 120Hz；SwiftUI 原生、Onest + JetBrains Mono、Light/Dark 各配终端主题。</li>
+    <li><b>可信任</b> —— MIT 开源、本地优先、无账号无遥测；危险粘贴确认、剪贴板授权、安全键盘输入。</li>
+    <li><b>血脉</b> —— kooky（MIT）的下游分支，站在 ghostty 渲染引擎与开源终端生态肩上继续演进。</li>
+  </ul>
+  <div class="divider"></div>
+  <div style="display:flex;gap:14px;flex-wrap:wrap;font-family:var(--mono);font-size:14px">
+    <span style="color:var(--muted)">仓库 / 下载：</span>
+    <span style="color:var(--accent)">github.com/yguangbxiu/yguangbxiu-cli</span>
+    <span style="color:var(--muted);margin-left:20px">文档：</span>
+    <span>README_CN.md · CHANGELOG.md · docs/</span>
+  </div>
+  <p class="foot">YguangbxiuCli —— 专为 AI coding 优化的极简 macOS 终端</p>
+</section>
+
+</div>
+
+<div class="nav">
+  <button onclick="go(-1)">← 上一页</button>
+  <span id="pageinfo"></span>
+  <button onclick="go(1)">下一页 →</button>
+</div>
+<div class="hint">←/→ · Space · Home/End 翻页</div>
+
+<script>
+const slides=[...document.querySelectorAll('.slide')];let cur=0;
+function show(i){cur=Math.max(0,Math.min(slides.length-1,i));
+  slides.forEach((s,j)=>s.classList.toggle('active',j===cur));
+  document.getElementById('pageinfo').textContent=(cur+1)+' / '+slides.length;
+  document.getElementById('prog').style.width=((cur+1)/slides.length*100)+'%';}
+function go(d){show(cur+d);}
+addEventListener('keydown',e=>{
+  if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){e.preventDefault();go(1);}
+  else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();go(-1);}
+  else if(e.key==='Home')show(0);else if(e.key==='End')show(slides.length-1);});
+addEventListener('click',e=>{if(!e.target.closest('.nav'))go(1);});
+show(0);
+</script>
+</body>
+</html>

@@ -114,7 +114,6 @@ struct CircuitMarkView: View {
     let presentation: CircuitRowPresentation
     let rowSurface: Color
     var fxPlan: SidebarCircuitModel.SlotPlan? = nil
-    var periodMs: Double = 0
     var beatMs: Double = 0
     var isHovered: Bool = false
     var animated: Bool = false
@@ -129,7 +128,6 @@ struct CircuitMarkView: View {
                     profile: profile,
                     kind: presentation.markSymbol,
                     plan: fxPlan,
-                    periodMs: periodMs,
                     beatMs: beatMs,
                     isHovered: isHovered,
                     animated: animated,

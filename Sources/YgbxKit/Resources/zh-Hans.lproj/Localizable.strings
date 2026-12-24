@@ -763,6 +763,16 @@
 "Replay needs shell integration in this terminal." = "该终端未安装 shell 集成，无法重放。";
 "Replay did not reach the shell. Try again, or restart YguangbxiuCli." = "重放没能送达 shell，请重试或重启 YguangbxiuCli。";
 
+/* Stop-and-replay (busy terminal) */
+"Terminal busy" = "终端正忙";
+"Stop and replay?" = "停止当前运行并重放？";
+"This terminal is busy with %@. Replaying first sends it a stop signal, then runs the command at the fresh prompt. Interrupted work is lost." = "该终端正被 %@ 占用。重放会先向其发送停止信号，再在新的提示符后执行这条命令。被中断的工作会丢失。";
+"a command running in this terminal" = "一条正在运行的命令";
+"Queue instead" = "改为排队";
+"Stop and replay" = "停止并重放";
+"Stop signal sent — the replay runs when the shell returns to the prompt." = "已发送停止信号，终端回到提示符后会自动执行重放。";
+"The foreground did not stop. The replay stays queued for the next prompt." = "前台进程没能停止，重放已退回队列，等待下一个提示符。";
+
 /* Saved-command key variables */
 "Key repetition must be between 1 and 20 (got %d for {{%@}})." = "按键重复次数须在 1 到 20 之间（{{%@}} 填了 %d）。";
 "{{enter}} must be the last item in the command." = "{{enter}} 必须是命令的最后一项。";
@@ -872,6 +882,10 @@
 
 "Particle flow" = "粒子流动";
 "Task sweep" = "任务扫光";
+"Flow speed" = "流动速度";
+"Slow" = "缓慢";
+"Standard" = "标准";
+"Fast" = "快速";
 "Cursor" = "光标";
 "Prompt" = "命令符";
 "Reticle" = "准星";

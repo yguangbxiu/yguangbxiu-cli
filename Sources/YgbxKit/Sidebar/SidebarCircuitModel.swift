@@ -132,14 +132,15 @@ enum CircuitProfile: String, CaseIterable, Equatable, Hashable, Sendable {
         }
     }
 
-    /// Spacing weight on the shared trunk beat (urgent profiles get denser droplet streams).
-    var densityWeight: Double {
+    /// Motes that must be in flight at any instant on this task's own wire. Every non-stationary
+    /// task runs its own continuous stream (urgent profiles denser); streams never starve each other.
+    var flowConcurrent: Int {
         switch self {
-        case .approval: return 1.6
-        case .fail: return 1.35
-        case .question: return 1.15
-        case .unread: return 0.85
-        case .running: return 0.8
+        case .approval: return 3
+        case .question: return 3
+        case .fail: return 3
+        case .unread: return 2
+        case .running: return 2
         }
     }
 
@@ -747,23 +748,26 @@ enum SidebarCircuitModel {
     /// Total flight arc length (px).
     static func flightLength(Lv: Double, Lc: Double, Lh: Double) -> Double { Lv + Lc + Lh }
 
-    // MARK: Shared-trunk schedule (beat grid + quotas + smooth WRR)
+    // MARK: Per-task flow schedule (independent streams, multi-mote concurrency)
 
     struct SlotPlan: Equatable {
         let K: Int
         let TflyMs: Double
-        let slots: [Int]
+        /// This task's own cycle length; departures repeat every `periodMs / K`.
+        let periodMs: Double
+        /// Departure offsets (ms, within `periodMs`) for the K pooled motes, ascending.
+        let startMs: [Double]
         let arrLocals: [Double]
         let minArrGapMs: Double
         let twWashMs: Double
     }
 
     struct TrunkSchedule: Equatable {
+        /// Wall-clock beat for the running-arc spin (shared across rows, not the mote schedule).
         let beatMs: Double
-        let periodMs: Double
         let plans: [UUID: SlotPlan]
 
-        static let empty = TrunkSchedule(beatMs: SidebarCircuitModel.minTrunkBeatMs, periodMs: 3600, plans: [:])
+        static let empty = TrunkSchedule(beatMs: SidebarCircuitModel.minTrunkBeatMs, plans: [:])
     }
 
     struct ScheduleInput {
@@ -781,7 +785,8 @@ enum SidebarCircuitModel {
     static func computeScheduleBundle(
         yStart: CGFloat = 0,
         rows: [(id: UUID, profile: CircuitProfile?, rect: CGRect, iconXRel: CGFloat)],
-        trunkX: CGFloat = 12
+        trunkX: CGFloat = 12,
+        speed: CircuitFlowSpeed = .standard
     ) -> ScheduleBundle {
         let ordered = rows.sorted { $0.rect.midY < $1.rect.midY }
         let active = ordered.filter { $0.profile != nil }
@@ -797,75 +802,42 @@ enum SidebarCircuitModel {
             let L = max(30, flightLength(Lv: Lv, Lc: corner.totalArc, Lh: Lh))
             inputs.append(.init(id: a.id, profile: prof, L: L))
         }
-        return ScheduleBundle(schedule: computeSchedule(inputs: inputs, table: corner), radius: r, corner: corner)
+        return ScheduleBundle(schedule: computeSchedule(inputs: inputs, speed: speed), radius: r, corner: corner)
     }
 
-    static func computeSchedule(inputs: [ScheduleInput], table: CornerTable) -> TrunkSchedule {
+    /// Departures closer than this strobe; farther apart than this the stream looks sparse.
+    /// 240ms keeps even the shortest flight (≈510ms) carrying at least two motes at once.
+    static let minFlowGapMs: Double = 240
+    static let maxFlowGapMs: Double = 900
+    static let maxMotesPerTask: Int = 5
+
+    /// Every non-stationary task gets its own independent, self-repeating mote stream: departures
+    /// are evenly spaced by `gap` and the pooled mote count `K` guarantees `flowConcurrent` motes
+    /// are in flight on that task's wire at all times. Task density no longer dilutes other tasks.
+    /// `speed` scales the whole timeline (flight, gap, wash and the running-arc beat) so mote
+    /// concurrency stays identical across speed tiers — only the flow tempo changes.
+    static func computeSchedule(inputs: [ScheduleInput], speed: CircuitFlowSpeed = .standard) -> TrunkSchedule {
         guard !inputs.isEmpty else { return .empty }
-        // One flight at a time, including tall expanded trees. Bound the number
-        // of pooled layers for small projects instead of reserving 12 slots.
-        let beat = minTrunkBeatMs
-        let N = 3 * inputs.count
-        let period = Double(N) * beat
-        let M = inputs.count
-
-        // Quotas: base 2 each + largest remainder of remaining (N - 2M) slots weighted by DENSITY_W.
-        let sumW = inputs.reduce(0) { $0 + $1.profile.densityWeight }
-        let rem = N - 2 * M
-        var quotas = [Int](repeating: 2, count: M)
-        var remainders: [(i: Int, frac: Double)] = []
-        for i in 0..<M {
-            let exact = Double(rem) * inputs[i].profile.densityWeight / sumW
-            let fl = floor(exact)
-            quotas[i] += Int(fl)
-            remainders.append((i, exact - fl))
-        }
-        remainders.sort { $0.frac == $1.frac ? $0.i < $1.i : $0.frac > $1.frac }
-        var assigned = quotas.reduce(0, +)
-        var rIdx = 0
-        while assigned < N {
-            quotas[remainders[rIdx % remainders.count].i] += 1
-            assigned += 1
-            rIdx += 1
-        }
-
-        // Smooth weighted round-robin across slots 0..N-1 (every beat slot filled -> continuous trunk stream).
-        var scores = [Double](repeating: 0, count: M)
-        var slotsByTask = [[Int]](repeating: [], count: M)
-        for s in 0..<N {
-            var pick = 0
-            for j in 0..<M {
-                scores[j] += Double(quotas[j])
-                if scores[j] > scores[pick] { pick = j }
-            }
-            scores[pick] -= Double(N)
-            slotsByTask[pick].append(s)
-        }
-
+        let scale = speed.durationScale
         var plans: [UUID: SlotPlan] = [:]
-        for i in 0..<M {
-            let id = inputs[i].id
-            let Tfly = flightDurationMs(length: inputs[i].L)
-            let slots = slotsByTask[i].sorted()
-            let arrLocals = slots.map { (Double($0) * beat + Tfly).truncatingRemainder(dividingBy: period) }.sorted()
-            var minGap = period
-            if !arrLocals.isEmpty {
-                for k in 0..<arrLocals.count {
-                    let next = arrLocals[(k + 1) % arrLocals.count] + (k == arrLocals.count - 1 ? period : 0)
-                    minGap = min(minGap, next - arrLocals[k])
-                }
-            }
-            let twWash = min(1100, minGap * 0.85)
-            plans[id] = SlotPlan(
-                K: quotas[i],
+        for input in inputs {
+            let Tfly = flightDurationMs(length: input.L) * scale
+            let gap = min(maxFlowGapMs * scale, max(minFlowGapMs * scale, Tfly / Double(input.profile.flowConcurrent)))
+            let K = min(maxMotesPerTask, max(2, Int(ceil(Tfly / gap)) + 1))
+            let period = Double(K) * gap
+            let startMs = (0..<K).map { Double($0) * gap }
+            let arrLocals = startMs.map { ($0 + Tfly).truncatingRemainder(dividingBy: period) }.sorted()
+            plans[input.id] = SlotPlan(
+                K: K,
                 TflyMs: Tfly,
-                slots: slots,
+                periodMs: period,
+                startMs: startMs,
                 arrLocals: arrLocals,
-                minArrGapMs: max(40, minGap),
-                twWashMs: twWash
+                minArrGapMs: gap,
+                twWashMs: min(1100 * scale, gap * 0.85)
             )
         }
-        return TrunkSchedule(beatMs: beat, periodMs: period, plans: plans)
+        return TrunkSchedule(beatMs: minTrunkBeatMs * scale, plans: plans)
     }
 
     // MARK: Wire path (single trunk + rounded Q branches)
@@ -899,20 +871,38 @@ struct CircuitOrderBook: Equatable, Sendable {
     private(set) var orders: [UUID: [UUID]] = [:] // projectId -> displayed task IDs
     private(set) var tiers: [UUID: [UUID: Int]] = [:] // projectId -> taskId -> tier
     private(set) var deferAnchors: [UUID: UUID] = [:] // projectId -> anchor taskId
+    private(set) var pinnedIDs: [UUID: Set<UUID>] = [:] // projectId -> pinned task IDs
 
-    static func tierSorted(baseIDs: [UUID], tiers: [UUID: Int]) -> [UUID] {
-        let t = baseIDs.map { tiers[$0] ?? 4 }
-        return SidebarCircuitModel.stableTierSortedIndices(tiers: t).map { baseIDs[$0] }
+    /// Prototype `sortProjectIds`: pinned rows lead their project ahead of the urgency ladder
+    /// (`pinned` → `tier` → `order`). `baseIDs` is already pinned-first from `SidebarListRules.sortTasks`,
+    /// so each bucket keeps the caller's native order while unpinned actionable rows float by tier.
+    static func orderedIDs(baseIDs: [UUID], tiers: [UUID: Int], pinnedIDs: Set<UUID> = []) -> [UUID] {
+        let pinned = baseIDs.filter { pinnedIDs.contains($0) }
+        let unpinned = baseIDs.filter { !pinnedIDs.contains($0) }
+        let unpinnedTiers = unpinned.map { tiers[$0] ?? 4 }
+        let sortedUnpinned = SidebarCircuitModel.stableTierSortedIndices(tiers: unpinnedTiers).map { unpinned[$0] }
+        return pinned + sortedUnpinned
     }
 
     /// Non-mutating display order for a project.
-    func displayedIDs(projectId: UUID, baseIDs: [UUID], tiers newTiers: [UUID: Int]) -> [UUID] {
-        let sorted = Self.tierSorted(baseIDs: baseIDs, tiers: newTiers)
+    func displayedIDs(
+        projectId: UUID,
+        baseIDs: [UUID],
+        tiers newTiers: [UUID: Int],
+        pinnedIDs newPinned: Set<UUID>? = nil
+    ) -> [UUID] {
+        let pinned = newPinned ?? pinnedIDs[projectId] ?? []
+        let sorted = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
         guard deferAnchors[projectId] != nil else { return sorted }
         let frozen = orders[projectId] ?? sorted
         // Preserve frozen relative order for surviving tasks; insert brand-new tasks in sorted slots.
+        // An explicit pin always leads, even while a read-defer anchor is active.
         let baseSet = Set(baseIDs)
         var result = frozen.filter { baseSet.contains($0) }
+        if !pinned.isEmpty {
+            let pinnedInBase = baseIDs.filter { pinned.contains($0) }
+            result = pinnedInBase + result.filter { !pinned.contains($0) }
+        }
         let present = Set(result)
         for id in sorted where !present.contains(id) {
             // Insert after the preceding sorted neighbour that is already present.
@@ -931,10 +921,21 @@ struct CircuitOrderBook: Equatable, Sendable {
     }
 
     /// Prototype `handleStateChange` tier-diff semantics for one project.
-    mutating func noteTiers(projectId: UUID, baseIDs: [UUID], newTiers: [UUID: Int], selectedId: UUID?, changedIDs: Set<UUID>? = nil) {
+    mutating func noteTiers(
+        projectId: UUID,
+        baseIDs: [UUID],
+        newTiers: [UUID: Int],
+        selectedId: UUID?,
+        changedIDs: Set<UUID>? = nil,
+        pinnedIDs newPinned: Set<UUID>? = nil
+    ) {
         self.selectedId = selectedId
         let previous = tiers[projectId] ?? [:]
-        let beforeOrder = orders[projectId] ?? Self.tierSorted(baseIDs: baseIDs, tiers: previous.isEmpty ? newTiers : previous)
+        let previousPinned = pinnedIDs[projectId] ?? []
+        let pinned = newPinned ?? previousPinned
+        let beforeOrder = orders[projectId] ?? Self.orderedIDs(
+            baseIDs: baseIDs, tiers: previous.isEmpty ? newTiers : previous, pinnedIDs: previousPinned
+        )
         let changed: Set<UUID>
         if let changedIDs {
             changed = changedIDs
@@ -945,6 +946,14 @@ struct CircuitOrderBook: Equatable, Sendable {
             })
         }
         tiers[projectId] = newTiers
+        pinnedIDs[projectId] = pinned
+
+        if pinned != previousPinned {
+            // Explicit pin/unpin: prototype `pinTask` sorts immediately and releases deferOrder.
+            orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+            deferAnchors.removeValue(forKey: projectId)
+            return
+        }
 
         if !changed.isEmpty {
             let selectionInProject = selectedId.map { baseIDs.contains($0) } ?? false
@@ -954,7 +963,7 @@ struct CircuitOrderBook: Equatable, Sendable {
                 deferAnchors[projectId] = selectedId
                 return
             } else if deferAnchors[projectId] == nil {
-                orders[projectId] = Self.tierSorted(baseIDs: baseIDs, tiers: newTiers)
+                orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
                 return
             }
         }
@@ -962,17 +971,36 @@ struct CircuitOrderBook: Equatable, Sendable {
     }
 
     /// Explicitly records a state change on `taskId` (prototype passes `tierChanged: true` on 2s read).
-    mutating func noteExplicitStateChange(projectId: UUID, baseIDs: [UUID], newTiers: [UUID: Int], selectedId: UUID?, tierChanged: Bool, taskId: UUID, preTiers: [UUID: Int]? = nil) {
+    mutating func noteExplicitStateChange(
+        projectId: UUID,
+        baseIDs: [UUID],
+        newTiers: [UUID: Int],
+        selectedId: UUID?,
+        tierChanged: Bool,
+        taskId: UUID,
+        preTiers: [UUID: Int]? = nil,
+        pinnedIDs newPinned: Set<UUID>? = nil
+    ) {
         self.selectedId = selectedId
         let oldMap = preTiers ?? tiers[projectId] ?? [:]
-        let beforeOrder = orders[projectId] ?? Self.tierSorted(baseIDs: baseIDs, tiers: oldMap)
+        let previousPinned = pinnedIDs[projectId] ?? []
+        let pinned = newPinned ?? previousPinned
+        let beforeOrder = orders[projectId] ?? Self.orderedIDs(baseIDs: baseIDs, tiers: oldMap, pinnedIDs: previousPinned)
         tiers[projectId] = newTiers
+        pinnedIDs[projectId] = pinned
+
+        if pinned != previousPinned {
+            orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+            deferAnchors.removeValue(forKey: projectId)
+            return
+        }
+
         if tierChanged {
             if selectedId.map({ baseIDs.contains($0) }) == true {
                 orders[projectId] = beforeOrder
                 deferAnchors[projectId] = selectedId
             } else if deferAnchors[projectId] == nil {
-                orders[projectId] = Self.tierSorted(baseIDs: baseIDs, tiers: newTiers)
+                orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
             } else {
                 orders[projectId] = displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: newTiers)
             }
@@ -1001,7 +1029,11 @@ struct CircuitOrderBook: Equatable, Sendable {
         if let projectTiers {
             for (pid, tMap) in projectTiers where deferAnchors[pid] == nil {
                 tiers[pid] = tMap
-                orders[pid] = Self.tierSorted(baseIDs: orders[pid] ?? Array(tMap.keys), tiers: tMap)
+                orders[pid] = Self.orderedIDs(
+                    baseIDs: orders[pid] ?? Array(tMap.keys),
+                    tiers: tMap,
+                    pinnedIDs: pinnedIDs[pid] ?? []
+                )
             }
         }
     }

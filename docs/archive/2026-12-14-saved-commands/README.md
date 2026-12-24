@@ -9,7 +9,7 @@
   与 `Sources/YgbxKit/App/SavedCommandSheets.swift`（保存 / 填值两张表单）。
 - 铁律仍是**只填不跑**：激活 = `CommandInsert.fill`，命令进输入行、聚焦、不回车。
 - 存储是独立的 `commands.json`（不塞进 `state.json`，那份文件按窗口 debounce 写，会互相覆盖）。
-- 需要改设计请改仓库根目录的 `prototype-gui-v3-quote-breathe.html`（当前唯一维护的原型）。
+- 需要改设计请改 `docs/prototypes/prototype-gui-v5.html`（当前主维护原型；谱系见 `docs/prototypes/README.md`）。
 
 | 文件 | 内容 |
 |---|---|

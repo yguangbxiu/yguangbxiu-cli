@@ -143,6 +143,7 @@ final class YgbxSettingsModel {
     var fontSize: Int? = nil
     var particleStyle: CircuitParticleStyle = .cursor
     var scanStyle: CircuitScanStyle = .auto
+    var flowSpeed: CircuitFlowSpeed = .standard
     /// App-side typography for the LEFT sidebar only. `terminal.font-size`
     /// is forwarded to libghostty and has no effect on SwiftUI chrome; this
     /// one scales every authored sidebar size. Persisted under
@@ -392,6 +393,14 @@ final class YgbxSettingsModel {
         style == .auto ? nil : style.rawValue
     }
 
+    static func resolvedFlowSpeed(_ raw: Any?) -> CircuitFlowSpeed {
+        CircuitFlowSpeed(configValue: raw as? String)
+    }
+
+    static func storedFlowSpeed(_ speed: CircuitFlowSpeed) -> String? {
+        speed == .standard ? nil : speed.rawValue
+    }
+
     /// Hand-edited settings.json can carry any JSON number. Clamp to the
     /// UI's range so a stray `99` cannot blow up the sidebar layout.
     static func resolvedSidebarFontSize(_ raw: Any?) -> Int {
@@ -423,6 +432,7 @@ final class YgbxSettingsModel {
         let sidebar = parsed["sidebar"] as? [String: Any] ?? [:]
         particleStyle = Self.resolvedParticleStyle(sidebar["particleStyle"])
         scanStyle = Self.resolvedScanStyle(sidebar["scanStyle"])
+        flowSpeed = Self.resolvedFlowSpeed(sidebar["flowSpeed"])
         sidebarFontSize = Self.resolvedSidebarFontSize(sidebar["fontSize"])
         fontFamily = (terminal["font-family"] as? String) ?? ""
         fontSize = nil
@@ -690,6 +700,7 @@ final class YgbxSettingsModel {
             : sidebarFontSize
         sidebar["particleStyle"] = Self.storedParticleStyle(particleStyle)
         sidebar["scanStyle"] = Self.storedScanStyle(scanStyle)
+        sidebar["flowSpeed"] = Self.storedFlowSpeed(flowSpeed)
         if sidebar.isEmpty {
             parsed.removeValue(forKey: "sidebar")
         } else {
@@ -1270,6 +1281,7 @@ struct YgbxSettingsView: View {
         let withSidebarFont = core
             .onChange(of: model.particleStyle) { _, _ in model.scheduleSave() }
             .onChange(of: model.scanStyle) { _, _ in model.scheduleSave() }
+            .onChange(of: model.flowSpeed) { _, _ in model.scheduleSave() }
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
         let routed = withSidebarFont
             .onAppear { applyRequestedCategory() }
@@ -1536,7 +1548,7 @@ struct YgbxSettingsView: View {
                 }
                 SettingsCaption("Scales text in the left sidebar only — terminal font has its own setting above.")
                 SettingsHairline()
-                SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle)
+                SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle, speed: $model.flowSpeed)
             }
             .padding(.top, 22)
 
@@ -1917,6 +1929,7 @@ struct YgbxSettingsView: View {
 struct SidebarMotionSettings: View {
     @Binding var particle: CircuitParticleStyle
     @Binding var scan: CircuitScanStyle
+    @Binding var speed: CircuitFlowSpeed
 
     var body: some View {
         SettingsRow(label: "Particle flow") {
@@ -1926,7 +1939,11 @@ struct SidebarMotionSettings: View {
         SettingsRow(label: "Task sweep") {
             stylePicker($scan, choices: CircuitScanStyle.allCases, title: \.title)
         }
-        SidebarMotionPreview(particle: particle, scan: scan)
+        SettingsHairline()
+        SettingsRow(label: "Flow speed") {
+            stylePicker($speed, choices: CircuitFlowSpeed.allCases, title: \.title)
+        }
+        SidebarMotionPreview(particle: particle, scan: scan, speed: speed)
             .padding(.horizontal, 28)
             .padding(.bottom, 12)
     }

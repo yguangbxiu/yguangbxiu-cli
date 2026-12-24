@@ -1,9 +1,9 @@
 # 早期原型稿（已归档）
 
 侧栏方案在 `prototype-gui-v3.html` 收敛之前的迭代稿，只作历史参考，不再维护。
-当前唯一维护的原型是仓库根目录的 `prototype-gui-v3-quote-breathe.html`（侧栏 + 引用面板）。
-仓库根目录的 `prototype-gui-v3.html` 与 `prototype-gui-v3-quote.html` 已标注 `已过时 / OUTDATED`，
-只作历史参考，不要继续修改。
+当前维护的原型集中在 `docs/prototypes/`：主原型 `prototype-gui-v5.html`，侧栏电路专题 `sidebar-circuit-prototype.html`。
+`prototype-gui-v3.html`、`prototype-gui-v3-quote.html` 及后续 v3/v4 主原型归档在
+`docs/archive/2026-12-17-gui-v3-v4/`，已标注 `已过时 / OUTDATED`，只作历史参考，不要继续修改。
 
 | 文件 | 说明 |
 |---|---|

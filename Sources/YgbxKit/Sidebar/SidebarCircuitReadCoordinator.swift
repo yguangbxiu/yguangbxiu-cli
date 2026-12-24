@@ -71,13 +71,25 @@ final class SidebarCircuitReadCoordinator {
 
     // MARK: - Pure order facade for views
 
-    func displayedIDs(projectId: UUID, baseIDs: [UUID], tiers: [UUID: Int]) -> [UUID] {
-        book.displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: tiers)
+    func displayedIDs(projectId: UUID, baseIDs: [UUID], tiers: [UUID: Int], pinnedIDs: Set<UUID> = []) -> [UUID] {
+        book.displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: tiers, pinnedIDs: pinnedIDs)
     }
 
-    func syncProjectTiers(projectId: UUID, baseIDs: [UUID], tiers: [UUID: Int], selectedId: UUID?) {
+    func syncProjectTiers(
+        projectId: UUID,
+        baseIDs: [UUID],
+        tiers: [UUID: Int],
+        pinnedIDs: Set<UUID>,
+        selectedId: UUID?
+    ) {
         var next = book
-        next.noteTiers(projectId: projectId, baseIDs: baseIDs, newTiers: tiers, selectedId: selectedId)
+        next.noteTiers(
+            projectId: projectId,
+            baseIDs: baseIDs,
+            newTiers: tiers,
+            selectedId: selectedId,
+            pinnedIDs: pinnedIDs
+        )
         book = next
     }
 
@@ -171,19 +183,23 @@ final class SidebarCircuitReadCoordinator {
             newTiers: newTiers,
             selectedId: session.id,
             tierChanged: true,
-            taskId: session.id
+            taskId: session.id,
+            pinnedIDs: Set(topLevelRows(in: workspace).filter { $0.session.isPinned }.map(\.id))
         )
         book = next
     }
 
-    private func topLevelSortedIDs(in workspace: Workspace, store: WorkspaceStore) -> [UUID] {
+    private func topLevelRows(in workspace: Workspace) -> [TaskRow] {
         let all = workspace.taskRows
         let liveMainIds = Set(all.compactMap { $0.session.parentId == nil ? $0.id : nil })
-        let top = all.filter { row in
+        return all.filter { row in
             guard let pid = row.session.parentId else { return true }
             return !liveMainIds.contains(pid)
         }
-        return SidebarListRules.sortTasks(top, sort: store.sidebarSort).map(\.id)
+    }
+
+    private func topLevelSortedIDs(in workspace: Workspace, store: WorkspaceStore) -> [UUID] {
+        SidebarListRules.sortTasks(topLevelRows(in: workspace), sort: store.sidebarSort).map(\.id)
     }
 
     var hasPendingTimerForTesting: Bool { timer != nil }
