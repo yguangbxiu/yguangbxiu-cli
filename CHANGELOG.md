@@ -11,6 +11,8 @@ Notable changes per release. Tagged commits use `vX.Y.Z` shortform.
 
 ## Unreleased
 
+## v0.59.0 — 2026-12-24
+
 - Changed: sidebar circuit motes now flow per task instead of one serialized trunk stream. `computeSchedule` gives every non-stationary task its own cycle (`SlotPlan.periodMs` + evenly spaced `startMs`) sized so `flowConcurrent` motes (approval/question/fail 3, unread/running 2) are always in flight on that task's wire — more tasks no longer dilute anyone's flow; row wash, halo and mark beats re-lock to each task's own period, the trunk beat only drives the running-arc spin.
 - Added: sidebar flow speed setting. New `CircuitFlowSpeed` (缓慢/标准/快速, `sidebar.flowSpeed`, default 标准 ≈ 0.55× of the original tempo) scales the whole timeline — flight time, departure gap, wash cap and the running-arc beat — so mote concurrency stays identical across tiers; the settings sidebar-motion section gains a Flow speed picker and the live preview re-tempoed with it.
 - Fixed: a terminal left blank after a pure display sleep/wake (idle screen off while keep-awake assertions hold the system awake, so `NSWorkspace.didWake` never fires). The post-wake rebuild now also listens to `NSWorkspace.screensDidWakeNotification`, marks surfaces for rebuild instead of dropping the attempt when the window is not render-visible (lock screen, occluded/hidden), defers while the screen is locked, and retries on `com.apple.screenIsUnlocked` (plus activation / window key / reveal) — so the active pane repaints without a task switch.

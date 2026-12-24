@@ -206,7 +206,7 @@ jobs:
           ./scripts/build-dmg.sh
           DMG="dist/${APP_NAME}-v${VERSION}.dmg"
           test -f "$DMG" || { echo "missing ${DMG}" >&2; exit 1; }
-          shasum -a 256 "$DMG" > "${DMG}.sha256"
+          (cd dist && shasum -a 256 "${DMG##*/}" > "${DMG##*/}.sha256")
           cat "${DMG}.sha256"
 
       - name: Generate Sparkle appcast
