@@ -6,5 +6,5 @@ GUI 原生工作台主线的四个历史版本，功能已由 `docs/prototypes/p
 | --- | --- |
 | `prototype-gui-v3.html` | 已标注 `OUTDATED` |
 | `prototype-gui-v3-quote.html` | 已标注 `OUTDATED` |
-| `prototype-gui-v3-quote-breathe.html` | v3 系列的呼吸版定稿，后被 v4 / v5 取代 |
-| `prototype-gui-v4.html` | v4 侧栏行重设计版，后被 v5 取代 |
+| `prototype-gui-v3-quote-breathe.html` | 已标注 `已过时 / OUTDATED`：v3 系列的呼吸版定稿，后被 v4 / v5 取代 |
+| `prototype-gui-v4.html` | 已标注 `已过时 / OUTDATED`：v4 侧栏行重设计版，后被 v5 取代 |

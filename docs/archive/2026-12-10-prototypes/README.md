@@ -7,9 +7,9 @@
 
 | 文件 | 说明 |
 |---|---|
-| `prototype-v1-outdated.html` | 最早的整体壳层原型，已被后两轮完全取代 |
-| `prototype-tui-v2.html` | TUI 风格的中间稿 |
-| `prototype-gui-v2.html` | GUI 方向第二稿：侧栏行样式与分组 |
-| `prototype-hybrid-v3.html` | TUI/GUI 混合稿，v3 之前最后一次分叉 |
+| `prototype-v1-outdated.html` | 最早的整体壳层原型，已被后两轮完全取代，已标注 `已过时 / OUTDATED` |
+| `prototype-tui-v2.html` | TUI 风格的中间稿，已标注 `已过时 / OUTDATED` |
+| `prototype-gui-v2.html` | GUI 方向第二稿：侧栏行样式与分组，已标注 `已过时 / OUTDATED` |
+| `prototype-hybrid-v3.html` | TUI/GUI 混合稿，v3 之前最后一次分叉，已标注 `已过时 / OUTDATED` |
 
 归档于 2026-12-10。

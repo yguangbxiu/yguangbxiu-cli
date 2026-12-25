@@ -5,7 +5,7 @@
 结论已经落在代码与原型的当前版本里——`AgentStatusMark` 是「一枚 26px 圆：字形说*谁在跑*，外圈说*在干什么*」，
 外圈用线型 + 颜色 + 动效三套编码（运行=转动的弧、等你批=虚线呼吸、等你输入=点线呼吸、完成/失败=实线）。
 需要改设计请改 `docs/prototypes/prototype-gui-v5.html`（当前主维护原型；谱系见 `docs/prototypes/README.md`）；
-需要看实现请看 `Sources/YgbxKit/Sidebar/AgentStatusMark.swift`。本目录只作决策证据，不再维护。
+需要看实现请看 `Sources/YgbxKit/Sidebar/AgentStatusMark.swift`。本目录只作决策证据，不再维护；`任务行行首-三方案动效.html` 已标注 `已过时 / OUTDATED`。
 
 | 文件 | 内容 |
 |---|---|
