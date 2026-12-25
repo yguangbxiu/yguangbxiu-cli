@@ -170,6 +170,15 @@ cp .build/release/YgbxHook "${APP}/Contents/MacOS/YgbxHook"
 # refreshes at launch (Gatekeeper story in
 # ShellIntegration.mirroredHelperBinaryPath).
 cp .build/release/ygbx-cli "${APP}/Contents/MacOS/ygbx-cli"
+# 剥离符号表与调试映射：release 构建带 -g 会把 debug map（十余 MB）和本地符号
+# 一起写进可执行文件，运行时完全用不到。必须在下方 codesign 之前执行，否则
+# strip 会把已签好的签名弄失效。
+echo "==> Stripping debug symbols"
+for bin in "${APP}/Contents/MacOS/${APP_NAME}" \
+           "${APP}/Contents/MacOS/YgbxHook" \
+           "${APP}/Contents/MacOS/ygbx-cli"; do
+    strip -x "$bin"
+done
 # Bundle.module's first lookup candidate is `Bundle.main.resourceURL`
 # (= Contents/Resources/), so the resource bundle has to live there or
 # the running .app will silently fall back to .build/release/ on disk.
@@ -181,6 +190,26 @@ cp -R .build/release/Ygbx_YgbxKit.bundle "${APP}/Contents/Resources/"
 mkdir -p "${APP}/Contents/Frameworks"
 cp -R "Vendor/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" \
     "${APP}/Contents/Frameworks/Sparkle.framework"
+
+# Sparkle 瘦身：本包和 GhosttyKit 都只有 arm64 切片，fat 里的 x86_64 永远用不上；
+# Headers/PrivateHeaders/Modules 只在编译期使用；42 套本地化只保留中英常用四套。
+# 改动过的 Mach-O 原 Sparkle 签名会失效，下方 codesign 段会逐个重签。
+SPARKLE_FW="${APP}/Contents/Frameworks/Sparkle.framework"
+for sparkle_bin in \
+    "${SPARKLE_FW}/Versions/B/Sparkle" \
+    "${SPARKLE_FW}/Versions/B/Autoupdate" \
+    "${SPARKLE_FW}/Versions/B/XPCServices/Downloader.xpc/Contents/MacOS/Downloader" \
+    "${SPARKLE_FW}/Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer"; do
+    lipo -thin arm64 "$sparkle_bin" -output "${sparkle_bin}.thin"
+    mv "${sparkle_bin}.thin" "$sparkle_bin"
+done
+rm -rf "${SPARKLE_FW}/Versions/B/Headers" \
+       "${SPARKLE_FW}/Versions/B/PrivateHeaders" \
+       "${SPARKLE_FW}/Versions/B/Modules"
+find "${SPARKLE_FW}/Versions/B/Resources" -maxdepth 1 -name '*.lproj' \
+    ! -name 'Base.lproj' ! -name 'zh_CN.lproj' ! -name 'zh_TW.lproj' ! -name 'zh_HK.lproj' \
+    -exec rm -rf {} +
+
 install_name_tool -add_rpath "@executable_path/../Frameworks" \
     "${APP}/Contents/MacOS/${APP_NAME}" 2>/dev/null || true
 
@@ -494,6 +523,11 @@ echo "==> Codesign (${SIGN_IDENTITY})"
 # binaries, then the .app — each layer wants its descendants already signed.
 # Sparkle's own signature is replaced with the app's identity so the
 # designated requirement stays consistent across the whole bundle.
+# Sparkle 内部 4 个 Mach-O 已在上方 lipo 瘦身时改写，原签名失效，必须逐个重签。
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Downloader.xpc"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices/Installer.xpc"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/Resources/Ygbx_YgbxKit.bundle"
 codesign --force --sign "$SIGN_IDENTITY" "${APP}/Contents/MacOS/${APP_NAME}"
