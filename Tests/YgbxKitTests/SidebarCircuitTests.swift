@@ -112,11 +112,11 @@ final class SidebarCircuitTests: XCTestCase {
     // MARK: - Geometry: rounded corner Q fillet, arc length, constant speed within a flight
 
     func testCircuitWirePathRoundedCornersAndNoActiveNoWire() {
-        XCTAssertNil(SidebarCircuitModel.circuitWirePath(yStart: 0, trunkX: 12, activeBranches: [], radius: 9))
+        XCTAssertNil(SidebarCircuitModel.circuitWirePath(yStart: 0, trunkX: 18, activeBranches: [], radius: 9))
 
         let path = SidebarCircuitModel.circuitWirePath(
-            yStart: 0, trunkX: 12,
-            activeBranches: [(iconY: 60, iconX: 48), (iconY: 160, iconX: 48)],
+            yStart: 0, trunkX: 18,
+            activeBranches: [(iconY: 60, iconX: 43), (iconY: 160, iconX: 43)],
             radius: 9
         )
         XCTAssertNotNil(path)
@@ -124,29 +124,32 @@ final class SidebarCircuitTests: XCTestCase {
         var quadCount = 0
         var moveCount = 0
         var minX: CGFloat = .infinity
+        var maxX: CGFloat = -.infinity
         path!.applyWithBlock { elementPtr in
             let element = elementPtr.pointee
             if element.type == .addQuadCurveToPoint { quadCount += 1 }
             if element.type == .moveToPoint { moveCount += 1 }
             if element.type == .moveToPoint || element.type == .addLineToPoint {
                 minX = min(minX, element.points[0].x)
+                maxX = max(maxX, element.points[0].x)
             }
         }
         XCTAssertEqual(quadCount, 2, "each active branch rounds its corner via a quadratic fillet")
         XCTAssertEqual(moveCount, 3, "one trunk + one subpath per active branch")
-        XCTAssertEqual(minX, 12, accuracy: 0.001, "trunk stays strictly in the left gutter at x = 12")
+        XCTAssertEqual(minX, 18, accuracy: 0.001, "trunk sits centered inside the card's wire gutter at x = 18")
+        XCTAssertEqual(maxX, 43, accuracy: 0.001, "branches end at the 24pt mark center x = 43")
     }
 
     func testMoteSpeedConstantAndEndpointExact() {
         let corner = SidebarCircuitModel.cornerTable(radius: 9)
-        let Lv = 120.0, Lh = 40.0
+        let Lv = 120.0, Lh = 16.0
         let L = Lv + corner.totalArc + Lh
         let Tfly = SidebarCircuitModel.flightDurationMs(length: L)
         let P = 9000.0
         let fFly = (Tfly / 1000) / (P / 1000)
 
         let samples = SidebarCircuitModel.flightSamples(
-            yStart: 0, iconY: Lv + 9, iconX: 12 + 9 + CGFloat(Lh), trunkX: 12,
+            yStart: 0, iconY: Lv + 9, iconX: 18 + 9 + CGFloat(Lh), trunkX: 18,
             radius: 9, flyFraction: fFly, corner: corner
         )
         XCTAssertEqual(samples.first?.offset ?? -1, 0, accuracy: 1e-9)
@@ -155,7 +158,7 @@ final class SidebarCircuitTests: XCTestCase {
             XCTAssertGreaterThan(pair.1.offset, pair.0.offset, "keyTimes must strictly increase")
         }
         let endPos = SidebarCircuitModel.pointOnFlight(atOffset: fFly, samples: samples)
-        XCTAssertEqual(endPos.x, 12 + 9 + CGFloat(Lh), accuracy: 0.001)
+        XCTAssertEqual(endPos.x, 43, accuracy: 0.001)
         XCTAssertEqual(endPos.y, CGFloat(Lv + 9), accuracy: 0.001, "mote ends at exact icon center (midY)")
 
         // Travel speed along the full flight must match the planned duration.
@@ -177,9 +180,112 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(speed, L / (Tfly / 1000), accuracy: 0.5)
     }
 
-    // MARK: - Per-task flow schedule (independent streams, multi-mote concurrency)
+    // MARK: - 2026-12-24 redesign: tokens, row surface & card geometry
 
-    func testScheduleGivesEveryActiveTaskItsOwnConcurrentFlow() {
+    private func resolvedRGBA(_ color: NSColor, light: Bool) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        let appearance = NSAppearance(named: light ? .aqua : .darkAqua)!
+        var resolved = color
+        appearance.performAsCurrentDrawingAppearance {
+            resolved = color.usingColorSpace(.sRGB) ?? color
+        }
+        return (resolved.redComponent, resolved.greenComponent, resolved.blueComponent, resolved.alphaComponent)
+    }
+
+    func testRedesignGeometryConstants() {
+        XCTAssertEqual(SidebarCircuitModel.tasksInsetLeading, 5)
+        XCTAssertEqual(SidebarCircuitModel.tasksInsetTrailing, 6)
+        XCTAssertEqual(SidebarCircuitModel.tasksInsetTop, 5)
+        XCTAssertEqual(SidebarCircuitModel.tasksInsetBottom, 9)
+        XCTAssertEqual(SidebarCircuitModel.rowLeadingPad, 26)
+        XCTAssertEqual(SidebarCircuitModel.markSize, 24)
+        XCTAssertEqual(SidebarCircuitModel.glyphSize, 20)
+        XCTAssertEqual(SidebarCircuitModel.trunkXInRowSpace, 18)
+        XCTAssertEqual(SidebarCircuitModel.iconXInRowSpace, 43)
+        // Card left edge x=5, mark left edge x=31, trunk centered in [5, 31] at 18.
+        XCTAssertEqual(SidebarCircuitModel.trunkXInRowSpace - SidebarCircuitModel.tasksInsetLeading, 13)
+        XCTAssertEqual((SidebarCircuitModel.tasksInsetLeading + SidebarCircuitModel.rowLeadingPad)
+                        - SidebarCircuitModel.trunkXInRowSpace, 13)
+        XCTAssertEqual(SidebarCircuitModel.iconXInRowSpace - SidebarCircuitModel.trunkXInRowSpace, 25)
+        // Rounded corner R=9 + horizontal branch Lh=16.
+        XCTAssertEqual(SidebarCircuitModel.iconXInRowSpace - (SidebarCircuitModel.trunkXInRowSpace + 9), 16)
+        XCTAssertEqual(SidebarCircuitModel.computeScheduleBundle(yStart: 0, rows: []).radius, 9)
+    }
+
+    func testRedesignPaletteTokensAndShadowLayers() {
+        func hex(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UInt32 {
+            UInt32(round(r * 255)) << 16 | UInt32(round(g * 255)) << 8 | UInt32(round(b * 255))
+        }
+        let darkPairs: [(NSColor, UInt32)] = [
+            (CircuitPalette.projBg, 0x1A202C), (CircuitPalette.projHead, 0x253045),
+            (CircuitPalette.groupBg, 0x181E29), (CircuitPalette.taskBg, 0x1F2634),
+            (CircuitPalette.taskSel, 0x273148),
+        ]
+        let lightPairs: [(NSColor, UInt32)] = [
+            (CircuitPalette.projBg, 0xEEF1F7), (CircuitPalette.projHead, 0xD9E3F1),
+            (CircuitPalette.groupBg, 0xEBEFF6), (CircuitPalette.taskBg, 0xFFFFFF),
+            (CircuitPalette.taskSel, 0xE9EFFB),
+        ]
+        for (color, expected) in darkPairs {
+            let c = resolvedRGBA(color, light: false)
+            XCTAssertEqual(hex(c.0, c.1, c.2), expected)
+        }
+        for (color, expected) in lightPairs {
+            let c = resolvedRGBA(color, light: true)
+            XCTAssertEqual(hex(c.0, c.1, c.2), expected)
+        }
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: false).3, 0.07, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: true).3, 0.85, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projLine, light: false).3, 0.09, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projLine, light: true).3, 0.10, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: false).3, 0.09, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: true).3, 0.12, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: false).3, 0.072, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: true).3, 0.09, accuracy: 0.001)
+        XCTAssertEqual(CircuitPalette.projShadow.count, 2)
+        XCTAssertEqual(CircuitPalette.taskShadow.count, 2)
+        XCTAssertEqual(CircuitPalette.taskShadowSel.count, 2)
+    }
+
+    func testRowSurfaceTintRatiosAndHoverSelected() {
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .approval, isFocus: false), 0.12)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .approval, isFocus: true), 0.15)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .approval, isFocus: false, isSelected: true), 0.17)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .question, isFocus: false), 0.09)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .question, isFocus: false, isSelected: true), 0.13)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .fail, isFocus: false), 0.11)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .fail, isFocus: false, isSelected: true), 0.15)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .unread, isFocus: false), 0.07)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .unread, isFocus: false, isSelected: true), 0.11)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: .running, isFocus: false), 0)
+        XCTAssertEqual(CircuitPalette.tintFraction(for: nil, isFocus: false), 0)
+
+        let appearance = NSAppearance(named: .darkAqua)!
+        func rgba(_ c: NSColor) -> (CGFloat, CGFloat, CGFloat, CGFloat) { resolvedRGBA(c, light: false) }
+        func assertMatches(_ actual: NSColor, _ expected: NSColor, accuracy: CGFloat = 0.002) {
+            let a = rgba(actual), e = rgba(expected)
+            XCTAssertEqual(a.0, e.0, accuracy: accuracy)
+            XCTAssertEqual(a.1, e.1, accuracy: accuracy)
+            XCTAssertEqual(a.2, e.2, accuracy: accuracy)
+        }
+        appearance.performAsCurrentDrawingAppearance {
+            assertMatches(CircuitPalette.rowSurface(profile: nil, isFocus: false, isSelected: false, isHovered: false),
+                          CircuitPalette.taskBg)
+            assertMatches(CircuitPalette.rowSurface(profile: nil, isFocus: false, isSelected: true, isHovered: false),
+                          CircuitPalette.taskSel)
+            assertMatches(CircuitPalette.rowSurface(profile: .running, isFocus: false, isSelected: true, isHovered: false),
+                          CircuitPalette.taskSel)
+            assertMatches(CircuitPalette.rowSurface(profile: .approval, isFocus: false, isSelected: false, isHovered: false),
+                          CircuitPalette.mix(CircuitPalette.amber, into: CircuitPalette.taskBg, fraction: 0.12))
+            assertMatches(CircuitPalette.rowSurface(profile: .approval, isFocus: false, isSelected: true, isHovered: false),
+                          CircuitPalette.mix(CircuitPalette.amber, into: CircuitPalette.taskBg, fraction: 0.17))
+            assertMatches(CircuitPalette.rowSurface(profile: nil, isFocus: false, isSelected: false, isHovered: true),
+                          CircuitPalette.mix(CircuitPalette.text, into: CircuitPalette.taskBg, fraction: 0.045))
+        }
+    }
+
+    // MARK: - Shared trunk beat grid (continuous multi-mote flow)
+
+    func testScheduleFillsSharedTrunkGridWithContinuousFlow() {
         let u1 = UUID(), u2 = UUID(), u3 = UUID(), u4 = UUID()
         let bundle = SidebarCircuitModel.computeScheduleBundle(
             yStart: 0,
@@ -193,53 +299,78 @@ final class SidebarCircuitTests: XCTestCase {
         let schedule = bundle.schedule
         XCTAssertEqual(schedule.plans.count, 3, "stationary tasks are absent from schedule")
         XCTAssertNil(schedule.plans[u4])
-        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.minTrunkBeatMs * CircuitFlowSpeed.standard.durationScale,
-                       "trunk beat still drives the running-arc spin, scaled with the default flow speed")
+        let scale = CircuitFlowSpeed.standard.durationScale
+        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.spinBeatMs * scale,
+                       "the running-arc spin keeps its own 1.45s beat, scaled with the flow speed")
 
-        let profiles: [UUID: CircuitProfile] = [u1: .approval, u2: .unread, u3: .running]
+        let P = schedule.periodMs
+        let beat = schedule.trunkBeatMs
+        XCTAssertGreaterThanOrEqual(beat, SidebarCircuitModel.minTrunkBeatMs * scale - 1e-9,
+                                    "the grid never strobes tighter than the 300ms trunk beat")
+        let N = Int((P / beat).rounded())
+        XCTAssertEqual(P, Double(N) * beat, accuracy: 1e-6, "the cycle divides exactly into grid slots")
+
+        var totalK = 0
+        var claimedSlots = Set<Int>()
         for id in [u1, u2, u3] {
             let plan = schedule.plans[id]!
-            let profile = profiles[id]!
+            XCTAssertEqual(plan.periodMs, P, accuracy: 1e-9, "every task interleaves on the one shared cycle")
             XCTAssertEqual(plan.startMs.count, plan.K)
             XCTAssertGreaterThanOrEqual(plan.K, 2, "every active task pools at least 2 motes")
-            XCTAssertEqual(plan.periodMs, Double(plan.K) * plan.minArrGapMs, accuracy: 1e-9, "evenly spaced departures")
-            for j in 1..<plan.K {
-                XCTAssertEqual(plan.startMs[j] - plan.startMs[j - 1], plan.minArrGapMs, accuracy: 1e-9)
+            for start in plan.startMs {
+                let slot = Int((start / beat).rounded())
+                XCTAssertEqual(start, Double(slot) * beat, accuracy: 1e-6, "departures land on the trunk grid")
+                XCTAssertTrue(claimedSlots.insert(slot).inserted, "a slot handed out twice would strobe the trunk")
             }
-            let scale = CircuitFlowSpeed.standard.durationScale
-            let expectedGap = min(SidebarCircuitModel.maxFlowGapMs * scale,
-                                  max(SidebarCircuitModel.minFlowGapMs * scale, plan.TflyMs / Double(profile.flowConcurrent)))
-            XCTAssertEqual(plan.minArrGapMs, expectedGap, accuracy: 1e-9, "urgency sets the stream density")
-            // Multi-mote concurrency: every active wire always carries at least two motes in flight,
-            // up to its profile target when the flight is long enough.
-            XCTAssertGreaterThanOrEqual(plan.TflyMs / plan.minArrGapMs, 2 - 1e-9,
-                "\(profile.rawValue) keeps multiple concurrent motes")
             // Arrivals are the departures shifted by the flight time, wrapped into the cycle.
-            let expected = plan.startMs.map { ($0 + plan.TflyMs).truncatingRemainder(dividingBy: plan.periodMs) }.sorted()
+            let expected = plan.startMs.map { ($0 + plan.TflyMs).truncatingRemainder(dividingBy: P) }.sorted()
             XCTAssertEqual(plan.arrLocals.count, expected.count)
-            for (a, b) in zip(plan.arrLocals, expected) { XCTAssertEqual(a, b, accuracy: 1e-9) }
+            for (a, b) in zip(plan.arrLocals, expected) { XCTAssertEqual(a, b, accuracy: 1e-6) }
+            // Wash window follows the prototype clamp on the task's own arrival cadence.
+            let expectedWash = max(900 * scale, min(1500 * scale, plan.minArrGapMs * 0.95))
+            XCTAssertEqual(plan.twWashMs, expectedWash, accuracy: 1e-6)
+            totalK += plan.K
         }
+        // Continuity: every grid slot belongs to exactly one task, so the trunk always carries a
+        // photon — the flow is a stream, never a one-shot pulse followed by an idle gap.
+        XCTAssertEqual(totalK, N, "quota sums to the slot count: no empty grid slots")
+        XCTAssertEqual(claimedSlots, Set(0..<N), "the departure grid is fully covered")
+        // Constant rail speed keeps the spatial gap below the mote size at the reference beat.
+        XCTAssertLessThanOrEqual(beat * SidebarCircuitModel.railSpeedPtPerSec / scale / 1000, 18,
+                                 "photons stay close enough on the trunk to read as continuous flow")
 
-        // Urgency still densifies the stream: approval departs at least as often as unread/running.
-        XCTAssertLessThanOrEqual(schedule.plans[u1]!.minArrGapMs, schedule.plans[u2]!.minArrGapMs)
-        XCTAssertLessThanOrEqual(schedule.plans[u1]!.minArrGapMs, schedule.plans[u3]!.minArrGapMs)
+        // Urgency weights the quota: approval claims at least as many motes as unread/running.
+        XCTAssertGreaterThanOrEqual(schedule.plans[u1]!.K, schedule.plans[u2]!.K)
+        XCTAssertGreaterThanOrEqual(schedule.plans[u1]!.K, schedule.plans[u3]!.K)
     }
 
     func testFlowSpeedTiersScaleTheWholeTimeline() {
         let id = UUID()
         let rows: [(id: UUID, profile: CircuitProfile?, rect: CGRect, iconXRel: CGFloat)] =
             [(id, .running, CGRect(x: 28, y: 140, width: 236, height: 50), 20)]
-        let fp = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .fast).schedule.plans[id]!
+        let fs = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .fast).schedule
         let schedule = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .standard).schedule
+        let ws = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .slow).schedule
+        let fp = fs.plans[id]!
         let sp = schedule.plans[id]!
-        let wp = SidebarCircuitModel.computeScheduleBundle(rows: rows, speed: .slow).schedule.plans[id]!
+        let wp = ws.plans[id]!
 
-        XCTAssertEqual(sp.TflyMs, fp.TflyMs * CircuitFlowSpeed.standard.durationScale, accuracy: 1e-9)
+        let ratio = CircuitFlowSpeed.standard.durationScale / CircuitFlowSpeed.fast.durationScale
+        XCTAssertEqual(sp.TflyMs, fp.TflyMs * ratio, accuracy: 1e-6)
+        XCTAssertEqual(sp.periodMs, fp.periodMs * ratio, accuracy: 1e-6)
+        XCTAssertEqual(schedule.periodMs, fs.periodMs * ratio, accuracy: 1e-6)
+        XCTAssertEqual(schedule.trunkBeatMs, fs.trunkBeatMs * ratio, accuracy: 1e-6)
         XCTAssertGreaterThan(wp.periodMs, sp.periodMs, "slow drifts below standard")
         XCTAssertGreaterThan(sp.periodMs, fp.periodMs, "standard is slower than fast")
-        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.minTrunkBeatMs * CircuitFlowSpeed.standard.durationScale, accuracy: 1e-9)
-        XCTAssertEqual(sp.K, fp.K, "speed changes tempo, never mote concurrency")
+        XCTAssertEqual(schedule.beatMs, SidebarCircuitModel.spinBeatMs * CircuitFlowSpeed.standard.durationScale, accuracy: 1e-9)
+        XCTAssertEqual(sp.K, fp.K, "speed changes tempo, never the grid partition")
         XCTAssertEqual(sp.arrLocals.count, fp.arrLocals.count)
+        // Tier-invariant spatial continuity: beat/flight ratio (=> photon spacing) never changes.
+        XCTAssertEqual(sp.startMs.count, fp.startMs.count)
+        for (a, b) in zip(sp.startMs, fp.startMs) {
+            XCTAssertEqual(a / sp.TflyMs, b / fp.TflyMs, accuracy: 1e-6,
+                           "photons keep the same spacing at every tempo")
+        }
     }
 
     func testFlowSpeedConfigValueParsing() {
@@ -492,10 +623,10 @@ final class SidebarCircuitTests: XCTestCase {
             for light in [false, true] {
                 let normal = try XCTUnwrap(CircuitSprites.glyph(pres.markSymbol, profile: profile, light: light, hot: false))
                 let hot = try XCTUnwrap(CircuitSprites.glyph(pres.markSymbol, profile: profile, light: light, hot: true))
-                XCTAssertEqual(normal.width, 30)
-                XCTAssertEqual(normal.height, 30)
-                XCTAssertEqual(hot.width, 30)
-                XCTAssertEqual(hot.height, 30)
+                XCTAssertEqual(normal.width, 40)
+                XCTAssertEqual(normal.height, 40)
+                XCTAssertEqual(hot.width, 40)
+                XCTAssertEqual(hot.height, 40)
             }
         }
     }
@@ -549,6 +680,39 @@ final class SidebarCircuitTests: XCTestCase {
         layer.configure(size: CGSize(width: 271, height: 200), rows: [], schedule: .empty, yStart: 0, radius: 9, animated: true, light: false)
         XCTAssertNil(layer.baseWirePath)
         XCTAssertNil(layer.activeWirePath)
+    }
+
+    func testTreeLayerMasksMarkSocketsAndWireGeometry() throws {
+        let layer = SidebarCircuitTreeLayer()
+        let id = UUID()
+        let row = SidebarCircuitTreeLayer.RowItem(
+            id: id, rowRect: CGRect(x: 5, y: 10, width: 240, height: 52),
+            profile: .approval, isFocus: true, isHovered: false, iconXRel: 38
+        )
+        let bundle = SidebarCircuitModel.computeScheduleBundle(
+            yStart: 0, rows: [(id, .approval, row.rowRect, row.iconXRel)]
+        )
+        layer.configure(size: CGSize(width: 250, height: 90), rows: [row], schedule: bundle.schedule,
+                        yStart: 0, radius: bundle.radius, animated: true, light: false)
+        let cutout = try XCTUnwrap(layer.mask as? CAShapeLayer)
+        XCTAssertEqual(cutout.fillRule, .evenOdd)
+        let cutoutBounds = try XCTUnwrap(cutout.path?.boundingBox)
+        XCTAssertEqual(cutoutBounds.origin.x, 0, accuracy: 0.001)
+        XCTAssertEqual(cutoutBounds.origin.y, 0, accuracy: 0.001)
+        XCTAssertEqual(cutoutBounds.width, 250, accuracy: 0.001)
+        XCTAssertEqual(cutoutBounds.height, 90, accuracy: 0.001)
+        // Wire origin is the new trunk x=18, branch terminates at the mark center x=5+38=43.
+        var minX: CGFloat = .infinity
+        var maxX: CGFloat = -.infinity
+        layer.baseWirePath?.applyWithBlock { ptr in
+            let el = ptr.pointee
+            if el.type == .moveToPoint || el.type == .addLineToPoint {
+                minX = min(minX, el.points[0].x)
+                maxX = max(maxX, el.points[0].x)
+            }
+        }
+        XCTAssertEqual(minX, 18, accuracy: 0.001)
+        XCTAssertEqual(maxX, 43, accuracy: 0.001)
     }
 
     func testRowFXLayerPoolReuseHoverPauseAndStaticZero() {
@@ -692,7 +856,7 @@ final class SidebarCircuitTests: XCTestCase {
         let swept = try XCTUnwrap(layer.visibleBandLayers.first)
         XCTAssertNil(swept.animation(forKey: "ripple"))
         XCTAssertNotNil(swept.animation(forKey: "wash"))
-        XCTAssertEqual(swept.frame, CGRect(x: -144, y: 0, width: 144, height: rect.height))
+        XCTAssertEqual(swept.frame, CGRect(x: -210, y: 0, width: 210, height: rect.height))
     }
 
     func testCircuitStylesReuseTexturesAndResumeAfterOff() throws {
@@ -716,9 +880,12 @@ final class SidebarCircuitTests: XCTestCase {
                 XCTAssertTrue(mote.contents as AnyObject? === image)
                 let animation = mote.animation(forKey: "flightTexture") as? CAKeyframeAnimation
                 if style.frameCount > 1 {
-                    XCTAssertEqual(animation?.values?.count, style.frameCount + 1)
-                    XCTAssertEqual(animation?.keyTimes?.count, style.frameCount + 1)
+                    XCTAssertEqual(animation?.values?.count, style.frameCount)
+                    XCTAssertEqual(animation?.keyTimes?.count, style.frameCount)
                     XCTAssertEqual(animation?.calculationMode, .discrete)
+                    XCTAssertEqual(animation?.duration ?? 0,
+                                   style.frameCycleMs * schedule.speedScale / 1000, accuracy: 1e-9,
+                                   "sprite frames run on the shared global cycle, not the flight")
                 } else {
                     XCTAssertNil(animation)
                 }

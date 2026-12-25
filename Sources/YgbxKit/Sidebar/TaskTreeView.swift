@@ -94,7 +94,7 @@ struct TaskTreeView: View {
             active: workspace.activeSession?.id
         )
 
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             ForEach(visibleFamilies, id: \.row.id) { family in
                 mainTask(
                     family.row,
@@ -135,11 +135,13 @@ struct TaskTreeView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Prototype `.tasks { padding: 3px 7px 7px 28px }` — 28pt left rail houses trunkX = 12.
-        .padding(.top, 3)
-        .padding(.bottom, 7)
-        .padding(.leading, 28)
-        .padding(.trailing, 7)
+        // Prototype `.tasks { padding: 5px 6px 9px 5px }`: cards span the wire gutter,
+        // trunkX = 18 sits centered between card left edge (5) and mark left edge (31).
+        .padding(.top, SidebarCircuitModel.tasksInsetTop)
+        .padding(.bottom, SidebarCircuitModel.tasksInsetBottom)
+        .padding(.leading, SidebarCircuitModel.tasksInsetLeading)
+        .padding(.trailing, SidebarCircuitModel.tasksInsetTrailing)
+        .background(alignment: .topLeading) { groupTrough }
         .coordinateSpace(.named(CircuitRowSpace.name))
         .onPreferenceChange(CircuitRowFramePreference.self) { frames in
             if frames != circuitRowFrames { circuitRowFrames = frames }
@@ -160,8 +162,8 @@ struct TaskTreeView: View {
         .onDisappear {
             SidebarKeyHints.shared.clearTaskOrder(for: workspace.id)
         }
-        // Wires, motes and icon halos draw above row fills. Geometrically they stay inside the 28pt
-        // left gutter and the 20pt mark circle, so row text is never crossed and never covered by light bands.
+        // Wires, motes and icon halos draw above row fills; the tree layer masks out each 24pt
+        // mark disc so the wire terminates inside the card's own "socket" (prototype z1 < z5).
         .overlay(alignment: .topLeading) {
             SidebarCircuitTreeFlowView(
                 style: YgbxSettingsModel.shared.particleStyle,
@@ -184,6 +186,34 @@ struct TaskTreeView: View {
             readCoordinator.externalActiveChange(to: session, in: workspace, store: store)
         }
         .onAppear { revealFlashRow(flashingId) }
+    }
+
+    /// Prototype `.tasks::before`: shallow recessed trough (`inset 2px 2px 4px 2px`, radius 10)
+    /// behind all task cards and the circuit wire — the lowest layer of the task group.
+    private var groupTrough: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: CircuitPalette.groupBg))
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [
+                        Color(nsColor: CircuitPalette.groupInsetShadow),
+                        Color(nsColor: CircuitPalette.groupInsetShadow).opacity(0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 3)
+                Spacer(minLength: 0)
+            }
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(Color(nsColor: CircuitPalette.groupLine), lineWidth: 1)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.top, 2)
+        .padding(.leading, 2)
+        .padding(.bottom, 4)
+        .padding(.trailing, 2)
     }
 
     private static func signatureString(
@@ -325,7 +355,7 @@ struct TaskTreeView: View {
         )
         .id(row.id)
         if !kids.isEmpty && !collapsed {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 ForEach(kids, id: \.id) { kid in
                     TaskRowView(
                         row: kid,
@@ -383,13 +413,13 @@ private struct SidebarShowMoreRow: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Color(nsColor: isHovered ? CircuitPalette.text : CircuitPalette.muted))
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 5)
+                .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(isHovered ? Color(nsColor: CircuitPalette.elev) : Color.clear)
                 )
                 .contentShape(Rectangle())
@@ -397,7 +427,7 @@ private struct SidebarShowMoreRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .hoverCursor(.pointingHand)
-        .padding(.top, 3)
+        .padding(.top, 4)
         .padding(.bottom, 1)
     }
 }
@@ -472,8 +502,8 @@ private struct TaskRowView: View {
     private var isBulkSelecting: Bool { store.isBulkSelecting }
     private var isBulkChecked: Bool { store.bulkSelection.contains(row.id) }
 
-    private var leadingPad: CGFloat { 10 + CGFloat(depth) * 10 }
-    private var iconXRel: CGFloat { leadingPad + 10 }
+    private var leadingPad: CGFloat { SidebarCircuitModel.rowLeadingPad + CGFloat(depth) * 10 }
+    private var iconXRel: CGFloat { leadingPad + SidebarCircuitModel.markSize / 2 }
 
     private var rowSurfaceNS: NSColor {
         CircuitPalette.rowSurface(
@@ -485,7 +515,7 @@ private struct TaskRowView: View {
     }
 
     private var titleFont: Font {
-        .system(size: 12.5, weight: hasUnread && presentation.profile != nil ? .semibold : .regular)
+        .system(size: 13, weight: hasUnread && presentation.profile != nil ? .semibold : .regular)
     }
 
     private var titleColor: Color {
@@ -557,9 +587,9 @@ private struct TaskRowView: View {
     }
 
     private var lineTwo: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 3) {
             CircuitWorktreeSlot(hasWorktree: hasWorktreeMarker)
-            CircuitBrandSlot(template: session.displayAgent, size: 14)
+            CircuitBrandSlot(template: session.displayAgent)
             Text(modelLineText)
                 .font(.system(size: 11.5, design: .monospaced))
                 .foregroundStyle(Color(nsColor: CircuitPalette.muted))
@@ -567,7 +597,7 @@ private struct TaskRowView: View {
                 .truncationMode(.tail)
                 .layoutPriority(0)
             CircuitEffortLabel(effort: session.modelReadout?.effort)
-                .padding(.leading, 4)
+                .padding(.leading, 1)
             Spacer(minLength: 0)
             if !isSelected {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -576,10 +606,10 @@ private struct TaskRowView: View {
                         isRunning: circuitProfile == .running
                     )
                 }
-                .padding(.leading, 6)
+                .padding(.leading, 4)
             }
         }
-        .frame(minHeight: 16)
+        .frame(minHeight: 18)
     }
 
     /// Selected-row actions (pin / archive / delete), matching the prototype's right-side action cluster.
@@ -625,11 +655,23 @@ private struct TaskRowView: View {
 
     private var rowBackdrop: some View {
         let pres = presentation
+        let strokeColor: Color = showsSelection
+            ? Color(nsColor: CircuitPalette.text).opacity(0.28)
+            : (isHovered
+                ? Color(nsColor: CircuitPalette.text).opacity(0.13)
+                : Color(nsColor: CircuitPalette.taskLine))
+        let strokeWidth: CGFloat = showsSelection ? 1.5 : 1
+        let shadows = showsSelection ? CircuitPalette.taskShadowSel : CircuitPalette.taskShadow
         return ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(Color(nsColor: rowSurfaceNS))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(strokeColor, lineWidth: strokeWidth)
+                )
+                .modifier(CircuitShadowStack(specs: shadows))
             if isBulkChecked {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(Theme.sidebarSelectedCardFill)
             }
             SidebarCircuitRowFXView(
@@ -645,11 +687,14 @@ private struct TaskRowView: View {
             .allowsHitTesting(false)
 
             if pres.accentBarWidth > 0 {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(CircuitPalette.color(for: pres.tone))
-                    .frame(width: pres.accentBarWidth)
-                    .padding(.vertical, pres.isFocus ? 5 : 9)
-                    .allowsHitTesting(false)
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0, bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 3, topTrailingRadius: 3
+                )
+                .fill(CircuitPalette.color(for: pres.tone))
+                .frame(width: pres.accentBarWidth)
+                .padding(.vertical, pres.isFocus ? 5 : 9)
+                .allowsHitTesting(false)
             }
         }
     }
@@ -718,7 +763,7 @@ private struct TaskRowView: View {
 
     var body: some View {
         let surface = Color(nsColor: rowSurfaceNS)
-        HStack(alignment: .center, spacing: 9) {
+        HStack(alignment: .center, spacing: 8) {
             CircuitMarkView(
                 presentation: presentation,
                 rowSurface: surface,
@@ -738,17 +783,10 @@ private struct TaskRowView: View {
             }
         }
         .padding(.leading, leadingPad)
-        .padding(.trailing, 10)
+        .padding(.trailing, 9)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background { rowBackdrop }
-        .overlay {
-            if showsSelection {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(Color(nsColor: CircuitPalette.text).opacity(0.22), lineWidth: 1.5)
-                    .allowsHitTesting(false)
-            }
-        }
         .background { if isBulkSelecting { bulkFrameReport } }
         .background { titleHintAnchorReport }
         .onPreferenceChange(SidebarTitleAnchorPreference.self) { rect in
@@ -756,7 +794,6 @@ private struct TaskRowView: View {
             SidebarTitleHint.shared.follow(owner: row.id, anchor: rect)
         }
         .background { circuitFrameReport }
-        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         // ⌘N key hint chip (native shortcut affordance kept).
         .overlay(alignment: .trailing) {
             if showsKeyHint, let keyLabel {
@@ -784,12 +821,12 @@ private struct TaskRowView: View {
         }
         // Locate flash ring (`⌘L` / 回到当前任务).
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: 9)
                 .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
                 .allowsHitTesting(false)
                 .animation(isFlashing ? nil : .easeOut(duration: 1.05), value: isFlashing)
         }
-        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 7)
+        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 9)
         .opacity(isContext ? 0.62 : 1)
         .contentShape(Rectangle())
         .onTapGesture {

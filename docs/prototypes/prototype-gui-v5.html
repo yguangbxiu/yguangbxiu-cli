@@ -27,11 +27,11 @@
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
     --ease: cubic-bezier(.2, .8, .2, 1);
-    --side-row-h: 48px;
+    --side-row-h: 52px;
     --side-folder-h: 48px;
     --side-task-well: 18px;
     --side-archive-h: 36px;
-    --side-mark: 24px;
+    --side-mark: 28px;
     --side-meta: 44px;
     --side-indent: 8px;
   }
@@ -334,12 +334,24 @@
   /* 没有勾选框之后，底色和竖条就是唯一的「已圈选」声明，所以比 hover 底更实一档 */
   /* 已勾选行同样改成安静浅色填充（不再蓝底 + 蓝条）：勾选与否看方框里的蓝勾即可，
      选中行仍由 .sel-card 整宽卡片表示，不叠第二层高亮。 */
-  #tree .task-row.checked { background: rgba(148,172,210,.085); box-shadow: none; border-radius: 11px; }
-  #tree .task-row.checked.unread-row { background: rgba(148,172,210,.085); }
+  #tree .task-row.checked {
+    background: rgba(150,172,210,.13); border-radius: 11px;
+    box-shadow: inset 0 0 0 1px rgba(190,210,240,.20), 0 1px 2px rgba(0,0,0,.24);
+  }
+  #tree .task-row.checked.unread-row { background: rgba(150,172,210,.13); }
   #tree .task-row.checked.unread-row::after { display: none; }
   #tree .task-row.checked.selected { background: transparent; box-shadow: none; }
-  #tree .conv-item.checked { background: rgba(140,168,215,.12); box-shadow: inset 0 0 0 1px rgba(188,206,238,.17); border-radius: 10px; }
-  #tree .conv-item.checked.selected { background: rgba(140,168,215,.12); box-shadow: inset 0 0 0 1px rgba(188,206,238,.17); }
+  #tree .conv-item.checked {
+    background: rgba(150,172,210,.13); border-radius: 11px;
+    box-shadow: inset 0 0 0 1px rgba(190,210,240,.20), 0 1px 2px rgba(0,0,0,.24);
+  }
+  #tree .conv-item.checked.selected {
+    background: rgba(150,172,210,.15);
+    box-shadow: inset 0 0 0 1px rgba(190,210,240,.30),
+                inset 0 1px 0 rgba(255,255,255,.08),
+                0 2px 5px rgba(0,0,0,.34),
+                0 10px 22px rgba(0,0,0,.20);
+  }
   #tree .conv-item.checked.unread-row::after { display: none; }
   /* 未读行的标题是暖白色，压在蓝底上会让「已圈选」看起来还是未读态；模式内回到中性色 */
   #tree.sel-mode .task-row.checked .task-title { color: var(--ink); }
@@ -396,28 +408,30 @@
      1px 冷灰细描边 + 12px 圆角；文件夹头是容器内一条中性浅条（底部细分隔线），
      任务直接平铺在同一个容器里。不再有紫色渐变卡、置顶紫条或暖色辉光。 */
   .project {
-    position: relative; margin-bottom: 8px; border-radius: 14px;
-    border: 1px solid rgba(188,206,238,.075);
-    background: var(--ltw-.014, rgba(255,255,255,.014));
+    position: relative; margin-bottom: 10px; border-radius: 15px;
+    border: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+    background: color-mix(in srgb, var(--ink) 2%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 3%, transparent),
+                0 1px 2px rgba(0,0,0,.22), 0 8px 20px -12px rgba(0,0,0,.42);
     overflow: hidden;
   }
   .project-head {
     position: relative;
     display: grid; grid-template-columns: auto minmax(0,1fr) auto auto;
     align-items: center; gap: 8px;
-    min-height: 44px; padding: 6px 8px 6px 10px;
-    border: 0; border-bottom: 1px solid rgba(188,206,238,.06);
+    min-height: 46px; padding: 7px 8px 7px 10px;
+    border: 0; border-bottom: 1px solid color-mix(in srgb, var(--ink) 6.5%, transparent);
     border-radius: 0; color: var(--ink);
-    background: var(--ltw-.022, rgba(255,255,255,.022));
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
     box-shadow: none;
     user-select: none; cursor: pointer;
     transition: background .14s;
   }
-  .project-head:hover { background: var(--ltw-.034, rgba(255,255,255,.034)); }
+  .project-head:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
   .project.collapsed > .project-head { border-bottom-color: transparent; }
   /* 置顶不再染紫整个头：保持中性，由分组与悬停时亮相的图钉状态表示 */
-  .project.pinned .project-head { background: var(--ltw-.026, rgba(255,255,255,.026)); box-shadow: none; }
-  .project.pinned .project-head:hover { background: var(--ltw-.038, rgba(255,255,255,.038)); }
+  .project.pinned .project-head { background: color-mix(in srgb, var(--ink) 3.5%, transparent); box-shadow: none; }
+  .project.pinned .project-head:hover { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
   /* Folder tile and fold chevron are two marks, not one glyph stack: the
      chevron owns a 12px slot on the left, the folder stays alone in its
      22px tile. Same leading geometry as the app's project row. */
@@ -432,20 +446,23 @@
   .chev-btn:hover { color: var(--ink); }
   .chev-btn svg { width: 9px; height: 9px; }
   .project.collapsed .chev-btn { transform: rotate(-90deg); }
-  /* 文件夹图标是中性线框（同参考图）：不再垫紫色小方块 */
+  /* 文件夹方砖：和任务行的智能体方砖同一套「方砖」语言，但小一号、中性无色 ——
+     夹子是容器，任务是内容，形状呼应、体量分层。 */
   .proj-folder {
     display: grid; place-items: center;
-    width: 18px; height: 18px; border-radius: 6px;
-    border: 0; background: transparent; color: var(--lt-8a9ab6, #8a9ab6);
+    width: 24px; height: 24px; border-radius: 7px;
+    border: 0; background: color-mix(in srgb, var(--ink) 5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--lt-9aa4b8, #9aa4b8);
   }
   .proj-folder svg { width: 15px; height: 15px; }
-  .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--lt-e7ecf6, #e7ecf6); letter-spacing: .005em; }
+  .project-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 650; color: var(--lt-e7ecf6, #e7ecf6); letter-spacing: .006em; }
   .project-count {
     padding: 0 2px; border-radius: 0;
     background: transparent;
-    color: var(--lt-6f7a90, #6f7a90); font-family: var(--mono); font-size: 10px;
+    color: var(--lt-8a94aa, #8a94aa); font-family: var(--mono); font-size: 10.5px; font-weight: 600;
   }
-  .project.pinned .project-count { background: transparent; color: var(--lt-6f7a90, #6f7a90); }
+  .project.pinned .project-count { background: transparent; color: var(--lt-8a94aa, #8a94aa); }
   .proj-attention {
     display: inline-grid; place-items: center;
     min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
@@ -484,15 +501,18 @@
      The 8px top gap and 18px left gutter are the hierarchy — not extra badges. */
   /* 任务列表不再套一层凹槽面板框：未选中的任务就是平铺在侧栏上的安静行（同参考图），
      只有被选中的那一行才有浅色卡。margin/padding 保留是为了给左侧主干连线留出槽位。 */
+  /* 任务列表：槽位几何保持原样（左主干 x=10、行左缘 x=15、tile 左缘 x≈31），
+     每行本身是一张浅卡，卡片之间的 3px 间隙把它们读成「一叠条目」。 */
   .project-tasks {
-    margin: 0 4px 8px 14px;
+    margin: 3px 5px 9px 14px;
     padding: 0 0 0 8px;
     border: 0;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
   }
-  .project-tasks > .task-wrap + .task-wrap { margin-top: 1px; }
+  .project-tasks > .task-wrap + .task-wrap { margin-top: 3px; }
+  .task-list > .task-wrap + .task-wrap { margin-top: 3px; }
 
   .task-wrap { position: relative; }
   .key-hint {
@@ -510,19 +530,35 @@
   #appRoot.show-keys .task-row .task-acts,
   #appRoot.show-keys .task-row .task-time,
   #appRoot.show-keys .task-row .wt-badge { opacity: 0; }
+  /* 任务行 = 一张浅卡（未选中也读成「一块」）：微亮冷底 + 1px 细边 + 顶部高光 +
+     极轻下沉阴影；选中时这张卡让位给更宽更亮的 .sel-card（把主干连线一并包住）。
+     层级阶梯：侧栏底 < 文件夹托盘 < 文件夹头 < 任务浅卡 < 选中卡。 */
   .task-row {
     position: relative;
-    display: flex; align-items: center; gap: 9px;
-    min-height: var(--side-row-h); padding: 6px 6px 6px 4px;
-    border-radius: 10px;
+    display: flex; align-items: center; gap: 10px;
+    min-height: var(--side-row-h); padding: 7px 9px 7px 4px;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 5.5%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent),
+                0 1px 2px rgba(0,0,0,.26),
+                0 2px 8px rgba(0,0,0,.10);
     color: var(--ink-dim);
     cursor: pointer; user-select: none;
+    transition: background .14s var(--ease), box-shadow .14s var(--ease);
   }
   .task-row.ctx { opacity: .62; }
-  .task-row:hover { background: var(--ltw-.035, rgba(255,255,255,.035)); color: var(--ink); }
+  .task-row:hover {
+    background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--ink);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent),
+                0 2px 3px rgba(0,0,0,.30),
+                0 4px 10px rgba(0,0,0,.14);
+  }
   /* 选中行本体不再上色：浅色选中卡由 syncSelectionCard() 画的 .sel-card 覆盖层提供，
      这样卡片可以把左侧槽位的主干连线一起包进去，而不是只框住行内容。 */
-  .task-row.selected { background: transparent; color: var(--ink); border-radius: 10px; }
+  .task-row.selected,
+  .task-row.selected:hover { background: transparent; box-shadow: none; color: var(--ink); border-radius: 11px; }
   /* 搜索收窄期间，选中态归搜索结果光标（.pick）：当前任务的 .selected 让位，
      否则一屏两条紫条，谁也读不出"键盘现在在哪一行" */
   #tree.is-narrowing .task-row.selected:not(.pick) {
@@ -530,11 +566,16 @@
   }
   /* 收窄期间的当前行（pick）和普通选中行共用同一张浅色包裹卡（.sel-card 覆盖层），
      行本体保持透明；不再有旧的白底小矩形 + 紫色左条（那只框住行内容，不包连线）。 */
-  .task-row.pick { background: transparent; color: var(--ink); border-radius: 10px; }
-  .task-row.pick:hover { background: transparent; }
-  /* 悬停联动（.peer）：旧设计是「蓝色底 + 2px 蓝左条」，和参考图/新选中卡不搭。
-     改成中性微亮，同普通 hover，不再画任何色条或蓝色罩层。 */
-  .task-row.peer { background: var(--ltw-.035, rgba(255,255,255,.035)); color: var(--ink); border-radius: 10px; }
+  .task-row.pick { background: transparent; box-shadow: none; color: var(--ink); border-radius: 11px; }
+  .task-row.pick:hover { background: transparent; box-shadow: none; }
+  /* 悬停联动（.peer）：保持和悬停同一档的浅卡，不再画任何色条或蓝色罩层。 */
+  .task-row.peer {
+    background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--ink); border-radius: 11px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent),
+                0 2px 3px rgba(0,0,0,.30),
+                0 4px 10px rgba(0,0,0,.14);
+  }
   .task-row.dragging { opacity: .35; }
   .task-row.drop-before::before {
     content: ""; position: absolute; left: 4px; right: 4px; top: -1px;
@@ -570,18 +611,24 @@
   .task-row:hover .task-tw, .task-row:focus-within .task-tw,
   .task-wrap.kids-collapsed > .task-row > .task-tw { opacity: 1; }
   .task-row:hover .task-tw,
-  .task-wrap.kids-collapsed > .task-row > .task-tw { background: rgba(16,21,31,.92); }
+  .task-wrap.kids-collapsed > .task-row > .task-tw { background: var(--lt-161b25, #161b25); }
   .task-tw:hover { color: var(--ink); }
   .task-wrap.kids-collapsed > .task-row > .task-tw { transform: translateY(-50%) rotate(-90deg); }
   .task-tw.no-kids { visibility: hidden; cursor: default; opacity: 0; }
-  /* 状态标记：形状 + 颜色双编码。运行中 = 常驻旋转弧（唯一会「动」的状态） */
+  /* 状态标记：形状 + 颜色双编码。运行中 = 常驻旋转弧（唯一会「动」的状态）。
+     v15 统一：所有状态共用 14px 圆形容器 + 同尺寸描边/符号，静态状态（✓ / ✕ / 待确认 / 待输入 /
+     排队）不再缩成一粒小记号——运动与否只差「会不会转」，不差「看不看得见」。 */
   .status-dot {
-    position: relative; flex: 0 0 13px;
-    width: 13px; height: 13px;
+    position: relative; flex: 0 0 14px;
+    width: 14px; height: 14px;
     display: grid; place-items: center;
     border-radius: 50%;
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
+    color: var(--lt-8a94a6, #8a94a6);
+    font-size: 10px; font-weight: 700; line-height: 1;
   }
-  .status-dot.running { color: var(--blue); animation: st-halo 2s ease-out infinite; }
+  .status-dot.running { color: var(--blue); background: transparent; box-shadow: none; animation: st-halo 2s ease-out infinite; }
   .status-dot.running::before {
     content: ""; position: absolute; inset: 1px; border-radius: 50%;
     border: 1.4px solid rgba(110,168,254,.2);
@@ -592,35 +639,52 @@
     border-top-color: var(--blue); border-right-color: rgba(110,168,254,.72);
     animation: st-spin .85s linear infinite;
   }
-  .status-dot.approval { color: var(--orange); }
+  .status-dot.approval {
+    color: var(--orange);
+    background: color-mix(in srgb, var(--orange) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--orange) 34%, transparent);
+  }
   .status-dot.approval::before {
-    content: ""; position: absolute; inset: 1px; border-radius: 50%;
-    border: 1.4px solid rgba(240,163,94,.45);
+    content: ""; position: absolute; inset: 1.5px; border-radius: 50%;
+    border: 1.2px solid rgba(240,163,94,.5);
     animation: st-breathe 2.4s var(--ease) infinite;
   }
   .status-dot.approval::after {
     content: "!"; position: absolute; inset: 0;
     display: grid; place-items: center;
-    color: var(--orange); font-size: 9.5px; font-weight: 800; line-height: 1;
-    text-shadow: 0 0 6px rgba(240,163,94,.55);
+    color: var(--orange); font-size: 10px; font-weight: 800; line-height: 1;
+    text-shadow: 0 0 6px rgba(240,163,94,.45);
   }
-  .status-dot.input { color: var(--violet); }
+  .status-dot.input {
+    color: var(--violet);
+    background: color-mix(in srgb, var(--violet) 12%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--violet) 34%, transparent);
+  }
   .status-dot.input::before {
     content: ""; position: absolute; inset: 2px; border-radius: 50%;
-    border: 1.4px solid rgba(167,139,250,.45);
+    border: 1.2px solid rgba(167,139,250,.5);
   }
   .status-dot.input::after {
-    content: ""; width: 4.5px; height: 4.5px; border-radius: 50%;
+    content: ""; width: 5px; height: 5px; border-radius: 50%;
     background: var(--violet);
     animation: st-blink 2.2s var(--ease) infinite;
   }
-  .status-dot.done { color: var(--green); }
-  .status-dot.done::before { content: "✓"; font-size: 11px; font-weight: 700; line-height: 1; }
-  .status-dot.failed { color: var(--red); background: rgba(255,107,129,.15); }
-  .status-dot.failed::before { content: "✕"; font-size: 9px; font-weight: 700; line-height: 1; }
+  .status-dot.done {
+    color: var(--green);
+    background: color-mix(in srgb, var(--green) 13%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 38%, transparent);
+  }
+  .status-dot.done::before { content: "✓"; font-size: 10.5px; font-weight: 750; line-height: 1; }
+  .status-dot.failed {
+    color: var(--red);
+    background: color-mix(in srgb, var(--red) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 40%, transparent);
+  }
+  .status-dot.failed::before { content: "✕"; font-size: 9.5px; font-weight: 750; line-height: 1; }
+  .status-dot.queued { color: var(--lt-7f8ba4, #7f8ba4); }
   .status-dot.queued::before {
-    content: ""; width: 6px; height: 6px; border-radius: 50%;
-    border: 1.2px solid var(--lt-4b5468, #4b5468);
+    content: ""; width: 5px; height: 5px; border-radius: 50%;
+    background: currentColor; opacity: .85;
   }
   @keyframes st-spin { to { transform: rotate(1turn); } }
   @keyframes st-halo {
@@ -892,7 +956,7 @@
   .row-border-flow .rb-track,
   .row-border-flow .rb-arc {
     x: .75px; y: .75px;
-    width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 9.5px;
+    width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 10.5px;
     fill: none;
   }
   .row-border-flow .rb-track {
@@ -1470,15 +1534,15 @@
      状态另起一行：● 运行中 · Claude Code（点 + 状态词 + 谁在执行），读起来
      像一句话，而不是在图标外圈猜线型。 */
   .agent-tile {
-    position: relative; flex: 0 0 26px; width: 26px; height: 26px;
-    border-radius: 8px; display: grid; place-items: center;
-    border: 1px solid rgba(170,190,220,.20);
-    background: linear-gradient(180deg, var(--ltw-.055, rgba(255,255,255,.055)), var(--ltw-.018, rgba(255,255,255,.018)));
-    box-shadow: inset 0 1px 0 var(--ltw-.05, rgba(255,255,255,.05));
+    position: relative; flex: 0 0 30px; width: 30px; height: 30px;
+    border-radius: 9px; display: grid; place-items: center;
+    border: 1px solid rgba(170,190,220,.22);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 5.5%, transparent), color-mix(in srgb, var(--ink) 1.8%, transparent));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 5%, transparent);
     color: var(--lt-8590a6, #8590a6);
-    transition: border-color .14s, background .14s;
+    transition: border-color .14s, background .14s, box-shadow .14s;
   }
-  .agent-tile > svg:not(.tile-ring) { width: 15px; height: 15px; }
+  .agent-tile > svg:not(.tile-ring) { width: 18px; height: 18px; }
   /* 方砖外圈状态环：沿圆角矩形边缘流动的状态色弧光。只在「实际在用」的状态显示
      （运行中 / 待查看 / 待确认 / 待输入 / 异常终止）；已完成 / 排队保持静态描边。
      路径 pathLength=100 归一化，dash / 速度 / 节奏按状态分别设定，和连线、行扫描同色系。 */
@@ -1488,11 +1552,11 @@
     overflow: visible; pointer-events: none; z-index: 2; display: none;
   }
   .tile-ring-track {
-    fill: none; stroke-width: 1;
-    stroke: color-mix(in srgb, var(--tile-c, var(--flow-running)) 22%, transparent);
+    fill: none; stroke-width: 1.2;
+    stroke: color-mix(in srgb, var(--tile-c, var(--flow-running)) 34%, transparent);
   }
   .tile-ring-flow {
-    fill: none; stroke: var(--tile-c, var(--flow-running)); stroke-width: 1.7;
+    fill: none; stroke: var(--tile-c, var(--flow-running)); stroke-width: 1.9;
     stroke-linecap: round; stroke-linejoin: round;
     stroke-dasharray: var(--tile-dash, 40 60);
     filter: drop-shadow(0 0 2px color-mix(in srgb, var(--tile-c, var(--flow-running)) 55%, transparent));
@@ -1509,7 +1573,7 @@
   .task-row:hover .agent-tile { border-color: rgba(170,190,220,.30); }
   .task-row.selected .agent-tile {
     border-color: rgba(188,206,238,.36);
-    background: linear-gradient(180deg, var(--ltw-.075, rgba(255,255,255,.075)), var(--ltw-.03, rgba(255,255,255,.03)));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--ink) 7.5%, transparent), color-mix(in srgb, var(--ink) 3%, transparent));
   }
   /* 纯命令行任务：shell 提示符占位（终端框里的 >_），不冒充任何 agent */
   .agent-tile.is-shell {
@@ -1529,20 +1593,21 @@
   .agent-tile.st-failed   { --tile-c: var(--flow-failed);   --tile-dash: 5 15;       --tile-dur: .62s; animation: tile-fail .9s steps(2,end) infinite; }
   .agent-tile.st-done     { --tile-c: var(--green); }
   .agent-tile.st-queued   { --tile-c: var(--lt-aabedc, #aabedc); }
-  /* 只有活动状态挂外圈流光；已完成 / 排队不挂，避免每块砖都在动 */
-  .agent-tile.st-running .tile-ring,
-  .agent-tile.st-unread .tile-ring,
-  .agent-tile.st-approval .tile-ring,
-  .agent-tile.st-input .tile-ring,
-  .agent-tile.st-failed .tile-ring { display: block; }
+  /* 状态外环：所有状态共用一枚同尺寸的方砖外环（轨道常驻）——
+     活动状态（运行 / 待查看 / 待确认 / 待输入 / 失败）在轨道上叠流动弧；
+     静态状态（完成 / 排队）只显示完整静态轨道，不再「没有环」而显得比运动状态小一号。
+     边框与柔光也统一按同一强度起算，静态状态同样看得见。 */
+  .agent-tile[class*="st-"] .tile-ring { display: block; }
+  .agent-tile.st-done .tile-ring-flow,
+  .agent-tile.st-queued .tile-ring-flow { display: none; }
   /* 待确认 = 顿挫敲门，异常终止 = 更快的警报闪烁；其余是平滑追逐 */
   .agent-tile.st-approval .tile-ring-flow,
   .agent-tile.st-failed .tile-ring-flow { animation-timing-function: steps(4, end); }
   .agent-tile[class*="st-"] {
-    border-color: color-mix(in srgb, var(--tile-c) 62%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile-c) 16%, transparent),
-                0 0 7px color-mix(in srgb, var(--tile-c) 22%, transparent),
-                inset 0 1px 0 var(--ltw-.05, rgba(255,255,255,.05));
+    border-color: color-mix(in srgb, var(--tile-c) 70%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--tile-c) 24%, transparent),
+                0 0 9px color-mix(in srgb, var(--tile-c) 30%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent);
   }
   .task-row.selected .agent-tile[class*="st-"],
   .task-row:hover .agent-tile[class*="st-"] {
@@ -1562,14 +1627,14 @@
     .tile-ring-flow { animation: none !important; }
     .rb-arc { animation: none !important; }
   }
-  .arch-row .agent-tile { flex-basis: 22px; width: 22px; height: 22px; border-radius: 7px; opacity: .68; }
-  .arch-row .agent-tile > svg:not(.tile-ring) { width: 13px; height: 13px; }
+  .arch-row .agent-tile { flex-basis: 24px; width: 24px; height: 24px; border-radius: 8px; opacity: .68; }
+  .arch-row .agent-tile > svg:not(.tile-ring) { width: 15px; height: 15px; }
   .conv-item > .agent-tile { margin-top: 0; }
 
-  /* 两行式任务行：第一行标题 + 时间，第二行状态（点 + 状态词 + · + 智能体名） */
-  .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .task-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
-  .task-meta { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 10.5px; line-height: 1.25; color: var(--lt-727d93, #727d93); white-space: nowrap; overflow: hidden; }
+  /* 两行式任务行：第一行标题 + 时间，第二行模型 / 思考等级 */
+  .task-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .task-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .task-meta { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; line-height: 1.25; color: var(--lt-727d93, #727d93); white-space: nowrap; overflow: hidden; }
   /* 空闲行第二行只说「谁在跑它」：去掉状态词与色点，整行安静下来 */
   .task-meta.quiet .meta-agent { font-size: 10px; color: var(--lt-5f6a80, #5f6a80); }
   /* 第二行开头的状态小图形（参考图 One 的记号）：运行中 = 2×4 细点阵（逐点呼吸），
@@ -1603,14 +1668,14 @@
   .meta-state.failed { color: var(--lt-e08e9a, #e08e9a); }
   .meta-state.queued { color: var(--lt-788399, #788399); }
   .meta-sep { flex: 0 0 auto; opacity: .35; }
-  .meta-agent { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 9.5px; color: var(--lt-66728a, #66728a); }
+  .meta-agent { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 10px; color: var(--lt-66728a, #66728a); }
   /* 模型 + 思考等级：第二行的主角（谁家 agent 交给头像方砖，这里只回答「具体哪个模型、想多深」）。
      模型名可截断，思考等级是一枚小标签（按档位取色：max 暖橙 / high 紫 / medium 蓝 / low 灰），
      始终不收缩，窄侧栏里也读得到档位。 */
   .model-meta {
-    display: inline-flex; align-items: center; gap: 4px;
+    display: inline-flex; align-items: center; gap: 5px;
     min-width: 0; flex: 0 1 auto;
-    font-family: var(--mono); font-size: 9.5px; line-height: 1.25;
+    font-family: var(--mono); font-size: 10px; line-height: 1.25;
   }
   .model-name {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1618,10 +1683,10 @@
   }
   .model-effort {
     flex: 0 0 auto; display: inline-grid; place-items: center;
-    height: 13px; padding: 0 3px; border-radius: 3px;
-    border: 1px solid rgba(143,168,216,.20); background: rgba(143,168,216,.09);
+    height: 15px; padding: 0 4px; border-radius: 4px;
+    border: 1px solid rgba(143,168,216,.22); background: rgba(143,168,216,.10);
     color: var(--lt-8fa8d8, #8fa8d8);
-    font-family: var(--mono); font-size: 8.5px; line-height: 1; letter-spacing: .02em;
+    font-family: var(--mono); font-size: 9px; line-height: 1; letter-spacing: .02em;
   }
   .model-effort.effort-high,
   .model-effort.effort-xhigh {
@@ -1657,7 +1722,7 @@
      直接压到 ink-dim 会和标题同亮度，时间就会去抢标题。 */
   .task-time {
     flex: 0 0 var(--side-meta); text-align: right; white-space: nowrap;
-    color: var(--lt-7b8396, #7b8396); font-family: var(--mono); font-size: 11px;
+    color: var(--lt-8b92a6, #8b92a6); font-family: var(--mono); font-size: 11px;
     font-variant-numeric: tabular-nums; letter-spacing: .01em;
     transition: opacity .12s;
   }
@@ -1666,8 +1731,8 @@
   .task-acts {
     position: absolute; right: 2px; top: 50%; z-index: 2;
     display: flex; align-items: center; gap: 1px; padding: 1px;
-    border-radius: 5px; background: var(--lt-161b25, #161b25);
-    box-shadow: -10px 0 12px 6px var(--lt-161b25, #161b25);
+    border-radius: 5px; background: var(--lt-171b26, #171b26);
+    box-shadow: -10px 0 12px 6px var(--lt-171b26, #171b26);
     opacity: 0; pointer-events: none;
     transform: translateY(-50%);
     transition: opacity .14s;
@@ -1698,11 +1763,11 @@
     background: var(--lt-090c12, #090c12); color: var(--ink);
     outline: none; font-size: 11.5px;
   }
-  .add-task-row { padding: 4px 5px 2px 1px; }
+  .add-task-row { padding: 5px 5px 2px 1px; }
   .add-task-btn {
-    display: flex; align-items: center; gap: 5px;
-    width: 100%; padding: 4px 7px;
-    border: 1px dashed transparent; border-radius: 6px;
+    display: flex; align-items: center; gap: 6px;
+    width: 100%; padding: 5px 8px;
+    border: 1px dashed transparent; border-radius: 8px;
     background: transparent; color: var(--ink-faint);
     font-size: 12px; text-align: left;
   }
@@ -1917,15 +1982,37 @@
   .picker-btn.primary[disabled] { opacity: .42; pointer-events: none; }
 
   /* conversation view */
-  .conv-group { margin-bottom: 4px; }
+  .conv-group { margin-bottom: 8px; }
+  .conv-group:last-child { margin-bottom: 0; }
+  /* 会话条目沿用任务浅卡的「一块」语言：微亮冷底 + 1px 细边 + 顶部高光 + 轻投影；
+     选中时整块换成更亮更蓝的选中卡（会话视图没有 .sel-card 覆盖层，直接换自身底色）。 */
   .conv-item {
     position: relative;
-    display: flex; align-items: flex-start; gap: 12px;
-    padding: 11px 12px; border-radius: 11px;
+    display: flex; align-items: center; gap: 10px;
+    min-height: var(--side-row-h); padding: 9px 10px 9px 12px; border-radius: 11px;
+    background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 5.5%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 4%, transparent),
+                0 1px 2px rgba(0,0,0,.26),
+                0 2px 8px rgba(0,0,0,.10);
     cursor: pointer; user-select: none;
+    transition: background .14s var(--ease), box-shadow .14s var(--ease);
   }
-  .conv-item:hover { background: var(--ltw-.035, rgba(255,255,255,.035)); }
-  .conv-item.selected { background: rgba(148,172,210,.085); box-shadow: inset 0 0 0 1px rgba(190,210,240,.13); }
+  .conv-item + .conv-item { margin-top: 3px; }
+  .conv-item:hover {
+    background: color-mix(in srgb, var(--ink) 5.5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent),
+                inset 0 1px 0 color-mix(in srgb, var(--ink) 6%, transparent),
+                0 2px 3px rgba(0,0,0,.30),
+                0 4px 10px rgba(0,0,0,.14);
+  }
+  .conv-item.selected {
+    background: rgba(150,172,210,.15);
+    box-shadow: inset 0 0 0 1px rgba(190,210,240,.30),
+                inset 0 1px 0 rgba(255,255,255,.08),
+                0 2px 5px rgba(0,0,0,.34),
+                0 10px 22px rgba(0,0,0,.20);
+  }
   .conv-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; margin-top: 6px; background: var(--lt-3a4152, #3a4152); }
   .conv-dot.running {
     position: relative; flex: 0 0 10px;
@@ -1955,7 +2042,7 @@
   .conv-item.selected .conv-title { color: var(--ink); }
   .conv-branch { flex: 0 0 auto; color: var(--ink-faint); font-size: 9px; }
   .conv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .conv-meta { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--ink-faint); font-family: var(--mono); font-size: 10.5px; }
+  .conv-meta { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink-faint); font-family: var(--mono); font-size: 11px; }
   .conv-state { display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto; color: var(--ink-dim); }
   .conv-project { display: inline-flex; align-items: center; gap: 3px; min-width: 0; color: var(--violet); opacity: .75; }
   .conv-project svg { flex: 0 0 11px; width: 11px; height: 11px; }
@@ -2071,7 +2158,7 @@
     font-family: var(--mono); font-size: 9.5px; color: var(--lt-6f7890, #6f7890);
     cursor: default;
   }
-  .pane-head .status-dot { width: 11px; height: 11px; flex-basis: 11px; }
+  .pane-head .status-dot { width: 14px; height: 14px; flex-basis: 14px; }
   .pane-title {
     min-width: 0; flex: 0 1 auto;
     color: var(--lt-9aa4b8, #9aa4b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -2705,14 +2792,18 @@
   .sel-bar button.primary:hover { background: rgba(167,139,250,.26); }
   .sel-bar kbd { margin-left: 4px; color: var(--lt-7f87a0, #7f87a0); font-family: var(--mono); font-size: 9px; }
 
-  /* 当前选中行：参考 One 的选中卡 —— 一整块低对比冷灰蓝浅底 + 1px 细描边，
+  /* 当前选中行：参考 One 的选中卡 —— 一整块低对比冷灰蓝浅底 + 1px 细描边 + 柔和投影，
      由 .sel-card 覆盖层画在行下、连线之下，横跨槽位到右缘，把主干与分支一并包住。
+     比未选中浅卡更宽（左 5 / 右 5 vs 15 / 5）、更亮、描边更实，并带内外两层柔影。
      没有紫色左侧竖条、没有渐变底色，也不在选中行叠流动边框（流动只由连线表达）。 */
   .sel-card {
     position: absolute; z-index: 0; pointer-events: none;
-    border-radius: 11px;
-    background: rgba(150,172,210,.10);
-    box-shadow: inset 0 0 0 1px rgba(190,210,240,.16);
+    border-radius: 12px;
+    background: rgba(150,172,210,.15);
+    box-shadow: inset 0 0 0 1px rgba(190,210,240,.30),
+                inset 0 1px 0 rgba(255,255,255,.08),
+                0 2px 5px rgba(0,0,0,.34),
+                0 10px 22px rgba(0,0,0,.20);
   }
   .task-row.selected,
   .task-row.selected:hover,
@@ -2738,7 +2829,8 @@
     border-radius: 11px;
     box-shadow: inset 0 0 0 1px rgba(190,210,240,.13);
   }
-  .conv-item.selected .conv-title { color: var(--lt-eef2fa, #eef2fa); font-weight: 500; }
+  .conv-item.selected .conv-title { color: var(--lt-fff, #fff); font-weight: 500; }
+  .conv-item.selected .conv-time { color: var(--ink-dim); }
   /* 当前文件夹（同参考图）：头左缘一枚短而亮的冷青竖粒，而不是整条紫条 + 紫描边 */
   .project.is-active > .project-head { box-shadow: none; }
   .project.is-active > .project-head::before {
@@ -3010,6 +3102,64 @@
   #themeToggle .sun, #themeToggle .moon { display: none; }
   html:not([data-theme="light"]) #themeToggle .sun { display: block; }
   html[data-theme="light"] #themeToggle .moon { display: block; }
+
+  /* ---------- 浅色主题 · 侧栏层次微调 ----------
+     浅色底上「深色叠层」会把任务卡压成灰块；改成：容器（浅蓝灰）< 任务卡（白）< 选中卡（浅蓝）。
+     选中仍靠更宽、更蓝、描边更实、投影更重来表达，不靠「比未选中更白」。 */
+  :root[data-theme="light"] .task-row {
+    background: rgba(255,255,255,.92);
+    box-shadow: inset 0 0 0 1px rgba(15,25,48,.055),
+                0 1px 2px rgba(15,25,48,.08),
+                0 2px 6px rgba(15,25,48,.04);
+  }
+  :root[data-theme="light"] .task-row:hover,
+  :root[data-theme="light"] .task-row.peer {
+    background: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(15,25,48,.09),
+                0 2px 4px rgba(15,25,48,.10),
+                0 5px 12px rgba(15,25,48,.06);
+  }
+  :root[data-theme="light"] .task-row.selected,
+  :root[data-theme="light"] .task-row.selected:hover,
+  :root[data-theme="light"] .task-row.pick,
+  :root[data-theme="light"] .task-row.pick:hover { background: transparent; box-shadow: none; }
+  :root[data-theme="light"] .sel-card {
+    background: rgba(148,172,210,.18);
+    box-shadow: inset 0 0 0 1px rgba(70,104,156,.32),
+                inset 0 1px 0 rgba(255,255,255,.55),
+                0 2px 5px rgba(31,38,51,.14),
+                0 10px 22px rgba(31,38,51,.08);
+  }
+  :root[data-theme="light"] .task-acts {
+    background: #ffffff;
+    box-shadow: -10px 0 12px 6px #ffffff;
+  }
+  :root[data-theme="light"] .task-row.selected .task-acts {
+    background: #e8edf6;
+    box-shadow: -10px 0 12px 6px #e8edf6;
+  }
+  :root[data-theme="light"] .task-row:hover .task-tw,
+  :root[data-theme="light"] .task-wrap.kids-collapsed > .task-row > .task-tw { background: #ffffff; }
+  :root[data-theme="light"] .conv-item {
+    background: rgba(255,255,255,.92);
+    box-shadow: inset 0 0 0 1px rgba(15,25,48,.055),
+                0 1px 2px rgba(15,25,48,.08),
+                0 2px 6px rgba(15,25,48,.04);
+  }
+  :root[data-theme="light"] .conv-item:hover {
+    background: #ffffff;
+    box-shadow: inset 0 0 0 1px rgba(15,25,48,.09),
+                0 2px 4px rgba(15,25,48,.10),
+                0 5px 12px rgba(15,25,48,.06);
+  }
+  :root[data-theme="light"] .conv-item.selected,
+  :root[data-theme="light"] .conv-item.selected:hover {
+    background: rgba(148,172,210,.18);
+    box-shadow: inset 0 0 0 1px rgba(70,104,156,.32),
+                inset 0 1px 0 rgba(255,255,255,.55),
+                0 2px 5px rgba(31,38,51,.14),
+                0 10px 22px rgba(31,38,51,.08);
+  }
 
 </style>
 <script>try{if(localStorage.getItem("ygbx-proto-theme")==="light")document.documentElement.dataset.theme="light";}catch(e){}</script>
@@ -3623,9 +3773,9 @@
     const tip = (primary
       ? '由 ' + (names.length > 1 ? names.join(' → ') : primary.label) + ' 执行'
       : '纯命令行任务 · 无智能体') + modelTip + ' · ' + stateWord;
-    const ring = '<svg class="tile-ring" viewBox="0 0 28 28" aria-hidden="true">' +
-      '<rect class="tile-ring-track" x="1" y="1" width="26" height="26" rx="8.5"></rect>' +
-      '<rect class="tile-ring-flow" x="1" y="1" width="26" height="26" rx="8.5" pathLength="100"></rect>' +
+    const ring = '<svg class="tile-ring" viewBox="0 0 32 32" aria-hidden="true">' +
+      '<rect class="tile-ring-track" x="1" y="1" width="30" height="30" rx="9.5"></rect>' +
+      '<rect class="tile-ring-flow" x="1" y="1" width="30" height="30" rx="9.5" pathLength="100"></rect>' +
       '</svg>';
     return '<span class="' + cls + '" role="img" title="' + esc(tip) + '" aria-label="' + esc(tip) + '">' +
       ring + face + '</span>';
@@ -4029,7 +4179,7 @@
         const liveTime = running
           ? '<span class="conv-time run-clock" data-since="' + (e.task.startedAt || e.task.updated) + '">' + clockText(elapsedSec(e.task)) + '</span>'
           : '<span class="conv-time" data-ts="' + ended + '">' + shortTime(ended) + '</span>';
-          '<div class="conv-item' + sel + (running ? ' run' : '') + (!sel && e.task.unseen ? ' unread-row' : '') + '"' + '" data-conv-id="' + esc(e.task.id) + '" tabindex="0" role="button" title="' + esc(e.task.title + ' · ' + e.project.name + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(e.task)) : ' · 结束于 ' + fullTime(ended))) + '">' +
+        return '<div class="conv-item' + sel + (running ? ' run' : '') + (!sel && e.task.unseen ? ' unread-row' : '') + '" data-conv-id="' + esc(e.task.id) + '" tabindex="0" role="button" title="' + esc(e.task.title + ' · ' + e.project.name + ' · ' + st.label + (running ? ' · 已运行 ' + clockText(elapsedSec(e.task)) : ' · 结束于 ' + fullTime(ended))) + '">' +
           ringSVG() +
           '<button class="selbox" data-sel-toggle="' + esc(e.task.id) + '" style="left:5px" title="选择此任务" aria-label="选择此任务" aria-pressed="false">' + ICO.selBox + ICO.selTick + ICO.selPart + '</button>' +
           agentAvatar(e.task, st) +

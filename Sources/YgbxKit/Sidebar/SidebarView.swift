@@ -721,15 +721,18 @@ struct SidebarView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Prototype `.proj`: neutral rounded group card (`--proj-bg`, 1px `--proj-line`, radius 11).
-        // Folder head sits flush at top with its own `--proj-head` surface and bottom rule.
+        // Prototype `.proj`: rounded group tray (`--proj-bg`, 1px `--proj-line`, radius 13,
+        // dual-layer `--proj-shadow`). Folder head sits flush at top with its own `--proj-head`
+        // surface, 1px top highlight and bottom rule.
         .background(Color(nsColor: CircuitPalette.projBg))
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
                 .strokeBorder(Color(nsColor: CircuitPalette.projLine), lineWidth: 1)
         )
-        .padding(.horizontal, 2)
+        .modifier(CircuitShadowStack(specs: CircuitPalette.projShadow))
+        .padding(.top, 2)
+        .padding(.horizontal, 3)
         .padding(.bottom, 12)
     }
 

@@ -445,11 +445,26 @@ struct SidebarWorkspaceRow: View {
         }
     }
 
-    /// `.project-head` from the prototype: a 48pt card of
+    /// `.f-ico` from the prototype: a 26×26 rounded tile tinted by the folder's dominant status
+    /// (15% wash + 28% hairline), with a 16pt folder glyph inside.
+    private func folderBadge(tone: CircuitTone?) -> some View {
+        let tint = CircuitPalette.color(for: tone ?? .muted)
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tint.opacity(0.15))
+            CircuitFolderGlyph(tone: tone, size: 16)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
+        }
+        .frame(width: 26, height: 26)
+        .accessibilityHidden(true)
+    }
+
+    /// `.proj-head` from the prototype: a 46pt heavy title strip of
     /// [fold chevron · folder tile · name · count · actions] over a top-lit
     /// fill. The tile — not a bare chevron — is what separates a folder from
     /// an agent glyph; the chevron keeps its own slot instead of sitting on
-    /// top of the folder.
+    /// top of the folder. Worktree child rows keep their compact 32pt style.
     ///
     /// The avatar, the path subtitle and the activity dot are gone on purpose
     /// — the prototype puts all three on the TASK rows, where they distinguish
@@ -466,8 +481,8 @@ struct SidebarWorkspaceRow: View {
         let showsKeyHint = keyLabel != nil && SidebarKeyHints.shared.isShowing && !bulkSelecting
         let profileColor = summary.map { CircuitPalette.color(for: $0.tone) }
 
-        return HStack(spacing: 8) {
-            HStack(spacing: 6) {
+        return HStack(spacing: isWorktreeRow ? 8 : 10) {
+            HStack(spacing: isWorktreeRow ? 6 : 8) {
                 if let disclosure {
                     // The fold toggle's guaranteed hit target. The row-wide
                     // `.onTapGesture` below is the convenient path, but it
@@ -480,27 +495,34 @@ struct SidebarWorkspaceRow: View {
                         suppressRowTap()
                         disclosure.toggle()
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: isWorktreeRow ? 6 : 8) {
                             Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(Color(nsColor: CircuitPalette.muted))
                                 .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
-                                .frame(width: 12, height: 12)
-                            CircuitFolderGlyph(tone: summary?.tone, size: 17)
+                                .frame(width: isWorktreeRow ? 12 : 13, height: isWorktreeRow ? 12 : 13)
+                            if isWorktreeRow {
+                                CircuitFolderGlyph(tone: summary?.tone, size: 17)
+                            } else {
+                                folderBadge(tone: summary?.tone)
+                            }
                         }
                         // Grow the hit strip without growing the row: a plain
-                        // vertical padding would push the 40pt head taller and
+                        // vertical padding would push the 46pt head taller and
                         // shift the circuit wiring geometry.
                         .contentShape(Rectangle().inset(by: -5))
                     }
                     .buttonStyle(.plain)
                     .animation(.easeOut(duration: 0.16), value: disclosure.isCollapsed)
-                } else {
+                } else if isWorktreeRow {
                     CircuitFolderGlyph(tone: summary?.tone, size: 17)
+                } else {
+                    folderBadge(tone: summary?.tone)
                 }
 
                 Text(workspace.title)
-                    .font(.system(size: isWorktreeRow ? 12 : 13, weight: .semibold))
+                    .font(.system(size: isWorktreeRow ? 12 : 14.5, weight: isWorktreeRow ? .semibold : .bold))
+                    .kerning(isWorktreeRow ? 0 : 0.145)
                     .foregroundStyle(Color(nsColor: CircuitPalette.text))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -519,10 +541,10 @@ struct SidebarWorkspaceRow: View {
                 if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
                 if newCount > 0 {
                     Text(verbatim: "+\(newCount)")
-                        .font(Theme.sidebarMono(10.5, weight: .semibold))
+                        .font(Theme.sidebarMono(isWorktreeRow ? 10.5 : 11, weight: .semibold))
                         .foregroundStyle(Color(nsColor: CircuitPalette.green))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, isWorktreeRow ? 5 : 6)
+                        .padding(.vertical, isWorktreeRow ? 1 : 2)
                         .background(Capsule().fill(Color(nsColor: CircuitPalette.green).opacity(0.12)))
                         .overlay(Capsule().strokeBorder(Color(nsColor: CircuitPalette.green).opacity(0.26), lineWidth: 1))
                         .fixedSize()
@@ -537,10 +559,10 @@ struct SidebarWorkspaceRow: View {
                 }
                 if let summary, let profileColor {
                     Text(summary.badgeText)
-                        .font(Theme.sidebarMono(11, weight: .semibold))
+                        .font(Theme.sidebarMono(isWorktreeRow ? 11 : 11.5, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(summary.isSolidAmber ? Color(nsColor: CircuitPalette.onAmber) : profileColor)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, isWorktreeRow ? 7 : 8)
                         .padding(.vertical, 2)
                         .background(
                             Capsule().fill(
@@ -557,8 +579,8 @@ struct SidebarWorkspaceRow: View {
                         .accessibilityLabel(summary.tooltip)
                 }
                 Text(verbatim: "\(taskCount)")
-                    .font(Theme.sidebarMono(11, weight: .medium))
-                    .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.82))
+                    .font(Theme.sidebarMono(isWorktreeRow ? 11 : 12, weight: .medium))
+                    .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(isWorktreeRow ? 0.82 : 0.92))
                     .fixedSize()
                     .accessibilityLabel(Text(String.localizedStringWithFormat(
                         String(localized: "%d tasks", bundle: .ygbxResources),
@@ -574,24 +596,24 @@ struct SidebarWorkspaceRow: View {
                     if let onTogglePin {
                         HoverableIconButton(
                             systemName: workspace.isPinned ? "pin.fill" : "pin",
-                            fontSize: 10,
-                            size: 20,
+                            fontSize: isWorktreeRow ? 10 : 11,
+                            size: isWorktreeRow ? 20 : 22,
                             help: workspace.isPinned ? "Unpin project" : "Pin project",
                             action: { suppressRowTap(); onTogglePin() },
                             activeTint: workspace.isPinned ? Color(nsColor: CircuitPalette.violet) : nil
                         )
                     } else if workspace.isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(Color(nsColor: CircuitPalette.text).opacity(0.62))
-                            .frame(width: 20, height: 20)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color(nsColor: CircuitPalette.text).opacity(0.7))
+                            .frame(width: isWorktreeRow ? 20 : 22, height: isWorktreeRow ? 20 : 22)
                             .accessibilityLabel(Text(String(localized: "Pinned", bundle: .ygbxResources)))
                     }
                     if let onCreateWorktree {
                         HoverableIconButton(
                             systemName: "arrow.triangle.branch",
                             fontSize: 10,
-                            size: 20,
+                            size: isWorktreeRow ? 20 : 22,
                             help: "Create worktree",
                             action: { suppressRowTap(); onCreateWorktree() }
                         )
@@ -600,7 +622,7 @@ struct SidebarWorkspaceRow: View {
                         HoverableIconButton(
                             systemName: "plus",
                             fontSize: 11,
-                            size: 20,
+                            size: isWorktreeRow ? 20 : 22,
                             help: "New task in project",
                             action: { suppressRowTap(); onAddTask() }
                         )
@@ -611,9 +633,9 @@ struct SidebarWorkspaceRow: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.leading, 10)
-        .padding(.trailing, 11)
-        .padding(.vertical, isWorktreeRow ? 6 : 8)
-        .frame(minHeight: isWorktreeRow ? 32 : 40)
+        .padding(.trailing, isWorktreeRow ? 11 : 12)
+        .padding(.vertical, isWorktreeRow ? 6 : 10)
+        .frame(minHeight: isWorktreeRow ? 32 : 46)
         .background {
             ZStack {
                 Color(nsColor: isWorktreeRow ? CircuitPalette.projBg : CircuitPalette.projHead)
@@ -629,11 +651,28 @@ struct SidebarWorkspaceRow: View {
                     )
                 }
             }
+            .overlay(alignment: .top) {
+                if !isWorktreeRow {
+                    Rectangle()
+                        .fill(Color(nsColor: CircuitPalette.projHl))
+                        .frame(height: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 12,
+                    bottomLeadingRadius: isCollapsed ? 12 : 0,
+                    bottomTrailingRadius: isCollapsed ? 12 : 0,
+                    topTrailingRadius: 12,
+                    style: .continuous
+                )
+            )
         }
         .overlay(alignment: .bottom) {
             if !isCollapsed && !isWorktreeRow {
                 Rectangle()
-                    .fill(Color(nsColor: CircuitPalette.projLine))
+                    .fill(Color(nsColor: CircuitPalette.headLine))
                     .frame(height: 1)
                     .allowsHitTesting(false)
             }

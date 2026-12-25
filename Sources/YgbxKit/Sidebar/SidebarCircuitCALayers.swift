@@ -236,7 +236,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
             masksToBounds = false
             actions = ["bounds": NSNull(), "position": NSNull()]
             bandHolder.masksToBounds = true
-            bandHolder.cornerRadius = 7
+            bandHolder.cornerRadius = 9
             bandHolder.actions = ["bounds": NSNull(), "position": NSNull(), "cornerRadius": NSNull()]
             addSublayer(bandHolder)
         }
@@ -373,7 +373,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
             return
         }
 
-        let bandW: CGFloat = 144
+        let bandW: CGFloat = 210
         let bandImage = CircuitSprites.scan(style, profile: profile, light: light)
         let fHit = Double(xIconRel + bandW / 2) / Double(rowW + bandW)
         let twWashSec = plan.twWashMs / 1000
@@ -418,7 +418,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
         edgeLayer = e
         e.bounds = CGRect(x: 0, y: 0, width: rowW, height: rowH)
         e.position = CGPoint(x: rowW / 2, y: rowH / 2)
-        e.path = CGPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: max(1, rowW - 1.5), height: max(1, rowH - 1.5)), cornerWidth: 7, cornerHeight: 7, transform: nil)
+        e.path = CGPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: max(1, rowW - 1.5), height: max(1, rowH - 1.5)), cornerWidth: 9, cornerHeight: 9, transform: nil)
         e.fillColor = nil
         e.strokeColor = CircuitSprites.resolvedCG(CircuitPalette.nsColor(for: profile.tone), light: light)
         e.lineWidth = 1.5
@@ -429,7 +429,8 @@ final class SidebarCircuitRowFXLayer: CALayer {
         if e.superlayer !== self { e.removeFromSuperlayer(); addSublayer(e) }
         e.removeAllAnimations()
 
-        let pulseDur = min(1.1, (plan.minArrGapMs / 1000) * 0.6)
+        // Prototype: edge glow reuses the halo pulse window scaled by 0.85 (`pulseDur * 0.85`).
+        let pulseDur = min(profile.markHaloMaxDuration, (plan.minArrGapMs / 1000) * 0.72) * 0.85
         let kf = CircuitTiming.pulseSamples(arrLocalsSec: plan.arrLocals.map { $0 / 1000 }, periodSec: Psec, pulseDurSec: pulseDur, peakAlpha: profile == .approval ? 0.85 : 0.6)
         let opAnim = CAKeyframeAnimation(keyPath: "opacity")
         opAnim.values = kf.map { NSNumber(value: $0.opacity) }
@@ -454,12 +455,13 @@ final class SidebarCircuitTreeLayer: CALayer {
         let profile: CircuitProfile?
         let isFocus: Bool
         let isHovered: Bool
-        var iconXRel: CGFloat = 20
+        var iconXRel: CGFloat = SidebarCircuitModel.rowLeadingPad + SidebarCircuitModel.markSize / 2
     }
 
     private(set) var baseWireLayer = CAShapeLayer()
     private(set) var wireLayer = CAShapeLayer()
     private var moteHolder = CALayer()
+    private let markCutoutMask = CAShapeLayer()
     private var rowFX: [UUID: RowMotes] = [:]
 
     private struct FlightKey: Equatable {
@@ -502,6 +504,10 @@ final class SidebarCircuitTreeLayer: CALayer {
             moteHolder.zPosition = 4
             moteHolder.actions = ["bounds": NSNull(), "position": NSNull()]
             addSublayer(moteHolder)
+            markCutoutMask.fillRule = .evenOdd
+            markCutoutMask.fillColor = CGColor.white
+            markCutoutMask.actions = ["path": NSNull(), "frame": NSNull()]
+            mask = markCutoutMask
         }
     }
 
@@ -548,7 +554,8 @@ final class SidebarCircuitTreeLayer: CALayer {
 
         let visible = rows.sorted { $0.rowRect.midY < $1.rowRect.midY }
         let active = visible.filter { $0.profile != nil && schedule.plans[$0.id] != nil }
-        let trunkX: CGFloat = 12
+        let trunkX: CGFloat = SidebarCircuitModel.trunkXInRowSpace
+        updateMarkCutoutMask(visible)
 
         // Base wire: dashed trunk + branches to every visible task, static (0 animations).
         baseWireLayer.strokeColor = CircuitSprites.resolvedCG(CircuitPalette.wire, light: light)
@@ -602,7 +609,7 @@ final class SidebarCircuitTreeLayer: CALayer {
             let rm = rowFX[row.id] ?? RowMotes()
             rowFX[row.id] = rm
             if rm.sig != key {
-                rebuildRowMotes(rm, style: style, row: row, prof: prof, plan: plan, yStart: yStart, trunkX: trunkX, iconXInset: row.iconXRel, light: light, localNow: localNow, radius: radius)
+                rebuildRowMotes(rm, style: style, row: row, prof: prof, plan: plan, yStart: yStart, trunkX: trunkX, iconXInset: row.iconXRel, light: light, localNow: localNow, radius: radius, speedScale: schedule.speedScale)
                 rm.sig = key
                 rm.paused = false
             }
@@ -613,7 +620,22 @@ final class SidebarCircuitTreeLayer: CALayer {
         }
     }
 
-    private func rebuildRowMotes(_ rm: RowMotes, style: CircuitParticleStyle, row: RowItem, prof: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, yStart: CGFloat, trunkX: CGFloat, iconXInset: CGFloat, light: Bool, localNow: CFTimeInterval, radius rCurve: CGFloat) {
+    /// The 24pt `.mark` disc (z5 in the prototype) must cover the wire endpoint and arriving motes.
+    /// This tree layer lives in SwiftUI `.overlay` above the row bodies, so an even-odd mask punches
+    /// transparent sockets at every mark center to reproduce the prototype's z-order exactly.
+    private func updateMarkCutoutMask(_ rows: [RowItem]) {
+        let path = CGMutablePath()
+        path.addRect(bounds)
+        let r = SidebarCircuitModel.markSize / 2
+        for row in rows {
+            let center = CGPoint(x: row.rowRect.minX + row.iconXRel, y: row.rowRect.midY)
+            path.addEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
+        }
+        markCutoutMask.frame = bounds
+        markCutoutMask.path = path
+    }
+
+    private func rebuildRowMotes(_ rm: RowMotes, style: CircuitParticleStyle, row: RowItem, prof: CircuitProfile, plan: SidebarCircuitModel.SlotPlan, yStart: CGFloat, trunkX: CGFloat, iconXInset: CGFloat, light: Bool, localNow: CFTimeInterval, radius rCurve: CGFloat, speedScale: Double) {
         let Psec = plan.periodMs / 1000
         while rm.motes.count < plan.K {
             let m = CALayer()
@@ -640,8 +662,13 @@ final class SidebarCircuitTreeLayer: CALayer {
         let frames = (0..<style.frameCount).compactMap {
             CircuitSprites.particle(style, profile: prof, light: light, frame: $0)
         }
-        // Only advance the texture during flight. The last frame holds while invisible.
-        let frameTimes = frames.indices.map { NSNumber(value: fFly * Double($0) / Double(frames.count)) }
+        // Multi-frame sprites breathe on one global wall-clock cycle (prototype PARTICLE_FRAME_MS),
+        // identical for every mote regardless of flight length — the stream reads as one living
+        // current. The speed tier only stretches the tempo.
+        let frameCycle = style.frameCycleMs > 0 ? style.frameCycleMs * speedScale / 1000 : 0
+        let frameBegin = frameCycle > 0
+            ? CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin, period: frameCycle, now: localNow)
+            : 0
         // Orient the nose along the tangent. Shorten the trail at launch and
         // in the bend so it stays in the gutter instead of crossing the row.
         let transforms = samples.map { sample -> NSValue in
@@ -668,17 +695,16 @@ final class SidebarCircuitTreeLayer: CALayer {
             m.zPosition = 4
 
             let start = CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin + plan.startMs[k] / 1000, period: Psec, now: localNow)
-            if frames.count > 1 {
+            if frames.count > 1, frameCycle > 0 {
                 let texture = CAKeyframeAnimation(keyPath: "contents")
                 texture.calculationMode = .discrete
-                // Core Animation requires values.count == keyTimes.count; hold the
-                // last frame through the remainder of the cycle so the discrete
-                // texture cadence stays locked to the flight path.
-                texture.values = frames + [frames.last].compactMap { $0 }
-                texture.keyTimes = frameTimes + [1]
-                texture.duration = Psec
+                // Core Animation requires values.count == keyTimes.count; each frame then holds
+                // exactly one slot (frameCount × cycle/frames.count) of the sprite-strip cycle.
+                texture.values = frames
+                texture.keyTimes = frames.indices.map { NSNumber(value: Double($0) / Double(frames.count)) }
+                texture.duration = frameCycle
                 texture.repeatCount = .infinity
-                texture.beginTime = start
+                texture.beginTime = frameBegin
                 m.add(texture, forKey: "flightTexture")
             }
 
@@ -712,7 +738,7 @@ final class SidebarCircuitTreeLayer: CALayer {
         rm.halo = h
         h.contents = CircuitSprites.haloImage(profile: prof, light: light)
         h.contentsScale = 4
-        h.bounds = CGRect(x: 0, y: 0, width: 25, height: 25)
+        h.bounds = CGRect(x: 0, y: 0, width: SidebarCircuitModel.markSize + 2, height: SidebarCircuitModel.markSize + 2)
         h.position = CGPoint(x: row.rowRect.minX + iconXInset, y: row.rowRect.midY)
         h.zPosition = 5
         h.actions = ["transform": NSNull(), "opacity": NSNull(), "position": NSNull()]
@@ -785,18 +811,20 @@ final class SidebarCircuitMarkLayer: CALayer {
         MainActor.assumeIsolated {
             masksToBounds = false
             actions = ["bounds": NSNull(), "position": NSNull()]
+            let mark = SidebarCircuitModel.markSize
+            let glyph = SidebarCircuitModel.glyphSize
             for l in [beatLayer, spinLayer] {
-                l.bounds = CGRect(x: 0, y: 0, width: 20, height: 20)
+                l.bounds = CGRect(x: 0, y: 0, width: mark, height: mark)
                 l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-                l.position = CGPoint(x: 10, y: 10)
+                l.position = CGPoint(x: mark / 2, y: mark / 2)
                 l.actions = ["bounds": NSNull(), "position": NSNull(), "transform": NSNull(), "opacity": NSNull()]
             }
             addSublayer(beatLayer)
             beatLayer.addSublayer(spinLayer)
             for l in [glyphLayer, hotLayer] {
-                l.bounds = CGRect(x: 0, y: 0, width: 15, height: 15)
+                l.bounds = CGRect(x: 0, y: 0, width: glyph, height: glyph)
                 l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-                l.position = CGPoint(x: 10, y: 10)
+                l.position = CGPoint(x: mark / 2, y: mark / 2)
                 l.contentsGravity = .resize
                 l.contentsScale = 2
                 l.actions = ["contents": NSNull(), "opacity": NSNull(), "transform": NSNull(), "position": NSNull(), "bounds": NSNull()]
@@ -864,7 +892,7 @@ final class SidebarCircuitMarkLayer: CALayer {
 
     private func layoutLayers(size: CGSize) {
         let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let glyphSize = CGSize(width: 15, height: 15)
+        let glyphSize = CGSize(width: SidebarCircuitModel.glyphSize, height: SidebarCircuitModel.glyphSize)
         for l in [beatLayer, spinLayer] {
             l.bounds = CGRect(origin: .zero, size: size)
             l.position = center
@@ -957,7 +985,7 @@ final class SidebarCircuitHeaderLayer: CALayer {
     override init() {
         super.init()
         masksToBounds = true
-        cornerRadius = 10
+        cornerRadius = 12
         maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         actions = ["bounds": NSNull(), "position": NSNull()]
     }
@@ -988,6 +1016,9 @@ final class SidebarCircuitHeaderLayer: CALayer {
         let nextSig = "\(profile.rawValue)|\(collapsed)|\(light)|\(String(format: "%.1f", size.width))|\(String(format: "%.1f", size.height))"
         guard nextSig != sig || bandLayers.isEmpty else { return }
         sig = nextSig
+        maskedCorners = collapsed
+            ? [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+            : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
 
         let stops = CircuitSprites.headStops(for: profile, collapsed: collapsed)
         let colorCG = CircuitSprites.resolvedCG(CircuitPalette.nsColor(for: profile.tone), light: light)

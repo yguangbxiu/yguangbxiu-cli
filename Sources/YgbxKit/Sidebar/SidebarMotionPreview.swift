@@ -94,7 +94,7 @@ struct SidebarMotionPreview: View {
         .task(id: start) {
             guard playingOnce else { return }
             do {
-                try await Task.sleep(for: .milliseconds(Int(SidebarCircuitModel.minTrunkBeatMs * speed.durationScale)))
+                try await Task.sleep(for: .milliseconds(Int(SidebarCircuitModel.spinBeatMs * speed.durationScale)))
                 playingOnce = false
             } catch { return }
         }
@@ -114,12 +114,12 @@ struct SidebarMotionPreview: View {
             profile: profile, isFocus: status.isFocus, isSelected: false, isHovered: false
         ))
         let row = SidebarCircuitTreeLayer.RowItem(
-            id: rowID, rowRect: CGRect(x: 28, y: 12, width: 0, height: 52),
+            id: rowID, rowRect: CGRect(x: SidebarCircuitModel.tasksInsetLeading, y: 12, width: 0, height: 52),
             profile: profile, isFocus: status.isFocus, isHovered: false
         )
         let bundle = SidebarCircuitModel.computeScheduleBundle(rows: [(rowID, profile, row.rowRect, row.iconXRel)], speed: speed)
         let schedule = bundle.schedule
-        return HStack(spacing: 9) {
+        return HStack(spacing: 8) {
             CircuitMarkView(
                 presentation: status,
                 rowSurface: surface,
@@ -141,7 +141,8 @@ struct SidebarMotionPreview: View {
             Spacer(minLength: 0)
             CircuitStatePill(presentation: status)
         }
-        .padding(.horizontal, 10)
+        .padding(.leading, SidebarCircuitModel.rowLeadingPad)
+        .padding(.trailing, 9)
         .frame(height: row.rowRect.height)
         .background {
             if animated && scan != .off {
@@ -152,7 +153,9 @@ struct SidebarMotionPreview: View {
                 )
             }
         }
-        .background(surface, in: RoundedRectangle(cornerRadius: 7))
+        .background(surface, in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: CircuitPalette.taskLine), lineWidth: 1))
+        .modifier(CircuitShadowStack(specs: CircuitPalette.taskShadow))
         .padding(.leading, row.rowRect.minX)
         .padding(.top, row.rowRect.minY)
         .overlay {

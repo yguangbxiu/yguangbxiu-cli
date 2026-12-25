@@ -10,6 +10,13 @@ enum CircuitTone: String, Equatable, Sendable {
 }
 
 enum CircuitPalette {
+    struct ShadowSpec {
+        let color: NSColor
+        let radius: CGFloat
+        let x: CGFloat
+        let y: CGFloat
+    }
+
     private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(
             srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
@@ -26,8 +33,14 @@ enum CircuitPalette {
         }
     }
 
-    static let projBg = dynamic(0x1A202C, 0xFFFFFF)
-    static let projHead = dynamic(0x202836, 0xF1F4F9)
+    private static func dynamicOverlay(_ dark: NSColor, _ light: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+
+    static let projBg = dynamic(0x1A202C, 0xEEF1F7)
+    static let projHead = dynamic(0x253045, 0xD9E3F1)
     static let elev = dynamic(0x1C2230, 0xECEEF3)
     static let sel = dynamic(0x1D2534, 0xE7ECF5)
     static let text = dynamic(0xE7EAF0, 0x1A1F2B)
@@ -46,10 +59,59 @@ enum CircuitPalette {
     static let deepseek = dynamic(0x6C94F2, 0x3B67E8)
     static let codex = dynamic(0x3AB596, 0x0D8F6C)
     static let onAmber = dynamic(0x261800, 0xFFFFFF)
-    static let projLine = NSColor(name: nil) { appearance in
-        let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        return isDark ? NSColor(white: 1, alpha: 0.09) : NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.10)
-    }
+
+    static let projLine = dynamicOverlay(
+        NSColor(white: 1, alpha: 0.09),
+        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.10)
+    )
+    static let headLine = dynamicOverlay(
+        NSColor(white: 1, alpha: 0.09),
+        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.12)
+    )
+    static let projHl = dynamicOverlay(
+        NSColor(white: 1, alpha: 0.07),
+        NSColor(white: 1, alpha: 0.85)
+    )
+    static let groupBg = dynamic(0x181E29, 0xEBEFF6)
+    static let groupInsetShadow = dynamicOverlay(
+        NSColor(white: 0, alpha: 0.22),
+        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.045)
+    )
+    static let groupLine = dynamicOverlay(
+        NSColor(white: 1, alpha: 0.03),
+        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.03)
+    )
+    static let taskBg = dynamic(0x1F2634, 0xFFFFFF)
+    static let taskSel = dynamic(0x273148, 0xE9EFFB)
+    static let taskLine = dynamicOverlay(
+        NSColor(white: 1, alpha: 0.072),
+        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.09)
+    )
+
+    static let projShadow: [ShadowSpec] = [
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.26),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.06)),
+                   radius: 2, x: 0, y: 1),
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.60),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.18)),
+                   radius: 10, x: 0, y: 7),
+    ]
+    static let taskShadow: [ShadowSpec] = [
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.32),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
+                   radius: 2, x: 0, y: 1),
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.14),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.04)),
+                   radius: 6, x: 0, y: 2),
+    ]
+    static let taskShadowSel: [ShadowSpec] = [
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.38),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.14)),
+                   radius: 5, x: 0, y: 2),
+        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.22),
+                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
+                   radius: 11, x: 0, y: 5),
+    ]
 
     static func nsColor(for tone: CircuitTone) -> NSColor {
         switch tone {
@@ -83,26 +145,57 @@ enum CircuitPalette {
         }
     }
 
-    /// Profile wash tint ratios (CSS `--tint-bg` rules).
-    static func tintFraction(for profile: CircuitProfile?, isFocus: Bool) -> CGFloat {
+    /// Profile wash tint ratios over `--task-bg` (CSS `--tint-bg` rules).
+    static func tintFraction(for profile: CircuitProfile?, isFocus: Bool, isSelected: Bool = false) -> CGFloat {
         switch profile {
-        case .approval: return isFocus ? 0.14 : 0.11
-        case .question: return 0.08
-        case .fail: return 0.10
-        case .unread: return 0.06
+        case .approval: return isSelected ? 0.17 : (isFocus ? 0.15 : 0.12)
+        case .question: return isSelected ? 0.13 : 0.09
+        case .fail: return isSelected ? 0.15 : 0.11
+        case .unread: return isSelected ? 0.11 : 0.07
         case .running, .none: return 0
         }
     }
 
     static func rowSurface(profile: CircuitProfile?, isFocus: Bool, isSelected: Bool, isHovered: Bool) -> NSColor {
-        if let profile {
-            var base = mix(nsColor(for: profile.tone), into: projBg, fraction: tintFraction(for: profile, isFocus: isFocus))
-            if isHovered { base = mix(elev, into: base, fraction: 0.45) }
-            return base
+        let base: NSColor
+        if isSelected && (profile == nil || profile == .running) {
+            base = taskSel
+        } else if let profile {
+            base = mix(nsColor(for: profile.tone), into: taskBg,
+                       fraction: tintFraction(for: profile, isFocus: isFocus, isSelected: isSelected))
+        } else {
+            base = taskBg
         }
-        if isSelected { return sel }
-        if isHovered { return mix(elev, into: projBg, fraction: 0.6) }
-        return projBg
+        if isHovered && !(isSelected && (profile == nil || profile == .running)) {
+            return mix(text, into: base, fraction: 0.045)
+        }
+        return base
+    }
+}
+
+/// Applies a stack of appearance-aware drop shadows (CSS multi-layer `box-shadow` equivalent).
+struct CircuitShadowStack: ViewModifier {
+    let specs: [CircuitPalette.ShadowSpec]
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        // Two fixed slots (no recursive modifier): SwiftUI's `_viewListCount` would
+        // otherwise expand the modifier's body type infinitely at layout time.
+        switch specs.count {
+        case 1...:
+            let first = specs[0]
+            if specs.count > 1 {
+                let second = specs[1]
+                content
+                    .shadow(color: Color(nsColor: first.color), radius: first.radius, x: first.x, y: first.y)
+                    .shadow(color: Color(nsColor: second.color), radius: second.radius, x: second.x, y: second.y)
+            } else {
+                content
+                    .shadow(color: Color(nsColor: first.color), radius: first.radius, x: first.x, y: first.y)
+            }
+        default:
+            content
+        }
     }
 }
 
@@ -132,15 +225,16 @@ enum CircuitProfile: String, CaseIterable, Equatable, Hashable, Sendable {
         }
     }
 
-    /// Motes that must be in flight at any instant on this task's own wire. Every non-stationary
-    /// task runs its own continuous stream (urgent profiles denser); streams never starve each other.
-    var flowConcurrent: Int {
+    /// Quota weight on the shared trunk departure grid (prototype `DENSITY_W`). Every active task
+    /// still gets a guaranteed 2 slots; urgency decides how the *remaining* grid slots are split,
+    /// so approval streams densify while running/unread stay gentle.
+    var densityWeight: Double {
         switch self {
-        case .approval: return 3
-        case .question: return 3
-        case .fail: return 3
-        case .unread: return 2
-        case .running: return 2
+        case .approval: return 1.6
+        case .fail: return 1.35
+        case .question: return 1.15
+        case .unread: return 0.85
+        case .running: return 0.8
         }
     }
 
@@ -289,13 +383,32 @@ struct CircuitRowPresentation: Equatable {
 // MARK: - Circuit model (pure rules, schedule and geometry)
 
 enum SidebarCircuitModel {
+    /// All motes ride the wire at one constant speed (prototype `RAIL_SPEED` 46 px/s), so flight time
+    /// is exactly the arc length / speed — no cap, no easing. The shared departure grid then keeps a
+    /// fixed spatial gap between photons (speed × beat) no matter how long the trunk gets.
     static func flightDurationMs(length: Double) -> Double {
-        min(1050, 420 + length * 3)
+        length / railSpeedPtPerSec * 1000
     }
-    static let trunkXInRowSpace: CGFloat = 12
+    /// Geometry in `.tasks` padding-box coordinates (prototype `sidebar-circuit-prototype.html` §2.6):
+    /// task card left edge x = 5, trunk centered in the [5, 31] wire gutter at x = 18,
+    /// 24pt mark starts at x = 31 and centers at x = 43, title starts at x = 63.
+    static let tasksInsetLeading: CGFloat = 5
+    static let tasksInsetTrailing: CGFloat = 6
+    static let tasksInsetTop: CGFloat = 5
+    static let tasksInsetBottom: CGFloat = 9
+    static let rowLeadingPad: CGFloat = 26
+    static let markSize: CGFloat = 24
+    static let glyphSize: CGFloat = 20
+    static let trunkXInRowSpace: CGFloat = tasksInsetLeading + 13
+    static let iconXInRowSpace: CGFloat = tasksInsetLeading + rowLeadingPad + markSize / 2
     static let maxVisibleTasks = 5
     static let cornerRadiusMax: CGFloat = 9
-    static let minTrunkBeatMs: Double = 1450
+    /// Shared trunk departure grid (prototype `MIN_TRUNK_BEAT_MS`): 300ms × 46px/s ≈ 13.8px spatial
+    /// gap between photons — smaller than any visible mote, so the trunk never shows a break.
+    static let minTrunkBeatMs: Double = 300
+    /// Running-arc spin period (prototype `MARK_SPIN_MS`): one turn per 1.45s, wall-clock locked.
+    static let spinBeatMs: Double = 1450
+    static let railSpeedPtPerSec: Double = 46
     static let minReadDwellSeconds: TimeInterval = 2.0
 
     // MARK: Status → profile (stationary vs non-stationary)
@@ -748,14 +861,15 @@ enum SidebarCircuitModel {
     /// Total flight arc length (px).
     static func flightLength(Lv: Double, Lc: Double, Lh: Double) -> Double { Lv + Lc + Lh }
 
-    // MARK: Per-task flow schedule (independent streams, multi-mote concurrency)
+    // MARK: Shared trunk beat grid (continuous multi-mote flow, 1:1 with prototype §2)
 
     struct SlotPlan: Equatable {
         let K: Int
         let TflyMs: Double
-        /// This task's own cycle length; departures repeat every `periodMs / K`.
+        /// Group cycle length; identical for every task so all streams interleave on one grid.
         let periodMs: Double
-        /// Departure offsets (ms, within `periodMs`) for the K pooled motes, ascending.
+        /// Departure offsets (ms, within `periodMs`) for the K pooled motes — each one is an exact
+        /// multiple of `trunkBeatMs`, ascending.
         let startMs: [Double]
         let arrLocals: [Double]
         let minArrGapMs: Double
@@ -763,11 +877,24 @@ enum SidebarCircuitModel {
     }
 
     struct TrunkSchedule: Equatable {
-        /// Wall-clock beat for the running-arc spin (shared across rows, not the mote schedule).
+        /// Wall-clock beat for the running-arc spin (shared across rows, not the mote grid).
         let beatMs: Double
+        /// Shared trunk departure grid step (`P / N`); every mote's `startMs` is a multiple of it.
+        let trunkBeatMs: Double
+        /// Shared cycle length `P = N × trunkBeatMs` (0 when nothing flows).
+        let periodMs: Double
+        /// `CircuitFlowSpeed.durationScale` — lets renderers scale auxiliary cycles (sprite frames)
+        /// with the same tempo as the grid.
+        let speedScale: Double
         let plans: [UUID: SlotPlan]
 
-        static let empty = TrunkSchedule(beatMs: SidebarCircuitModel.minTrunkBeatMs, plans: [:])
+        static let empty = TrunkSchedule(
+            beatMs: SidebarCircuitModel.spinBeatMs,
+            trunkBeatMs: SidebarCircuitModel.minTrunkBeatMs,
+            periodMs: 0,
+            speedScale: 1,
+            plans: [:]
+        )
     }
 
     struct ScheduleInput {
@@ -785,7 +912,7 @@ enum SidebarCircuitModel {
     static func computeScheduleBundle(
         yStart: CGFloat = 0,
         rows: [(id: UUID, profile: CircuitProfile?, rect: CGRect, iconXRel: CGFloat)],
-        trunkX: CGFloat = 12,
+        trunkX: CGFloat = SidebarCircuitModel.trunkXInRowSpace,
         speed: CircuitFlowSpeed = .standard
     ) -> ScheduleBundle {
         let ordered = rows.sorted { $0.rect.midY < $1.rect.midY }
@@ -805,39 +932,94 @@ enum SidebarCircuitModel {
         return ScheduleBundle(schedule: computeSchedule(inputs: inputs, speed: speed), radius: r, corner: corner)
     }
 
-    /// Departures closer than this strobe; farther apart than this the stream looks sparse.
-    /// 240ms keeps even the shortest flight (≈510ms) carrying at least two motes at once.
-    static let minFlowGapMs: Double = 240
-    static let maxFlowGapMs: Double = 900
-    static let maxMotesPerTask: Int = 5
+    /// Grid slot ceiling when a long trunk forces the beat to stretch (prototype: `+200 / 16`).
+    static let trunkSlotCeiling: Int = 16
+    static let trunkSlotFloor: Int = 12
+    static let trunkTailMarginMs: Double = 200
+    /// Wash sweep duration bounds (prototype `TwWash = clamp(minArrGap × 0.95, 900, 1500)`).
+    static let minWashMs: Double = 900
+    static let maxWashMs: Double = 1500
 
-    /// Every non-stationary task gets its own independent, self-repeating mote stream: departures
-    /// are evenly spaced by `gap` and the pooled mote count `K` guarantees `flowConcurrent` motes
-    /// are in flight on that task's wire at all times. Task density no longer dilutes other tasks.
-    /// `speed` scales the whole timeline (flight, gap, wash and the running-arc beat) so mote
-    /// concurrency stays identical across speed tiers — only the flow tempo changes.
+    /// Continuous trunk flow (prototype §2 主干调度): every active task departs on one shared beat
+    /// grid of `N` slots per cycle `P`; the slots are fully partitioned across tasks (2 guaranteed
+    /// each + urgency-weighted remainder via largest-remainder), then interleaved with smooth
+    /// weighted round-robin. Because all motes ride at the same constant speed and every slot is
+    /// taken, the trunk carries an unbroken photon stream (spacing = speed × beat, never a gap),
+    /// while each mote still flies its own route trunk → branch → icon and dies on arrival.
+    /// `speed` scales the whole timeline (flight, grid beat, wash, spin) — spacing and per-task
+    /// concurrency stay identical across tiers; only the tempo changes.
     static func computeSchedule(inputs: [ScheduleInput], speed: CircuitFlowSpeed = .standard) -> TrunkSchedule {
         guard !inputs.isEmpty else { return .empty }
         let scale = speed.durationScale
+        let M = inputs.count
+        let tFlights = inputs.map { flightDurationMs(length: $0.L) * scale }
+        let maxTfly = tFlights.max() ?? 0
+
+        // Stretch the beat for long trunks so one mote finishes before its slot recycles, keeping
+        // the pooled layer count bounded (N ≈ 12…16).
+        var beatMs = max(minTrunkBeatMs * scale, (maxTfly + trunkTailMarginMs * scale) / Double(trunkSlotCeiling))
+        beatMs = (beatMs * 100).rounded() / 100
+        let N = max(trunkSlotFloor, 3 * M, Int(((maxTfly + trunkTailMarginMs * scale) / beatMs).rounded(.up)))
+        var P = (Double(N) * beatMs * 100).rounded() / 100
+        beatMs = P / Double(N) // exact division of the cycle
+
+        // Quotas: 2 per task minimum, remaining slots by largest-remainder on urgency weights.
+        let weights = inputs.map { $0.profile.densityWeight }
+        let sumW = weights.reduce(0, +)
+        let rem = N - 2 * M
+        var quotas = [Int](repeating: 2, count: M)
+        var remainders: [(i: Int, frac: Double)] = []
+        for i in 0..<M {
+            let exact = Double(rem) * weights[i] / sumW
+            let whole = Int(exact.rounded(.down))
+            quotas[i] += whole
+            remainders.append((i, exact - Double(whole)))
+        }
+        remainders.sort { $0.frac > $1.frac }
+        var assigned = quotas.reduce(0, +)
+        var k = 0
+        while assigned < N, k < remainders.count {
+            quotas[remainders[k].i] += 1
+            assigned += 1
+            k += 1
+        }
+
+        // Smooth weighted round-robin: spread each task's K_i slots evenly over 0..<N so different
+        // tasks' photons interleave uniformly down the trunk. Every slot belongs to exactly one task.
+        var scores = [Int](repeating: 0, count: M)
+        var slotsByTask = Array(repeating: [Int](), count: M)
+        for s in 0..<N {
+            var pick = 0
+            for j in 0..<M {
+                scores[j] += quotas[j]
+                if scores[j] > scores[pick] { pick = j }
+            }
+            scores[pick] -= N
+            slotsByTask[pick].append(s)
+        }
+
         var plans: [UUID: SlotPlan] = [:]
-        for input in inputs {
-            let Tfly = flightDurationMs(length: input.L) * scale
-            let gap = min(maxFlowGapMs * scale, max(minFlowGapMs * scale, Tfly / Double(input.profile.flowConcurrent)))
-            let K = min(maxMotesPerTask, max(2, Int(ceil(Tfly / gap)) + 1))
-            let period = Double(K) * gap
-            let startMs = (0..<K).map { Double($0) * gap }
-            let arrLocals = startMs.map { ($0 + Tfly).truncatingRemainder(dividingBy: period) }.sorted()
+        for (i, input) in inputs.enumerated() {
+            let Tfly = tFlights[i]
+            let startMs = slotsByTask[i].sorted().map { Double($0) * beatMs }
+            let arrLocals = startMs.map { ($0 + Tfly).truncatingRemainder(dividingBy: P) }.sorted()
+            var minGap = P
+            for idx in arrLocals.indices {
+                let next = arrLocals[(idx + 1) % arrLocals.count] + (idx == arrLocals.count - 1 ? P : 0)
+                minGap = min(minGap, next - arrLocals[idx])
+            }
+            let twWash = max(minWashMs * scale, min(maxWashMs * scale, minGap * 0.95))
             plans[input.id] = SlotPlan(
-                K: K,
+                K: quotas[i],
                 TflyMs: Tfly,
-                periodMs: period,
+                periodMs: P,
                 startMs: startMs,
                 arrLocals: arrLocals,
-                minArrGapMs: gap,
-                twWashMs: min(1100 * scale, gap * 0.85)
+                minArrGapMs: minGap,
+                twWashMs: twWash
             )
         }
-        return TrunkSchedule(beatMs: minTrunkBeatMs * scale, plans: plans)
+        return TrunkSchedule(beatMs: spinBeatMs * scale, trunkBeatMs: beatMs, periodMs: P, speedScale: scale, plans: plans)
     }
 
     // MARK: Wire path (single trunk + rounded Q branches)

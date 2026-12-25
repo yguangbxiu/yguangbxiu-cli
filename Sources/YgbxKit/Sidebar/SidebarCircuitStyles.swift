@@ -11,6 +11,17 @@ enum CircuitParticleStyle: String, CaseIterable {
         }
     }
 
+    /// Global sprite-strip cycle (prototype `PARTICLE_FRAME_MS`): every mote breathes on the same
+    /// wall-clock cadence regardless of its flight length, so the flow reads as one living stream.
+    var frameCycleMs: Double {
+        switch self {
+        case .cursor: 900
+        case .prompt: 1000
+        case .bars: 840
+        default: 0
+        }
+    }
+
     var title: String {
         switch self {
         case .cursor: String(localized: "Cursor", bundle: .ygbxResources)
@@ -73,9 +84,9 @@ extension CircuitScanStyle {
 enum CircuitFlowSpeed: String, CaseIterable {
     case slow, standard, fast
 
-    /// Multiplier on every flow timing (flight time, departure gap, trunk beat).
-    /// `standard` deliberately runs at ~0.55× of the original per-task stream speed;
-    /// `fast` restores it and `slow` drifts at ~0.4×.
+    /// Multiplier on every flow timing (flight time, trunk grid beat, wash, spin). Because flight
+    /// and beat scale together, the photon spacing on the trunk (speed × beat) is identical across
+    /// tiers — only the tempo changes. `fast` is the prototype reference tempo (46 pt/s, 300 ms).
     var durationScale: Double {
         switch self {
         case .slow: 2.6
@@ -204,45 +215,93 @@ extension CircuitSprites {
         }
     }
 
+    /// Row wash band sprite, 1:1 with prototype `.scan-band[data-mode=…]` (210pt wide, brightest
+    /// point at the horizontal centre). Only transform/opacity animate on top of this texture.
     static func scan(_ style: CircuitScanStyle, profile: CircuitProfile, light: Bool) -> CGImage? {
         guard style != .off else { return nil }
         let mode = style.resolved(for: profile)
         if mode == .ripple { return ripple(profile: profile, light: light) }
         let key = Key(profile: profile, light: light, variant: "scan." + mode.rawValue)
-        return texture(key: key, width: 144, height: 56) { ctx, color in
-            // The brightest point is centered at x=72 for every style.
-            func ramp(y: CGFloat, height: CGFloat, peak: CGFloat, end: CGFloat = 82) {
-                let colors = [0, peak, 0].map { color.copy(alpha: $0)! } as CFArray
-                guard let gradient = CGGradient(colorsSpace: color.colorSpace, colors: colors,
-                                                locations: [0, 72 / end, 1]) else { return }
+        return texture(key: key, width: 210, height: 56) { ctx, color in
+            let W: CGFloat = 210
+            let H: CGFloat = 56
+            let mid: CGFloat = W / 2
+            func hGradient(_ pts: [(CGFloat, CGFloat)], x0: CGFloat = 0, x1: CGFloat = W) {
+                let colors = pts.map { color.copy(alpha: $0.1)! } as CFArray
+                guard let g = CGGradient(colorsSpace: color.colorSpace, colors: colors,
+                                         locations: pts.map { $0.0 }) else { return }
+                ctx.drawLinearGradient(g, start: CGPoint(x: x0, y: 0), end: CGPoint(x: x1, y: 0), options: [])
+            }
+            func ellipse(_ cx: CGFloat, _ cy: CGFloat, _ rx: CGFloat, _ ry: CGFloat,
+                         _ alpha: CGFloat, fade: CGFloat = 1) {
                 ctx.saveGState()
-                ctx.clip(to: CGRect(x: 0, y: y, width: 144, height: height))
-                ctx.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: end, y: 0), options: [])
+                ctx.translateBy(x: cx, y: cy)
+                ctx.scaleBy(x: rx, y: ry)
+                let colors = [color.copy(alpha: alpha)!, color.copy(alpha: 0)!, color.copy(alpha: 0)!] as CFArray
+                if let g = CGGradient(colorsSpace: color.colorSpace, colors: colors, locations: [0, fade, 1]) {
+                    ctx.drawRadialGradient(g, startCenter: .zero, startRadius: 0,
+                                           endCenter: .zero, endRadius: 1, options: [])
+                }
                 ctx.restoreGState()
             }
-            ctx.setFillColor(color)
             switch mode {
             case .prism:
-                ctx.translateBy(x: 8, y: 0)
-                ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: -0.29, d: 1, tx: 0, ty: 0))
-                ramp(y: 0, height: 56, peak: 0.22, end: 106)
-                ctx.setAlpha(0.45)
-                ctx.fill(CGRect(x: 71, y: 0, width: 1.5, height: 56))
-            case .edge, .base:
-                for y: CGFloat in mode == .edge ? [0, 54] : [54] {
-                    ramp(y: y, height: 2, peak: 0.95)
-                    for step in 1...6 {
-                        let offset = CGFloat(step * 2)
-                        ramp(y: y == 0 ? offset : y - offset, height: 2, peak: 0.23 / CGFloat(step), end: 108)
-                    }
+                let skew = tan(17 * CGFloat.pi / 180)
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: 0, y: 0, width: W, height: H))
+                ctx.concatenate(CGAffineTransform(a: 1, b: 0, c: -skew, d: 1, tx: skew * H / 2, ty: 0))
+                // ::before — skewed wide wash (CSS stops scaled by the 0.26 element opacity).
+                hGradient([(0.14, 0), (0.36, 0.052), (0.5, 0.26), (0.66, 0.026), (0.86, 0)])
+                // ::after — 1.5px bright crest line at 50% with an 8px glow.
+                ctx.setShadow(offset: .zero, blur: 8, color: color.copy(alpha: 0.5))
+                ctx.setFillColor(color.copy(alpha: 0.5) ?? color)
+                ctx.fill(CGRect(x: mid - 0.75, y: 0, width: 1.5, height: H))
+                ctx.restoreGState()
+            case .edge:
+                // Twin rails: 2px gradients along both borders with a 4px drop glow.
+                for y: CGFloat in [0, H - 2] {
+                    ctx.saveGState()
+                    ctx.clip(to: CGRect(x: 0, y: y, width: W, height: 2))
+                    ctx.setShadow(offset: .zero, blur: 4, color: color.copy(alpha: 0.5))
+                    hGradient([(0.08, 0), (0.38, 0.48), (0.5, 1), (0.7, 0.09), (0.92, 0)])
+                    ctx.restoreGState()
                 }
+                // ::after — soft haloes hugging the top and bottom edges at the sweep centre.
+                ellipse(mid, 0, W * 0.24, H * 0.44, 0.28, fade: 0.72)
+                ellipse(mid, H, W * 0.24, H * 0.44, 0.28, fade: 0.72)
             case .veil:
-                ramp(y: 0, height: 56, peak: 0.19, end: 144)
+                ellipse(mid, H / 2, W * 0.58, H * 1.08, 0.22, fade: 0.72)
+                hGradient([(0.32, 0), (0.5, 0.11), (0.68, 0)])
             case .grid:
-                for x in stride(from: 0, through: 72, by: 6) {
-                    ctx.setAlpha(CGFloat(x) / 180)
-                    ctx.fill(CGRect(x: x, y: 0, width: 2, height: 56))
+                // Repeating 2px bars every 6px, alpha-shaped by the 15%→50%→82% mask.
+                func maskAt(_ x: CGFloat) -> CGFloat {
+                    let u = x / W
+                    if u <= 0.15 || u >= 0.82 { return 0 }
+                    return u < 0.5 ? (u - 0.15) / 0.35 : (0.82 - u) / 0.32
                 }
+                for x in stride(from: CGFloat(0), through: W - 2, by: 6) {
+                    ctx.setAlpha(0.34 * maskAt(x + 1))
+                    ctx.fill(CGRect(x: x, y: 0, width: 2, height: H))
+                }
+                // ::after — dashed 2px crest line at the centre (4-on/2-off) with a 6px glow.
+                ctx.setAlpha(0.8)
+                ctx.setShadow(offset: .zero, blur: 6, color: color.copy(alpha: 0.5))
+                var y: CGFloat = 0
+                while y < H {
+                    ctx.fill(CGRect(x: mid - 1, y: y, width: 2, height: min(4, H - y)))
+                    y += 6
+                }
+            case .base:
+                // Comet underline only — keeps the row body clear for running/serving rows.
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: 0, y: H - 14, width: W, height: 14))
+                ellipse(mid, H, W * 0.34, 14 * 1.15, 0.34, fade: 0.7)
+                ctx.restoreGState()
+                ctx.saveGState()
+                ctx.clip(to: CGRect(x: W * 0.24, y: H - 2, width: W * 0.52, height: 2))
+                ctx.setShadow(offset: .zero, blur: 6, color: color.copy(alpha: 0.5))
+                hGradient([(0, 0), (0.5, 1), (1, 0)], x0: W * 0.24, x1: W * 0.76)
+                ctx.restoreGState()
             case .off, .auto, .ripple: break
             }
         }
@@ -284,12 +343,11 @@ extension CircuitSprites {
     /// paths 1:1, so the CA-rendered mark and the static SwiftUI fallback look identical.
     static func glyph(_ kind: String, profile: CircuitProfile, light: Bool, hot: Bool) -> CGImage? {
         let key = Key(profile: profile, light: light, variant: "glyph.\(kind)\(hot ? ".hot" : "")")
-        return texture(key: key, width: 15, height: 15) { ctx, color in
+        return texture(key: key, width: Int(SidebarCircuitModel.glyphSize), height: Int(SidebarCircuitModel.glyphSize)) { ctx, color in
             let ink = hot ? hotCGColor(for: CircuitPalette.nsColor(for: profile.tone), light: light) : color
             if hot && !light {
                 ctx.setShadow(offset: .zero, blur: 2.5, color: color.copy(alpha: 0.9) ?? color)
             }
-            ctx.scaleBy(x: 0.75, y: 0.75)
             drawGlyph(kind, in: ctx, ink: ink)
         }
     }
@@ -327,7 +385,7 @@ extension CircuitSprites {
             ctx.strokePath()
             dot(10, 14, 1.1)
         case "question":
-            strokeCircle(radius: 7.6, width: 1.7)
+            strokeCircle(radius: 7.6, width: 1.8)
             let center = CGPoint(x: 10, y: 7.7)
             let r: CGFloat = 1.95
             let steps = 18
@@ -354,13 +412,15 @@ extension CircuitSprites {
             ctx.addLine(to: CGPoint(x: 7.3, y: 12.7))
             ctx.strokePath()
         case "done":
+            strokeCircle(radius: 7.6, width: 1.8)
             ctx.setLineWidth(2)
-            ctx.move(to: CGPoint(x: 4.5, y: 10.3))
-            ctx.addLine(to: CGPoint(x: 7.9, y: 13.7))
-            ctx.addLine(to: CGPoint(x: 15.5, y: 6.1))
+            ctx.move(to: CGPoint(x: 6.5, y: 10.3))
+            ctx.addLine(to: CGPoint(x: 8.9, y: 12.7))
+            ctx.addLine(to: CGPoint(x: 13.6, y: 7.7))
             ctx.strokePath()
         default: // idle
-            strokeCircle(radius: 5, width: 1.5)
+            strokeCircle(radius: 7.4, width: 1.7)
+            dot(10, 10, 2.2)
         }
     }
 }

@@ -41,11 +41,11 @@ struct CircuitFolderShape: Shape {
     }
 }
 
-/// `.mark` 15pt glyph: approval `!`, question `?`, running arc + dot, fail `×`, done `✓`, idle ring.
+/// `.mark` 20pt glyph: approval `!`, question `?`, running arc + dot, fail `×`, done ring + `✓`, idle ring + dot.
 struct CircuitStatusGlyph: View {
     let kind: String
     let tone: CircuitTone
-    var size: CGFloat = 15
+    var size: CGFloat = SidebarCircuitModel.glyphSize
 
     var body: some View {
         Canvas { context, canvasSize in
@@ -73,7 +73,7 @@ struct CircuitStatusGlyph: View {
                 context.stroke(p1, with: color, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round))
                 dot(10, 14, r: 1.1)
             case "question":
-                strokeCircle(r: 7.6, w: 1.7)
+                strokeCircle(r: 7.6, w: 1.8)
                 var hook = Path()
                 hook.addArc(center: p(10, 7.7), radius: 1.95 * s, startAngle: .degrees(-165), endAngle: .degrees(40), clockwise: false)
                 hook.addQuadCurve(to: p(10, 11), control: p(10, 9.8))
@@ -92,13 +92,15 @@ struct CircuitStatusGlyph: View {
                 cross.addLine(to: p(7.3, 12.7))
                 context.stroke(cross, with: color, style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
             case "done":
+                strokeCircle(r: 7.6, w: 1.8)
                 var check = Path()
-                check.move(to: p(4.5, 10.3))
-                check.addLine(to: p(7.9, 13.7))
-                check.addLine(to: p(15.5, 6.1))
+                check.move(to: p(6.5, 10.3))
+                check.addLine(to: p(8.9, 12.7))
+                check.addLine(to: p(13.6, 7.7))
                 context.stroke(check, with: color, style: StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round))
             default: // idle
-                strokeCircle(r: 5, w: 1.5)
+                strokeCircle(r: 7.4, w: 1.7)
+                dot(10, 10, r: 2.2)
             }
         }
         .frame(width: size, height: size)
@@ -107,7 +109,7 @@ struct CircuitStatusGlyph: View {
     }
 }
 
-/// `.mark` 20x20 circular chip — background MUST equal `--row-bg` so it never shows a mismatched disc.
+/// `.mark` 24x24 circular chip — background MUST equal `--row-bg` so it never shows a mismatched disc.
 /// Non-stationary marks swap the static Canvas glyph for a Core Animation glyph that spins (running)
 /// and answers each arriving mote / scan peak with a beat + highlight flash; everything else stays static.
 struct CircuitMarkView: View {
@@ -134,12 +136,16 @@ struct CircuitMarkView: View {
                     light: light,
                     previewStart: previewStart
                 )
-                .frame(width: 20, height: 20)
+                .frame(width: SidebarCircuitModel.markSize, height: SidebarCircuitModel.markSize)
             } else {
-                CircuitStatusGlyph(kind: presentation.markSymbol, tone: presentation.tone, size: 15)
+                CircuitStatusGlyph(
+                    kind: presentation.markSymbol,
+                    tone: presentation.tone,
+                    size: SidebarCircuitModel.glyphSize
+                )
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: SidebarCircuitModel.markSize, height: SidebarCircuitModel.markSize)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -251,7 +257,7 @@ struct CircuitWorktreeSlot: View {
             lines.addCurve(to: CGPoint(x: 14 * s, y: 9 * s), control1: CGPoint(x: 6 * s, y: 10.5 * s), control2: CGPoint(x: 14 * s, y: 11 * s))
             context.stroke(lines, with: color, style: StrokeStyle(lineWidth: 1.8 * s, lineCap: .round))
         }
-        .frame(width: 13, height: 13)
+        .frame(width: 14, height: 14)
         .frame(width: 18, height: 16, alignment: .leading)
         .accessibilityHidden(true)
     }
@@ -259,7 +265,7 @@ struct CircuitWorktreeSlot: View {
 
 struct CircuitBrandSlot: View {
     let template: AgentTemplate
-    var size: CGFloat = 14
+    var size: CGFloat = 17
 
     private var brand: CircuitBrandKind {
         let asset = (template.iconAsset ?? "").lowercased()
@@ -291,8 +297,8 @@ struct CircuitBrandSlot: View {
                     .opacity(0.85)
             }
         }
-        .frame(width: 22, height: 16, alignment: .leading)
-        .opacity(0.88)
+        .frame(width: 20, height: 16, alignment: .center)
+        .opacity(0.95)
         .accessibilityHidden(true)
     }
 }
