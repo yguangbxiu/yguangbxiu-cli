@@ -9,7 +9,7 @@
 | [prototype-gui-v5.html](prototype-gui-v5.html) | 完整工作台主原型（侧栏、任务流、分屏、文件面板、设置），设计改动的基准 | 深浅双主题，默认深色，标题栏 ☀/🌙 切换 |
 | [sidebar-circuit-prototype.html](sidebar-circuit-prototype.html) | 侧栏电路联动与性能优先专题原型；三语 README 的在线试玩链接指向此文件 | 深浅双主题 |
 
-`sidebar-circuit-prototype.html` 是本轮侧栏排版/层次/走线改动的视觉基准，对应的实现规格（含 Swift 落点）见 [侧栏电路视觉调整 · 实现规格](../design/sidebar-circuit-redesign-2026-12-24.md)。
+`sidebar-circuit-prototype.html` 是本轮侧栏排版/层次/走线改动的视觉基准，对应的实现规格（含 Swift 落点）见 [侧栏电路视觉调整 · 实现规格](../design/2026-12-24-侧栏电路视觉调整实现规格.md)。
 
 ## 主题实现约定
 

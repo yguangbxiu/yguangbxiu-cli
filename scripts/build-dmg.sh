@@ -27,11 +27,11 @@ VERSION="$(plutil -extract CFBundleShortVersionString raw "${APP}/Contents/Info.
 DMG="dist/${APP_NAME}-v${VERSION}.dmg"
 STAGING="dist/dmg-staging"
 
-# dist/ 是构建产物目录，不是发布归档：旧版本 dmg / 校验文件 / 发布说明留在这里
+# dist/ 是构建产物目录，不是发布归档：旧版本 dmg / 校验文件留在这里
 # 只会被当成多余副本（历史版本已归档在 GitHub Release 和 workflow artifact）。
 # 生成新包前清掉所有旧版本产物，只保留本次这一份；dist/ 里手动放的预览图、
 # 备份 .app 等不属版本产物，不动。
-for old in dist/*.dmg dist/*.dmg.sha256 dist/release-notes-v*.md dist/release-body-v*.md; do
+for old in dist/*.dmg dist/*.dmg.sha256; do
     [ -e "$old" ] || continue
     case "$(basename "$old")" in
         "${APP_NAME}-v${VERSION}.dmg"|"${APP_NAME}-v${VERSION}.dmg.sha256") continue ;;

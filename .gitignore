@@ -65,6 +65,9 @@ GEMINI.md
 .workbuddy/
 # Same rule for other local agents' memory folders.
 .vibeboss-memory/
+.trae/
+.trae-html-share-packages/
+.screenshots/
 
 # Private design drafts — not for public history
 docs/rust-rewrite-design.md

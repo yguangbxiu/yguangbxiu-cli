@@ -121,61 +121,8 @@ enum SidebarRowStatus: Equatable {
 /// Timing / geometry constants for the v5 sidebar flow. Kept pure so the
 /// speed contract can be unit-tested without rendering a frame.
 enum SidebarFlowMotion {
-    static let folderCornerRadius: CGFloat = 14
-    static let borderCornerRadius: CGFloat = 13
-
-    /// Folder head scan + whole-folder light curtain + border arc all share
-    /// one 3.6s lap: two bands half a lap apart mean a band is always entering.
-    static let scanCycle: TimeInterval = 3.6
-    static let scanBandWidthFraction: CGFloat = 0.48
-    /// Prototype `head-scan-x`: the band travels from -100% to 208% of its own
-    /// width during the first 72% of the lap, then parks off the right edge
-    /// for the remaining 28%. Two bands half a lap apart still guarantee a band
-    /// is crossing at every moment — no blank gap.
-    static let scanTravelFraction: Double = 0.72
-    static let scanEndTranslation: CGFloat = 2.08
-    static let scanPhaseOffset: Double = 0.5
-    /// `folder-hint 3.4s ease-in-out infinite` → 1.7s per half-breath.
-    static let folderGlyphHalfCycle: TimeInterval = 1.7
-    /// `stroke-dasharray: 16 84` on a pathLength=100 rounded rect.
-    static let borderDashFraction: CGFloat = 0.16
-    static let projScanTopSolidHeight: CGFloat = 44
-    static let projScanFadeHalfHeight: CGFloat = 76
-
-    static func phase(_ date: Date, cycle: TimeInterval) -> Double {
-        let raw = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
-        return (raw < 0 ? raw + cycle : raw) / cycle
-    }
-
     static func wrapped(_ phase: Double) -> Double {
         phase - floor(phase)
-    }
-
-    static func shifted(_ phase: Double, by offset: Double) -> Double {
-        wrapped(phase + offset)
-    }
-
-    static func scanTravel(_ phase: Double) -> Double {
-        min(1, max(0, wrapped(phase) / scanTravelFraction))
-
-    }
-
-    /// Leading edge x of a scan band (band starts at x = 0 and is translated
-    /// from `-100%` to `208%` of its own width, exactly like the prototype).
-    static func scanBandX(bandWidth: CGFloat, phase: Double) -> CGFloat {
-        -bandWidth + CGFloat(scanTravel(phase)) * (scanEndTranslation + 1) * bandWidth
-    }
-
-    static func borderPerimeter(width: CGFloat, height: CGFloat) -> CGFloat {
-        let r = borderCornerRadius
-        let rectW = max(0, width - 2)
-        let rectH = max(0, height - 2)
-        let straight = max(0, rectW - 2 * r) + max(0, rectH - 2 * r)
-        return 2 * straight + 2 * .pi * r
-    }
-
-    static func borderDash(perimeter: CGFloat) -> [CGFloat] {
-        [perimeter * borderDashFraction, perimeter * (1 - borderDashFraction)]
     }
 
     // MARK: Per-state row / tile motion (prototype v5 latest)
@@ -822,14 +769,6 @@ extension Theme {
             : Color(.sRGB, red: 0.918, green: 0.953, blue: 1.0, opacity: 1)     // #eaf3ff
     }
 
-    /// Idle header strip: neutral on dark (prototype's .022/.034/.026),
-    /// slightly stronger ink on light so hover / pinned still reads.
-    static func sidebarHeaderFill(hovered: Bool, pinned: Bool) -> Color {
-        if resolved.isLight {
-            return chromeForeground.opacity(hovered ? 0.055 : (pinned ? 0.042 : 0.032))
-        }
-        return chromeForeground.opacity(hovered ? 0.034 : (pinned ? 0.026 : 0.022))
-    }
     // Avatar tile state border / glow strengths.
     static var sidebarTileBorderBase: Double { resolved.isLight ? 0.88 : 0.62 }
     static var sidebarTileBorderHighlight: Double { resolved.isLight ? 1.0 : 0.80 }

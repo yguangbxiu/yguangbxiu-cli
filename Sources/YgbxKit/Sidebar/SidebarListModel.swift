@@ -132,7 +132,7 @@ enum SidebarListRules {
 
     /// Task-level search: the prototype's `queryMatch` matches the task title
     /// and its agent name. Project-name matches are handled by
-    /// `matchesProject` because they keep the project visible with no rows.
+    /// `projectMatches` because they keep the project visible with no rows.
     static func matches(query: String, title: String, session: Session) -> Bool {
         matches(
             needle: query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -154,20 +154,6 @@ enum SidebarListRules {
             if let effort = readout.effort?.lowercased(), effort.contains(needle) { return true }
         }
         return false
-    }
-
-    /// Project-level search: the project name, any live task title, or any
-    /// task's agent name. Returned separately from row matching so a hit on
-    /// the folder name still surfaces the project (with an empty task list).
-    static func matchesProject(query: String, workspace: Workspace) -> Bool {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return true }
-        if workspace.title.lowercased().contains(needle) { return true }
-        let titles = workspace.taskTitles
-        return workspace.taskRows.contains { row in
-            let title = titles[row.id] ?? row.session.title
-            return matches(query: needle, title: title, session: row.session)
-        }
     }
 
     /// Conversation-level search follows the prototype's `conversationHTML`:

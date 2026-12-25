@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing release tag to package, for example v0.52.1"
+        description: "Existing release tag to package, for example v0.59.0"
         required: true
         type: string
 

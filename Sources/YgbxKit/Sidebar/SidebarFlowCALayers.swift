@@ -45,76 +45,6 @@ final class SidebarFlowHostingView: MotionVisibilityHostView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-@MainActor
-enum SidebarFlowTiming {
-    static func alignedBeginTime(duration: CFTimeInterval, offset: Double) -> CFTimeInterval {
-        let now = CACurrentMediaTime()
-        let within = now.truncatingRemainder(dividingBy: duration)
-        return now - within - offset * duration
-    }
-
-    static func linear(_ layer: CALayer, keyPath: String, from: Any, to: Any,
-                       duration: CFTimeInterval, offset: Double = 0, key: String) {
-        let anim = CABasicAnimation(keyPath: keyPath)
-        anim.fromValue = from
-        anim.toValue = to
-        anim.duration = duration
-        anim.repeatCount = .infinity
-        anim.timingFunction = CAMediaTimingFunction(name: .linear)
-        anim.beginTime = alignedBeginTime(duration: duration, offset: offset)
-        anim.isRemovedOnCompletion = false
-        layer.add(anim, forKey: key)
-    }
-
-    static func keyframes(_ layer: CALayer, keyPath: String, values: [Any],
-                          keyTimes: [NSNumber]?, duration: CFTimeInterval,
-                          offset: Double = 0, key: String, discrete: Bool = false) {
-        let anim = CAKeyframeAnimation(keyPath: keyPath)
-        anim.values = values
-        anim.keyTimes = keyTimes
-        anim.duration = duration
-        anim.repeatCount = .infinity
-        anim.calculationMode = discrete ? .discrete : .linear
-        if !discrete { anim.timingFunction = CAMediaTimingFunction(name: .linear) }
-        anim.beginTime = alignedBeginTime(duration: duration, offset: offset)
-        anim.isRemovedOnCompletion = false
-        layer.add(anim, forKey: key)
-    }
-
-    /// `lineDashPhase` lap. `steps == nil` glides; otherwise CSS
-    /// `steps(n, end)` is emulated with discrete keyframes.
-    static func dashPhase(on layer: CAShapeLayer, period: CGFloat, duration: CFTimeInterval,
-                          steps: Int?, offset: Double = 0, key: String) {
-        if let steps, steps > 0 {
-            let n = steps
-            var values: [NSNumber] = []
-            var times: [NSNumber] = []
-            for i in 0...n {
-                values.append(NSNumber(value: Double(-period * CGFloat(i) / CGFloat(n))))
-                times.append(NSNumber(value: Double(i) / Double(n)))
-            }
-            keyframes(layer, keyPath: "lineDashPhase", values: values, keyTimes: times,
-                      duration: duration, offset: offset, key: key, discrete: true)
-        } else {
-            linear(layer, keyPath: "lineDashPhase", from: NSNumber(value: 0),
-                   to: NSNumber(value: Double(-period)), duration: duration,
-                   offset: offset, key: key)
-        }
-    }
-
-    /// Band sweep matching the prototype's `head-scan-x` keyframes: travel
-    /// from fully off the left edge to 208% of the band width during the first
-    /// 72% of the lap, then park off the right edge for the rest. Two bands
-    /// half a lap apart mean one is always crossing — no rest gap.
-    static func sweep(_ layer: CALayer, bandWidth: CGFloat, duration: CFTimeInterval, offset: Double) {
-        let parked = NSNumber(value: Double(bandWidth * SidebarFlowMotion.scanEndTranslation + bandWidth * 0.0001))
-        keyframes(layer, keyPath: "transform.translation.x",
-                  values: [NSNumber(value: Double(-bandWidth)), parked, parked],
-                  keyTimes: [0, NSNumber(value: SidebarFlowMotion.scanTravelFraction), 1],
-                  duration: duration, offset: offset, key: "sweep")
-    }
-}
-
 // MARK: - Gradient band factory
 
 /// Color components used to key cached Core Graphics textures. CGColor isn't
@@ -183,28 +113,6 @@ enum SidebarFlowGradients {
         layer.minificationFilter = .linear
         layer.actions = ["bounds": NSNull(), "position": NSNull(), "transform": NSNull()]
         return layer
-    }
-
-    /// Horizontal edge fade mask for a scan container (prototype `mask-image:
-    /// linear-gradient(90deg, transparent 0, #000 Lpx, #000 calc(100%-Rpx),
-    /// transparent 100%)`), so the light never hits a hard border edge.
-    static func horizontalFadeMask(width: CGFloat, height: CGFloat,
-                                   leading: CGFloat, trailing: CGFloat) -> CAGradientLayer {
-        let mask = CAGradientLayer()
-        mask.frame = CGRect(x: 0, y: 0, width: max(1, width), height: max(1, height))
-        mask.startPoint = CGPoint(x: 0, y: 0.5)
-        mask.endPoint = CGPoint(x: 1, y: 0.5)
-        mask.colors = [
-            CGColor(gray: 0, alpha: 0),
-            CGColor(gray: 0, alpha: 1),
-            CGColor(gray: 0, alpha: 1),
-            CGColor(gray: 0, alpha: 0),
-        ]
-        let w = max(1, width)
-        let a = min(0.49, max(0, leading / w))
-        let b = max(a, min(0.99, 1 - trailing / w))
-        mask.locations = [0, NSNumber(value: Double(a)), NSNumber(value: Double(b)), 1]
-        return mask
     }
 
     private static func bandTexture(color: CGColor, kind: SidebarScanBandKind,

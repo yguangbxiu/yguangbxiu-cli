@@ -59,7 +59,7 @@ SOFTWARE.
 ### lobe-icons (brand PNGs)
 - Source: <https://github.com/lobehub/lobe-icons>
 - License: MIT
-- Files: `Sources/YgbxKit/Resources/Icons/{claudecode,codex,gemini,opencode,amp,cursor,githubcopilot,grok,antigravity,kimi,kiro}.png`
+- Files: `Sources/YgbxKit/Resources/Icons/{claudecode,codex,gemini,opencode,amp,cursor,githubcopilot,grok,antigravity,kimi,kiro,deepseek}.png`
 
 ### Pi logo (brand PNG)
 - Source: <https://pi.dev> (press kit)
@@ -88,3 +88,12 @@ SOFTWARE.
 - Source: <https://github.com/ghostty-org/ghostty>
 - License: MIT
 - Distribution: prebuilt `GhosttyKit.xcframework` fetched by `scripts/setup-libghostty.sh` into `Vendor/` (gitignored)
+
+### Sparkle
+- Source: <https://github.com/sparkle-project/Sparkle>
+- Version: 2.10.1
+- License: MIT
+- Use: in-app auto-update. Prebuilt `Sparkle.xcframework` fetched by
+  `scripts/setup-sparkle.sh` into `Vendor/` (gitignored) and bundled into the
+  app's `Contents/Frameworks/`; `scripts/build-app.sh` trims the fat binaries
+  to the arm64 slice and drops unused headers/localizations before re-signing.
