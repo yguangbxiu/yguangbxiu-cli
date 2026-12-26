@@ -484,4 +484,311 @@ final class FileTreeModelTests: XCTestCase {
         }
         XCTAssertTrue(model.rows.contains { $0.id == liveFile.path })
     }
+
+    /// Collapsing the folder holding the selected file hides its row but must
+    /// not drop the selection — the preview stays on the file, re-expanding
+    /// shows it selected, and `locateCurrentFile` still targets it.
+    func testCollapsingSelectedFilesAncestorKeepsSelection() throws {
+        let (root, src, model) = try makeFixture()
+        model.activate(root: root)
+        let srcNode = try entryNode(id: src.path, in: model)
+        model.toggleExpanded(srcNode)
+        let file = src.appendingPathComponent("main.swift").path
+        model.selectedId = file
+
+        model.toggleExpanded(srcNode)
+        XCTAssertFalse(model.rows.contains { $0.id == file })
+        XCTAssertEqual(model.selectedId, file, "collapsing must not clear the selected file")
+
+        model.toggleExpanded(try entryNode(id: src.path, in: model))
+        XCTAssertTrue(model.rows.contains { $0.id == file })
+        XCTAssertEqual(model.selectedId, file)
+
+        // A real deletion after re-expanding still clears the selection.
+        try FileManager.default.removeItem(atPath: file)
+        model.refresh(dirPath: src.path)
+        XCTAssertNil(model.selectedId)
+    }
+
+    /// One toolbar toggle: collapsed default → expand every folder (bounded
+    /// off-main walk) → collapse every folder, keeping the selected file.
+    func testToggleFoldAllExpandsAndCollapsesFolders() throws {
+        let (root, src, model) = try makeFixture()
+        model.expandAllRunner = { work, apply in apply(work()) }
+        model.activate(root: root)
+        XCTAssertTrue(model.canToggleFoldAll)
+        XCTAssertFalse(model.hasExpandedDirectories)
+        let main = src.appendingPathComponent("main.swift").path
+        model.selectedId = main
+
+        model.toggleFoldAll()
+        XCTAssertTrue(model.hasExpandedDirectories)
+        XCTAssertTrue(model.rows.contains { $0.id == src.path && $0.isExpanded })
+        XCTAssertTrue(model.rows.contains { $0.id == main })
+        XCTAssertEqual(model.selectedId, main)
+        XCTAssertEqual(model.watchedDirectoryCount, 2)
+
+        model.toggleFoldAll()
+        XCTAssertFalse(model.hasExpandedDirectories)
+        XCTAssertFalse(model.rows.contains { $0.id == main })
+        XCTAssertEqual(model.selectedId, main, "collapse all keeps the selected file pinned")
+        XCTAssertEqual(model.watchedDirectoryCount, 1)
+    }
+
+    /// `FileTreeLister.expandAll` is breadth-first and honors its directory
+    /// cap so a giant repo can't be walked in one toolbar click.
+    func testExpandAllWalkRespectsCaps() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-expandall-\(UUID().uuidString)", isDirectory: true)
+        let a = root.appendingPathComponent("a/b", isDirectory: true)
+        let c = root.appendingPathComponent("c", isDirectory: true)
+        try FileManager.default.createDirectory(at: a, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: c, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: a.appendingPathComponent("deep.swift").path, contents: Data())
+        FileManager.default.createFile(atPath: c.appendingPathComponent("x.swift").path, contents: Data())
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let capped = FileTreeLister.expandAll(root: root, maxDirectories: 2, maxEntries: 100)
+        XCTAssertLessThanOrEqual(capped.listed.count + capped.failed.count, 2)
+        XCTAssertFalse(capped.expanded.contains(root.path))
+        XCTAssertTrue(capped.expanded.contains(root.appendingPathComponent("a").path),
+                      "BFS reaches the first subdirectory before the cap stops the walk")
+        XCTAssertFalse(capped.expanded.contains(c.path))
+
+        let full = FileTreeLister.expandAll(root: root, maxDirectories: 100, maxEntries: 100)
+        XCTAssertTrue(full.expanded.contains(root.appendingPathComponent("a/b").path))
+        XCTAssertTrue(full.expanded.contains(c.path))
+        XCTAssertEqual(full.listed[a.path]?.map(\.name), ["deep.swift"])
+    }
+
+    /// `reveal` on a not-yet-listed ancestor holds the selection until the
+    /// async listing lands (production uses the off-main runner).
+    func testRevealHoldsSelectionWhileAncestorListingIsInFlight() throws {
+        let (root, src, model) = try makeFixture()
+        model.activate(root: root)
+        var pending: (() -> Void)?
+        model.listingRunner = { work, apply in
+            pending = { apply(work()) }
+        }
+        let target = src.appendingPathComponent("main.swift").path
+        model.reveal(URL(fileURLWithPath: target))
+        XCTAssertFalse(model.rows.contains { $0.id == target })
+        XCTAssertEqual(model.selectedId, target, "reveal selection survives the in-flight listing")
+        XCTAssertNotNil(pending)
+        pending?()
+        XCTAssertTrue(model.rows.contains { $0.id == target })
+        XCTAssertEqual(model.selectedId, target)
+
+        // A missing target whose ancestors are already cached resolves
+        // immediately against the authoritative tree.
+        let ghost = src.appendingPathComponent("ghost.swift").path
+        model.reveal(URL(fileURLWithPath: ghost))
+        XCTAssertNil(model.selectedId, "cached listing without the target clears it")
+    }
+}
+
+/// Pure fuzzy scorer / highlighter / capped scan — the files-panel search
+/// backing (prototype `ftFuzzyScore`).
+final class FileTreeSearchTests: XCTestCase {
+    private var tempRoot: URL!
+
+    override func setUpWithError() throws {
+        tempRoot = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-filesearch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: tempRoot)
+    }
+
+    func testScoreMatchesSubsequenceAndRewardsRunsAndSegmentStarts() {
+        // The prototype's showcase queries must keep working.
+        XCTAssertNotNil(FileTreeSearch.score(query: "pksw", text: "Package.swift"))
+        XCTAssertNotNil(FileTreeSearch.score(query: "flow", text: "circuit_flow.go"))
+        XCTAssertNil(FileTreeSearch.score(query: "zzqx", text: "Package.swift"))
+        XCTAssertNil(FileTreeSearch.score(query: "swpa", text: "Package.swift"), "out-of-order chars must not match")
+        // Consecutive + segment-start hits outrank scattered lowercase ones.
+        let tight = try! XCTUnwrap(FileTreeSearch.score(query: "flow", text: "flow_state.go"))
+        let loose = try! XCTUnwrap(FileTreeSearch.score(query: "flow", text: "self_check_low.go"))
+        XCTAssertGreaterThan(tight, loose)
+    }
+
+    func testMatchedIndicesFormAGreedySubsequence() {
+        let hits = FileTreeSearch.matchedIndices(query: "pksw", text: "Package.swift")
+        XCTAssertEqual(hits, Set([0, 3, 8, 9]))
+        XCTAssertTrue(FileTreeSearch.matchedIndices(query: "", text: "anything").isEmpty)
+    }
+
+    func testScanRanksAcrossDirsAndCarriesRelDir() throws {
+        let mkdir = { (root: URL, rel: String) throws -> URL in
+            let url = root.appendingPathComponent(rel, isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        let api = try mkdir(tempRoot, "internal/api")
+        FileManager.default.createFile(atPath: api.appendingPathComponent("circuit_flow.go").path, contents: Data())
+        FileManager.default.createFile(atPath: api.appendingPathComponent("handlers.go").path, contents: Data())
+        _ = try mkdir(tempRoot, "node_modules")
+        FileManager.default.createFile(
+            atPath: tempRoot.appendingPathComponent("node_modules/flow.js").path, contents: Data())
+        FileManager.default.createFile(atPath: tempRoot.appendingPathComponent("Makefile").path, contents: Data())
+
+        let hits = FileTreeSearch.scan(root: tempRoot, query: "flow")
+        // Ranking: a prefix hit (`flow.js`) outranks a mid-name run
+        // (`circuit_flow.go`) — same rule as every editor's fuzzy matcher.
+        XCTAssertEqual(hits.first?.node.name, "flow.js")
+        let circuit = try XCTUnwrap(hits.first { $0.node.name == "circuit_flow.go" })
+        XCTAssertEqual(circuit.relDir, "internal/api")
+        XCTAssertFalse(hits.contains { $0.node.name == "handlers.go" })
+        XCTAssertFalse(hits.contains { $0.node.name == "Makefile" })
+
+        XCTAssertTrue(FileTreeSearch.scan(root: tempRoot, query: "   ").isEmpty)
+        XCTAssertTrue(FileTreeSearch.scan(root: tempRoot, query: "zzzqx").isEmpty)
+    }
+
+    func testScanSkipsHiddenGitNoise() throws {
+        let git = tempRoot.appendingPathComponent(".git", isDirectory: true)
+        try FileManager.default.createDirectory(at: git.appendingPathComponent("hooks", isDirectory: true), withIntermediateDirectories: true)
+        try FileManager.default.createFile(atPath: git.appendingPathComponent("hooks/flow.sh").path, contents: Data())
+        XCTAssertTrue(FileTreeSearch.scan(root: tempRoot, query: "flow").isEmpty)
+    }
+}
+
+/// Model wiring for the files-panel search: synchronous-runner scans land in
+/// `searchHits`, and `reveal` expands the ancestor chain + selects the hit.
+@MainActor
+final class FileTreeSearchModelTests: XCTestCase {
+    private func makeModel() throws -> (root: URL, model: FileTreeModel) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-filesearchmodel-\(UUID().uuidString)", isDirectory: true)
+        let api = root.appendingPathComponent("internal/api", isDirectory: true)
+        try FileManager.default.createDirectory(at: api, withIntermediateDirectories: true)
+        try FileManager.default.createFile(atPath: api.appendingPathComponent("circuit_flow.go").path, contents: Data())
+        try FileManager.default.createFile(atPath: root.appendingPathComponent("Makefile").path, contents: Data())
+        let model = FileTreeModel()
+        model.listingRunner = { work, apply in apply(work()) }
+        model.searchRunner = { work, apply in apply(work()) }
+        addTeardownBlock {
+            await model.cancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+        return (root, model)
+    }
+
+    func testRunSearchPopulatesHitsAndEmptyQueryClears() throws {
+        let (root, model) = try makeModel()
+        model.activate(root: root)
+        model.runSearch("flow")
+        XCTAssertEqual(model.searchHits.map(\.node.name), ["circuit_flow.go"])
+        XCTAssertEqual(model.searchHits.first?.relDir, "internal/api")
+        XCTAssertFalse(model.isSearching)
+        model.runSearch("  ")
+        XCTAssertTrue(model.searchHits.isEmpty)
+    }
+
+    func testRevealExpandsAncestorsAndSelectsTarget() throws {
+        let (root, model) = try makeModel()
+        model.activate(root: root)
+        let target = root.appendingPathComponent("internal/api/circuit_flow.go")
+        // Lazy tree: only the top level is visible before the reveal.
+        XCTAssertFalse(model.rows.contains { $0.id == target.path })
+        model.reveal(target)
+        XCTAssertEqual(model.selectedId, target.path)
+        let internalPath = root.appendingPathComponent("internal").path
+        let apiPath = root.appendingPathComponent("internal/api").path
+        XCTAssertTrue(model.rows.contains { $0.id == internalPath && $0.isExpanded })
+        XCTAssertTrue(model.rows.contains { $0.id == apiPath && $0.isExpanded })
+        XCTAssertTrue(model.rows.contains { $0.id == target.path })
+    }
+
+    func testRevealIgnoresPathsOutsideTheRoot() throws {
+        let (root, model) = try makeModel()
+        model.activate(root: root)
+        model.reveal(URL(fileURLWithPath: "/etc/hosts"))
+        XCTAssertNil(model.selectedId)
+    }
+
+    /// Files and Docs views share the same default: every directory starts
+    /// collapsed, and only an explicit toggle / search reveal expands it.
+    func testDocsOnlyTreeStartsCollapsedAndExpandsOnToggle() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-docstree-\(UUID().uuidString)", isDirectory: true)
+        let docs = root.appendingPathComponent("docs", isDirectory: true)
+        let sub = docs.appendingPathComponent("guides", isDirectory: true)
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: docs.appendingPathComponent("index.md").path, contents: Data())
+        FileManager.default.createFile(atPath: sub.appendingPathComponent("deep.html").path, contents: Data())
+        FileManager.default.createFile(atPath: src.appendingPathComponent("main.swift").path, contents: Data())
+
+        let model = FileTreeModel()
+        model.listingRunner = { work, apply in apply(work()) }
+        model.searchRunner = { work, apply in apply(work()) }
+        model.docScanRunner = { work, apply in apply(work()) }
+        addTeardownBlock {
+            await model.cancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        model.activate(root: root)
+        model.setDocsOnly(true)
+        XCTAssertEqual(model.docCount, 2)
+        // Top level: only the docs directory (collapsed) and its README-less
+        // siblings that are dirs vanish; no nested file row is visible.
+        XCTAssertEqual(model.rows.map(\.id), [docs.path])
+        XCTAssertFalse(model.rows[0].isExpanded)
+        XCTAssertFalse(model.rows.contains { $0.id == docs.appendingPathComponent("index.md").path })
+        XCTAssertFalse(model.rows.contains { $0.id == sub.path })
+
+        let docsRow = try XCTUnwrap(model.rows.first { $0.id == docs.path })
+        guard case .entry(let docsNode) = docsRow.kind else {
+            XCTFail("docs should be a directory row")
+            return
+        }
+        model.toggleExpanded(docsNode)
+        XCTAssertTrue(model.rows.contains { $0.id == docs.path && $0.isExpanded })
+        XCTAssertTrue(model.rows.contains { $0.id == docs.appendingPathComponent("index.md").path })
+        let subRow = try XCTUnwrap(model.rows.first { $0.id == sub.path })
+        XCTAssertFalse(subRow.isExpanded, "nested folder stays collapsed until opened")
+        XCTAssertFalse(model.rows.contains { $0.id == sub.appendingPathComponent("deep.html").path })
+
+        model.toggleExpanded(docsNode)
+        XCTAssertEqual(model.rows.map(\.id), [docs.path])
+        XCTAssertFalse(model.rows[0].isExpanded)
+    }
+
+    func testDocsOnlyRevealExpandsAncestorsAndKeepsDefaultCollapsedOnReenable() throws {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-docsreveal-\(UUID().uuidString)", isDirectory: true)
+        let sub = root.appendingPathComponent("docs/guides", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let target = sub.appendingPathComponent("deep.html")
+        FileManager.default.createFile(atPath: target.path, contents: Data())
+
+        let model = FileTreeModel()
+        model.listingRunner = { work, apply in apply(work()) }
+        model.searchRunner = { work, apply in apply(work()) }
+        model.docScanRunner = { work, apply in apply(work()) }
+        addTeardownBlock {
+            await model.cancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        model.activate(root: root)
+        model.setDocsOnly(true)
+        XCTAssertFalse(model.rows.contains { $0.id == target.path })
+
+        model.reveal(target)
+        XCTAssertEqual(model.selectedId, target.path)
+        XCTAssertTrue(model.rows.contains { $0.id == target.path })
+        XCTAssertTrue(model.rows.contains { $0.id == sub.path && $0.isExpanded })
+
+        // Turning the filter off and back on returns to the collapsed default.
+        model.setDocsOnly(false)
+        model.setDocsOnly(true)
+        XCTAssertFalse(model.rows.contains { $0.id == target.path })
+        XCTAssertFalse(model.rows.contains { $0.id == sub.path })
+    }
 }

@@ -701,6 +701,7 @@
 "Rename task…" = "重命名任务…";
 "New side task in a split" = "分屏新建子任务";
 "New side task in a split (⌘D)" = "分屏新建子任务（⌘D）";
+"%d side tasks" = "下含 %d 个子任务";
 "Type the last command again" = "重新执行上一条命令";
 "Archive task" = "归档任务";
 "Delete record" = "删除记录";
@@ -865,6 +866,7 @@
 "Static motion mode" = "省电静态模式";
 "New task in project" = "新建任务";
 "Pending approval or question" = "待处理";
+"Needs attention %d" = "待处理 %d";
 "Run" = "运行";
 "%d min" = "%d 分钟";
 "%d hr %d min" = "%d 小时 %d 分";
@@ -877,7 +879,6 @@
 "%d mo ago" = "%d 个月前";
 "Ongoing %@" = "持续 %@";
 "Waiting %@" = "等待 %@";
-"New tasks %d (created in last 24h)" = "新增任务 %d 条（24 小时内创建）";
 "%d tasks" = "共 %d 条任务";
 
 "Particle flow" = "粒子流动";
@@ -910,3 +911,121 @@
 "Both effects are off." = "粒子和扫光均已关闭。";
 "Reduce Motion is on. Automatic previews are paused." = "系统已开启「减少动态效果」，预览已暂停自动播放。";
 "Eco mode is on. Automatic previews are paused." = "节能模式已开启，预览已暂停自动播放。";
+
+/* Center file tree — inline source editor */
+"Unsaved changes" = "有未保存的修改";
+"Discard Changes" = "放弃修改";
+"Discard unsaved changes" = "放弃未保存的修改";
+"Save file (⌘S)" = "保存文件（⌘S）";
+"File truncated — showing the first 512 KB (read-only)" = "文件已截断 — 仅显示前 512 KB（只读）";
+"Save changes to %@ before switching files?" = "切换文件前是否保存对 %@ 的修改？";
+
+/* Center file view — Files / Git tabs */
+"Open Git view" = "打开 Git 视图";
+"Git" = "Git";
+"Pull" = "拉取";
+"Push" = "推送";
+"Refresh" = "刷新";
+"Collapse center sidebar" = "收起中间侧栏";
+"Expand center sidebar" = "展开中间侧栏";
+"behind" = "落后";
+"to push" = "待推送";
+"uncommitted" = "未提交";
+"Synced with origin · Working tree clean" = "与 origin 同步 · 工作区干净";
+"No upstream" = "未设置上游分支";
+"Select all" = "全选";
+"Changes" = "更改";
+"Expand all" = "全部展开";
+"Collapse all" = "全部收起";
+"Expand or collapse all directories (⌘E)" = "展开或收起全部目录（⌘E）";
+"Selected %d / %d" = "已选 %d / %d";
+"Grouped by directory · Click \"Expand all\" or ⌘E to view %d files" = "按目录汇总 · 点「全部展开」或 ⌘E 查看 %d 个文件";
+"Clean working tree — nothing to commit" = "工作区干净，没有待提交的改动";
+"Clean working tree — nothing to preview" = "工作区干净，没有待预览的变更";
+"Select a changed file to view its diff" = "选择一个变更文件查看 diff";
+"Back to Files" = "返回文件树";
+"Diff" = "Diff";
+"No diff available for this file" = "此文件没有可显示的 diff";
+"Commit message… (⌘↵ commit selected)" = "提交说明…（⌘↵ 提交所选）";
+"Enter a commit message first." = "请先填写提交说明。";
+"%d changes selected" = "已选 %d 处改动";
+"Commit selected" = "提交所选";
+"Commit & Push" = "提交并推送";
+"Switch branch" = "切换分支";
+"Merge branch" = "合并分支";
+"New branch" = "新建分支";
+"Branch name…" = "分支名…";
+"Create" = "创建";
+"Filter branches…" = "筛选分支…";
+"Search branches…" = "搜索分支…";
+"No matching branches" = "没有匹配的分支";
+"Esc to close" = "Esc 关闭";
+"%d branches" = "%d 个分支";
+"Esc to collapse" = "Esc 收起";
+"Expand or collapse branch list" = "展开 / 收起分支列表";
+"Switch" = "切换";
+"Merge" = "合并";
+"Pull then push" = "先拉取再推送";
+"Stash & switch" = "暂存并切换";
+"Stash & create" = "暂存并创建";
+"Go to commit" = "先去提交";
+"Merge anyway" = "仍要合并";
+"Got it" = "知道了";
+"origin/%@ has %d new commits — a plain push would be rejected (non-fast-forward)." = "origin/%@ 有 %d 个新提交，直接推送会被拒绝（非快进）。";
+"%d uncommitted changes block switching to %@. Stash them and switch?" = "%d 处未提交改动会阻止切换到 %@。暂存并切换？";
+"%d uncommitted changes block creating %@. Stash them and create?" = "%d 处未提交改动会阻止创建 %@。暂存并创建？";
+"%d uncommitted changes may break the merge. Commit first?" = "%d 处未提交改动可能影响合并。先去提交？";
+"Commit" = "提交";
+"All %d selected" = "已选全部 %d 项";
+"Refresh Git status (⌘R)" = "刷新 Git 状态（⌘R）";
+"Project actions" = "项目操作";
+"Open in IDE" = "在 IDE 中打开";
+"Back to changes" = "返回更改列表";
+"Working tree clean" = "工作区干净";
+"No changes to commit" = "没有待提交的改动";
+"Synced with %@" = "与 %@ 已同步";
+"Synced with %@ · no changes to commit" = "与 %@ 已同步，没有待提交的改动";
+
+/* File view — unified search + Docs filter */
+"Search files / content…" = "搜索文件 / 内容…";
+"Docs" = "文档";
+"Show only Markdown / HTML documents" = "仅显示 Markdown / HTML 文档";
+"No active workspace" = "没有活动的工作区";
+"Folder unavailable" = "文件夹不可用";
+"No Markdown / HTML documents" = "没有 Markdown / HTML 文档";
+"Empty folder" = "空文件夹";
+"No matching documents" = "没有匹配的文档";
+"No matching files" = "没有匹配的文件";
+"Select a file to preview" = "选择文件以预览";
+"No file selected" = "未选择文件";
+"Locate in file tree" = "在文件树中定位";
+
+/* Preview header + outline pane */
+"Pretty" = "预览";
+"Outline" = "目录";
+"Hide outline" = "隐藏目录";
+"Show outline" = "显示目录";
+
+/* Files tree header — fold toggle */
+"Collapse all folders" = "折叠全部文件夹";
+"Expand all folders" = "展开全部文件夹";
+
+/* Files preview — inline editor + outline */
+"Copy Source" = "复制源码";
+"Project root" = "项目根目录";
+"Can't read file" = "无法读取文件";
+"Can't save file" = "无法保存文件";
+"File is read-only" = "文件为只读";
+"Image is too large to preview" = "图片过大，无法预览";
+"Binary file — preview not supported" = "二进制文件 — 不支持预览";
+"Unsupported text encoding" = "不支持的文本编码";
+"Can't decode image" = "无法解码图片";
+
+/* Git diff — untracked preview footer */
+"… %d more lines" = "… 还有 %d 行";
+
+/* Sidebar project row — files brick + branch mark */
+"Show %@ files" = "显示 %@ 的文件";
+"Hide %@ files, back to the terminal" = "隐藏 %@ 的文件，返回终端";
+"Branch %@" = "分支 %@";
+"%d uncommitted changes" = "%d 处未提交改动";

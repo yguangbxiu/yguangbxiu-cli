@@ -83,6 +83,54 @@ enum FileTreeLister {
         var failed: Set<String> = []
     }
 
+    /// Bounds for the Files panel's "expand all folders": a huge repo must
+    /// not turn one toolbar click into an unbounded walk. Directories past
+    /// either cap simply stay collapsed.
+    static let expandAllMaxDirectories = 256
+    static let expandAllMaxEntries = 4000
+
+    struct ExpandAllListing: Sendable {
+        var listed: [String: [FileNode]] = [:]
+        var failed: Set<String> = []
+        /// Every successfully (or unsuccessfully) opened directory except
+        /// the root — the target set for `expandedDirs`.
+        var expanded: Set<String> = []
+    }
+
+    /// Breadth-first listing of every directory under `root`, bounded by
+    /// directory / entry caps. Off-main; the root itself is listed first so
+    /// even a capped walk still populates the top levels.
+    static func expandAll(
+        root: URL,
+        maxDirectories: Int = expandAllMaxDirectories,
+        maxEntries: Int = expandAllMaxEntries
+    ) -> ExpandAllListing {
+        var result = ExpandAllListing()
+        var queue: [URL] = [root]
+        var head = 0
+        var entries = 0
+        let rootPath = root.path
+        while head < queue.count,
+              result.listed.count + result.failed.count < maxDirectories,
+              entries < maxEntries {
+            let dir = queue[head]
+            head += 1
+            do {
+                let children = try children(of: dir)
+                result.listed[dir.path] = children
+                entries += children.count
+                for child in children where child.isDirectory {
+                    queue.append(child.url)
+                }
+            } catch {
+                result.failed.insert(dir.path)
+            }
+        }
+        result.expanded = Set(result.listed.keys).union(result.failed)
+        result.expanded.remove(rootPath)
+        return result
+    }
+
     /// Off-main cascade for a newly expanded directory: lists `start`, then
     /// every previously-expanded directory that just became visible beneath
     /// it (outermost first — each level's listing feeds the walk). Pure; the
@@ -182,6 +230,30 @@ final class FileTreeModel {
     /// rows yet.
     private(set) var isLoading = false
     var selectedId: String?
+
+    /// "Docs only" filter (prototype `fvDocOnly`): only Markdown / HTML files
+    /// plus the directories that contain them. Backed by a bounded pruned-tree
+    /// scan so lazy listing never has to walk every directory twice.
+    private(set) var docsOnly = false
+    /// Number of Markdown / HTML files under the current root — the filter
+    /// chip's count (prototype `fvDocCount`).
+    private(set) var docCount = 0
+    /// A docs-only scan is in flight and no cached tree is available yet.
+    private(set) var isScanningDocs = false
+    private var docTree: [FileTreeSearch.DocNode] = []
+    private var hasDocScan = false
+    /// Directories the user expanded inside the docs-only pruned tree. Empty
+    /// by default, so the docs view also starts fully collapsed.
+    private var docExpandedDirs: Set<String> = []
+    private var docScanVersion = 0
+    private let liveDocScanVersion = OSAllocatedUnfairLock(initialState: 0)
+    /// Last query handed to `runSearch`; replayed when the docs-only filter
+    /// flips so results stay scoped to the current filter without the view
+    /// re-issuing the query.
+    private var currentSearchQuery = ""
+    /// Selection revealed while its ancestor listing is still in flight; keeps
+    /// `rebuildRows` from dropping it before the row can appear.
+    private var pendingRevealSelection: String?
 
     /// Listing cache, keyed by directory path. Retained across collapse so
     /// `flatten` has data, but every directory is re-listed at the moment it
@@ -298,6 +370,7 @@ final class FileTreeModel {
         }
         scheduleListing(start: rootURL)
         rebuildRows()
+        if rootURL != nil { scheduleDocScan() }
         return token
     }
 
@@ -310,6 +383,7 @@ final class FileTreeModel {
         isMounted = false
         liveActivationToken.withLock { $0 = 0 }
         isLoading = false
+        isSearching = false
         cancelAllWatchers()
     }
 
@@ -352,11 +426,137 @@ final class FileTreeModel {
         }
         scheduleListing(start: rootURL)
         rebuildRows()
+        if rootURL != nil { scheduleDocScan() }
+    }
+
+    /// Toggle the "Docs only" filter. Enabling switches to the cached pruned
+    /// doc tree with every directory collapsed (same default as the normal
+    /// tree); disabling restores the normal lazy tree with its previous
+    /// expansion state untouched.
+    func setDocsOnly(_ enabled: Bool) {
+        guard docsOnly != enabled else { return }
+        docsOnly = enabled
+        docExpandedDirs.removeAll()
+        if enabled && !hasDocScan { scheduleDocScan() }
+        rebuildRows()
+        if !currentSearchQuery.isEmpty { runSearch(currentSearchQuery) }
+    }
+
+    /// True when at least one folder is open (normal or docs-only tree) —
+    /// drives the toolbar fold toggle's icon / action.
+    var hasExpandedDirectories: Bool {
+        docsOnly ? !docExpandedDirs.isEmpty : !expandedDirs.isEmpty
+    }
+
+    /// A fold toggle exists when something is expanded or a closed folder
+    /// row is visible to open.
+    var canToggleFoldAll: Bool {
+        if hasExpandedDirectories { return true }
+        return rows.contains { row in
+            guard case .entry(let node) = row.kind else { return false }
+            return node.isDirectory
+        }
+    }
+
+    /// One toolbar button for "collapse all" / "expand all": when any folder
+    /// is open it closes them all (selection stays pinned — see
+    /// `rebuildRows`); when everything is collapsed it expands the whole tree
+    /// off-main (bounded by `FileTreeLister.expandAll` caps). Docs-only mode
+    /// uses its in-memory pruned tree and expands instantly.
+    func toggleFoldAll() {
+        guard rootURL != nil, !rootError, isActive else { return }
+        if docsOnly {
+            if docExpandedDirs.isEmpty {
+                docExpandedDirs = Set(Self.docDirectoryPaths(docTree))
+            } else {
+                docExpandedDirs.removeAll()
+            }
+            rebuildRows()
+            return
+        }
+        if !expandedDirs.isEmpty {
+            expandedDirs.removeAll()
+            expansionOrder.removeAll()
+            expandAllVersion += 1
+            isExpandingAll = false
+            rebuildRows()
+            return
+        }
+        guard !isExpandingAll, let root = rootURL else { return }
+        isExpandingAll = true
+        expandAllVersion += 1
+        let version = expandAllVersion
+        let epoch = rootEpoch
+        let token = activationToken
+        let liveEpoch = liveRootEpoch
+        let liveToken = liveActivationToken
+        expandAllRunner({
+            guard liveEpoch.withLock({ $0 }) == epoch,
+                  liveToken.withLock({ $0 }) == token
+            else { return FileTreeLister.ExpandAllListing() }
+            return FileTreeLister.expandAll(root: root)
+        }, { [weak self] result in
+            self?.applyExpandAll(result, epoch: epoch, token: token, version: version)
+        })
+    }
+
+    private func applyExpandAll(
+        _ result: FileTreeLister.ExpandAllListing,
+        epoch: Int,
+        token: Int,
+        version: Int
+    ) {
+        guard epoch == rootEpoch, version == expandAllVersion else { return }
+        isExpandingAll = false
+        guard isActive, token == activationToken,
+              liveActivationToken.withLock({ $0 }) == token,
+              !docsOnly,
+              rootURL != nil
+        else { return }
+        let paths = Set(result.listed.keys).union(result.failed)
+        nextDirListVersion += 1
+        let listVersion = nextDirListVersion
+        for path in paths { dirListVersions[path] = listVersion }
+        liveDirListVersions.withLock { versions in
+            for path in paths { versions[path] = listVersion }
+        }
+        expandedDirs = result.expanded
+        // Deepest first so `syncWatchers`' reversed prefix prioritises the
+        // shallow directories when there are more than the watcher cap.
+        expansionOrder = expandedDirs.sorted { lhs, rhs in
+            let ld = lhs.split(separator: "/").count
+            let rd = rhs.split(separator: "/").count
+            return ld != rd ? ld > rd : lhs < rhs
+        }
+        applyListing(
+            FileTreeLister.SubtreeListing(listed: result.listed, failed: result.failed),
+            epoch: epoch,
+            version: listVersion
+        )
+        rebuildRows()
+    }
+
+    private static func docDirectoryPaths(_ nodes: [FileTreeSearch.DocNode]) -> [String] {
+        var out: [String] = []
+        for item in nodes where item.node.isDirectory {
+            out.append(item.node.url.path)
+            out.append(contentsOf: docDirectoryPaths(item.children))
+        }
+        return out
     }
 
     func toggleExpanded(_ node: FileNode) {
         guard node.isDirectory else { return }
         let path = node.url.path
+        if docsOnly {
+            if docExpandedDirs.contains(path) {
+                docExpandedDirs.remove(path)
+            } else {
+                docExpandedDirs.insert(path)
+            }
+            rebuildRows()
+            return
+        }
         if expandedDirs.contains(path) {
             expandedDirs.remove(path)
             expansionOrder.removeAll { $0 == path }
@@ -370,6 +570,138 @@ final class FileTreeModel {
         // The row expands immediately; children appear when the background
         // listing lands.
         scheduleListing(start: node.url)
+        rebuildRows()
+    }
+
+    // MARK: - Fuzzy search (files panel top bar)
+
+    /// Best matches for the last `runSearch` query (empty when no query or a
+    /// scan is still in flight for the first time).
+    private(set) var searchHits: [FileTreeSearch.Hit] = []
+    /// A scan is queued/running for the current query.
+    private(set) var isSearching = false
+    private var searchVersion = 0
+    /// "Expand all folders" walk is in flight (toolbar button disables).
+    private(set) var isExpandingAll = false
+    private var expandAllVersion = 0
+    /// How expand-all walks execute; tests inject a synchronous runner.
+    var expandAllRunner: (
+        _ work: @escaping @Sendable () -> FileTreeLister.ExpandAllListing,
+        _ apply: @escaping @MainActor (FileTreeLister.ExpandAllListing) -> Void
+    ) -> Void = { work, apply in
+        listingQueue.async {
+            let result = work()
+            DispatchQueue.main.async { apply(result) }
+        }
+    }
+    private let liveSearchVersion = OSAllocatedUnfairLock(initialState: 0)
+
+    /// How scans execute. Production shares the listing lane (a search walk
+    /// must not stack behind nothing, nor race the visible tree's fds);
+    /// tests inject a synchronous runner.
+    var searchRunner: (
+        _ work: @escaping @Sendable () -> [FileTreeSearch.Hit],
+        _ apply: @escaping @MainActor ([FileTreeSearch.Hit]) -> Void
+    ) -> Void = { work, apply in
+        listingQueue.async {
+            let result = work()
+            DispatchQueue.main.async { apply(result) }
+        }
+    }
+
+    /// How docs-only scans execute. Same pattern as `searchRunner`: production
+    /// uses the shared listing lane, tests inject a synchronous runner.
+    var docScanRunner: (
+        _ work: @escaping @Sendable () -> FileTreeSearch.DocScan,
+        _ apply: @escaping @MainActor (FileTreeSearch.DocScan) -> Void
+    ) -> Void = { work, apply in
+        listingQueue.async {
+            let result = work()
+            DispatchQueue.main.async { apply(result) }
+        }
+    }
+
+    /// Point the search at `query`; empty clears the results without a scan.
+    /// Superseded scans drop before touching disk (same version-mirror trick
+    /// as `scheduleListing`) so fast typing never queues dead walks.
+    func runSearch(_ query: String) {
+        searchVersion += 1
+        let version = searchVersion
+        liveSearchVersion.withLock { $0 = version }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        currentSearchQuery = trimmed
+        guard !trimmed.isEmpty, let root = rootURL, !rootError else {
+            searchHits = []
+            isSearching = false
+            return
+        }
+        isSearching = true
+        let epoch = rootEpoch
+        let activeToken = activationToken
+        let liveActivation = liveActivationToken
+        let liveEpoch = liveRootEpoch
+        let liveSearch = liveSearchVersion
+        let docsOnlySnapshot = docsOnly
+        searchRunner({
+            guard liveActivation.withLock({ $0 }) == activeToken,
+                  liveEpoch.withLock({ $0 }) == epoch,
+                  liveSearch.withLock({ $0 }) == version
+            else { return [] }
+            return FileTreeSearch.scan(root: root, query: trimmed, docsOnly: docsOnlySnapshot)
+        }, { [weak self] hits in
+            self?.applySearch(hits, epoch: epoch, version: version)
+        })
+    }
+
+    private func applySearch(_ hits: [FileTreeSearch.Hit], epoch: Int, version: Int) {
+        guard epoch == rootEpoch, version == searchVersion, isActive else { return }
+        isSearching = false
+        searchHits = hits
+    }
+
+    /// Expand every ancestor of `url` (root → target) and select it — the
+    /// search result's "click to locate in the tree" (prototype `ftReveal`).
+    /// Directories already expanded keep their listings; the cascade starts
+    /// at the topmost newly expanded one, so nothing visible is re-walked.
+    func reveal(_ url: URL) {
+        guard let root = rootURL else { return }
+        let rootPath = root.path
+        let target = url.standardizedFileURL.path
+        guard target.hasPrefix(rootPath + "/") else { return }
+        if docsOnly {
+            // The doc tree starts collapsed; expand the ancestor chain so the
+            // revealed row is actually visible.
+            var dir = (target as NSString).deletingLastPathComponent
+            while dir.hasPrefix(rootPath + "/") {
+                docExpandedDirs.insert(dir)
+                dir = (dir as NSString).deletingLastPathComponent
+            }
+            selectedId = target
+            rebuildRows()
+            return
+        }
+        // Root → leaf chain of directories strictly between root and target.
+        var chain: [String] = []
+        var dir = (target as NSString).deletingLastPathComponent
+        while dir.hasPrefix(rootPath + "/") {
+            chain.append(dir)
+            dir = (dir as NSString).deletingLastPathComponent
+        }
+        chain.reverse()
+        var firstNew: String?
+        for path in chain where !expandedDirs.contains(path) {
+            expandedDirs.insert(path)
+            expansionOrder.append(path)
+            if firstNew == nil { firstNew = path }
+        }
+        selectedId = target
+        if let firstNew {
+            scheduleListing(start: URL(fileURLWithPath: firstNew))
+            pendingRevealSelection = rows.contains(where: { $0.id == target }) ? nil : target
+        } else {
+            // Nothing new to list — the cached tree is authoritative now.
+            pendingRevealSelection = nil
+        }
         rebuildRows()
     }
 
@@ -416,8 +748,34 @@ final class FileTreeModel {
         // Re-expanding or refreshing a cached directory usually lands an
         // identical listing — skip the prune walk, row rebuild, and watcher
         // re-sync entirely then.
-        guard changed else { return }
+        guard changed else {
+            resolvePendingRevealSelection(after: listing)
+            return
+        }
         if needsPrune { pruneUnreachable() }
+        // In docs-only mode the pruned tree is a separate scan; a root refresh
+        // (watcher or re-activate) must re-derive it or the filter goes stale.
+        if docsOnly, let rootPath,
+           listing.listed[rootPath] != nil || listing.failed.contains(rootPath) {
+            scheduleDocScan()
+        }
+        rebuildRows()
+        resolvePendingRevealSelection(after: listing)
+    }
+
+    /// A reveal request is resolved once its target row shows up, or once
+    /// the target's direct parent listing comes back authoritatively without
+    /// it (deleted / failed path → drop the selection like any vanished file).
+    private func resolvePendingRevealSelection(after listing: FileTreeLister.SubtreeListing) {
+        guard let pending = pendingRevealSelection else { return }
+        if rows.contains(where: { $0.id == pending }) {
+            pendingRevealSelection = nil
+            return
+        }
+        let parent = (pending as NSString).deletingLastPathComponent
+        guard listing.listed[parent] != nil || listing.failed.contains(parent) else { return }
+        pendingRevealSelection = nil
+        if selectedId == pending { selectedId = nil }
         rebuildRows()
     }
 
@@ -474,6 +832,56 @@ final class FileTreeModel {
         failedDirs.removeAll()
         gitDiff.removeAll()
         gitDiffDirTotals.removeAll()
+        searchHits = []
+        isSearching = false
+        currentSearchQuery = ""
+        docScanVersion += 1
+        let version = docScanVersion
+        liveDocScanVersion.withLock { $0 = version }
+        docTree = []
+        docCount = 0
+        hasDocScan = false
+        docExpandedDirs.removeAll()
+        isScanningDocs = false
+        pendingRevealSelection = nil
+        expandAllVersion += 1
+        isExpandingAll = false
+    }
+
+    /// Off-main scan of the pruned Markdown / HTML tree. Version + root epoch
+    /// guards drop stale results the same way `scheduleListing` does.
+    private func scheduleDocScan() {
+        guard let root = rootURL, !rootError else {
+            docTree = []
+            docCount = 0
+            hasDocScan = false
+            isScanningDocs = false
+            return
+        }
+        docScanVersion += 1
+        let version = docScanVersion
+        liveDocScanVersion.withLock { $0 = version }
+        let epoch = rootEpoch
+        let liveEpoch = liveRootEpoch
+        let liveVersion = liveDocScanVersion
+        isScanningDocs = true
+        docScanRunner({
+            guard liveEpoch.withLock({ $0 }) == epoch,
+                  liveVersion.withLock({ $0 }) == version
+            else { return FileTreeSearch.DocScan(tree: [], count: 0) }
+            return FileTreeSearch.scanDocs(root: root)
+        }, { [weak self] scan in
+            self?.applyDocScan(scan, epoch: epoch, version: version)
+        })
+    }
+
+    private func applyDocScan(_ scan: FileTreeSearch.DocScan, epoch: Int, version: Int) {
+        guard epoch == rootEpoch, version == docScanVersion else { return }
+        isScanningDocs = false
+        docTree = scan.tree
+        docCount = scan.count
+        hasDocScan = true
+        if docsOnly { rebuildRows() }
     }
 
     /// Schedule one directory plus every expanded descendant beneath it.
@@ -601,20 +1009,70 @@ final class FileTreeModel {
         guard let root = rootURL, !rootError else {
             if !rows.isEmpty { rows = [] }
             if selectedId != nil { selectedId = nil }
+            pendingRevealSelection = nil
             return
         }
-        let newRows = FileTreeLister.flatten(
-            root: root,
-            childrenByDir: childrenByDir,
-            expandedDirs: expandedDirs,
-            failedDirs: failedDirs
-        )
+        let newRows: [FileTreeRow]
+        if docsOnly {
+            newRows = flattenDocRows(depth: 0, nodes: docTree)
+        } else {
+            newRows = FileTreeLister.flatten(
+                root: root,
+                childrenByDir: childrenByDir,
+                expandedDirs: expandedDirs,
+                failedDirs: failedDirs
+            )
+        }
         // Skip the assign when nothing changed — `.DS_Store` churn fires the
         // watcher even though the entry is filtered, and an equal-array set
         // would re-render every visible row.
         if newRows != rows { rows = newRows }
         if let selected = selectedId, !newRows.contains(where: { $0.id == selected }) {
-            selectedId = nil
+            // Hidden under a collapsed folder is not deletion: keep the
+            // selection (and preview) pinned to the file so re-expanding or
+            // "locate current file" lands back on it. A deleted / filtered-out
+            // path is gone from the cached tree and clears as before.
+            let heldByReveal = pendingRevealSelection == selected
+            if !heldByReveal && !selectionExistsInKnownTree(selected) {
+                selectedId = nil
+            }
         }
+        if let pending = pendingRevealSelection, newRows.contains(where: { $0.id == pending }) {
+            pendingRevealSelection = nil
+        }
+        if selectedId == nil { pendingRevealSelection = nil }
+    }
+
+    /// Whether `path` still exists in the tree data we hold — even when its
+    /// row is not currently visible because an ancestor is collapsed (or a
+    /// docs-only directory is closed).
+    private func selectionExistsInKnownTree(_ path: String) -> Bool {
+        if docsOnly { return docTreeContains(path, nodes: docTree) }
+        guard let rootPath = rootURL?.path, path.hasPrefix(rootPath + "/") else { return false }
+        let parent = (path as NSString).deletingLastPathComponent
+        return childrenByDir[parent]?.contains(where: { $0.id == path }) == true
+    }
+
+    private func docTreeContains(_ path: String, nodes: [FileTreeSearch.DocNode]) -> Bool {
+        for item in nodes {
+            if item.node.url.path == path { return true }
+            if item.node.isDirectory, docTreeContains(path, nodes: item.children) { return true }
+        }
+        return false
+    }
+
+    /// Flattens the pruned docs tree. Directories start collapsed and expand
+    /// only when the user opened them in docs-only mode (`docExpandedDirs`).
+    private func flattenDocRows(depth: Int, nodes: [FileTreeSearch.DocNode]) -> [FileTreeRow] {
+        var out: [FileTreeRow] = []
+        for item in nodes {
+            let node = item.node
+            let isExpanded = node.isDirectory && docExpandedDirs.contains(node.url.path)
+            out.append(FileTreeRow(kind: .entry(node), depth: depth, isExpanded: isExpanded, id: node.url.path))
+            if isExpanded {
+                out.append(contentsOf: flattenDocRows(depth: depth + 1, nodes: item.children))
+            }
+        }
+        return out
     }
 }

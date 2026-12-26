@@ -238,6 +238,19 @@ struct SidebarWorkspaceRow: View {
     /// (`.project-head .act-add` in the prototype). Kept as a callback so the
     /// row stays store-free like the rest of its actions.
     var onAddTask: (() -> Void)? = nil
+    /// Non-nil on project rows: the folder brick toggles this project's files
+    /// in the right panel (prototype `.f-ico` left-click). Folding moved to the
+    /// chevron + the left status rail, so the brick is free to own the file
+    /// view — the one control whose click never folds or activates.
+    var onToggleFiles: (() -> Void)? = nil
+    /// True while the files panel shows THIS folder — the brick wears the wt
+    /// wash and a breathing halo, doubling as the "click back to the list"
+    /// reminder (prototype `.f-ico.is-active::after`).
+    var filesPanelActive: Bool = false
+    /// Action of the head's branch mark: opens the center Git view directly.
+    /// The row stays store-free, so the caller injects the closure; nil keeps
+    /// the mark a no-op decoration.
+    var onOpenGitView: (() -> Void)? = nil
     /// Non-nil while the sidebar is gathering tasks: clicking the head gathers
     /// this folder instead of folding / activating it. Handled by the caller's
     /// `bulkSelectable` overlay.
@@ -262,6 +275,19 @@ struct SidebarWorkspaceRow: View {
     @AppStorage("sidebar.circuitStaticMotion") private var staticMotion = false
 
     @State private var isHovered = false
+    @State private var brickHaloBreath = false
+    /// The row carries ONE tooltip region (the ancestor `.help` always wins
+    /// over a nested one on a badge), so while the pointer sits on a head
+    /// badge this holds that badge's meaning and the row help swaps to it.
+    @State private var hoveredBadgeHelp: String?
+
+    private func setBadgeHelp(_ inside: Bool, _ text: String) {
+        if inside {
+            hoveredBadgeHelp = text
+        } else if hoveredBadgeHelp == text {
+            hoveredBadgeHelp = nil
+        }
+    }
     /// A click that lands on a row action is not a request to fold the row.
     /// SwiftUI can deliver the ancestor's tap after the button's; this short
     /// gate keeps the two from firing together.
@@ -410,7 +436,7 @@ struct SidebarWorkspaceRow: View {
                 isRenameOpen = false
             }
         }
-        .help(workspace.sidebarTooltip(agents: readout.agents, unseen: unread))
+        .help(hoveredBadgeHelp ?? workspace.sidebarTooltip(agents: readout.agents, unseen: unread))
         .onChange(of: workspace.renameRequested) { _, requested in
             if requested { consumeRenameRequest() }
         }
@@ -445,18 +471,137 @@ struct SidebarWorkspaceRow: View {
         }
     }
 
+    /// Head branch mark data for a project row. Two sources: a linked worktree
+    /// reads the disk-truth `sidebarWorktreeDetail`; a plain main repo has no
+    /// worktree detail, so it falls back to the active session's git branch
+    /// (`gitStatus.branch`) + uncommitted count. Nil ⟹ no repo / no branch ⟹
+    /// the mark is not rendered at all (prototype: non-git shows zero element).
+    private var projectBranchMark: (branch: String, dirty: Int)? {
+        guard workspace.worktreeParentId == nil else { return nil }
+        if let detail = workspace.sidebarWorktreeDetail, !detail.branch.isEmpty {
+            let dirty = workspace.activeSession?.gitStatus.filesChanged ?? 0
+            return (detail.branch, max(0, dirty))
+        }
+        // Main working tree: `sidebarWorktreeDetail` is nil (it only exists
+        // for linked worktrees), but the session git-status lane still knows
+        // the checked-out branch and the dirty count.
+        guard let branch = workspace.activeSession?.gitStatus.branch, !branch.isEmpty else {
+            return nil
+        }
+        let dirty = workspace.activeSession?.gitStatus.filesChanged ?? 0
+        return (branch, max(0, dirty))
+    }
+
     /// `.f-ico` from the prototype: a 26×26 rounded tile tinted by the folder's dominant status
-    /// (15% wash + 28% hairline), with a 16pt folder glyph inside.
-    private func folderBadge(tone: CircuitTone?) -> some View {
-        let tint = CircuitPalette.color(for: tone ?? .muted)
+    /// (15% wash + 28% hairline), with a 16pt folder glyph inside. While the
+    /// files panel shows this folder (`active`), the tile switches to the wt
+    /// accent and breathes a halo — the "click me back" reminder.
+    private func folderBadge(tone: CircuitTone?, active: Bool = false) -> some View {
+        let tint = active ? Color(nsColor: CircuitPalette.wt) : CircuitPalette.color(for: tone ?? .muted)
         return ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(tint.opacity(0.15))
+                .fill(tint.opacity(active ? 0.22 : 0.15))
             CircuitFolderGlyph(tone: tone, size: 16)
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
+                .strokeBorder(tint.opacity(active ? 0.55 : 0.28), lineWidth: 1)
         }
         .frame(width: 26, height: 26)
+        .overlay {
+            if active { brickHalo(tint: tint) }
+        }
+        .animation(.easeOut(duration: 0.16), value: active)
+        .accessibilityHidden(true)
+    }
+
+    /// `.is-active::after`'s 1.9s breath — opacity + scale only. Static motion
+    /// / reduce motion degrade it to a constant ring so the reminder survives
+    /// without any running animation.
+    private func brickHalo(tint: Color) -> some View {
+        let still = reduceMotion || staticMotion
+        return RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .strokeBorder(tint, lineWidth: 1.2)
+            .opacity(still ? 0.5 : (brickHaloBreath ? 0.25 : 0.75))
+            .scaleEffect(still ? 1.08 : (brickHaloBreath ? 1.16 : 0.98))
+            .animation(
+                still ? nil : .easeInOut(duration: 1.9).repeatForever(autoreverses: true),
+                value: brickHaloBreath
+            )
+            .onAppear { if !still { brickHaloBreath = true } }
+            .allowsHitTesting(false)
+    }
+
+    /// The brick as the files toggle (prototype `.f-ico` left-click: same
+    /// folder open → collapse; otherwise open / follow-switch).
+    @ViewBuilder
+    private func brickButton(tone: CircuitTone?) -> some View {
+        let badge = folderBadge(tone: tone, active: filesPanelActive)
+        if let onToggleFiles {
+            HoverableIconButton(
+                size: 30,
+                help: filesPanelActive
+                    ? String(
+                        format: String(localized: "Hide %@ files, back to the terminal", bundle: .ygbxResources),
+                        workspace.title
+                    )
+                    : String(
+                        format: String(localized: "Show %@ files", bundle: .ygbxResources),
+                        workspace.title
+                    ),
+                action: {
+                    suppressRowTap()
+                    onToggleFiles()
+                },
+                activePlate: false
+            ) { badge }
+        } else {
+            badge
+        }
+    }
+
+    private func branchMarkAccessibilityLabel(branch: String, dirty: Int) -> String {
+        let name = String.localizedStringWithFormat(
+            String(localized: "Branch %@", bundle: .ygbxResources),
+            branch
+        )
+        guard dirty > 0 else { return name }
+        let count = String.localizedStringWithFormat(
+            String(localized: "%d uncommitted changes", bundle: .ygbxResources),
+            dirty
+        )
+        return "\(name) · \(count)"
+    }
+
+    private func foldChevron(size: CGFloat, collapsed: Bool) -> some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: 9.5, weight: .semibold))
+            .foregroundStyle(Color(nsColor: CircuitPalette.muted))
+            .rotationEffect(.degrees(collapsed ? -90 : 0))
+            .frame(width: size, height: size)
+    }
+
+    /// `.head-rail`: the leftmost 3px strip encoding fold state — expanded is
+    /// a full-height wt bar, collapsed a short muted segment (colour + shape,
+    /// 0.16s). Tapping it folds, same semantics as the whole row.
+    private func foldRail(collapsed: Bool, toggle: @escaping () -> Void) -> some View {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: 3,
+            topTrailingRadius: 3,
+            style: .continuous
+        )
+        .fill(collapsed
+            ? Color(nsColor: CircuitPalette.muted).opacity(0.4)
+            : Color(nsColor: CircuitPalette.wt).opacity(0.85))
+        .frame(width: 3)
+        .padding(.vertical, collapsed ? 17 : 9)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            SidebarFocus.shared.sidebarTookFocus()
+            toggle()
+        }
+        .animation(.easeOut(duration: 0.16), value: collapsed)
         .accessibilityHidden(true)
     }
 
@@ -474,7 +619,6 @@ struct SidebarWorkspaceRow: View {
     private func fullBody() -> some View {
         let sessions = workspace.taskRows.map(\.session)
         let summary = SidebarCircuitModel.headerSummary(sessions: sessions)
-        let newCount = SidebarCircuitModel.newTaskCount(sessions: sessions)
         let taskCount = workspace.taskRows.count
         let isCollapsed = disclosure?.isCollapsed == true
         let isWorktreeRow = workspace.worktreeParentId != nil
@@ -483,29 +627,16 @@ struct SidebarWorkspaceRow: View {
 
         return HStack(spacing: isWorktreeRow ? 8 : 10) {
             HStack(spacing: isWorktreeRow ? 6 : 8) {
-                if let disclosure {
-                    // The fold toggle's guaranteed hit target. The row-wide
-                    // `.onTapGesture` below is the convenient path, but it
-                    // shares the row with the wrapper's `.onDrag`: a click
-                    // that drifts a pixel (or a drag session that ended
-                    // outside any row) can leave the tap dead until the row
-                    // view is rebuilt. A Button tracks its own mouse like the
-                    // pin / ＋ do, so folding always has one reliable spot.
+                if let disclosure, isWorktreeRow {
+                    // Worktree children keep the combined button: chevron and
+                    // glyph fold together — a nested row has no file brick.
                     Button {
                         suppressRowTap()
                         disclosure.toggle()
                     } label: {
-                        HStack(spacing: isWorktreeRow ? 6 : 8) {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9.5, weight: .semibold))
-                                .foregroundStyle(Color(nsColor: CircuitPalette.muted))
-                                .rotationEffect(.degrees(disclosure.isCollapsed ? -90 : 0))
-                                .frame(width: isWorktreeRow ? 12 : 13, height: isWorktreeRow ? 12 : 13)
-                            if isWorktreeRow {
-                                CircuitFolderGlyph(tone: summary?.tone, size: 17)
-                            } else {
-                                folderBadge(tone: summary?.tone)
-                            }
+                        HStack(spacing: 6) {
+                            foldChevron(size: 12, collapsed: disclosure.isCollapsed)
+                            CircuitFolderGlyph(tone: summary?.tone, size: 17)
                         }
                         // Grow the hit strip without growing the row: a plain
                         // vertical padding would push the 46pt head taller and
@@ -514,10 +645,16 @@ struct SidebarWorkspaceRow: View {
                     }
                     .buttonStyle(.plain)
                     .animation(.easeOut(duration: 0.16), value: disclosure.isCollapsed)
+                } else if disclosure != nil {
+                    // Project head has NO standalone chevron (prototype final:
+                    // the 3px status rail encodes fold state, the row/rail
+                    // click folds, the freed slot goes to the name + branch
+                    // mark). The brick is its own button — the files toggle.
+                    brickButton(tone: summary?.tone)
                 } else if isWorktreeRow {
                     CircuitFolderGlyph(tone: summary?.tone, size: 17)
                 } else {
-                    folderBadge(tone: summary?.tone)
+                    brickButton(tone: summary?.tone)
                 }
 
                 Text(workspace.title)
@@ -533,30 +670,40 @@ struct SidebarWorkspaceRow: View {
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(Color(nsColor: CircuitPalette.wt))
                         .accessibilityHidden(true)
+                } else if let mark = projectBranchMark {
+                    // `.h-branch`: bare-text wt monospace branch right after
+                    // the name (no capsule — the status badges own that visual
+                    // layer), amber dot when the worktree is dirty. Click =
+                    // jump straight into the center Git view.
+                    Button {
+                        suppressRowTap()
+                        onOpenGitView?()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 9.5, weight: .medium))
+                            Text(mark.branch)
+                                .font(Theme.sidebarMono(11, weight: .medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if mark.dirty > 0 {
+                                Circle()
+                                    .fill(Color(nsColor: CircuitPalette.amber))
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                        .foregroundStyle(Color(nsColor: CircuitPalette.wt))
+                        .fixedSize()
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: branchMarkAccessibilityLabel(branch: mark.branch, dirty: mark.dirty)))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 5) {
                 if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
-                if newCount > 0 {
-                    Text(verbatim: "+\(newCount)")
-                        .font(Theme.sidebarMono(isWorktreeRow ? 10.5 : 11, weight: .semibold))
-                        .foregroundStyle(Color(nsColor: CircuitPalette.green))
-                        .padding(.horizontal, isWorktreeRow ? 5 : 6)
-                        .padding(.vertical, isWorktreeRow ? 1 : 2)
-                        .background(Capsule().fill(Color(nsColor: CircuitPalette.green).opacity(0.12)))
-                        .overlay(Capsule().strokeBorder(Color(nsColor: CircuitPalette.green).opacity(0.26), lineWidth: 1))
-                        .fixedSize()
-                        .accessibilityLabel(Text(String.localizedStringWithFormat(
-                            String(localized: "New tasks %d (created in last 24h)", bundle: .ygbxResources),
-                            newCount
-                        )))
-                        .help(String.localizedStringWithFormat(
-                            String(localized: "New tasks %d (created in last 24h)", bundle: .ygbxResources),
-                            newCount
-                        ))
-                }
                 if let summary, let profileColor {
                     Text(summary.badgeText)
                         .font(Theme.sidebarMono(isWorktreeRow ? 11 : 11.5, weight: .semibold))
@@ -577,19 +724,21 @@ struct SidebarWorkspaceRow: View {
                         )
                         .fixedSize()
                         .accessibilityLabel(summary.tooltip)
+                        .help(summary.tooltip)
+                        .onHover { setBadgeHelp($0, summary.tooltip) }
                 }
+                let countHelp = String.localizedStringWithFormat(
+                    String(localized: "%d tasks", bundle: .ygbxResources),
+                    taskCount
+                )
                 Text(verbatim: "\(taskCount)")
                     .font(Theme.sidebarMono(isWorktreeRow ? 11 : 12, weight: .medium))
                     .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(isWorktreeRow ? 0.82 : 0.92))
+                    .padding(.horizontal, 2)
                     .fixedSize()
-                    .accessibilityLabel(Text(String.localizedStringWithFormat(
-                        String(localized: "%d tasks", bundle: .ygbxResources),
-                        taskCount
-                    )))
-                    .help(String.localizedStringWithFormat(
-                        String(localized: "%d tasks", bundle: .ygbxResources),
-                        taskCount
-                    ))
+                    .accessibilityLabel(countHelp)
+                    .help(countHelp)
+                    .onHover { setBadgeHelp($0, countHelp) }
                 // `.project-acts`: pin toggle / create worktree / new task — always visible so the
                 // folder head keeps its direct actions (not just the right-click menu).
                 HStack(spacing: 1) {
@@ -636,6 +785,13 @@ struct SidebarWorkspaceRow: View {
         .padding(.trailing, isWorktreeRow ? 11 : 12)
         .padding(.vertical, isWorktreeRow ? 6 : 10)
         .frame(minHeight: isWorktreeRow ? 32 : 46)
+        .overlay(alignment: .leading) {
+            // The fold-state rail lives on project heads only; bulk-select
+            // mode hands the leading edge to the checkbox.
+            if let disclosure, !isWorktreeRow, !bulkSelecting {
+                foldRail(collapsed: disclosure.isCollapsed, toggle: disclosure.toggle)
+            }
+        }
         .background {
             ZStack {
                 Color(nsColor: isWorktreeRow ? CircuitPalette.projBg : CircuitPalette.projHead)

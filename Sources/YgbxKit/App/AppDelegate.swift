@@ -2172,13 +2172,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if menuItemMatches(menuItem, #selector(handleSwitchSidebarFolder(_:))) {
             guard terminalWindowIsKey, let store = activeStore else { return false }
             let index = MenuTag.folderIndex(from: menuItem.tag)
-            let count = SidebarListRules.folderGroups(
+            let groups = SidebarListRules.folderGroups(
                 workspaces: store.workspaces,
                 sort: store.sidebarSort,
                 filter: store.sidebarFilter,
                 query: store.sidebarQuery,
                 scope: store.sidebarSearchScope
-            ).ordered.count
+            )
+            // Count the rows as drawn — the recency stabilizer can hold the
+            // on-screen order briefly, and the keys must follow the screen.
+            let count = SidebarCircuitReadCoordinator.shared.displayedFolders(
+                groups, stabilize: store.sidebarSortKey == .updated && !groups.isNarrowing
+            ).count
             return index >= 0 && index < count
         }
 

@@ -39,8 +39,9 @@ enum CircuitSprites {
               )
         else { return nil }
         ctx.setStrokeColor(resolvedCG(CircuitPalette.nsColor(for: profile.tone), light: light))
-        ctx.setLineWidth(6.0)
-        let inset: CGFloat = 7
+        // Prototype `.halo`: 1.6px ring filling the 26pt box (`inset: -1px` on the 24pt mark).
+        ctx.setLineWidth(8.0)
+        let inset: CGFloat = 4
         ctx.strokeEllipse(in: CGRect(x: inset, y: inset, width: CGFloat(px) - inset * 2, height: CGFloat(px) - inset * 2))
         guard let img = ctx.makeImage() else { return nil }
         cache[key] = img
@@ -48,9 +49,12 @@ enum CircuitSprites {
     }
 
     static func headStops(for profile: CircuitProfile, collapsed: Bool) -> [(CGFloat, CGFloat)] {
-        let side: CGFloat = (profile == .unread || profile == .running) ? 0.04 : 0.05
-        let peak = collapsed ? min(0.18, side * 3.4) : side * 2.4 // 12% expanded, up to 18% collapsed
-        return [(0, 0), (0.30, side), (0.50, peak), (0.70, side), (1, 0)]
+        // Strengthened header wash (prototype `--ha`/`--hc`): the old 12% peak was invisible on
+        // the card head, so the soft band now carries a bright crest core at the sweep centre.
+        let side: CGFloat = (profile == .unread || profile == .running) ? 0.10 : 0.12
+        let peak: CGFloat = collapsed ? 0.30 : 0.24
+        let crest: CGFloat = collapsed ? 0.46 : 0.40
+        return [(0, 0), (0.30, side), (0.455, peak), (0.50, crest), (0.545, peak), (0.70, side), (1, 0)]
     }
 }
 
@@ -197,20 +201,6 @@ private func resetLayerTiming(_ l: CALayer) {
     l.beginTime = 0
 }
 
-@MainActor
-private func setSpeedPaused(_ layers: [CALayer], paused: Bool, now: CFTimeInterval) {
-    for l in layers {
-        if paused {
-            if l.speed == 0 { continue }
-            l.speed = 0
-            l.timeOffset = now
-            l.beginTime = 0
-        } else {
-            resetLayerTiming(l)
-        }
-    }
-}
-
 // MARK: - 1. Per-row FX layer (wash bands + edge glow, mounted BELOW row text in `.background`)
 
 @MainActor
@@ -228,7 +218,6 @@ final class SidebarCircuitRowFXLayer: CALayer {
         let light: Bool
     }
     private var sig: BandKey?
-    private var paused = false
 
     override init() {
         super.init()
@@ -276,34 +265,34 @@ final class SidebarCircuitRowFXLayer: CALayer {
 
         guard let profile, let plan, animated, style != .off, size.width > 4, size.height > 4 else {
             teardown()
-            paused = false
             return
         }
 
         let Psec = plan.periodMs / 1000
-        let rowW = size.width
-        let rowH = size.height
-        let K = plan.K
+        // Whole-point geometry keeps the BandKey stable across SwiftUI's sub-pixel re-reports,
+        // so a body pass can never tear down and restart the wash/ripple animations.
+        let qSize = CGSize(
+            width: SidebarCircuitModel.quantize(max(0, size.width)),
+            height: SidebarCircuitModel.quantize(max(0, size.height))
+        )
+        let rowW = qSize.width
+        let rowH = qSize.height
+        let bandCount = plan.reactionCount
         let wantEdge = profile == .approval || isFocus
+        let qIcon = SidebarCircuitModel.quantize(xIconRel)
         let key = BandKey(style: style, profile: profile, focus: isFocus, plan: plan,
-                          size: size, icon: xIconRel, light: light)
+                          size: qSize, icon: qIcon, light: light)
 
-        if sig != key || bandLayers.count < K {
-            rebuildBands(style: style, profile: profile, plan: plan, Psec: Psec, rowW: rowW, rowH: rowH, xIconRel: xIconRel, light: light, localNow: localNow)
+        if sig != key || bandLayers.count < bandCount {
+            rebuildBands(style: style, profile: profile, plan: plan, Psec: Psec, rowW: rowW, rowH: rowH, xIconRel: qIcon, light: light, localNow: localNow)
             updateEdge(profile: profile, plan: plan, Psec: Psec, rowW: rowW, rowH: rowH,
                        wantEdge: wantEdge, light: light, localNow: localNow)
             sig = key
-            paused = false
         }
-
-        if paused != isHovered {
-            paused = isHovered
-            setSpeedPaused(activeLayers(), paused: isHovered, now: localNow)
-        }
-    }
-
-    private func activeLayers() -> [CALayer] {
-        bandLayers.filter { !$0.isHidden } + [edgeLayer].compactMap { $0 }
+        // Hover never pauses or rebuilds the sweep: the sidebar must keep flowing like the
+        // settings preview even while the pointer rests on a row (`isHovered` is intentionally
+        // ignored here — hover only tints the row surface in SwiftUI).
+        _ = isHovered
     }
 
     private func teardown() {
@@ -318,8 +307,10 @@ final class SidebarCircuitRowFXLayer: CALayer {
         bandHolder.isHidden = false
         resetLayerTiming(bandHolder)
 
-        while bandLayers.count < plan.K {
+        let reactionCount = plan.reactionCount
+        while bandLayers.count < reactionCount {
             let b = CALayer()
+            b.contentsScale = 2
             b.actions = ["transform": NSNull(), "position": NSNull(), "opacity": NSNull(), "contents": NSNull()]
             bandLayers.append(b)
             bandHolder.addSublayer(b)
@@ -330,9 +321,8 @@ final class SidebarCircuitRowFXLayer: CALayer {
             let rippleSec = min(1.35, profile.markHaloMaxDuration * 1.1)
             let peakAlpha = profile.markHaloPeakAlpha * 0.85
             let image = CircuitSprites.scan(style, profile: profile, light: light)
-            let flySec = plan.TflyMs / 1000
             let begin = CircuitTiming.alignedBeginTime(residue: CircuitTiming.phaseOrigin, period: Psec, now: localNow)
-            for k in 0..<plan.K {
+            for (k, arrival) in plan.reactionArrLocals.enumerated() {
                 let b = bandLayers[k]
                 b.opacity = profile == .running ? 0.78 : 1
                 b.contents = image
@@ -344,8 +334,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
                 resetLayerTiming(b)
                 b.removeAllAnimations()
 
-                let travel = plan.startMs[k] / 1000 + flySec
-                let aLocal = travel - floor(travel / Psec) * Psec
+                let aLocal = arrival / 1000
                 let samples = CircuitTiming.rippleSamples(
                     arrLocalsSec: [aLocal], periodSec: Psec, pulseDurSec: rippleSec,
                     peakAlpha: peakAlpha, startScale: 0.28, peakScale: 0.4, endScale: 3.1
@@ -366,7 +355,7 @@ final class SidebarCircuitRowFXLayer: CALayer {
                 group.isRemovedOnCompletion = false
                 b.add(group, forKey: "ripple")
             }
-            for i in plan.K..<bandLayers.count {
+            for i in reactionCount..<bandLayers.count {
                 bandLayers[i].isHidden = true
                 bandLayers[i].removeAllAnimations()
             }
@@ -378,9 +367,8 @@ final class SidebarCircuitRowFXLayer: CALayer {
         let fHit = Double(xIconRel + bandW / 2) / Double(rowW + bandW)
         let twWashSec = plan.twWashMs / 1000
         let fWashEnd = twWashSec / Psec
-        let flySec = plan.TflyMs / 1000
 
-        for k in 0..<plan.K {
+        for (k, arrival) in plan.reactionArrLocals.enumerated() {
             let b = bandLayers[k]
             b.opacity = profile == .running ? 0.78 : 1
             b.contents = bandImage
@@ -397,13 +385,13 @@ final class SidebarCircuitRowFXLayer: CALayer {
             sweep.repeatCount = .infinity
             sweep.calculationMode = .linear
             sweep.beginTime = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + plan.startMs[k] / 1000 + flySec - fHit * twWashSec,
+                residue: CircuitTiming.phaseOrigin + arrival / 1000 - fHit * twWashSec,
                 period: Psec, now: localNow
             )
             sweep.isRemovedOnCompletion = false
             b.add(sweep, forKey: "wash")
         }
-        for i in plan.K..<bandLayers.count {
+        for i in reactionCount..<bandLayers.count {
             bandLayers[i].isHidden = true
             bandLayers[i].removeAllAnimations()
         }
@@ -430,8 +418,8 @@ final class SidebarCircuitRowFXLayer: CALayer {
         e.removeAllAnimations()
 
         // Prototype: edge glow reuses the halo pulse window scaled by 0.85 (`pulseDur * 0.85`).
-        let pulseDur = min(profile.markHaloMaxDuration, (plan.minArrGapMs / 1000) * 0.72) * 0.85
-        let kf = CircuitTiming.pulseSamples(arrLocalsSec: plan.arrLocals.map { $0 / 1000 }, periodSec: Psec, pulseDurSec: pulseDur, peakAlpha: profile == .approval ? 0.85 : 0.6)
+        let pulseDur = min(profile.markHaloMaxDuration, (plan.reactionMinGapMs / 1000) * 0.72) * 0.85
+        let kf = CircuitTiming.pulseSamples(arrLocalsSec: plan.reactionArrLocals.map { $0 / 1000 }, periodSec: Psec, pulseDurSec: pulseDur, peakAlpha: profile == .approval ? 0.85 : 0.6)
         let opAnim = CAKeyframeAnimation(keyPath: "opacity")
         opAnim.values = kf.map { NSNumber(value: $0.opacity) }
         opAnim.keyTimes = kf.map { NSNumber(value: $0.keyTime) }
@@ -477,7 +465,6 @@ final class SidebarCircuitTreeLayer: CALayer {
         var motes: [CALayer] = []
         var halo: CALayer?
         var sig: FlightKey?
-        var paused = false
     }
 
     override init() {
@@ -611,13 +598,10 @@ final class SidebarCircuitTreeLayer: CALayer {
             if rm.sig != key {
                 rebuildRowMotes(rm, style: style, row: row, prof: prof, plan: plan, yStart: yStart, trunkX: trunkX, iconXInset: row.iconXRel, light: light, localNow: localNow, radius: radius, speedScale: schedule.speedScale)
                 rm.sig = key
-                rm.paused = false
-            }
-            if rm.paused != row.isHovered {
-                rm.paused = row.isHovered
-                setSpeedPaused(rm.motes.filter { !$0.isHidden } + [rm.halo].compactMap { $0 }, paused: row.isHovered, now: localNow)
             }
         }
+        // `row.isHovered` is deliberately not consulted: hovering a row must not freeze the
+        // trunk/branch particle stream (the preview has no hover pause either).
     }
 
     /// The 24pt `.mark` disc (z5 in the prototype) must cover the wire endpoint and arriving motes.
@@ -748,9 +732,9 @@ final class SidebarCircuitTreeLayer: CALayer {
         if h.superlayer !== self { h.removeFromSuperlayer(); addSublayer(h) }
         h.removeAllAnimations()
 
-        let pulseDur = min(prof.markHaloMaxDuration, (plan.minArrGapMs / 1000) * 0.72)
+        let pulseDur = min(prof.markHaloMaxDuration, (plan.reactionMinGapMs / 1000) * 0.72)
         let kf = CircuitTiming.pulseSamples(
-            arrLocalsSec: plan.arrLocals.map { $0 / 1000 },
+            arrLocalsSec: plan.reactionArrLocals.map { $0 / 1000 },
             periodSec: Psec,
             pulseDurSec: pulseDur,
             peakAlpha: prof.markHaloPeakAlpha,
@@ -804,7 +788,6 @@ final class SidebarCircuitMarkLayer: CALayer {
         let light: Bool
     }
     private var sig: MotionKey?
-    private var paused = false
 
     override init() {
         super.init()
@@ -851,7 +834,6 @@ final class SidebarCircuitMarkLayer: CALayer {
     var hasArrivalBeat: Bool { beatLayer.animation(forKey: "arrivalBeat") is CAKeyframeAnimation }
     var hasArrivalGlow: Bool { hotLayer.animation(forKey: "arrivalGlow") is CAKeyframeAnimation }
     var glyphContents: Any? { glyphLayer.contents }
-    var isHoverPaused: Bool { paused }
     var isMotionFrozen: Bool { beatLayer.speed == 0 && spinLayer.speed == 0 && hotLayer.speed == 0 }
 
     func configure(
@@ -874,7 +856,6 @@ final class SidebarCircuitMarkLayer: CALayer {
 
         guard animated, let plan, plan.periodMs > 0, size.width > 4, size.height > 4 else {
             teardown(staticProfile: profile, kind: kind, light: light)
-            paused = false
             return
         }
 
@@ -882,12 +863,9 @@ final class SidebarCircuitMarkLayer: CALayer {
         if sig != key {
             rebuild(profile: profile, kind: kind, plan: plan, beatMs: beatMs, light: light, localNow: localNow)
             sig = key
-            paused = false
         }
-        if paused != isHovered {
-            paused = isHovered
-            setSpeedPaused([beatLayer, spinLayer, hotLayer], paused: isHovered, now: localNow)
-        }
+        // Hover never freezes the glyph beat/spin (see RowFXLayer): the flow stays continuous.
+        _ = isHovered
     }
 
     private func layoutLayers(size: CGSize) {
@@ -924,9 +902,9 @@ final class SidebarCircuitMarkLayer: CALayer {
         hotLayer.opacity = 0
 
         let Psec = plan.periodMs / 1000
-        let arrs = plan.arrLocals.map { $0 / 1000 }
+        let arrs = plan.reactionArrLocals.map { $0 / 1000 }
         if Psec > 0, !arrs.isEmpty {
-            let minGap = plan.minArrGapMs / 1000
+            let minGap = plan.reactionMinGapMs / 1000
             let decay = min(0.62, max(0.22, minGap * 0.55))
             let samples = CircuitTiming.markBeatSamples(
                 arrLocalsSec: arrs,
@@ -1022,12 +1000,25 @@ final class SidebarCircuitHeaderLayer: CALayer {
 
         let stops = CircuitSprites.headStops(for: profile, collapsed: collapsed)
         let colorCG = CircuitSprites.resolvedCG(CircuitPalette.nsColor(for: profile.tone), light: light)
-        let bandW: CGFloat = 180
-        let period = 3.2
-        let fEnd = 2.3 / period
+        let bandW: CGFloat = 210
+        // Prototype header relay: `B = round(crestTarget / (2 × trunkBeat)) × (2 × trunkBeat)`,
+        // sweep period `Tw = 2B`, two bands offset by `B`, continuously crossing the head with no
+        // parked tail (unlike the row wash, which waits off-row until its next departure).
+        let crestTarget: Double
+        switch profile {
+        case .approval: crestTarget = 2.7
+        case .fail: crestTarget = 2.9
+        case .question: crestTarget = 3.3
+        case .unread: crestTarget = 4.2
+        case .running: crestTarget = 5.0
+        }
+        let arrRef = SidebarCircuitModel.minTrunkBeatMs / 1000 * 2
+        let half = max(1, (crestTarget / arrRef).rounded()) * arrRef
+        let period = 2 * half
 
         while bandLayers.count < 2 {
             let b = CALayer()
+            b.contentsScale = 2
             b.actions = ["transform": NSNull(), "position": NSNull(), "opacity": NSNull(), "contents": NSNull()]
             bandLayers.append(b)
             addSublayer(b)
@@ -1042,12 +1033,12 @@ final class SidebarCircuitHeaderLayer: CALayer {
             resetLayerTiming(b)
 
             let sweep = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            sweep.values = [NSNumber(value: Double(-bandW)), NSNumber(value: Double(size.width)), NSNumber(value: Double(size.width))]
-            sweep.keyTimes = [0, NSNumber(value: fEnd), 1]
+            sweep.values = [NSNumber(value: Double(-bandW)), NSNumber(value: Double(size.width))]
+            sweep.keyTimes = [0, 1]
             sweep.duration = period
             sweep.repeatCount = .infinity
             sweep.calculationMode = .linear
-            sweep.beginTime = CircuitTiming.alignedBeginTime(residue: Double(i) * period * 0.5, period: period, now: localNow)
+            sweep.beginTime = CircuitTiming.alignedBeginTime(residue: -Double(i) * half, period: period, now: localNow)
             sweep.isRemovedOnCompletion = false
             b.add(sweep, forKey: "headWash")
         }

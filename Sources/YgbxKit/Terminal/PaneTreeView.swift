@@ -52,7 +52,18 @@ struct WorkspaceSplitRoot: View {
                     .opacity(page.id == activePageId ? 1 : 0)
                     .allowsHitTesting(page.id == activePageId)
             }
+
+            // Center files overlay (prototype: the brick swaps the
+            // conversation column for the project's file tree). The page
+            // tree stays mounted underneath — C2 — the overlay is opaque and
+            // simply covers it; any task-row activation removes it again.
+            if store.centerFilesFolderId != nil {
+                FileTreeView(store: store, model: store.fileTree)
+                    .background(Theme.chromeBackground)
+                    .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.15), value: store.centerFilesFolderId)
     }
 }
 
@@ -100,7 +111,9 @@ private struct PaneView: View {
         // 键盘回到终端：侧栏的键盘归属标记就此收回去，⌘F 才是终端自己的查找。
         SidebarFocus.shared.releaseFocus()
         let view = active.engine.view
-        store.activateTab(active, in: workspace)
+        // Pane activation is focus bookkeeping (tap / focus-follows-mouse),
+        // not an explicit "leave the center files / Git tab" gesture.
+        store.activateTab(active, in: workspace, dismissesFilesOverlay: false)
         guard let window = view.window else { return }
         // TabBarItem activates the selected tab in its own tap handler. The
         // pane-wide simultaneous gesture also receives that click; if the

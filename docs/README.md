@@ -18,7 +18,7 @@
 - [自动更新运维配置](guides/自动更新-运维配置.md) — Sparkle 凭据、签名、备份与不可变约束
 - [性能与重构待办](2026-12-25-性能与重构待办.md) — 全库排查产出的独立立项项（主线程 IO、轮询降载、runGit 合并、旧契约退役）
 - [项目介绍页](intro/yguangbxiu-cli-intro.html) — 面向介绍场景的自包含 HTML
-- [图标方案 10 款](design/branding-icons-10.html) — `scripts/render-app-icon.swift` 与 `YgbxMenuBarIcon.swift` 的视觉来源
+- [图标方案 10 款](design/branding-icons-10.html) — `YgbxMenuBarIcon.swift` 的视觉来源；现行应用图标采用火花提示符「比例再平衡」主推档，矢量源 `branding/AppIcon.svg`，生成脚本 `scripts/render-app-icon.swift`
 - [侧栏电路视觉调整 · 实现规格](design/2026-12-24-侧栏电路视觉调整实现规格.md) — 基准原型 `prototypes/sidebar-circuit-prototype.html` 的层次/配色/走线改动与 Swift 落点清单
 
 ## 归档约定

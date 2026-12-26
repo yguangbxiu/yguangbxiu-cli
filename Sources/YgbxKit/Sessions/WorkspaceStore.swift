@@ -136,6 +136,9 @@ final class WorkspaceStore {
     /// all `TabBarView` instances so target panes can show drop indicators
     /// even when the source lives in a different pane.
     private(set) var draggingTabId: UUID?
+    /// Shared Git workspace state: the Files/Git top-bar actions (refresh,
+    /// pull, push) and the Git tab must observe the same snapshot/busy state.
+    let gitWorkspace = GitWorkspaceState()
     var sidebarMode: SidebarMode = .full
     /// Right-side agent-overview sidebar — per-window collapse state, sharing
     /// the left sidebar's two modes (full / hidden). The content is
@@ -572,6 +575,10 @@ final class WorkspaceStore {
         // folder" after the diff pill rooted the tree at some repo means "back
         // to the project's own folder", not "keep the repo you were peeking".
         if fileTreeRootOverride != nil { fileTreeRootOverride = nil }
+        // While the center overlay is up it follows the pointed folder — one
+        // tree, one anchor, the same "panel follows what you last pointed at"
+        // contract the right panel already honors.
+        if centerFilesFolderId != nil { centerFilesFolderId = workspaceId }
         guard focusedFolderId != workspaceId else { return }
         focusedFolderId = workspaceId
     }
@@ -668,6 +675,9 @@ final class WorkspaceStore {
             ?? SidebarSort(key: .manual, ascending: true)
         sidebarSortKey = remembered.key
         sidebarSortAscending = remembered.ascending
+        // Same contract as `setSidebarSort`: a user-driven view change lands
+        // immediately, it is not the state churn the stabilizer defers.
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
     }
 
     /// Pick a chip. `all` restores the full list; the other three filter it.
@@ -833,6 +843,9 @@ final class WorkspaceStore {
             sidebarSortAscending = key.defaultAscending
         }
         sidebarSortMemory[sidebarViewDimension] = sidebarSort
+        // The user just asked for a different order — show it on the spot,
+        // don't make the explicit choice wait behind the churn stabilizer.
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
     }
 
     /// Open the rename popover on the active tab (⌘R). Sets a runtime flag the
@@ -874,6 +887,9 @@ final class WorkspaceStore {
         } else {
             fileTreeRootOverride = nil
         }
+        // The right panel wins the shared FileTreeModel: retire the center
+        // overlay so the tree is not mounted twice.
+        centerFilesFolderId = nil
         // Content before mode: opening a closed panel then animating straight
         // into the files page beats sliding in on whatever page was last up.
         setRightSidebarContent(.files)
@@ -895,6 +911,70 @@ final class WorkspaceStore {
         } else {
             revealFileTree()
         }
+    }
+
+    /// The folder whose file tree is covering the CENTER column (prototype:
+    /// the file view replaces the conversation area, not the side panel).
+    /// Runtime-only display state — a relaunch shows terminals.
+    private(set) var centerFilesFolderId: UUID?
+
+    /// The folder whose files are on screen — the sidebar brick paints its
+    /// active wash + breathing halo from this (prototype `.f-ico.is-active`).
+    var filesPanelActiveFolderId: UUID? { centerFilesFolderId }
+
+    /// Active tab of the center file view. `files` is the full directory
+    /// tree; `git` shows the change tree + diff + commit bar in its place.
+    /// Runtime-only display state, like `centerFilesFolderId`.
+    enum FileTreePage: Equatable {
+        case files, git
+    }
+    private(set) var fileTreePage: FileTreePage = .files
+    /// Bumped after a Git mutation so the mounted Git view reloads once.
+    private(set) var gitViewRefreshToken = 0
+
+    func setFileTreePage(_ page: FileTreePage) {
+        guard fileTreePage != page else { return }
+        fileTreePage = page
+    }
+
+    func toggleFileTreePage() {
+        setFileTreePage(fileTreePage == .files ? .git : .files)
+    }
+
+    /// Sidebar branch badge: jump straight to the Git tab for that folder
+    /// instead of opening a 264px popover.
+    func revealGitView(on workspaceId: UUID? = nil) {
+        let target = workspaceId ?? selectedFolderId ?? activeWorkspaceId
+        if let target {
+            focusFilesPanel(on: target)
+            centerFilesFolderId = target
+        }
+        fileTreeRootOverride = nil
+        if rightSidebarContent == .files { setRightSidebarContent(.agents) }
+        if fileTreePage == .git { gitViewRefreshToken += 1 }
+        else { setFileTreePage(.git) }
+    }
+
+    /// Post-mutation refresh shared by the Git view: updates the file tree's
+    /// diff badges and signals the Git view to re-read status / numstat.
+    func refreshGitView() {
+        refreshFileTreeGitDiff()
+        gitViewRefreshToken += 1
+    }
+
+    /// Folder-brick click (prototype): this project's files already up →
+    /// collapse back to the terminal; otherwise the center column swaps to
+    /// this project's file tree. Any task-row activation swaps back.
+    func toggleFilesPanel(on workspaceId: UUID) {
+        if centerFilesFolderId == workspaceId {
+            centerFilesFolderId = nil
+            return
+        }
+        focusFilesPanel(on: workspaceId)
+        centerFilesFolderId = workspaceId
+        // One shared FileTreeModel — retire the right panel's files page so
+        // the two surfaces never mount it simultaneously.
+        if rightSidebarContent == .files { setRightSidebarContent(.agents) }
     }
 
     private let engineFactory: @MainActor () -> any TerminalEngine
@@ -1050,6 +1130,7 @@ final class WorkspaceStore {
         self.moveToNewWindow = moveToNewWindow
         self.onSessionAlert = onSessionAlert
         self.noteRecentFolder = noteRecentFolder
+        gitWorkspace.store = self
         // A window whose only content is archived tasks from closed folders
         // still has state worth restoring — don't seed it with a fresh Home.
         if let saved = persistence.load(),
@@ -2004,6 +2085,9 @@ final class WorkspaceStore {
         let insertAt = min(max(destIndex, 0), remaining.count)
         remaining.insert(contentsOf: moving, at: insertAt)
         workspaces = remaining
+        // A drag is the user stating the order: settle any armed recency move
+        // so the drop lands where they placed it, not behind the settle window.
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
         scheduleSave()
     }
 
@@ -2980,7 +3064,20 @@ final class WorkspaceStore {
         activateWorkspace(workspaces[workspaces.cyclicIndex(from: currentIdx, step: direction)])
     }
 
-    func activateTab(_ session: Session, in workspace: Workspace, markingUnreadSeen: Bool = true) {
+    /// `dismissesFilesOverlay` is false for pure focus bookkeeping (a terminal
+    /// surface regaining first responder when a popover closes or the window
+    /// becomes key again): the center files / Git overlay stays mounted then,
+    /// because the user never asked to go back to the terminal. Explicit tab
+    /// activation still retires it.
+    func activateTab(
+        _ session: Session,
+        in workspace: Workspace,
+        markingUnreadSeen: Bool = true,
+        dismissesFilesOverlay: Bool = true
+    ) {
+        // Clicking a task row means "take me back to the terminal" — the
+        // center files overlay (prototype's chat/files swap) retires here.
+        if dismissesFilesOverlay, centerFilesFolderId != nil { centerFilesFolderId = nil }
         // Switching to a tab counts as reading any notification that pointed at
         // it — clears the inbox entry + the bell dot without an explicit click.
         NotificationInbox.shared.markRead(forSession: session.id)
@@ -4109,7 +4206,11 @@ final class WorkspaceStore {
         }
         engine.onFocus = { [weak self, weak session, weak workspace] in
             guard let self, let session, let workspace else { return }
-            self.activateTab(session, in: workspace)
+            // The terminal surface regains first responder when a SwiftUI
+            // popover (e.g. the Git branch picker) dismisses or the window
+            // becomes key again. That is focus bookkeeping, not "leave the
+            // Git / Files tab" — keep the center overlay mounted.
+            self.activateTab(session, in: workspace, dismissesFilesOverlay: false)
         }
         engine.onCommandFinished = { [weak self, weak session] exit, duration in
             guard let session else { return }

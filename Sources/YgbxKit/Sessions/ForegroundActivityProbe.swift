@@ -168,11 +168,31 @@ enum ForegroundActivityProbe {
             prune(now)
             return .quiet
         }
-        switch reading ?? read(foregroundPid: pid) {
+        let resolved = reading ?? read(foregroundPid: pid)
+        switch resolved {
         case .shell:
-            samples[pid] = nil
-            prune(now)
-            return .quiet
+            // A foreground *shell* is either an interactive prompt or a shell
+            // script/loop executing a submitted command (`bash build-app.sh`,
+            // `for …; do …; done`). Treating every shell as "back at prompt"
+            // made those tasks flip running→idle→running on every probe tick
+            // while their output was streaming (each `notePTYOutput` lit the
+            // row, the wake-up probe 150ms later cleared it) — the sidebar
+            // particles restarted every burst instead of flowing continuously.
+            //
+            //  • An open command boundary proves a submitted command is running
+            //    inside this shell process → fall through (quietCommand while
+            //    silent, so a long silent compile stays running/常驻).
+            //  • Without a boundary: an interactive line editor (ZLE/readline
+            //    leaves the tty non-canonical) is parked at its prompt → quiet
+            //    even if keystroke echo produces output; a canonical shell that
+            //    is still producing fresh output is a script → working.
+            let outputWorking = lastOutputAt.map { now.timeIntervalSince($0) < Self.outputWorkingHold } ?? false
+            if !commandInFlight,
+               terminalIsNonCanonical(forPid: pid) || !outputWorking {
+                samples[pid] = nil
+                prune(now)
+                return .quiet
+            }
         case .unknown:
             // The pid is gone: the program exited, so nothing is working. (An
             // unreadable *CPU* count below is different — that leaves the

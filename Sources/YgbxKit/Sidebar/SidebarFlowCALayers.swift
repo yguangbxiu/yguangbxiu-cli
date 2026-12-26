@@ -94,6 +94,9 @@ enum SidebarFlowGradients {
     private struct BandTextureKey: Hashable {
         let kind: String
         let color: FlowRGBAKey
+        /// Quantised (location, alpha) pairs — the same colour can carry different stop shapes
+        /// (e.g. expanded vs collapsed header wash), which must not share one cached texture.
+        let stops: [Int]
     }
 
     private static var bandTextures: [BandTextureKey: CGImage] = [:]
@@ -117,7 +120,8 @@ enum SidebarFlowGradients {
 
     private static func bandTexture(color: CGColor, kind: SidebarScanBandKind,
                                     stops: [(CGFloat, CGFloat)]) -> CGImage? {
-        let key = BandTextureKey(kind: kind.rawValue, color: FlowRGBAKey(color))
+        let quantised = stops.flatMap { [Int(($0.0 * 1000).rounded()), Int(($0.1 * 1000).rounded())] }
+        let key = BandTextureKey(kind: kind.rawValue, color: FlowRGBAKey(color), stops: quantised)
         if let cached = bandTextures[key] { return cached }
         let width = 128
         let height = 4

@@ -329,6 +329,15 @@ final class SidebarCircuitTests: XCTestCase {
             // Wash window follows the prototype clamp on the task's own arrival cadence.
             let expectedWash = max(900 * scale, min(1500 * scale, plan.minArrGapMs * 0.95))
             XCTAssertEqual(plan.twWashMs, expectedWash, accuracy: 1e-6)
+            // Row reactions (wash/ripple/halo/beat/edge) fire on a paced subset of arrivals:
+            // every paced arrival is a real mote arrival, spaced ≥ the reaction cadence so
+            // overlapping rings/bands never pile up on a dense single-task stream.
+            XCTAssertFalse(plan.reactionArrLocals.isEmpty)
+            XCTAssertLessThanOrEqual(plan.reactionCount, plan.K)
+            for a in plan.reactionArrLocals {
+                XCTAssertTrue(plan.arrLocals.contains { abs($0 - a) < 1e-6 }, "reactions stay locked to real arrivals")
+            }
+            XCTAssertGreaterThanOrEqual(plan.reactionMinGapMs, SidebarCircuitModel.reactionCadenceMs * scale - 1e-6)
             totalK += plan.K
         }
         // Continuity: every grid slot belongs to exactly one task, so the trunk always carries a
@@ -412,29 +421,30 @@ final class SidebarCircuitTests: XCTestCase {
         let xIconRel: CGFloat = 20
         let fHit = Double(xIconRel + bandW / 2) / Double(rowW + bandW)
         let fWashEnd = twWashSec / Psec
+        let localNow: CFTimeInterval = 50_123.4567
 
-        for k in 0..<plan.K {
-            let startSec = plan.startMs[k] / 1000
-            let localNow: CFTimeInterval = 50_123.4567
-            let moteBegin = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + startSec,
-                period: Psec, now: localNow
-            )
+        for a in plan.reactionArrLocals {
+            let arrSec = a / 1000
+            // Every reaction arrival is a real mote arrival: a departure exists with (start + Tfly) ≡ a (mod P).
+            let hasMote = plan.startMs.contains { start in
+                let arrival = (start / 1000 + TflySec).truncatingRemainder(dividingBy: Psec)
+                let diff = abs(arrival - arrSec)
+                return min(diff, Psec - diff) < 1e-6
+            }
+            XCTAssertTrue(hasMote, "wash reactions stay locked to an arriving mote")
             let washBegin = CircuitTiming.alignedBeginTime(
-                residue: CircuitTiming.phaseOrigin + startSec + TflySec - fHit * twWashSec,
+                residue: CircuitTiming.phaseOrigin + arrSec - fHit * twWashSec,
+                period: Psec, now: localNow
+            )
+            let arrivalBegin = CircuitTiming.alignedBeginTime(
+                residue: CircuitTiming.phaseOrigin + arrSec,
                 period: Psec, now: localNow
             )
 
-            // Check across 5 cycles: at each mote arrival instant, wash peak center == icon center.
+            // Check across 5 cycles: at each paced arrival instant, wash peak center == icon center.
             for cycle in 0..<5 {
-                let arrivalWallTime = moteBegin + TflySec + Double(cycle) * Psec
-                let moteLocal = (arrivalWallTime - moteBegin).truncatingRemainder(dividingBy: Psec)
+                let arrivalWallTime = arrivalBegin + Double(cycle) * Psec
                 let washLocal = (arrivalWallTime - washBegin).truncatingRemainder(dividingBy: Psec)
-
-                // Mote at arrival is on the branch / destination: offset fraction == fFly (<1)
-                XCTAssertEqual(moteLocal / Psec, TflySec / Psec, accuracy: 1e-9)
-
-                // Wash sweep fraction at this moment (0 before fWashEnd)
                 let u = washLocal / Psec
                 let tx: Double
                 if u <= fWashEnd {
@@ -536,15 +546,23 @@ final class SidebarCircuitTests: XCTestCase {
         let schedule = bundle.schedule
         let plan = try XCTUnwrap(schedule.plans[id])
         let P = plan.periodMs / 1000
-        let arrs = plan.arrLocals.map { $0 / 1000 }
+        // Same paced arrivals + windows the live layers derive from the plan, so pulses never
+        // collide with the next reaction on the dense grid.
+        let arrs = plan.reactionArrLocals.map { $0 / 1000 }
         XCTAssertFalse(arrs.isEmpty)
+        for a in plan.reactionArrLocals {
+            XCTAssertTrue(plan.arrLocals.contains { abs($0 - a) < 1e-6 }, "paced beat stays locked to real arrivals")
+        }
+        let minGapSec = plan.reactionMinGapMs / 1000
         let beat = CircuitTiming.markBeatSamples(
-            arrLocalsSec: arrs, periodSec: P, attackSec: 0.07, decaySec: 0.4,
+            arrLocalsSec: arrs, periodSec: P, attackSec: 0.07,
+            decaySec: min(0.62, max(0.22, minGapSec * 0.55)),
             peakScale: CircuitProfile.running.markBeatScale,
             peakGlow: CircuitProfile.running.markGlowAlpha
         )
         let halo = CircuitTiming.pulseSamples(
-            arrLocalsSec: arrs, periodSec: P, pulseDurSec: 0.9,
+            arrLocalsSec: arrs, periodSec: P,
+            pulseDurSec: min(CircuitProfile.running.markHaloMaxDuration, minGapSec * 0.72),
             peakAlpha: CircuitProfile.running.markHaloPeakAlpha,
             peakScale: CircuitProfile.running.markHaloPeakScale
         )
@@ -576,17 +594,16 @@ final class SidebarCircuitTests: XCTestCase {
         let spin = try XCTUnwrap(layer.spinAnimationForTesting)
         XCTAssertEqual(spin.duration, schedule.beatMs / 1000, accuracy: 1e-9, "one turn per trunk beat, wall-clock locked")
 
-        // Hover pauses via speed only: animations stay attached, no rebuild.
+        // Hover must NOT pause or rebuild: the sidebar flow stays continuous like the preview.
         layer.configure(size: size, profile: .running, kind: "running", plan: plan,
                         beatMs: schedule.beatMs,
                         isHovered: true, animated: true, light: false)
-        XCTAssertTrue(layer.isHoverPaused)
-        XCTAssertTrue(layer.isMotionFrozen)
+        XCTAssertFalse(layer.isMotionFrozen, "hover keeps the glyph spinning/beating")
         XCTAssertEqual(layer.runningAnimationCount, 3)
+        XCTAssertTrue(layer.hasFlowSpin)
         layer.configure(size: size, profile: .running, kind: "running", plan: plan,
                         beatMs: schedule.beatMs,
                         isHovered: false, animated: true, light: false)
-        XCTAssertFalse(layer.isHoverPaused)
         XCTAssertFalse(layer.isMotionFrozen)
         XCTAssertEqual(layer.runningAnimationCount, 3)
 
@@ -658,6 +675,20 @@ final class SidebarCircuitTests: XCTestCase {
         // Every active row answers its arriving motes with a halo (approval, question, running); stationary none.
         XCTAssertEqual(layer.haloLayerCount, 3)
 
+        // Hovering a row must not pause the particle stream (same behaviour as the settings preview).
+        let hoveredRows = rows.map { r -> SidebarCircuitTreeLayer.RowItem in
+            var copy = r
+            copy = SidebarCircuitTreeLayer.RowItem(
+                id: r.id, rowRect: r.rowRect, profile: r.profile,
+                isFocus: r.isFocus, isHovered: true, iconXRel: r.iconXRel
+            )
+            return copy
+        }
+        let beforeHover = layer.runningAnimationCount
+        layer.configure(size: CGSize(width: 271, height: 200), rows: hoveredRows, schedule: bundle.schedule, yStart: 0, radius: bundle.radius, animated: true, light: false)
+        XCTAssertEqual(layer.runningAnimationCount, beforeHover, "hover does not rebuild or drop animations")
+        XCTAssertTrue(layer.visibleMoteLayers.allSatisfy { $0.speed == 1 }, "hover does not freeze motes")
+
         // Eco / Reduce Motion: 0 running animations, 0 motes, 0 halo, wires still present.
         layer.configure(size: CGSize(width: 271, height: 200), rows: rows, schedule: bundle.schedule, yStart: 0, radius: bundle.radius, animated: false, light: false)
         XCTAssertEqual(layer.runningAnimationCount, 0)
@@ -726,14 +757,15 @@ final class SidebarCircuitTests: XCTestCase {
         let size = CGSize(width: 236, height: 50)
 
         layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, xIconRel: 20, animated: true, light: false)
-        XCTAssertEqual(layer.visibleBandCount, plan.K)
+        XCTAssertEqual(layer.visibleBandCount, plan.reactionCount)
         XCTAssertFalse(layer.hasEdgeLayer, "unread is not focus and not approval -> no edge glow")
         let bandsAnimCount = layer.runningAnimationCount
         XCTAssertGreaterThan(bandsAnimCount, 0)
 
-        // Hover toggles pause via speed only — does not rebuild animations.
+        // Hover neither rebuilds nor freezes: the sweep keeps running while the pointer rests on the row.
         layer.configure(size: size, profile: .unread, isFocus: false, isHovered: true, plan: plan, xIconRel: 20, animated: true, light: false)
-        XCTAssertEqual(layer.runningAnimationCount, bandsAnimCount, "hover pause keeps animations attached")
+        XCTAssertEqual(layer.runningAnimationCount, bandsAnimCount, "hover keeps animations attached")
+        XCTAssertTrue(layer.visibleBandLayers.allSatisfy { $0.speed == 1 }, "hover does not freeze the sweep")
         layer.configure(size: size, profile: .unread, isFocus: false, isHovered: false, plan: plan, xIconRel: 20, animated: true, light: false)
         XCTAssertEqual(layer.runningAnimationCount, bandsAnimCount)
 
@@ -772,9 +804,11 @@ final class SidebarCircuitTests: XCTestCase {
         let bitmap = NSBitmapImageRep(cgImage: image)
         let center = try XCTUnwrap(bitmap.colorAt(x: 160, y: 160))
         XCTAssertEqual(center.alphaComponent, 0)
-        let outer = try XCTUnwrap(bitmap.colorAt(x: 160 + 132, y: 160))
+        // Prototype ripple proportions: outer ring at 50% of the box (78pt → 156px at 2x),
+        // middle ring at the 17% inset (51.5pt → 103px), inner ring at the 33% inset.
+        let outer = try XCTUnwrap(bitmap.colorAt(x: 160 + 156, y: 160))
         XCTAssertGreaterThan(outer.alphaComponent, 0.55)
-        let middle = try XCTUnwrap(bitmap.colorAt(x: 160, y: 160 + 88))
+        let middle = try XCTUnwrap(bitmap.colorAt(x: 160, y: 160 + 103))
         XCTAssertGreaterThan(middle.alphaComponent, 0.25)
 
         let samples = CircuitTiming.rippleSamples(
@@ -831,6 +865,45 @@ final class SidebarCircuitTests: XCTestCase {
         }
     }
 
+    func testMultiFrameParticleSpritesStayVisibleInEveryFrame() throws {
+        // Every mote on the shared 300ms grid breathes in lockstep (one wall-clock cycle). If any
+        // frame fades to near-invisible, the whole stream blinks out together and reads as
+        // "one flow ended → gap → next flow" — the exact regression this guards.
+        for style in [CircuitParticleStyle.cursor, .prompt, .bars] {
+            for frame in 0..<style.frameCount {
+                let image = try XCTUnwrap(CircuitSprites.particle(style, profile: .running, light: true, frame: frame))
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                var maxAlpha: CGFloat = 0
+                for x in 0..<image.width {
+                    for y in 0..<image.height {
+                        if let c = bitmap.colorAt(x: x, y: y) {
+                            maxAlpha = max(maxAlpha, c.alphaComponent)
+                        }
+                    }
+                }
+                XCTAssertGreaterThanOrEqual(maxAlpha, 0.55,
+                    "\(style.rawValue) frame \(frame) must keep a visible core so the flow never blinks out")
+            }
+        }
+    }
+
+    func testTallFolderKeepsTrunkBeatDenseWithinSlotCeiling() {
+        // Default folders show up to 5 rows; the longest flight is ≈6s. The grid must stay on the
+        // 300ms beat (13.8pt photon spacing) instead of stretching into sparse pulses.
+        let ids = (0..<5).map { _ in UUID() }
+        let rows: [(id: UUID, profile: CircuitProfile?, rect: CGRect, iconXRel: CGFloat)] = ids.enumerated().map { idx, id in
+            (id: id, profile: CircuitProfile.running, rect: CGRect(x: 5, y: 5 + CGFloat(idx) * 55, width: 400, height: 52), iconXRel: 38)
+        }
+        let schedule = SidebarCircuitModel.computeScheduleBundle(rows: rows).schedule
+        XCTAssertEqual(schedule.trunkBeatMs, SidebarCircuitModel.minTrunkBeatMs, accuracy: 1e-6,
+                       "a 5-row folder stays on the 300ms trunk grid")
+        let spacing = schedule.trunkBeatMs * SidebarCircuitModel.railSpeedPtPerSec / 1000
+        XCTAssertLessThanOrEqual(spacing, 15, "photons stay ≈13.8pt apart on the trunk")
+        let N = Int((schedule.periodMs / schedule.trunkBeatMs).rounded())
+        XCTAssertLessThanOrEqual(N, SidebarCircuitModel.trunkSlotCeiling)
+        XCTAssertEqual(schedule.plans.values.reduce(0) { $0 + $1.K }, N, "no idle slot on the trunk")
+    }
+
     func testRippleScanLayerCentersRingsOnMarkAndSwitchesBackToSweep() throws {
         let id = UUID()
         let rect = CGRect(x: 28, y: 3, width: 236, height: 50)
@@ -840,8 +913,8 @@ final class SidebarCircuitTests: XCTestCase {
         let layer = SidebarCircuitRowFXLayer()
         layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
                         plan: plan, xIconRel: 20, animated: true, light: false, style: .ripple)
-        XCTAssertEqual(layer.visibleBandCount, plan.K)
-        XCTAssertEqual(layer.runningAnimationCount, plan.K + 1)
+        XCTAssertEqual(layer.visibleBandCount, plan.reactionCount)
+        XCTAssertEqual(layer.runningAnimationCount, plan.reactionCount + 1)
         let band = try XCTUnwrap(layer.visibleBandLayers.first)
         XCTAssertEqual(band.bounds.size, CGSize(width: 160, height: 160))
         XCTAssertEqual(band.position.x, 20, accuracy: 0.001)
@@ -852,7 +925,7 @@ final class SidebarCircuitTests: XCTestCase {
 
         layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
                         plan: plan, xIconRel: 20, animated: true, light: false, style: .prism)
-        XCTAssertEqual(layer.runningAnimationCount, plan.K + 1)
+        XCTAssertEqual(layer.runningAnimationCount, plan.reactionCount + 1)
         let swept = try XCTUnwrap(layer.visibleBandLayers.first)
         XCTAssertNil(swept.animation(forKey: "ripple"))
         XCTAssertNotNil(swept.animation(forKey: "wash"))
@@ -895,19 +968,24 @@ final class SidebarCircuitTests: XCTestCase {
         for style in CircuitScanStyle.allCases + [.auto] {
             layer.configure(size: rect.size, profile: .approval, isFocus: true, isHovered: false,
                             plan: plan, xIconRel: 20, animated: true, light: false, style: style)
-            XCTAssertEqual(layer.visibleBandCount, style == .off ? 0 : plan.K)
+            XCTAssertEqual(layer.visibleBandCount, style == .off ? 0 : plan.reactionCount)
             XCTAssertEqual(layer.hasEdgeLayer, style != .off)
-            XCTAssertEqual(layer.runningAnimationCount, style == .off ? 0 : plan.K + 1)
+            XCTAssertEqual(layer.runningAnimationCount, style == .off ? 0 : plan.reactionCount + 1)
         }
         XCTAssertEqual(CircuitScanStyle.auto.resolved(for: .running), .base)
         XCTAssertEqual(CircuitScanStyle.auto.resolved(for: .approval), .prism)
     }
 
-    func testHeaderLayerEcoAndProfileSwitch() {
+    func testHeaderLayerEcoAndProfileSwitch() throws {
         let layer = SidebarCircuitHeaderLayer()
         layer.configure(size: CGSize(width: 280, height: 40), profile: .approval, collapsed: false, animated: true, light: false)
         XCTAssertEqual(layer.bandLayers.count, 2)
         XCTAssertEqual(layer.runningAnimationCount, 2)
+        // Prototype header relay: approval crest 2.7s → B = round(2.7 / 0.6) × 0.6 = 3.0s, Tw = 6.0s;
+        // the band crosses continuously (two keyframes, no parked hold at the right edge).
+        let sweep = try XCTUnwrap(layer.bandLayers[0].animation(forKey: "headWash") as? CAKeyframeAnimation)
+        XCTAssertEqual(sweep.duration, 6.0, accuracy: 1e-6)
+        XCTAssertEqual(sweep.keyTimes?.count, 2)
         // Same signature configure -> does not duplicate or re-add animations.
         layer.configure(size: CGSize(width: 280, height: 40), profile: .approval, collapsed: false, animated: true, light: false)
         XCTAssertEqual(layer.runningAnimationCount, 2)
@@ -1041,7 +1119,7 @@ final class SidebarCircuitTests: XCTestCase {
         // Later SwiftUI assigns the real frame -> layout/setFrameSize triggers configure with real size.
         host.setFrameSize(NSSize(width: 236, height: 50))
         XCTAssertEqual(host.managedLayer.bounds.size, CGSize(width: 236, height: 50))
-        XCTAssertEqual(host.managedLayer.visibleBandCount, plan.K)
+        XCTAssertEqual(host.managedLayer.visibleBandCount, plan.reactionCount)
         XCTAssertTrue(host.managedLayer.hasEdgeLayer)
         XCTAssertGreaterThan(host.managedLayer.runningAnimationCount, 0)
     }
@@ -1077,19 +1155,7 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(SidebarCircuitModel.effortLevel(for: ""), 0)
     }
 
-    // MARK: - Header new-task badge, row time text, base wire radius
-
-    func testNewTaskCountUses24HourWindow() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let dates = [
-            now.addingTimeInterval(-60),              // 1 min ago -> new
-            now.addingTimeInterval(-23 * 3600),       // 23h ago -> new
-            now.addingTimeInterval(-25 * 3600),       // 25h ago -> old
-            now.addingTimeInterval(3600),             // future -> ignored
-        ]
-        XCTAssertEqual(SidebarCircuitModel.newTaskCount(createdAt: dates, now: now), 2)
-        XCTAssertEqual(SidebarCircuitModel.newTaskCount(createdAt: [], now: now), 0)
-    }
+    // MARK: - Row time text, base wire radius
 
     func testRowTimeTextFormatsDurationAndAgo() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -1134,7 +1200,117 @@ final class SidebarCircuitTests: XCTestCase {
         // Frozen: b moved to front in tiers, but order stays [a, b] while selected.
         XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]), [a, b])
         book.clearDeferredOrder(projectId: pid)
+        // The release lands on the next view sync; the reorder it arms then waits
+        // out the settle window before the rows actually move.
+        book.noteTiers(projectId: pid, baseIDs: [a, b], newTiers: [a: 4, b: 0], selectedId: nil)
+        XCTAssertEqual(
+            book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]),
+            [a, b],
+            "tier churn is armed, not applied"
+        )
+        XCTAssertTrue(book.applyPendingOrders(now: Date().addingTimeInterval(CircuitOrderBook.orderSettleDelay + 0.1)))
         XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b], tiers: [a: 4, b: 0]), [b, a])
+    }
+
+    // MARK: - Order smoothing: armed moves, flip-flop cancel, cooldown
+
+    func testTierChurnIsArmedNotApplied() {
+        let pid = UUID()
+        let a = UUID(), b = UUID()
+        let base = [a, b]
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var book = CircuitOrderBook()
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4], selectedId: nil, now: t0)
+
+        // b turns approval (tier 0): the rows hold their slots until the window elapses.
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 0], selectedId: nil, now: t0)
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: [a: 4, b: 0]), [a, b])
+        XCTAssertFalse(book.applyPendingOrders(now: t0.addingTimeInterval(1.0)), "settle window not elapsed")
+        XCTAssertTrue(book.applyPendingOrders(now: t0.addingTimeInterval(CircuitOrderBook.orderSettleDelay + 0.1)))
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: [a: 4, b: 0]), [b, a])
+    }
+
+    func testFlipFlopWithinSettleWindowCancelsSilently() {
+        let pid = UUID()
+        let a = UUID(), b = UUID()
+        let base = [a, b]
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var book = CircuitOrderBook()
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4], selectedId: nil, now: t0)
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 0], selectedId: nil, now: t0)
+        // The state flips back before the window elapses — the list must never move.
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4], selectedId: nil, now: t0.addingTimeInterval(0.5))
+        XCTAssertNil(book.pending[pid])
+        XCTAssertFalse(book.applyPendingOrders(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: [a: 4, b: 4]), [a, b])
+    }
+
+    func testConsecutiveMovesAreRateLimitedByCooldown() {
+        let pid = UUID()
+        let a = UUID(), b = UUID(), c = UUID()
+        let base = [a, b, c]
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var book = CircuitOrderBook()
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4, c: 4], selectedId: nil, now: t0)
+        // First move commits at t0 + settle.
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4, c: 0], selectedId: nil, now: t0)
+        XCTAssertTrue(book.applyPendingOrders(now: t0.addingTimeInterval(CircuitOrderBook.orderSettleDelay)))
+        // A second churn right after must wait out the cooldown, not just the settle delay.
+        let t1 = t0.addingTimeInterval(CircuitOrderBook.orderSettleDelay + 0.2)
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 0, b: 4, c: 4], selectedId: nil, now: t1)
+        XCTAssertFalse(book.applyPendingOrders(now: t1.addingTimeInterval(CircuitOrderBook.orderSettleDelay)))
+        XCTAssertTrue(book.applyPendingOrders(now: t1.addingTimeInterval(CircuitOrderBook.orderMoveCooldown)))
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: [a: 0, b: 4, c: 4]), [a, b, c])
+    }
+
+    func testStructuralChangeLandsImmediatelyDuringPendingMove() {
+        let pid = UUID()
+        let a = UUID(), b = UUID(), fresh = UUID()
+        let base = [a, b]
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var book = CircuitOrderBook()
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 4], selectedId: nil, now: t0)
+        book.noteTiers(projectId: pid, baseIDs: base, newTiers: [a: 4, b: 0], selectedId: nil, now: t0)
+        XCTAssertNotNil(book.pending[pid], "reorder armed")
+        // A brand-new task is structural — it appears now, and the list snaps to truth.
+        book.noteTiers(
+            projectId: pid, baseIDs: [a, b, fresh],
+            newTiers: [a: 4, b: 0, fresh: 4], selectedId: nil, now: t0.addingTimeInterval(0.3)
+        )
+        XCTAssertNil(book.pending[pid])
+        XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: [a, b, fresh], tiers: [a: 4, b: 0, fresh: 4]), [b, a, fresh])
+    }
+
+    // MARK: - Flat list stabilizer (folders / 会话)
+
+    func testOrderStabilizerHoldsThenCommits() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var st = SidebarOrderStabilizer()
+        st.sync([a, b, c], now: t0)
+        XCTAssertEqual(st.committed, [a, b, c])
+        // Pure reorder: held until the settle window elapses (armed at t0+0.5).
+        st.sync([c, a, b], now: t0.addingTimeInterval(0.5))
+        XCTAssertEqual(st.display([c, a, b]), [a, b, c], "folder keeps its slot")
+        XCTAssertFalse(st.applyPending(now: t0.addingTimeInterval(1.0)))
+        XCTAssertTrue(st.applyPending(now: t0.addingTimeInterval(0.5 + SidebarOrderStabilizer.settleDelay + 0.1)))
+        XCTAssertEqual(st.display([c, a, b]), [c, a, b])
+    }
+
+    func testOrderStabilizerFlipFlopCancelsAndMembershipPassesThrough() {
+        let a = UUID(), b = UUID(), c = UUID()
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        var st = SidebarOrderStabilizer()
+        st.sync([a, b], now: t0)
+        st.sync([b, a], now: t0.addingTimeInterval(0.2))
+        XCTAssertEqual(st.display([b, a]), [a, b])
+        // Back to the on-screen order before the window ends — never moves.
+        st.sync([a, b], now: t0.addingTimeInterval(0.4))
+        XCTAssertNil(st.pendingTarget)
+        XCTAssertFalse(st.applyPending(now: t0.addingTimeInterval(30)))
+        // Added / removed folders are structural: pass through immediately.
+        st.sync([a, b, c], now: t0.addingTimeInterval(1))
+        XCTAssertEqual(st.display([a, b, c]), [a, b, c])
     }
 
     func testPinnedRowLeadsUrgencyTiers() {

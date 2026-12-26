@@ -1,20 +1,12 @@
 #!/usr/bin/env swift
-// Renders the app icon (docs/design/branding-icons-10.html · 01 反白屏) into the
-// asset set `scripts/build-app.sh` consumes.
+// Renders the app icon (spark-prompt-rebalance.html · 主推档 R17 / 终端 44 / 底线 26)
+// into the asset set `scripts/build-app.sh` consumes.
 //
-// Two things make this "system compliant" rather than just a picture:
-//
-//  1. Apple's macOS icon grid — a 1024×1024 canvas with the icon body
-//     occupying 824×824, centred (100pt of air on every side). A full-bleed
-//     tile ships an icon that visually overpowers its neighbours in the Dock
-//     and Finder.
-//  2. The body is a SQUIRCLE (superellipse), not a circular-corner rounded
-//     rect. macOS icons are superellipses; circular corners read subtly wrong
-//     next to system icons at large sizes.
-//
-// Every slot is drawn from the vector at its own pixel size — the mark is a
-// hairline prompt on a light plate, and downscaling a 1024 master thickens it
-// into mush at 16/32px.
+// The mark is the "spark prompt": a hard-cut ivory chevron (>), an amber
+// four-point spark with a tiny ivory pupil, and a short ivory underscore, on
+// a deep navy plate. Every slot is drawn from the same 120×120 vector grid at
+// its own pixel size, so the 16px slot stays crisp instead of inheriting a
+// downscale kernel's blur.
 //
 // Usage: swift scripts/render-app-icon.swift [outputRoot]
 //   default outputRoot = <repo>/branding
@@ -23,79 +15,25 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-// Design tokens, straight from the icon study.
-let backgroundHex: (CGFloat, CGFloat, CGFloat) = (0x0f / 255, 0x1a / 255, 0x29 / 255) // #0f1a29
-let gradientStart: (CGFloat, CGFloat, CGFloat) = (0xe8 / 255, 0xee / 255, 1.0)         // #e8eeff
-let gradientEnd: (CGFloat, CGFloat, CGFloat) = (0x94 / 255, 0xb2 / 255, 1.0)           // #94b2ff
+// Design tokens, straight from spark-prompt-rebalance.html (主推档).
+let plateHex: (CGFloat, CGFloat, CGFloat) = (0x0e / 255, 0x15 / 255, 0x25 / 255) // #0E1525
+let ivoryHex: (CGFloat, CGFloat, CGFloat) = (0xf2 / 255, 0xf7 / 255, 0xf5 / 255) // #F2F7F5
+let amberHex: (CGFloat, CGFloat, CGFloat) = (0xff / 255, 0xb5 / 255, 0x47 / 255) // #FFB547
 
-// Apple's macOS icon grid.
-let canvas: CGFloat = 1024
-let body: CGFloat = 824
-let bodyInset: CGFloat = (canvas - body) / 2   // 100
-/// Superellipse exponent. Apple's app-icon shape sits near 5: squarer than a
-/// circle, softer than a rounded rect's circular arc.
-let squircleExponent: CGFloat = 5
+let designGrid: CGFloat = 120
+
+let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
 
 func rgb(_ c: (CGFloat, CGFloat, CGFloat), alpha: CGFloat = 1) -> CGColor {
-    CGColor(red: c.0, green: c.1, blue: c.2, alpha: alpha)
+    CGColor(colorSpace: srgb, components: [c.0, c.1, c.2, alpha])!
 }
 
-/// The icon body as a superellipse path in `rect`'s coordinate space.
-/// Sampled rather than bezier-approximated: at 720 points the polygon is
-/// visually identical to the curve, and it can't drift from the definition.
-func squirclePath(in rect: CGRect, exponent n: CGFloat = squircleExponent) -> CGPath {
-    let path = CGMutablePath()
-    let cx = rect.midX
-    let cy = rect.midY
-    let a = rect.width / 2
-    let b = rect.height / 2
-    let steps = 720
-    for step in 0...steps {
-        let t = CGFloat(step) / CGFloat(steps) * 2 * .pi
-        let ct = cos(t)
-        let st = sin(t)
-        // |x/a|^n + |y/b|^n = 1, parameterised by the angle.
-        let x = cx + a * copysign(pow(abs(ct), 2 / n), ct)
-        let y = cy + b * copysign(pow(abs(st), 2 / n), st)
-        if step == 0 {
-            path.move(to: CGPoint(x: x, y: y))
-        } else {
-            path.addLine(to: CGPoint(x: x, y: y))
-        }
-    }
-    path.closeSubpath()
-    return path
-}
-
-/// Detail level for a given pixel size.
-///
-/// The design's proportions (screen at 56% of the body, prompt at 12.5% of the
-/// screen) are what they should be at Dock / Finder sizes, but at 16–32px a
-/// 56% screen is 7px and the prompt inside it collapses into a smudge. So the
-/// small slots get the same drawing with the screen grown and the prompt
-/// thickened — ordinary icon hinting, interpolated across 32…128px so no two
-/// sizes look like different marks.
-func detail(forPixels pixels: Int) -> (screenInset: CGFloat, promptWeight: CGFloat) {
-    let t = min(max((CGFloat(pixels) - 32) / (128 - 32), 0), 1)
-    let inset = 14 + (22 - 14) * t          // design units, 0…100
-    let weight = 16 + (12.5 - 16) * t       // prompt stroke, % of screen width
-    return (inset, weight)
-}
-
-/// One icon at one pixel size. All geometry is expressed on the design's
-/// 100×100 grid *of the icon body* and mapped onto the 824 body, so the
-/// proportions the designer drew are preserved at every size.
+/// One icon at one pixel size. All geometry is expressed on the 120×120 design
+/// grid and scaled to `pixels`, matching the authored SVG point for point.
 func renderIcon(pixels: Int) -> Data {
     let size = CGFloat(pixels)
-    let scale = size / canvas       // canvas units → target pixels
-    let b = body * scale            // body edge in pixels
-    let inset = bodyInset * scale
-    /// Design grid (0…100) → pixels, relative to the body's origin.
-    let k = b / 100
-
-    let detail = detail(forPixels: pixels)
-    let screenInset = detail.screenInset
-    let screenSide = 100 - 2 * screenInset
+    let k = size / designGrid
+    func px(_ v: CGFloat) -> CGFloat { v * k }
 
     guard let ctx = CGContext(
         data: nil,
@@ -103,7 +41,7 @@ func renderIcon(pixels: Int) -> Data {
         height: pixels,
         bitsPerComponent: 8,
         bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceRGB(),
+        space: srgb,
         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ) else { fatalError("could not create \(pixels)px context") }
 
@@ -113,66 +51,70 @@ func renderIcon(pixels: Int) -> Data {
     ctx.setAllowsAntialiasing(true)
     ctx.setShouldAntialias(true)
 
-    let bodyRect = CGRect(x: inset, y: inset, width: b, height: b)
-
-    // 1. Dark plate — the squircle body.
-    ctx.setFillColor(rgb(backgroundHex))
-    ctx.addPath(squirclePath(in: bodyRect))
+    // 1. Deep navy plate — inset 4, corner radius 22.
+    ctx.setFillColor(rgb(plateHex))
+    ctx.addPath(CGPath(
+        roundedRect: CGRect(x: px(4), y: px(4), width: px(112), height: px(112)),
+        cornerWidth: px(22),
+        cornerHeight: px(22),
+        transform: nil
+    ))
     ctx.fillPath()
 
-    // 2. The screen — light rounded rect with the one gradient. A screen is a
-    //    UI rect, not an icon body, so it keeps circular corners.
-    let screenRect = CGRect(
-        x: inset + screenInset * k,
-        y: inset + screenInset * k,
-        width: screenSide * k,
-        height: screenSide * k
-    )
-    let screen = CGPath(
-        roundedRect: screenRect,
-        cornerWidth: 15 * k,
-        cornerHeight: 15 * k,
-        transform: nil
-    )
-    ctx.saveGState()
-    ctx.addPath(screen)
-    ctx.clip()
-    if let gradient = CGGradient(
-        colorsSpace: CGColorSpaceCreateDeviceRGB(),
-        colors: [rgb(gradientStart), rgb(gradientEnd)] as CFArray,
-        locations: [0, 1]
-    ) {
-        // objectBoundingBox gradient: top-left → bottom-right of the screen.
-        ctx.drawLinearGradient(
-            gradient,
-            start: CGPoint(x: screenRect.minX, y: screenRect.minY),
-            end: CGPoint(x: screenRect.maxX, y: screenRect.maxY),
-            options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
-        )
-    }
-    ctx.restoreGState()
-
-    // 3. The prompt — negative-space ">" then its underscore. Expressed in
-    //    SCREEN-relative units (the design's screen is 56 wide: 34→0.214,
-    //    47→0.446, 63→0.732, 66→0.786) so it grows and thickens with the
-    //    hinted screen instead of staying pinned to absolute design coords.
-    func px(_ u: CGFloat) -> CGFloat { screenRect.minX + u * screenRect.width }
-    func py(_ v: CGFloat) -> CGFloat { screenRect.minY + v * screenRect.height }
-
-    ctx.setStrokeColor(rgb(backgroundHex))
-    ctx.setLineWidth(detail.promptWeight / 100 * screenRect.width)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-
+    // 2. Prompt chevron: M28 38 L50 60 L28 82, ivory, width 7, butt/miter.
+    ctx.setStrokeColor(rgb(ivoryHex))
+    ctx.setLineWidth(px(7))
+    ctx.setLineCap(.butt)
+    ctx.setLineJoin(.miter)
     ctx.beginPath()
-    ctx.move(to: CGPoint(x: px(0.214), y: py(0.268)))
-    ctx.addLine(to: CGPoint(x: px(0.446), y: py(0.5)))
-    ctx.addLine(to: CGPoint(x: px(0.214), y: py(0.732)))
+    ctx.move(to: CGPoint(x: px(28), y: px(38)))
+    ctx.addLine(to: CGPoint(x: px(50), y: px(60)))
+    ctx.addLine(to: CGPoint(x: px(28), y: px(82)))
     ctx.strokePath()
 
+    // 3. Amber four-point spark: R17 @ (83, 55), k = 0.22R, stroke = 0.082R,
+    //    plus the ivory pupil at (cx - 0.07R, cy - 0.07R), radius 0.125R.
+    let R: CGFloat = 17
+    let cx: CGFloat = 83
+    let cy: CGFloat = 55
+    let kStar = R * 0.22
+    let starStroke = R * 0.082
+    let pupilR = R * 0.125
+    let star = CGMutablePath()
+    star.move(to: CGPoint(x: px(cx), y: px(cy - R)))
+    star.addQuadCurve(to: CGPoint(x: px(cx + R), y: px(cy)),
+                      control: CGPoint(x: px(cx + kStar), y: px(cy - kStar)))
+    star.addQuadCurve(to: CGPoint(x: px(cx), y: px(cy + R)),
+                      control: CGPoint(x: px(cx + kStar), y: px(cy + kStar)))
+    star.addQuadCurve(to: CGPoint(x: px(cx - R), y: px(cy)),
+                      control: CGPoint(x: px(cx - kStar), y: px(cy + kStar)))
+    star.addQuadCurve(to: CGPoint(x: px(cx), y: px(cy - R)),
+                      control: CGPoint(x: px(cx - kStar), y: px(cy - kStar)))
+    star.closeSubpath()
+    ctx.setFillColor(rgb(amberHex))
+    ctx.setStrokeColor(rgb(amberHex))
+    ctx.setLineWidth(px(starStroke))
+    ctx.setLineJoin(.round)
+    ctx.addPath(star)
+    ctx.drawPath(using: .fillStroke)
+
+    ctx.setFillColor(rgb(ivoryHex))
+    ctx.addArc(
+        center: CGPoint(x: px(cx - R * 0.07), y: px(cy - R * 0.07)),
+        radius: px(pupilR),
+        startAngle: 0,
+        endAngle: 2 * .pi,
+        clockwise: false
+    )
+    ctx.fillPath()
+
+    // 4. Underscore: M53 97 H79, ivory, width 6, butt cap.
+    ctx.setStrokeColor(rgb(ivoryHex))
+    ctx.setLineWidth(px(6))
+    ctx.setLineCap(.butt)
     ctx.beginPath()
-    ctx.move(to: CGPoint(x: px(0.5), y: py(0.732)))
-    ctx.addLine(to: CGPoint(x: px(0.786), y: py(0.732)))
+    ctx.move(to: CGPoint(x: px(53), y: px(97)))
+    ctx.addLine(to: CGPoint(x: px(79), y: px(97)))
     ctx.strokePath()
 
     guard let image = ctx.makeImage() else { fatalError("render failed at \(pixels)px") }

@@ -634,6 +634,51 @@ final class ForegroundActivityProbeTests: XCTestCase {
         )
     }
 
+    /// Regression: a shell script in the foreground (`bash build-app.sh`) is a
+    /// shell process, but it is executing a submitted command — not parked at
+    /// an interactive prompt. It must stay running (and fall to quietCommand
+    /// while silent) so the sidebar flow never restarts per output burst.
+    func testForegroundShellScriptStaysRunningWithCommandBoundary() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Two commands so the shell cannot exec-optimize itself away: the
+        // foreground pid really is a shell process, like `bash build-app.sh`.
+        child.arguments = ["-c", "sleep 5; sleep 5"]
+        try child.run()
+        defer { child.terminate() }
+
+        let pid = child.processIdentifier
+        let t0 = Date()
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, commandInFlight: true, now: t0),
+            .working,
+            "a foreground shell script inside an open boundary is a running command"
+        )
+        Thread.sleep(forTimeInterval: 0.4)
+        // Silent stretch (compiling): stays in flight as quietCommand instead of flickering idle.
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, commandInFlight: true, now: Date()),
+            .quietCommand,
+            "a silent foreground shell script stays running as quietCommand (常驻 once quiet)"
+        )
+        // Same shell process with no command boundary and no output → prompt/idle.
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(foregroundPid: pid, now: Date().addingTimeInterval(0.5)),
+            .quiet,
+            "a shell with no open boundary and no output reads as idle"
+        )
+        // A shell script without integration: canonical tty + fresh output stays working.
+        XCTAssertEqual(
+            ForegroundActivityProbe.readWorking(
+                foregroundPid: pid,
+                lastOutputAt: t0.addingTimeInterval(3),
+                now: t0.addingTimeInterval(3.4)
+            ),
+            .working,
+            "fresh output from a foreground shell script counts as working"
+        )
+    }
+
     // MARK: - 常驻运行 sub-state
 
     func testServingThresholdIsPureAndHoldBased() {
@@ -799,6 +844,26 @@ final class ForegroundActivityProbeTests: XCTestCase {
         XCTAssertNotNil(session.lastPTYOutputAt)
         session.noteShellCommandStarted()
         XCTAssertNil(session.lastPTYOutputAt, "a new command must not inherit the previous output stamp")
+    }
+
+    /// Typing a command in an integrated shell echoes/redraws keystrokes as PTY
+    /// output. With no command boundary open that is NOT work — otherwise every
+    /// keystroke flashed 运行中 and restarted the sidebar flow until the wake-up
+    /// probe cleared it 150ms later. Inside a submitted command the same output
+    /// still lights the row.
+    @MainActor
+    func testPromptTypingEchoDoesNotLightTheRowInAnIntegratedShell() {
+        let session = makeSession()
+        session.shellControlPID = 12_345
+        session.shellCommandActive = false
+        session.notePTYOutput()
+        XCTAssertFalse(session.foregroundBusy, "keystroke echo at the prompt must not flash running")
+        XCTAssertNil(session.lastPTYOutputAt)
+
+        session.shellCommandActive = true
+        session.notePTYOutput()
+        XCTAssertTrue(session.foregroundBusy, "output inside an open command boundary lights the row")
+        XCTAssertNotNil(session.lastPTYOutputAt)
     }
 
     /// No foreground pid (the shell owns the PTY, or the program exited) reads

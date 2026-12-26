@@ -1664,6 +1664,28 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
     }
 
+    func testFocusBookkeepingKeepsGitTabMountedWhenPopoverDismisses() throws {
+        let store = makeStore()
+        let workspace = try XCTUnwrap(store.active)
+        let session = try XCTUnwrap(workspace.activeSession)
+
+        store.revealGitView(on: workspace.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+
+        // Dismissing the Git branch picker restores first responder to the
+        // terminal surface underneath (engine.onFocus → activateTab). That is
+        // focus bookkeeping, not a "back to terminal" gesture: the Git tab
+        // must stay mounted.
+        store.activateTab(session, in: workspace, dismissesFilesOverlay: false)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+
+        // An explicit tab activation still retires the center overlay.
+        store.activateTab(session, in: workspace)
+        XCTAssertNil(store.filesPanelActiveFolderId)
+    }
+
     func testApplyDiffSnapshotFoldsTotalsBehindCwdAndRepoGuards() throws {
         // Diff pill click refresh: totals fold into the pill only when the
         // session is still at the cwd the snapshot was fetched for AND the

@@ -16,9 +16,11 @@ final class SidebarCircuitReadCoordinator {
 
     private final class ResourceBag: @unchecked Sendable {
         var timer: DispatchWorkItem?
+        var orderTimer: DispatchWorkItem?
         var tokens: [NSObjectProtocol] = []
         deinit {
             timer?.cancel()
+            orderTimer?.cancel()
             let center = NotificationCenter.default
             for token in tokens { center.removeObserver(token) }
         }
@@ -29,12 +31,19 @@ final class SidebarCircuitReadCoordinator {
         get { bag.timer }
         set { bag.timer = newValue }
     }
+    /// One-shot wake-up for the earliest armed order commit (tasks or folders).
+    private var orderTimer: DispatchWorkItem? {
+        get { bag.orderTimer }
+        set { bag.orderTimer = newValue }
+    }
     private var observers: [NSObjectProtocol] {
         get { bag.tokens }
         set { bag.tokens = newValue }
     }
 
     private(set) var book = CircuitOrderBook()
+    /// Flat-list stabilizers keyed by group ("folders.pinned" / "folders.others" / "conversations").
+    private(set) var folderOrders: [String: SidebarOrderStabilizer] = [:]
     private weak var storeRef: WorkspaceStore?
     private weak var sessionRef: Session?
     private weak var workspaceRef: Workspace?
@@ -91,6 +100,107 @@ final class SidebarCircuitReadCoordinator {
             pinnedIDs: pinnedIDs
         )
         book = next
+        armOrderCommitTimer()
+    }
+
+    // MARK: - Flat list (folders / 会话) stabilization
+
+    /// Display order for one flat group — pure read, safe from a view body.
+    func displayedFolderOrder(group: String, computed: [UUID]) -> [UUID] {
+        folderOrders[group]?.display(computed) ?? computed
+    }
+
+    /// The folder order the sidebar actually draws (per-group stabilizers applied),
+    /// so `⌥⌘N` counts the rows on screen, not the raw recency order.
+    func displayedFolders(
+        _ groups: SidebarListRules.FolderGroups,
+        stabilize: Bool
+    ) -> [Workspace] {
+        guard stabilize else { return groups.ordered }
+        let byId = Dictionary(uniqueKeysWithValues: groups.ordered.map { ($0.id, $0) })
+        let pinned = displayedFolderOrder(
+            group: "folders.pinned", computed: groups.pinned.map(\.workspace.id)
+        )
+        let others = displayedFolderOrder(
+            group: "folders.others", computed: groups.others.map(\.workspace.id)
+        )
+        return (pinned + others).compactMap { byId[$0] }
+    }
+
+    /// Records the latest computed order for a group. Call from `.task(id:)`,
+    /// not from body: it mutates observable state.
+    func syncFolderOrder(group: String, computed: [UUID]) {
+        var st = folderOrders[group] ?? SidebarOrderStabilizer()
+        let before = st
+        st.sync(computed, now: Date())
+        if st != before {
+            var next = folderOrders
+            next[group] = st
+            folderOrders = next
+        }
+        armOrderCommitTimer()
+    }
+
+    /// Release every flat-list stabilizer so the next render shows the computed
+    /// truth. User-driven changes (sort toggle, drag reorder) call this: the
+    /// drag's order must land where the user placed it, not behind a settle
+    /// window armed by some earlier recency event.
+    func settleFolderOrders() {
+        clearFolderOrder(groups: Array(folderOrders.keys))
+    }
+
+    /// Reset one or more groups: drop armed moves and forget the frozen order.
+    /// An empty stabilizer passes the computed order through and re-arms from
+    /// the next sync.
+    func clearFolderOrder(groups: [String]) {
+        var next = folderOrders
+        var touched = false
+        for key in groups {
+            guard let st = next[key], st.pendingTarget != nil || !st.committed.isEmpty else { continue }
+            next[key] = SidebarOrderStabilizer()
+            touched = true
+        }
+        if touched {
+            folderOrders = next
+            armOrderCommitTimer()
+        }
+    }
+
+    /// One-shot re-render when the earliest armed order becomes due.
+    private func armOrderCommitTimer() {
+        orderTimer?.cancel()
+        orderTimer = nil
+        let now = Date()
+        var deadlines: [Date] = []
+        if let due = book.nextPendingDeadline { deadlines.append(due) }
+        for st in folderOrders.values {
+            if let due = st.pendingDue { deadlines.append(due) }
+        }
+        guard let due = deadlines.min() else { return }
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.commitPendingOrders()
+            }
+        }
+        orderTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due.timeIntervalSince(now)), execute: item)
+    }
+
+    private func commitPendingOrders() {
+        orderTimer = nil
+        let now = Date()
+        var changed = false
+        var next = book
+        if next.applyPendingOrders(now: now) { changed = true }
+        var nextFolders = folderOrders
+        for key in Array(nextFolders.keys) where nextFolders[key]?.applyPending(now: now) == true {
+            changed = true
+        }
+        if changed {
+            book = next
+            folderOrders = nextFolders
+        }
+        armOrderCommitTimer()
     }
 
     // MARK: - Selection & dwell timer
@@ -187,6 +297,7 @@ final class SidebarCircuitReadCoordinator {
             pinnedIDs: Set(topLevelRows(in: workspace).filter { $0.session.isPinned }.map(\.id))
         )
         book = next
+        armOrderCommitTimer()
     }
 
     private func topLevelRows(in workspace: Workspace) -> [TaskRow] {

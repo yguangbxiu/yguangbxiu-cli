@@ -303,6 +303,12 @@ final class Session: Identifiable {
               programStatusPhase == nil,
               tabStatusPhase == nil
         else { return }
+        // Integrated shells announce themselves in precmd (`shellControlPID`).
+        // From then on, PTY output with no open command boundary is just the
+        // line editor echoing/redrawing keystrokes while the user types — lighting
+        // `foregroundBusy` per keystroke flashed 运行中 and restarted the sidebar
+        // flow between characters. Only output inside a submitted command counts.
+        if shellControlPID != nil, !shellCommandActive { return }
         let now = Date()
         lastPTYOutputAt = now
         quietProbeTicks = 0

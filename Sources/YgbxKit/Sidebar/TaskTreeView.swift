@@ -100,6 +100,7 @@ struct TaskTreeView: View {
                     family.row,
                     kids: family.kids,
                     hasChildren: family.hasChildren,
+                    childCount: family.childCount,
                     keyLabels: keyLabels,
                     focusId: focusId,
                     scheduleBundle: scheduleBundle
@@ -135,6 +136,13 @@ struct TaskTreeView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // Armed moves commit at most once per settle window; glide the rows into
+        // their new slots instead of teleporting. The value is the visible id
+        // order, so hover/clock re-renders that keep the order animate nothing.
+        .animation(
+            reduceMotion ? nil : .easeInOut(duration: 0.28),
+            value: visibleIds
+        )
         // Prototype `.tasks { padding: 5px 6px 9px 5px }`: cards span the wire gutter,
         // trunkX = 18 sits centered between card left edge (5) and mark left edge (31).
         .padding(.top, SidebarCircuitModel.tasksInsetTop)
@@ -317,13 +325,16 @@ struct TaskTreeView: View {
         let row: TaskRow
         let kids: [TaskRow]
         let hasChildren: Bool
+        /// Total direct children (ignoring collapse/filter), mirroring the
+        /// folder head's "N tasks" count which counts everything it holds.
+        let childCount: Int
     }
 
     private func taskFamily(_ row: TaskRow, children: [TaskRow]) -> TaskFamily {
         let collapsed = collapsedKids.contains(row.id) && !isNarrowing
         let visible = isNarrowing ? children.filter(matches) : children
         let kids = collapsed ? [] : SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
-        return TaskFamily(row: row, kids: kids, hasChildren: !children.isEmpty)
+        return TaskFamily(row: row, kids: kids, hasChildren: !children.isEmpty, childCount: children.count)
     }
 
     @ViewBuilder
@@ -331,6 +342,7 @@ struct TaskTreeView: View {
         _ row: TaskRow,
         kids: [TaskRow],
         hasChildren: Bool,
+        childCount: Int,
         keyLabels: [UUID: String],
         focusId: UUID?,
         scheduleBundle: SidebarCircuitModel.ScheduleBundle
@@ -341,6 +353,7 @@ struct TaskTreeView: View {
             title: title(for: row),
             depth: 0,
             hasChildren: hasChildren,
+            kidsCount: childCount,
             isKidsCollapsed: collapsed,
             onToggleKids: { toggleKids(row.id) },
             workspace: workspace,
@@ -439,6 +452,8 @@ private struct TaskRowView: View {
     let title: String
     let depth: Int
     let hasChildren: Bool
+    /// Number of direct side tasks; shown as a count chip like the folder head's task count.
+    var kidsCount: Int = 0
     let isKidsCollapsed: Bool
     let onToggleKids: () -> Void
     @Bindable var workspace: Workspace
@@ -565,11 +580,23 @@ private struct TaskRowView: View {
                         .accessibilityHidden(true)
                 }
 
-                if hasChildren && isKidsCollapsed && !isBulkSelecting {
-                    Image(systemName: "chevron.right")
+                if hasChildren && !isBulkSelecting {
+                    // Container grammar shared with the folder head (`.proj-head`):
+                    // fold chevron always visible + a plain muted monospaced count.
+                    // The chevron rotates with the same 0.16s ease as the folder's
+                    // disclosure; keeping it visible when expanded marks the row as
+                    // collapsible and stops a bare digit reading as title text.
+                    Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(Color(nsColor: CircuitPalette.muted))
+                        .rotationEffect(.degrees(isKidsCollapsed ? -90 : 0))
                         .accessibilityHidden(true)
+                    Text(verbatim: "\(kidsCount)")
+                        .font(Theme.sidebarMono(11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.92))
+                        .fixedSize()
+                        .accessibilityLabel(kidsCountHelp)
                 }
 
                 if hasUnread && pres.profile != nil {
@@ -708,7 +735,11 @@ private struct TaskRowView: View {
                 value: [
                     row.id: CircuitRowFrame(
                         id: row.id,
-                        rect: proxy.frame(in: .named(CircuitRowSpace.name)),
+                        // Quantize to the whole-point grid: SwiftUI re-reports the frame on every
+                        // body pass (hover, clock tick, sibling state), and sub-pixel layout
+                        // jitter would change the mote FlightKey each pass → removeAllAnimations
+                        // + rebuild → the stream never completes a flight and reads as intermittent.
+                        rect: SidebarCircuitModel.quantized(proxy.frame(in: .named(CircuitRowSpace.name))),
                         profile: profile,
                         isFocus: focus,
                         isHovered: isHovered,
@@ -828,6 +859,10 @@ private struct TaskRowView: View {
         }
         .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 9)
         .opacity(isContext ? 0.62 : 1)
+        // Status flips (approval → running → quiet) repaint the card fill, stroke,
+        // pill and mark colour. Cross-fade them so a state change reads as a
+        // transition instead of a hard colour snap.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: presentation)
         .contentShape(Rectangle())
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
@@ -1093,6 +1128,13 @@ private struct TaskRowView: View {
         )
     }
 
+    private var kidsCountHelp: String {
+        String.localizedStringWithFormat(
+            String(localized: "%d side tasks", bundle: .ygbxResources),
+            kidsCount
+        )
+    }
+
     private var tooltip: String {
         var lines = [singleLine(title)]
         lines.append(presentation.stateText)
@@ -1124,6 +1166,9 @@ private struct TaskRowView: View {
             lines.append(kind == .review
                 ? String(localized: "Review task", bundle: .ygbxResources)
                 : String(localized: "Side task", bundle: .ygbxResources))
+        }
+        if hasChildren {
+            lines.append(kidsCountHelp)
         }
         lines.append(session.displayAgent.title)
         if let readout = session.modelReadout {

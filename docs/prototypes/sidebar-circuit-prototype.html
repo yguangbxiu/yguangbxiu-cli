@@ -90,6 +90,9 @@
 }
 
 * { box-sizing: border-box; }
+/* 全局兜底：任何设了 display 的组件（composer/conv-head 等）都必须尊重 [hidden]，
+   否则 UA 的 display:none 会被作者样式盖掉（文件视图打开时对话输入框曾漏显示） */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   padding: 24px;
@@ -102,7 +105,7 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-.page { max-width: 1140px; margin: 0 auto; }
+.page { max-width: 1260px; margin: 0 auto; }
 .page-head {
   display: flex; align-items: flex-end; justify-content: space-between;
   gap: 16px; margin-bottom: 14px;
@@ -190,6 +193,15 @@ button { cursor: pointer; }
   color: var(--text);
   box-shadow: inset 0 -2px 0 var(--text);
 }
+/* 「＋」新建：贴筛选行右端的小方钮，与文字 tab 同高、弱一档，hover 提亮 */
+.filter-tabs button.filter-add {
+  margin-left: auto; flex: none;
+  width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--line); border-radius: 6px;
+  background: transparent; color: var(--muted);
+  font-size: 14px; line-height: 1;
+}
+.filter-tabs button.filter-add:hover { color: var(--text); background: var(--elev); border-color: var(--wt); }
 .projects-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 6px 8px; }
 .projects-scroll::-webkit-scrollbar { width: 6px; }
 .projects-scroll::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
@@ -258,12 +270,12 @@ button { cursor: pointer; }
 }
 .proj-head:hover .fold-btn { color: var(--text); }
 .head-fx { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 0; }
-.h-band { position: absolute; top: 0; bottom: 0; left: 0; transform: translate3d(-190px, 0, 0); }
-.h-band.approval { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--amber) 5%, transparent) 30%, color-mix(in srgb, var(--amber) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--amber) 5%, transparent) 70%, transparent 100%); }
-.h-band.question { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--violet) 5%, transparent) 30%, color-mix(in srgb, var(--violet) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--violet) 5%, transparent) 70%, transparent 100%); }
-.h-band.fail { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--red) 5%, transparent) 30%, color-mix(in srgb, var(--red) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--red) 5%, transparent) 70%, transparent 100%); }
-.h-band.unread { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--mint) 4%, transparent) 30%, color-mix(in srgb, var(--mint) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--mint) 4%, transparent) 70%, transparent 100%); }
-.h-band.running { width: 180px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cyan) 4%, transparent) 30%, color-mix(in srgb, var(--cyan) var(--ha, 12%), transparent) 50%, color-mix(in srgb, var(--cyan) 4%, transparent) 70%, transparent 100%); }
+.h-band { position: absolute; top: 0; bottom: 0; left: 0; transform: translate3d(-220px, 0, 0); }
+.h-band.approval { width: 210px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--amber) 12%, transparent) 30%, color-mix(in srgb, var(--amber) var(--ha, 24%), transparent) 46%, color-mix(in srgb, var(--amber) var(--hc, 40%), transparent) 50%, color-mix(in srgb, var(--amber) var(--ha, 24%), transparent) 54%, color-mix(in srgb, var(--amber) 12%, transparent) 70%, transparent 100%); }
+.h-band.question { width: 210px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--violet) 12%, transparent) 30%, color-mix(in srgb, var(--violet) var(--ha, 24%), transparent) 46%, color-mix(in srgb, var(--violet) var(--hc, 40%), transparent) 50%, color-mix(in srgb, var(--violet) var(--ha, 24%), transparent) 54%, color-mix(in srgb, var(--violet) 12%, transparent) 70%, transparent 100%); }
+.h-band.fail { width: 210px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--red) 12%, transparent) 30%, color-mix(in srgb, var(--red) var(--ha, 24%), transparent) 46%, color-mix(in srgb, var(--red) var(--hc, 40%), transparent) 50%, color-mix(in srgb, var(--red) var(--ha, 24%), transparent) 54%, color-mix(in srgb, var(--red) 12%, transparent) 70%, transparent 100%); }
+.h-band.unread { width: 210px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--mint) 10%, transparent) 30%, color-mix(in srgb, var(--mint) var(--ha, 24%), transparent) 46%, color-mix(in srgb, var(--mint) var(--hc, 40%), transparent) 50%, color-mix(in srgb, var(--mint) var(--ha, 24%), transparent) 54%, color-mix(in srgb, var(--mint) 10%, transparent) 70%, transparent 100%); }
+.h-band.running { width: 210px; background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--cyan) 10%, transparent) 30%, color-mix(in srgb, var(--cyan) var(--ha, 24%), transparent) 46%, color-mix(in srgb, var(--cyan) var(--hc, 40%), transparent) 50%, color-mix(in srgb, var(--cyan) var(--ha, 24%), transparent) 54%, color-mix(in srgb, var(--cyan) 10%, transparent) 70%, transparent 100%); }
 
 .head-inner {
   position: relative; z-index: 2;
@@ -277,23 +289,166 @@ button { cursor: pointer; }
   border: 0; background: transparent; padding: 0;
   color: var(--text); font-size: 14.5px; font-weight: 700; letter-spacing: 0.01em;
 }
-.fold-btn .chev { width: 13px; height: 13px; flex: none; color: var(--muted); display: grid; place-items: center; }
-.fold-btn .chev svg { width: 13px; height: 13px; display: block; transition: transform 0.16s ease; }
-.proj-head.is-collapsed .fold-btn .chev svg { transform: rotate(-90deg); }
-/* 文件夹徽章：26px 圆角方砖底 + 1px 同色描边，与任务内 24px 状态圆环同量级但更实 */
+/* 折叠指示外置（2026-12-25 用户方案，取代「砖字形兼职状态」；独立 13px chevron 槽位仍取消，
+   头行左侧省出的空间归项目名与分支标记）：头行最左贴边 3px 状态轨——
+   展开＝--wt 亮色通高，折叠＝muted 暗色短线（颜色+形态双编码，像收拢的把手），
+   与任务行左侧色条同语言、零内容宽度成本。砖彻底让位成「文件」动作按钮：
+   恒定开口字形，左键 toggle 右栏文件视图（打开/收起），右键外部动作菜单。 */
+.head-rail {
+  position: absolute; z-index: 3; left: 0; top: 9px; bottom: 9px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--wt); opacity: 0.85;
+  transition: opacity 0.16s ease, top 0.16s ease, bottom 0.16s ease;
+}
+.proj-head.is-collapsed .head-rail { top: 17px; bottom: 17px; background: var(--muted); opacity: 0.4; }
+/* 文件夹砖＝纯动作按钮：26px 圆角方砖底 + 1px 同色描边 + 状态色（层级锚保留），
+   字形恒为开口文件夹（进去看），hover 加深底色，按下微缩给出按钮触感 */
 .f-ico {
+  position: relative;
   width: 26px; height: 26px; flex: none; display: grid; place-items: center;
-  border-radius: 8px; color: var(--muted);
+  border-radius: 8px; color: var(--muted); cursor: pointer;
   background: color-mix(in srgb, currentColor 15%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 28%, transparent);
+  transition: background 0.15s ease, transform 0.12s ease;
 }
-.f-ico svg { width: 16px; height: 16px; display: block; }
+.f-ico:hover { background: color-mix(in srgb, currentColor 26%, transparent); }
+.f-ico:active { transform: scale(0.9); }
+/* 砖激活态＝该项目的文件视图正开着（左侧唯一开关的状态回显）；
+   呼吸光晕＝「点我回对话」的提醒（文件视图顶格后，返回入口全靠它被看见） */
+.f-ico.is-active { color: var(--wt); background: color-mix(in srgb, var(--wt) 30%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wt) 60%, transparent); }
+.f-ico.is-active::after {
+  content: ""; position: absolute; inset: -3.5px; border-radius: 11px;
+  border: 1.5px solid color-mix(in srgb, var(--wt) 75%, transparent);
+  animation: f-ico-halo 1.9s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes f-ico-halo {
+  0%, 100% { opacity: 0.65; transform: scale(1); }
+  55% { opacity: 0; transform: scale(1.22); }
+}
+body.motion-eco .f-ico.is-active::after { animation: none; opacity: 0.55; transform: none; }
+.f-ico svg { width: 15px; height: 15px; display: block; }
 .f-ico.amber { color: var(--amber); }
 .f-ico.violet { color: var(--violet); }
 .f-ico.red { color: var(--red); }
 .f-ico.mint { color: var(--mint); }
 .f-ico.cyan { color: var(--cyan); }
-.p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-name { flex: 0 1 auto; min-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 文件夹头 git 分支标记：紧跟项目名的「裸文本」语法（与 h-count / kids-flag 同族，
+   不铺胶囊底），避免和右侧状态胶囊（h-badge/h-new）抢层级；颜色走任务行 worktree 同款
+   --wt 蓝灰，与五级状态色（琥珀/紫/红/薄荷/青）天然区分。名称过长时保留尾部
+   （`…flow` 比 `feat/side…` 更有辨识度），hover 才浮出底色提示可点，点击复制分支名。
+   空间不足时由 JS 按「文字先退 → 整体退场 → 名称才截断」的阶梯让步（.is-icon/.is-gone），
+   保证项目名永远优先于分支可读。 */
+.h-branch {
+  flex: none; display: inline-flex; align-items: center; gap: 3px;
+  max-width: 120px; margin-left: 2px; padding: 2px 6px; border-radius: 999px;
+  color: var(--wt); opacity: 0.85; cursor: pointer;
+  font: 500 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.h-branch[hidden] { display: none; }
+.h-branch.is-gone { display: none; }
+.h-branch svg { width: 11px; height: 11px; flex: none; display: block; }
+.h-branch .b-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h-branch.is-icon .b-text, .h-branch.is-icon .b-dirty { display: none; }
+.h-branch:hover { opacity: 1; background: color-mix(in srgb, var(--wt) 13%, transparent); }
+.h-branch .b-dirty { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; }
+.h-branch .b-dirty[hidden] { display: none; }
+.h-branch.is-copied { opacity: 1; background: color-mix(in srgb, var(--green) 18%, transparent); }
+/* 侧栏收窄时先弃文字保分叉图标，再窄由 JS 阈值整体隐藏；信息退到 tooltip，不挤压徽标区 */
+.projects-scroll { container-type: inline-size; }
+@container (max-width: 300px) { .h-branch .b-text { display: none; } }
+/* 分支管理浮层（2026-12-25）：点击分支标记 → 锚定 popover，三段式「当前状态 / 动作 /
+   分支列表+搜索」。fixed 覆盖层对头行布局零影响；仅入场动画（0.16s 淡入+4px 位移），
+   无持续动画。切换成功后头行来一次 .is-switched 柔光扫过（0.55s 一次性），
+   与电路「状态变更」语言呼应。脏工作区切换必须先过确认条（stash 后切 / 取消）。 */
+.branch-pop {
+  position: fixed; z-index: 60; width: 256px;
+  background: var(--win); border: 1px solid var(--proj-line);
+  border-radius: 11px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.32);
+  padding: 6px; font-size: 12px; color: var(--text);
+  animation: bp-in 0.16s ease-out;
+}
+.branch-pop[hidden] { display: none; }
+@keyframes bp-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.bp-cur { display: flex; align-items: center; gap: 6px; padding: 5px 7px 8px; }
+.bp-cur svg { width: 14px; height: 14px; flex: none; color: var(--wt); }
+.bp-cur .bp-name { font: 600 12.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-cur .bp-repo { color: var(--muted); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: auto; max-width: 96px; text-align: right; }
+.bp-chips { display: flex; gap: 5px; padding: 0 7px 7px; border-bottom: 1px solid var(--line); }
+.bp-chips[hidden] { display: none; }
+.bp-chip { padding: 1px 7px; border-radius: 999px; font: 600 10.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: color-mix(in srgb, currentColor 12%, transparent); border: 1px solid color-mix(in srgb, currentColor 26%, transparent); }
+.bp-chip.dirty { color: var(--amber); }
+.bp-chip.behind { color: var(--mint); }
+.bp-chip.ahead { color: var(--wt); }
+.bp-act {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  margin-top: 3px; padding: 6px 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text); font-size: 12.5px; text-align: left; cursor: pointer;
+}
+.bp-act:hover { background: var(--elev); }
+.bp-act svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.bp-act:hover svg { color: var(--wt); }
+.bp-act .bp-key { margin-left: auto; color: var(--muted); font: 500 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.bp-search { position: relative; margin: 6px 2px 4px; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--side); border: 1px solid var(--line); border-radius: 6px; }
+.bp-search svg { width: 12px; height: 12px; flex: none; color: var(--muted); }
+.bp-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font-size: 12px; outline: none; }
+.bp-list { max-height: 178px; overflow-y: auto; padding-bottom: 2px; }
+.bp-item { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
+.bp-item:hover { background: var(--elev); }
+.bp-item .b-name { font: 500 12px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-item .b-when { margin-left: auto; flex: none; color: var(--muted); font-size: 10.5px; }
+.bp-item .b-check { width: 13px; height: 13px; flex: none; color: var(--wt); }
+.bp-item.is-cur { color: var(--wt); }
+.bp-item.is-cur .b-name { font-weight: 700; }
+.bp-empty { padding: 10px; text-align: center; color: var(--muted); font-size: 11.5px; }
+.bp-confirm { margin: 6px 2px 2px; padding: 8px 9px; border-radius: 8px; background: color-mix(in srgb, var(--amber) 10%, transparent); border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent); font-size: 11.5px; line-height: 1.5; }
+.bp-confirm[hidden] { display: none; }
+.bp-btns { display: flex; gap: 6px; margin-top: 7px; }
+.bp-btn { padding: 3px 10px; border-radius: 6px; border: 1px solid var(--proj-line); background: var(--elev); color: var(--text); font-size: 11.5px; cursor: pointer; }
+.bp-btn:hover { border-color: var(--wt); }
+.bp-btn.primary { background: color-mix(in srgb, var(--amber) 82%, #000); color: var(--on-amber); border-color: transparent; }
+/* 图标动作条（2026-12-25 扩展）：更新/推送/提交/合并/复制五个高频动作压成一排，
+   徽标数字＝该动作当前可做的量（↓落后/↑待推/●未提交），灰显＝无对象；
+   分支列表留给「切换」，提交/合并走子视图（视图栈 main|commit|merge）。 */
+.bp-ibar { display: flex; gap: 2px; padding: 4px 2px 7px; border-bottom: 1px solid var(--line); }
+.bp-ab { position: relative; flex: 1; height: 30px; display: grid; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+.bp-ab:hover { background: var(--elev); color: var(--wt); }
+.bp-ab svg { width: 15px; height: 15px; }
+.bp-ab .ab-badge { position: absolute; top: 1px; right: 3px; font: 700 8.5px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
+.ab-badge.behind { color: var(--mint); }
+.ab-badge.ahead { color: var(--wt); }
+.ab-badge.dirty { color: var(--amber); }
+.bp-ab[disabled] { opacity: 0.35; cursor: default; }
+.bp-ab[disabled]:hover { background: transparent; color: var(--muted); }
+/* 子视图公共件：返回行 + 提交表单（变更文件列表 + message 输入） */
+.bp-back { display: flex; align-items: center; gap: 5px; padding: 2px 2px 7px; font-size: 12.5px; font-weight: 700; }
+.bp-back .bp-bk { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 2px 3px; border-radius: 5px; display: grid; place-items: center; }
+.bp-back .bp-bk svg { width: 12px; height: 12px; transform: rotate(-90deg); }
+.bp-back .bp-bk:hover { background: var(--elev); color: var(--text); }
+.bp-back .bp-sub { margin-left: auto; color: var(--muted); font-weight: 500; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 138px; }
+.bp-files { max-height: 118px; overflow-y: auto; border: 1px solid var(--line); border-radius: 7px; padding: 3px; }
+.bp-file { display: flex; gap: 7px; padding: 3px 6px; font: 500 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.bp-file .fs { width: 10px; flex: none; text-align: center; }
+.bp-file .fs.M { color: var(--amber); }
+.bp-file .fs.A { color: var(--mint); }
+.bp-file .fs.D { color: var(--red); }
+.bp-file .fs.Q { color: var(--muted); }
+.bp-file .fp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-msg { width: 100%; min-height: 52px; resize: none; box-sizing: border-box; margin-top: 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--side); color: var(--text); font: 400 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; padding: 6px 8px; outline: none; }
+.bp-msg:focus { border-color: color-mix(in srgb, var(--wt) 55%, var(--line)); }
+.bp-form { display: flex; gap: 6px; margin-top: 7px; }
+.bp-form .bp-btn { flex: 1; text-align: center; padding: 5px 8px; }
+.bp-btn.blue { background: color-mix(in srgb, var(--wt) 80%, #000); color: #fff; border-color: transparent; }
+.bp-btn[disabled] { opacity: 0.4; cursor: default; }
+.bp-confirm.red { background: color-mix(in srgb, var(--red) 10%, transparent); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
+.bp-note { padding: 16px 8px; text-align: center; color: var(--muted); font-size: 11.5px; }
+.proj-head.is-switched::after {
+  content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(90deg, transparent 8%, color-mix(in srgb, var(--wt) 24%, transparent) 50%, transparent 92%);
+  animation: head-sweep 0.55s ease-out forwards;
+}
+@keyframes head-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 .head-meta { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 .h-pin { display: inline-flex; align-items: center; color: var(--text); opacity: 0.7; }
 .h-pin svg { width: 12px; height: 12px; display: block; }
@@ -545,6 +700,17 @@ button { cursor: pointer; }
 .title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--task-text); }
 .title .t-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-row.is-unread .title .t-text { font-weight: 600; color: var(--text); }
+/* 父任务子任务计数：与文件夹头共用「容器」语法——chevron 常显（折叠时 -90°，0.16s ease，
+   文件夹头自身已改为开口/合上文件夹字形表达折叠，行内子任务保留小 chevron）
+   + 裸 muted 等宽数字（同 .h-count），不用胶囊底，避免发明文件夹之外的新元素 */
+.kids-flag { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--muted); }
+.kids-flag[hidden] { display: none; }
+.kids-flag .k-chev { width: 10px; height: 10px; display: grid; place-items: center; }
+.kids-flag .k-chev svg { width: 10px; height: 10px; display: block; transition: transform 0.16s ease; }
+.task-row.is-kids-collapsed .kids-flag .k-chev svg { transform: rotate(-90deg); }
+.k-count { font: 500 11px/1.3 ui-monospace, "SF Mono", Menlo, monospace; opacity: 0.92; }
+/* 子任务行：缩进 10px（同原生 depth×10），走线/光包按 mark 实测坐标自动接入 */
+.task-row.is-kid .row-body { padding-left: 36px; }
 .u-dot { width: 5px; height: 5px; flex: none; border-radius: 50%; background: currentColor; }
 .state-text {
   flex: none; min-width: 52px; display: inline-flex; align-items: center; justify-content: center;
@@ -599,6 +765,199 @@ button { cursor: pointer; }
 .ra-btn[data-act="delete"]:hover { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
 
 .conversation { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--main); }
+/* 文件视图顶格（2026-12-25 用户方案 v2）：右栏不设提醒条、也不设常驻 tab 行——
+   文件视图与对话视图同构顶格（首个元素即自己的头行）。返回入口的提醒移到左侧
+   文件夹砖上：激活砖在 --wt 状态回显之外再叠一圈呼吸光晕（纯 opacity+scale，
+   合成器执行、单元素一层），新手顺着光晕点砖即收起文件视图回对话；点任务行同样即时切回。
+   省电静态 / 减少动态效果下光晕退化为常亮细环，提醒语义不丢。 */
+.fileview { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.fileview[hidden] { display: none; }
+/* 文件视图顶栏（2026-12-25 用户方案）：身份+动作压成单行（项目名·分支·路径｜Finder/IDE/复制），
+   树紧贴其下——功能零删减，顶部不再换行成大块头；不设返回条，返回入口＝左侧发光砖/点任务行。
+   行高与对话区 conv-head 同量级但更薄，左右留白对齐 conv-scroll。 */
+.fv-bar { display: flex; align-items: center; gap: 8px; padding: 7px 16px 7px 24px; border-bottom: 1px solid var(--line); }
+.fvb-ico { width: 14px; height: 14px; flex: none; color: var(--wt); }
+.fvb-name { flex: none; font-size: 13px; font-weight: 700; }
+.fvb-branch { display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 148px; color: var(--wt); font: 500 11px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+.fvb-branch svg { width: 11px; height: 11px; flex: none; }
+.fvb-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fvb-branch[hidden] { display: none; }
+/* 文件搜索框（2026-12-25 用户方案）：顶掉原仓库路径位（路径在砖右键/分支浮层都有，
+   属重复信息），放大镜图标+圆角框=明确的搜索语义，不会和对话 composer 混淆 */
+.fv-search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--win); border: 1px solid var(--line); border-radius: 6px; }
+.fv-search:focus-within { border-color: color-mix(in srgb, var(--wt) 55%, transparent); }
+.fv-search svg { width: 12px; height: 12px; color: var(--muted); flex: none; }
+.fv-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 12px; color: var(--text); }
+.fv-search input::placeholder { color: var(--muted); }
+.fvb-sep { width: 1px; height: 16px; flex: none; margin-left: auto; background: var(--line); }
+.fvb-btn { border: 0; background: transparent; color: var(--muted); width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; cursor: pointer; flex: none; }
+.fvb-btn svg { width: 14px; height: 14px; display: block; }
+.fvb-btn:hover { background: var(--elev); color: var(--wt); }
+/* 文件视图三栏（2026-12-25 用户方案）：树只占左侧窄栏，主体让给预览；最右「大纲」
+   只在 Markdown / HTML 文档提取到标题时出现，其余格式自动隐藏把空间还给预览。 */
+.fv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 176px minmax(0, 1fr) 148px; transition: grid-template-columns 0.16s ease; }
+.fv-body.no-outline { grid-template-columns: 176px minmax(0, 1fr); }
+/* 搜索时临时加宽树栏：搜索结果一行能同时放下文件名 + 相对目录，预览同步让位 */
+.fv-body.is-searching { grid-template-columns: 300px minmax(0, 1fr) 148px; }
+.fv-body.no-outline.is-searching { grid-template-columns: 300px minmax(0, 1fr); }
+.fv-body.no-outline .fv-outline { display: none; }
+/* 收起左侧文件树：预览独占树栏空间，展开按钮回到预览顶栏最左 */
+.fv-body.tree-collapsed { grid-template-columns: minmax(0, 1fr) 148px; }
+.fv-body.tree-collapsed.no-outline { grid-template-columns: minmax(0, 1fr); }
+.fv-body.tree-collapsed .fv-tree-pane { display: none; }
+.fv-tree-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--win); border-right: 1px solid var(--line); }
+.fv-preview { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--main); }
+.fv-outline { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--win); border-left: 1px solid var(--line); }
+.fv-col-head { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--line); min-width: 0; }
+.fv-col-title { flex: none; font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
+.fv-col-meta { margin-left: auto; flex: none; color: var(--muted); opacity: 0.75; font: 400 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.fv-tree { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 16px; }
+/* 文件树顶部：项目名 + 分支 + 外部动作；紧接其下是搜索框（文件名 / 内容），再往下才是树 */
+.fv-tree-head { flex: none; padding: 8px 10px 7px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; background: var(--win); }
+.fv-th-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.fv-th-top .fvb-ico { width: 14px; height: 14px; flex: none; color: var(--wt); }
+.fv-th-top .fvb-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
+.fv-th-sub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 22px; }
+.fv-th-sub .fvb-branch { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.fv-th-sub .fvb-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fv-actions { flex: none; display: inline-flex; align-items: center; gap: 1px; }
+.fv-th-sub .fv-actions { margin-left: auto; }
+.fv-tree-search { flex: none; padding: 8px 8px 6px; background: var(--win); }
+.fv-tree-search .fv-search { width: 100%; }
+/* 文档筛选：搜索框下方的轻量 chip，只保留 Markdown / HTML（原型图与产品文档） */
+.fv-tree-filter { flex: none; padding: 0 8px 6px; background: var(--win); }
+.fv-filter-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; line-height: 1; }
+.fv-filter-chip svg { width: 11px; height: 11px; flex: none; }
+.fv-filter-chip:hover { color: var(--text); background: var(--elev); }
+.fv-filter-chip.is-on { color: var(--wt); border-color: color-mix(in srgb, var(--wt) 45%, transparent); background: color-mix(in srgb, var(--wt) 13%, transparent); font-weight: 600; }
+.fv-filter-count { padding: 1px 4px; border-radius: 3px; background: color-mix(in srgb, var(--text) 7%, transparent); font: 500 10px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
+.fv-filter-chip.is-on .fv-filter-count { background: color-mix(in srgb, var(--wt) 20%, transparent); }
+.ft-row { display: flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; color: var(--text); }
+.ft-row:hover { background: var(--elev); }
+.ft-row.is-sel { background: color-mix(in srgb, var(--wt) 16%, transparent); }
+.ft-row svg { width: 13px; height: 13px; flex: none; }
+.ft-row .ft-chev { width: 11px; height: 11px; color: var(--muted); transform: rotate(-90deg); transition: transform 0.16s ease; }
+.ft-row.is-open .ft-chev { transform: none; }
+.ft-row.dir svg.ft-ico { color: var(--wt); }
+.ft-row.file svg.ft-ico { color: var(--muted); }
+.ft-row.dir .ft-name { font-weight: 600; }
+.ft-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-size { margin-left: auto; flex: none; color: var(--muted); font: 400 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+/* 搜索结果行：命中字符 wt 加粗高亮，右侧灰色相对目录（截断），点击＝在树中定位展开 */
+.ft-hit-mark { color: var(--wt); font-weight: 700; }
+.ft-hit-dir { flex: 1; min-width: 0; margin-left: 8px; color: var(--muted); font: 400 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+/* 内容搜索命中行：第一行文件名 + 目录，第二行行号 + 命中片段（query 高亮） */
+.ft-row.ft-hit-row { flex-direction: column; align-items: stretch; gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+.ft-hit-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ft-hit-snippet { display: flex; align-items: baseline; gap: 6px; padding-left: 19px; min-width: 0; color: var(--muted); font: 10.5px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+.ft-hit-ln { flex: none; opacity: 0.7; }
+.ft-hit-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 预览列：顶栏＝文件名 + 相对目录 + 类型徽标（与左右栏头同高对齐） */
+.fv-pv-head { padding: 0 14px; gap: 7px; background: var(--main); }
+/* 收起文件树后：预览顶栏接管项目身份（名称 + 分支）与外部动作，信息不丢 */
+.pv-proj { flex: none; display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pv-proj[hidden] { display: none; }
+.pv-proj .fvb-ico { width: 14px; height: 14px; flex: none; color: var(--wt); }
+.pv-proj-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text); }
+.pv-proj-branch { display: inline-flex; align-items: center; gap: 3px; max-width: 120px; color: var(--wt); font: 500 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+.pv-proj-branch[hidden] { display: none; }
+.pv-proj-branch svg { width: 10px; height: 10px; flex: none; }
+.pv-proj-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-proj-sep { width: 1px; height: 14px; flex: none; background: var(--line); }
+.pv-proj-sep[hidden] { display: none; }
+.pv-actions { flex: none; display: inline-flex; align-items: center; gap: 1px; }
+.pv-actions:empty { display: none; }
+.pv-ico { width: 13px; height: 13px; flex: none; color: var(--muted); display: grid; place-items: center; }
+.pv-ico svg { width: 13px; height: 13px; display: block; }
+.pv-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; color: var(--text); }
+.pv-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 400 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; }
+.pv-tag { flex: none; margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font: 500 9.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; text-transform: uppercase; letter-spacing: 0.04em; }
+.pv-tag[hidden] { display: none; }
+/* 顶栏小图标钮（收起/展开文件树、复制源码） */
+.fv-col-btn { width: 22px; height: 22px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--muted); }
+.fv-col-btn svg { width: 12px; height: 12px; display: block; }
+.fv-col-btn:hover { background: var(--elev); color: var(--text); }
+.fv-col-btn svg.rot-l { transform: rotate(90deg); }
+.fv-col-btn svg.rot-r { transform: rotate(-90deg); }
+.fv-col-btn[hidden] { display: none; }
+/* 源码 / 美化切换（仅可渲染格式：Markdown / HTML / JSON） */
+.pv-mode { flex: none; display: inline-flex; gap: 1px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--win); }
+.pv-mode[hidden] { display: none; }
+.pv-mode-btn { padding: 1px 7px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 10.5px; line-height: 1.5; }
+.pv-mode-btn:hover { color: var(--text); }
+.pv-mode-btn.is-on { background: var(--elev); color: var(--wt); font-weight: 600; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wt) 25%, transparent); }
+.pv-copy-btn[hidden] { display: none; }
+.fv-pv-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.fv-pv-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 30px; color: var(--muted); font-size: 12px; text-align: center; }
+.fv-pv-empty svg { width: 26px; height: 26px; opacity: 0.5; }
+
+/* Markdown 轻量渲染样式：只做基础层级（标题/段落/列表/代码/引用/表格/任务项），
+   颜色全走主题 token，深浅两套主题自动适配 */
+.md-body { max-width: 760px; padding: 20px 24px 44px; font-size: 13px; line-height: 1.72; color: var(--text); overflow-wrap: break-word; }
+.md-body h1 { margin: 0 0 12px; font-size: 19px; line-height: 1.35; font-weight: 650; letter-spacing: 0.01em; }
+.md-body h2 { margin: 22px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 650; }
+.md-body h3 { margin: 16px 0 6px; font-size: 13.5px; font-weight: 600; }
+.md-body h1, .md-body h2, .md-body h3 { scroll-margin-top: 12px; }
+.md-body p { margin: 8px 0; }
+.md-body ul, .md-body ol { margin: 8px 0; padding-left: 20px; }
+.md-body li { margin: 3px 0; }
+.md-body code { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--elev); font: 11.5px/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+.md-body pre { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--elev); overflow-x: auto; }
+.md-body pre code { padding: 0; border: 0; background: transparent; font-size: 11.5px; line-height: 1.6; }
+.md-body blockquote { margin: 10px 0; padding: 3px 0 3px 12px; border-left: 2px solid var(--wt); color: var(--muted); }
+.md-body blockquote p { margin: 4px 0; }
+.md-body a { color: var(--wt); text-decoration: none; border-bottom: 1px solid color-mix(in srgb, var(--wt) 45%, transparent); }
+.md-body hr { margin: 16px 0; border: 0; border-top: 1px solid var(--line); }
+.md-body table { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: 12px; }
+.md-body th, .md-body td { padding: 5px 8px; border: 1px solid var(--line); text-align: left; }
+.md-body th { background: var(--elev); color: var(--muted); font-weight: 600; }
+.md-body strong { font-weight: 650; }
+.md-body del { color: var(--muted); }
+.md-body .md-task { display: inline-grid; place-items: center; width: 13px; height: 13px; margin-right: 6px; border: 1px solid var(--line); border-radius: 3px; font-size: 9px; line-height: 1; color: var(--mint); vertical-align: -1px; }
+.md-body .md-task.is-done { border-color: color-mix(in srgb, var(--mint) 55%, transparent); background: color-mix(in srgb, var(--mint) 14%, transparent); }
+
+/* 图片预览：直接展示，居中 + 细描边；底纹示意透明背景 */
+.pv-img-wrap { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px;
+  background-image: linear-gradient(45deg, color-mix(in srgb, var(--text) 2.6%, transparent) 25%, transparent 25%, transparent 75%, color-mix(in srgb, var(--text) 2.6%, transparent) 75%), linear-gradient(45deg, color-mix(in srgb, var(--text) 2.6%, transparent) 25%, transparent 25%, transparent 75%, color-mix(in srgb, var(--text) 2.6%, transparent) 75%);
+  background-size: 18px 18px; background-position: 0 0, 9px 9px; }
+.pv-img-wrap img { max-width: 100%; max-height: 100%; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); object-fit: contain; }
+.pv-img-cap { color: var(--muted); font: 400 10.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; text-align: center; word-break: break-all; }
+
+/* HTML 预览：Shadow DOM 隔离文档样式，滚动与大纲定位共用外层容器 */
+.pv-html-host { display: block; min-height: 100%; }
+/* 纯文本 / 代码：原样展示，等宽不换行，横向滚动 */
+.pv-plain { display: inline-block; min-width: 100%; margin: 0; padding: 18px 22px 44px; font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); white-space: pre; tab-size: 2; }
+/* JSON 美化视图：2 空格缩进 + 轻量着色（键/字符串/数字/布尔/null），与源码视图一键切换 */
+.pv-json { display: inline-block; min-width: 100%; margin: 0; padding: 18px 22px 44px; font: 11.5px/1.65 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text); white-space: pre; tab-size: 2; }
+.pv-json .j-key { color: var(--wt); }
+.pv-json .j-str { color: var(--mint); }
+.pv-json .j-num { color: var(--amber); }
+.pv-json .j-bool { color: var(--violet); }
+.pv-json .j-null { color: var(--muted); }
+
+/* 最右大纲列：h1/h2/h3 缩进层级 + 当前阅读位置高亮（wt 色 + 左侧细竖条） */
+.fv-outline-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 6px 16px; }
+.ol-item { position: relative; display: flex; align-items: center; width: 100%; padding: 5px 8px 5px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: 11.5px; line-height: 1.35; text-align: left; }
+.ol-item:hover { color: var(--text); background: var(--hover); }
+.ol-item.is-active { color: var(--wt); background: color-mix(in srgb, var(--wt) 11%, transparent); }
+.ol-item.is-active::before { content: ''; position: absolute; left: 2px; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; background: var(--wt); }
+.ol-item.lv-2 { padding-left: 19px; }
+.ol-item.lv-3 { padding-left: 28px; font-size: 11px; }
+.ol-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 文件夹砖右键菜单：外部动作（Finder/IDE/终端/复制路径）走这里，左键保持「打开文件」 */
+.ctx-menu {
+  position: fixed; z-index: 70; min-width: 184px; padding: 5px;
+  background: var(--win); border: 1px solid var(--proj-line); border-radius: 9px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+  animation: bp-in 0.14s ease-out;
+}
+.ctx-menu[hidden] { display: none; }
+.ctx-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 12.5px; text-align: left; cursor: pointer; }
+.ctx-item:hover { background: var(--elev); }
+.ctx-item svg { width: 13px; height: 13px; flex: none; color: var(--muted); }
+.ctx-item:hover svg { color: var(--wt); }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 .conv-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
   padding: 18px 22px 14px; border-bottom: 1px solid var(--line);
@@ -654,11 +1013,26 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
 }
+@media (max-width: 1120px) {
+  .fv-body { grid-template-columns: 160px minmax(0, 1fr) 132px; }
+  .fv-body.no-outline { grid-template-columns: 160px minmax(0, 1fr); }
+  .fv-body.is-searching { grid-template-columns: 250px minmax(0, 1fr) 132px; }
+  .fv-body.no-outline.is-searching { grid-template-columns: 250px minmax(0, 1fr); }
+  .fv-body.tree-collapsed { grid-template-columns: minmax(0, 1fr) 132px; }
+  .fv-body.tree-collapsed.no-outline { grid-template-columns: minmax(0, 1fr); }
+  .md-body { padding: 16px 18px 36px; }
+  .pv-plain { padding: 14px 16px 36px; }
+  .fv-pv-head { padding: 0 10px; }
+  .fv-col-head { padding: 0 10px; }
+}
 @media (max-width: 820px) {
   body { padding: 12px; }
   .app-window { grid-template-columns: 1fr; height: auto; }
   .sidebar { height: 480px; border-right: 0; border-bottom: 1px solid var(--line); }
   .conversation { height: 540px; }
+  .fv-body, .fv-body.no-outline, .fv-body.is-searching, .fv-body.no-outline.is-searching { grid-template-columns: 156px minmax(0, 1fr); }
+  .fv-body.tree-collapsed, .fv-body.tree-collapsed.no-outline { grid-template-columns: minmax(0, 1fr); }
+  .fv-outline { display: none; }
 }
 </style>
 </head>
@@ -667,12 +1041,25 @@ button { cursor: pointer; }
 <svg class="svg-defs" aria-hidden="true">
   <defs>
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m13.2 13.2 3.4 3.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 20 20"><path d="M3.6 4.6h12.8l-4.9 5.8v5l-3-1.5v-3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
     <symbol id="i-folder" viewBox="0 0 20 20"><path d="M2.6 5.6a1.8 1.8 0 0 1 1.8-1.8h3.3l1.7 2h6.2a1.8 1.8 0 0 1 1.8 1.8v6.6a1.8 1.8 0 0 1-1.8 1.8H4.4a1.8 1.8 0 0 1-1.8-1.8V5.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-chev" viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-pin" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 3h3.6l-.6 4.2 2.3 2.3H6.5l2.3-2.3L8.2 3z"/><path d="M10 9.5V17"/></g></symbol>
     <symbol id="i-archive" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="3.2" rx="1"/><path d="M4.4 7.2v7.6a1.2 1.2 0 0 0 1.2 1.2h8.8a1.2 1.2 0 0 0 1.2-1.2V7.2"/><path d="M8 10.6h4"/></g></symbol>
     <symbol id="i-trash" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h12M8 6V4.4h4V6M6 6l.7 9.6a1 1 0 0 0 1 .9h4.6a1 1 0 0 0 1-.9L14 6"/><path d="M8.6 8.8v4.6M11.4 8.8v4.6"/></g></symbol>
     <symbol id="i-wt" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="6" cy="5" r="2"/><circle cx="14" cy="7" r="2"/><circle cx="6" cy="15" r="2"/><path d="M6 7v6M8 6.2c3 1.8 6 1.8 6 .8M6 13c0-2.5 8-2 8-4"/></g></symbol>
+    <symbol id="i-pull" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.2v8.6m0 0 3.1-3.1M10 11.8 6.9 8.7"/><path d="M3.8 14.2v1.6a1.4 1.4 0 0 0 1.4 1.4h9.6a1.4 1.4 0 0 0 1.4-1.4v-1.6"/></g></symbol>
+    <symbol id="i-copy" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="7.2" y="7.2" width="9.2" height="9.2" rx="2"/><path d="M12.8 7.2V5.4a1.8 1.8 0 0 0-1.8-1.8H5.4a1.8 1.8 0 0 0-1.8 1.8v5.6a1.8 1.8 0 0 0 1.8 1.8h1.8"/></g></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.8 10.6 3.4 3.4 7-7.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-push" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 16.8V8.2m0 0 3.1 3.1M10 8.2 6.9 11.3"/><path d="M3.8 5.6V4a1.4 1.4 0 0 1 1.4-1.4h9.6a1.4 1.4 0 0 1 1.4 1.4v1.6"/></g></symbol>
+    <symbol id="i-commit" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10" cy="10" r="3.1"/><path d="M2.6 10h4.3M13.1 10h4.3"/></g></symbol>
+    <symbol id="i-merge" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="6" cy="5.2" r="2.1"/><circle cx="6" cy="14.8" r="2.1"/><circle cx="14" cy="10" r="2.1"/><path d="M6 7.3v5.4M8.1 5.2h1.3a4.7 4.7 0 0 1 4.6 4.7"/></g></symbol>
+    <symbol id="i-ext" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.4" y="4.6" width="13.2" height="10.8" rx="1.8"/><path d="M3.4 11.4h13.2M8.4 13.6h3.2"/></g></symbol>
+    <symbol id="i-file" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3.4H6.6a1.7 1.7 0 0 0-1.7 1.7v9.8a1.7 1.7 0 0 0 1.7 1.7h6.8a1.7 1.7 0 0 0 1.7-1.7V7.6z"/><path d="M11 3.4v4.2h4.1"/></g></symbol>
+    <symbol id="i-image" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="7.2" cy="8" r="1.2"/><path d="m3.8 14.2 3.7-3.5 2.9 2.5 2.2-1.9 3.4 3"/></g></symbol>
+    <symbol id="i-code" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6.6 6.4-4 3.6 4 3.6M13.4 6.4l4 3.6-4 3.6M11.6 4.2l-3.2 11.6"/></g></symbol>
+    <symbol id="i-term" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4.4 5.8 3.8 4.2-3.8 4.2M10.6 14.4h5"/></g></symbol>
     <symbol id="i-claude" viewBox="0 0 20 20"><path d="M10 1.8l1.7 4.2 3.6-2.5-1.3 4.2 4.3.4-3.8 2.2 2.8 3.2-4.3-.8-.5 4.3-2.1-3.7-3.4 2.6 1.2-4.2-4.2-.7 3.9-1.9L7.5 4.6 11 6.4 10 1.8z" transform="rotate(12 10 10)" fill="currentColor"/></symbol>
     <symbol id="i-deepseek" viewBox="0 0 20 20"><path d="M2.4 10.8c1.8.2 3.1-.4 4.4-1.7 1.6-1.7 3.7-2.6 6.1-2.2 1.6.2 2.8 1 3.6 2.1.6-.7 1.1-1.6 1.2-2.6.7 1.4.7 2.9.1 4.2-.6 1.4-1.7 2.4-3.1 2.9-2.1.8-4.5.4-6.4-.5-1.6-.7-3.3-.6-5.9.1-.7.2-1.1-.7-.6-1.1.4-.4.6-.8 1-1.2z" fill="currentColor"/></symbol>
     <symbol id="i-codex" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 2.6l6 3.5v7.8l-6 3.5-6-3.5V6.1l6-3.5z"/><path d="M10 6.5l3 1.7v3.6l-3 1.7-3-1.7V8.2l3-1.7z"/></g></symbol>
@@ -730,19 +1117,22 @@ button { cursor: pointer; }
           <svg aria-hidden="true"><use href="#i-search"/></svg>
           <input id="searchInput" type="search" placeholder="搜索任务、模型或分支" autocomplete="off" aria-label="搜索任务">
         </div>
-        <button type="button" class="icon-btn" id="quickAddBtn" title="在当前项目新建对话任务" aria-label="新建对话任务">＋</button>
       </div>
       <div class="filter-tabs" role="tablist" aria-label="按状态筛选">
         <button type="button" role="tab" aria-selected="true" data-filter="all">全部</button>
         <button type="button" role="tab" aria-selected="false" data-filter="action">待处理</button>
         <button type="button" role="tab" aria-selected="false" data-filter="unread">未读</button>
         <button type="button" role="tab" aria-selected="false" data-filter="running">运行</button>
+        <!-- 「＋」新建任务从搜索行挪到筛选行右端（2026-12-25 用户方案）：
+             紧贴输入框会被读成「发送」；挪到文字 tab 行后彻底断开该错觉，
+             仍是「在当前项目新建对话任务」的一级入口 -->
+        <button type="button" class="filter-add" id="quickAddBtn" title="在当前项目新建对话任务" aria-label="新建对话任务">＋</button>
       </div>
       <div class="projects-scroll" id="projectsScroll">
         <div id="projectsRoot"></div>
         <div class="empty-hint" id="emptyHint" hidden>没有匹配的任务</div>
       </div>
-      <div class="side-foot">分叉＝worktree（灰＝无 · 彩＝有）· 图标＝Agent · 文字＝思考等级 · 圆点＝未读</div>
+      <div class="side-foot">最左竖轨＝展开/折叠状态 · 文件夹砖＝打开/收起文件（右键外部动作）· 夹头分叉＝分支管理 · 行内分叉＝worktree · 圆点＝未读</div>
     </aside>
 
     <section class="conversation" id="conversation" aria-label="对话详情">
@@ -761,6 +1151,80 @@ button { cursor: pointer; }
         <input id="composerInput" type="text" placeholder="在这条对话里发送新指令（模拟一轮运行）…" autocomplete="off" aria-label="对话输入">
         <button type="submit">发送</button>
       </form>
+      <div class="fileview" id="fileview" hidden>
+        <div class="fv-body" id="fvBody">
+          <aside class="fv-tree-pane" aria-label="项目文件树">
+            <div class="fv-tree-head">
+              <div class="fv-th-top">
+                <svg class="fvb-ico" aria-hidden="true"><use href="#i-folder-open"/></svg>
+                <span class="fvb-name" id="fvName"></span>
+                <button type="button" class="fv-col-btn" id="fvTreeCollapse" title="收起文件树" aria-label="收起文件树"><svg class="rot-l" aria-hidden="true"><use href="#i-chev"/></svg></button>
+              </div>
+              <div class="fv-th-sub">
+                <span class="fvb-branch" id="fvBranch" hidden></span>
+                <span class="fv-actions" id="fvActions">
+                  <button type="button" class="fvb-btn" data-fv="finder" title="在 Finder 中显示"><svg aria-hidden="true"><use href="#i-ext"/></svg></button>
+                  <button type="button" class="fvb-btn" data-fv="ide" title="用 IDE 打开项目"><svg aria-hidden="true"><use href="#i-code"/></svg></button>
+                  <button type="button" class="fvb-btn" data-fv="copy" title="复制绝对路径"><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+                </span>
+              </div>
+            </div>
+            <div class="fv-tree-search">
+              <div class="fv-search">
+                <svg aria-hidden="true"><use href="#i-search"/></svg>
+                <input id="fvSearchInput" type="search" placeholder="搜索文件名 / 内容…" autocomplete="off" aria-label="搜索文件名或内容">
+              </div>
+            </div>
+            <div class="fv-tree-filter">
+              <button type="button" class="fv-filter-chip" id="fvDocFilter" aria-pressed="false" title="只显示 Markdown / HTML 文档（原型图与产品文档）">
+                <svg aria-hidden="true"><use href="#i-filter"/></svg>
+                <span>只看文档</span>
+                <span class="fv-filter-count" id="fvDocCount"></span>
+              </button>
+            </div>
+            <div class="fv-tree" id="fvTree"></div>
+          </aside>
+          <section class="fv-preview" aria-label="文件预览">
+            <div class="fv-col-head fv-pv-head">
+              <button type="button" class="fv-col-btn" id="fvTreeExpand" title="展开文件树" aria-label="展开文件树" hidden><svg class="rot-r" aria-hidden="true"><use href="#i-chev"/></svg></button>
+              <span class="pv-proj" id="pvProj" hidden>
+                <svg class="fvb-ico" aria-hidden="true"><use href="#i-folder-open"/></svg>
+                <span class="pv-proj-name" id="pvProjName"></span>
+                <span class="pv-proj-branch" id="pvProjBranch" hidden></span>
+              </span>
+              <i class="pv-proj-sep" id="pvProjSep" hidden aria-hidden="true"></i>
+              <span class="pv-ico" id="pvIco" aria-hidden="true"></span>
+              <span class="pv-name" id="pvName">未选择文件</span>
+              <span class="pv-path" id="pvPath"></span>
+              <div class="pv-mode" id="pvMode" role="group" aria-label="源码 / 美化" hidden>
+                <button type="button" class="pv-mode-btn" data-pv-mode="source">源码</button>
+                <button type="button" class="pv-mode-btn is-on" data-pv-mode="pretty">美化</button>
+              </div>
+              <button type="button" class="fv-col-btn pv-copy-btn" id="pvCopyBtn" title="复制源码" aria-label="复制源码" hidden><svg aria-hidden="true"><use href="#i-copy"/></svg></button>
+              <span class="pv-actions" id="fvPvActions"></span>
+              <span class="pv-tag" id="pvTag" hidden></span>
+            </div>
+            <div class="fv-pv-scroll" id="fvPreviewScroll">
+              <div class="fv-pv-empty" id="fvPvEmpty">
+                <svg aria-hidden="true"><use href="#i-file"/></svg>
+                <span>从左侧选择文件查看预览</span>
+              </div>
+              <div class="md-body" id="fvMdBody" hidden></div>
+              <div class="pv-img-wrap" id="fvImgWrap" hidden>
+                <img id="fvImg" alt="图片预览">
+                <span class="pv-img-cap" id="fvImgCap"></span>
+              </div>
+              <div class="pv-html-host" id="fvHtmlHost" hidden></div>
+              <pre class="pv-json" id="fvJson" hidden></pre>
+              <pre class="pv-plain" id="fvPlain" hidden></pre>
+            </div>
+          </section>
+          <aside class="fv-outline" aria-label="文档大纲">
+            <div class="fv-col-head"><span class="fv-col-title">大纲</span><span class="fv-col-meta" id="fvOutlineCount"></span></div>
+            <nav class="fv-outline-list" id="fvOutline"></nav>
+          </aside>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -771,9 +1235,9 @@ button { cursor: pointer; }
         <h4>这个原型本身就遵守的性能约束</h4>
         <ul>
           <li><strong>默认虚线全连 + 运动任务叠加实线</strong>：整个文件夹用 1 个静态虚线 <code>&lt;path class="bus-path"&gt;</code> 绘制从文件夹底边向下的竖直主干并用 <code>Q</code> 圆角弧线连到每个可见任务的居中图标（默认虚线展示、0 动画）；再叠加 1 个实线 <code>&lt;path class="bus-live"&gt;</code>，只描出从文件夹到各运动任务图标的路径，光包沿这条实线飞行；静止任务只有虚线分支、无粒子、无扫描。整组连线只有 2 个 DOM 节点、0 动画。</li>
-          <li><strong>分级抓眼球：静态分级恒在，动效只在「光到」瞬间爆发</strong>：胶囊填充、左侧色条、行底色分级全是<strong>纯静态 CSS</strong>（省电/减少动态效果下完整保留，不靠闪烁辨认轻重缓急）。动效层只在光包汇入图标那一帧（<code>startTime</code> 对齐到达相位）触发一次<strong>图标到达节拍</strong>（字形 <code>scale</code> 轻弹 + hot 高亮层 <code>opacity</code> 淡入 + 图标涟漪 <code>transform: scale</code> + <code>opacity</code>）和<strong>行边缘光</strong>（预绘制的 <code>inset box-shadow</code> 只动 <code>opacity</code>，纯合成器执行不重绘），随后保持隐形直到下一颗光包到达；所有运动任务都回应自己的光包，幅度与时长按 <code>approval &gt; question &gt; fail &gt; unread &gt; running</code> 递减，行边缘光仍只给待批准行与每项目焦点行。running/serving 另让弧线以固定周期连续自转（全局 epoch 锁相同相），像粒子流一样持续流动。悬停只暂停动画不重建，静止/离屏/切后台立即取消。</li>
+          <li><strong>分级抓眼球：静态分级恒在，动效只在「光到」瞬间爆发</strong>：胶囊填充、左侧色条、行底色分级全是<strong>纯静态 CSS</strong>（省电/减少动态效果下完整保留，不靠闪烁辨认轻重缓急）。动效层只在光包汇入图标那一帧（<code>startTime</code> 对齐到达相位）触发一次<strong>图标到达节拍</strong>（字形 <code>scale</code> 轻弹 + hot 高亮层 <code>opacity</code> 淡入 + 图标涟漪 <code>transform: scale</code> + <code>opacity</code>）和<strong>行边缘光</strong>（预绘制的 <code>inset box-shadow</code> 只动 <code>opacity</code>，纯合成器执行不重绘），随后保持隐形直到下一颗光包到达；所有运动任务都回应自己的光包，幅度与时长按 <code>approval &gt; question &gt; fail &gt; unread &gt; running</code> 递减，行边缘光仍只给待批准行与每项目焦点行。running/serving 另让弧线以固定周期连续自转（全局 epoch 锁相同相），像粒子流一样持续流动。悬停不暂停不重建（光流持续），静止/离屏/切后台立即取消。</li>
           <li><strong>多光包连续流，主干不断流且不重叠</strong>：所有光包共享 <code>~300ms</code> 主干出发节拍，公共周期 <code>P = N × Bstep</code> 的 <strong>N 个槽位全部排满</strong>——主干上光包恒以 <code>46 × 0.3 ≈ 13.8px</code> 间距成串流下，绝不断流。每个任务先保底 <strong>2 颗</strong>，再按轻重缓急权重用最大余数法分配额 <code>K_i</code>（紧急待批准分得多，运行中分得少），并用平滑加权轮询把各任务的槽位均匀穿插到主干上。任意两颗光包出发间隔都是 <code>Bstep</code> 的非零整数倍，同速下行时间差不变 → 任意时刻任意两颗间距 <code>≥13.8px</code>，互不重叠，各进各的目标图标终止。</li>
-          <li><strong>零定时器逐颗锁相：1 颗光包对 1 条柔光带</strong>：每个运动任务配 K 个光包与 K 条柔光带（一一配对）。第 m 个光包与第 m 条柔光带周期都为公共周期 P；光包在飞行段 <code>Tfly</code> 内匀速过弯并到达图标中心消失，柔光带则在 <code>dep_m + Tfly - fHit×TwWash</code> 锚定 <code>startTime</code>，使其波峰在 <code>dep_m + Tfly</code>（该光包到达图标那一帧）恰好落在图标中心，随后停在行右外侧（超出裁剪区、完全不可见）等到下一周期。因此<strong>每一颗到达图标的光包都恰好带来一次柔光扫过图标</strong>，不依赖到达间隔是否均匀；图标节拍与光环也用同一组到达时刻生成周期关键帧（±P 环绕求边界值，跨周期无缝衔接）。</li>
+          <li><strong>零定时器逐颗锁相：1 颗光包对 1 条柔光带</strong>：每个运动任务配 K 个光包与 K 条柔光带（一一配对）。第 m 个光包与第 m 条柔光带周期都为公共周期 P；光包在飞行段 <code>Tfly</code> 内匀速过弯并到达图标中心消失，柔光带则在 <code>dep_m + Tfly - fHit×TwWash</code> 锚定 <code>startTime</code>，使其波峰在 <code>dep_m + Tfly</code>（该光包到达图标那一帧）恰好落在图标中心，随后停在行右外侧（超出裁剪区、完全不可见）等到下一周期。因此<strong>每一颗被抽中的到达事件都恰好带来一次柔光扫过图标</strong>，不依赖到达间隔是否均匀；密集光流（如单任务占满 300ms 槽位）按 ≥900ms 间隔抽取到达事件，避免多圈涟漪/多条柔光带叠成一团，稀疏到达时 stride=1 每次到达都响应；图标节拍与光环也用同一组抽取后的到达时刻生成周期关键帧（±P 环绕求边界值，跨周期无缝衔接）。</li>
           <li><strong>图层有界、复用不重建</strong>：每个可见运动行复用 K 个光包层 + K 条柔光带层（K 通常 3–5、槽数 N 有上限），图标涟漪、到达节拍（<code>.m-ico</code> 缩放）、hot 高亮层（<code>.m-hot</code> 透明度）各仍只复用 <strong>1 个节点</strong>（把每次到达时刻写成同一个动画的多个关键帧脉冲，不随 K 增加层数），running 只多 1 个自转层 <code>.m-spin</code>；连线始终只有 1 个 <code>&lt;path&gt;</code>。DOM 节点池化复用，<code>syncAnimations</code> 只在签名（状态/几何/槽位/样式）变化时重建动画。</li>
           <li><strong>多粒子 / 多扫描样式零额外层</strong>：顶部「粒子流动」与「任务扫描」可实时切换，与原生 <code>CircuitParticleStyle</code> / <code>CircuitScanStyle</code> 一一对应。8 款极简粒子（光标 / 命令符 / 准星 / 数据条 / 菱形节点 / 流星 / 电流 / 光粒子）共用同一张 26×14 mask 精灵：光标与命令符做 8 帧方块/下划线呼吸、数据条做 8 帧起伏，准星、菱形节点、流星、电流、光粒子为单帧极简几何，用 <code>steps(8)</code> 逐帧播放；无光晕、无渐变堆叠，只跑一条路径关键帧（含切线旋转与纵向拉伸）。5 种横向扫描只切换 <code>.scan-band</code> 的 <code>data-mode</code> 与少量伪元素 CSS；「水波涟漪」同样复用 K 条扫描带，不再横向平移，而是把同一层以图标中心为落水点，用 <code>translate3d + scale</code> 与 <code>opacity</code> 关键帧在每颗光包到达同帧起波、向外扩散淡出（幅度按状态分级）；<code>auto</code> 仍按状态映射前 5 种。都不增加节点、不引入逐帧逻辑；粒子关闭只停光包与光环，扫描关闭只停柔光带与行边缘光，两者都关闭才整行归零。</li>
           <li><strong>默认只展示前 5 条 + 静止/离屏归零</strong>：每个文件夹默认只渲染展示前 5 条任务，其余行 <code>hidden</code>（零光包零扫描），点「展开其余 N 条」再看。任务变已读/静止或离屏（<code>IntersectionObserver</code>）或切后台立即取消全部光包与光带动画并释放 <code>will-change</code>；无 <code>setInterval</code>；「省电静态」一键归零并响应系统减少动态效果。</li>
@@ -785,7 +1249,7 @@ button { cursor: pointer; }
           <li><strong>默认虚线层 + 运动实线层（各 1 个 CAShapeLayer）</strong>：底层静态虚线 <code>CAShapeLayer</code> 用 <code>lineDashPattern = [2, 4]</code> 画出文件夹到所有可见任务的圆角分支（主干 <code>move/addLine</code>，分支 <code>addQuadCurve(to:control:)</code> + <code>addLine</code> 到图标中心）；上层实线 <code>CAShapeLayer</code> 只包含到运动任务的子路径，光包沿实线路径飞行；没有可见任务时两层 <code>isHidden = true</code>。</li>
           <li><strong>原生分级注意力层与状态节点动效</strong>：图标涟漪（预烘焙圆环 <code>CGImage</code>，跑 <code>transform.scale</code> + <code>opacity</code>）、状态图标到达节拍（<code>SidebarCircuitMarkLayer</code>：<code>beatLayer</code> 缩放 punch + <code>hotLayer</code> 预烘焙高亮精灵淡入）与行边缘光（预烘焙圆角描边 <code>CGImage</code>，只跑 <code>opacity</code>）的 <code>keyTimes</code> 直接写入该任务全部 K 个到达时刻 <code>slot_j×Bstep + Tfly</code>（<code>±P</code> 环绕求 0/P 边界值，跨周期无缝），<code>duration = P</code>、<code>repeatCount = .infinity</code>、<code>beginTime</code> 对齐 <code>CACurrentMediaTime()</code> 同一时钟基准；running/serving 的 <code>spinLayer</code> 再以每 1.45s 一圈（1 圈/节拍）连续旋转弧线。每行至多各 1 层即可随 K 颗光包每次都响应，不需要为每个粒子建一层。</li>
           <li><strong>光包池（K 层复用，纯 CA 零定时器）</strong>：每个运动行维护 K 个共享同一套 26×14 粒子帧 <code>CGImage</code>（<code>CircuitSprites.particle</code>，光标 / 命令符 / 准星 / 数据条 / 菱形节点 / 流星 / 电流 / 光粒子均为极简几何图形）的 <code>CALayer</code>（复用池），各自跑 <code>position</code>、<code>transform</code>（沿切线旋转 + 纵向拉伸）与 <code>opacity</code> 的 <code>CAKeyframeAnimation</code>（<code>duration = P</code>、<code>calculationMode = .linear</code>，<code>keyTimes</code> 按弧长占比 × <code>Tfly/P</code> 压缩，圆角段按弧长密采样恒速 46pt/s）；多帧样式再用 <code>contents</code> 关键帧切帧。第 m 颗 <code>beginTime = CACurrentMediaTime() - ((now - epoch - slot_m×Bstep) mod P)</code>，即可让所有光包严格落在 300ms 出发网格上：主干光包间距恒为 <code>v×Bstep ≈ 13.8pt</code>，各进自己的目标图标中心终止；切换样式只换一个精灵缓存 key，不重建层结构。</li>
-          <li><strong>配对柔光带池（1 对 1 同帧锁相）</strong>：每个光包对应 1 条共享柔光 <code>CGImage</code> 的 <code>CALayer</code>，跑 <code>transform.translation.x</code> 关键帧（<code>duration = P</code>，<code>keyTimes = [0, TwWash/P, 1]</code>，第 2 到第 3 个关键帧位置都停在行宽 <code>W</code> 处即行外裁剪区），<code>beginTime</code> 相位对齐到 <code>dep_m + Tfly - fHit×TwWash</code>。这样第 m 条柔光带波峰抵达图标中心与该任务第 m 颗光包抵达图标中心严格同帧，不依赖定时器对时。选择「水波涟漪」时同一池子不跑位移，而是把 160×160 同心环纹理锚定在图标中心，跑 <code>transform.scale</code>（0.28→0.4→3.1）+ <code>opacity</code> 的 <code>CAAnimationGroup</code>（每层仍只 1 个动画，<code>beginTime</code> 对齐同一相位原点），每颗光包到达时起波并向外扩散淡出，自动裁剪在行圆角内。</li>
+          <li><strong>配对柔光带池（1 对 1 同帧锁相）</strong>：每个光包对应 1 条共享柔光 <code>CGImage</code> 的 <code>CALayer</code>，跑 <code>transform.translation.x</code> 关键帧（<code>duration = P</code>，<code>keyTimes = [0, TwWash/P, 1]</code>，第 2 到第 3 个关键帧位置都停在行宽 <code>W</code> 处即行外裁剪区），<code>beginTime</code> 相位对齐到 <code>dep_m + Tfly - fHit×TwWash</code>。这样第 m 条柔光带波峰抵达图标中心与该任务第 m 颗光包抵达图标中心严格同帧，不依赖定时器对时。选择「水波涟漪」时同一池子不跑位移，而是把 160×160 同心环纹理锚定在图标中心，跑 <code>transform.scale</code>（0.28→0.4→3.1）+ <code>opacity</code> 的 <code>CAAnimationGroup</code>（每层仍只 1 个动画，<code>beginTime</code> 对齐同一相位原点），每个被抽中的到达事件起波并向外扩散淡出，自动裁剪在行圆角内。</li>
           <li><strong>静止 / 折叠 / 遮挡零消耗</strong>：状态快照 diff 使任务转静止时，调用 <code>removeAllAnimations()</code> 并把光包层从父层摘除（或 <code>isHidden = true</code>）放回静态池；离屏行与折叠项目只保留文件夹头（若全静止则连文件夹头也不动）。监听 <code>NSWindow.occlusionState</code> 与 App 活跃状态，窗口被遮挡时 <code>layer.speed = 0</code> 或移除动画，恢复可见后按同一时钟基准重算 <code>beginTime</code> 无缝续相位。</li>
         </ul>
       </div>
@@ -802,6 +1266,9 @@ button { cursor: pointer; }
   // 光包密度权重（按轻重缓急分配主干槽位配额）：待批准最密，待回答/失败次之，运行中/未读舒缓；每个运动任务保底 2 颗在途粒子流
   const DENSITY_W = { approval: 1.6, fail: 1.35, question: 1.15, unread: 0.85, running: 0.8 };
   const MIN_TRUNK_BEAT_MS = 300; // 主干出发节拍 300ms → 主干光包空间间距恒为 13.8px（大于 9px 光点直径，连续不断流）
+  // 行级反应（柔光带/水波/光环/图标节拍/边缘光）的最小间隔：单任务占满全部槽位时每 300ms 都有光包到达，
+  // 按 ≥900ms 抽取到达事件，避免多圈涟漪/多条柔光带叠成一团；稀疏到达（间隔 ≥900ms）时 stride=1 每次到达都响应。
+  const REACTION_CADENCE_MS = 900;
   const MAX_VISIBLE_TASKS = 5; // 每个文件夹默认最多展示前 5 条任务
   const PROFILES = {
     approval: { arrTarget: 0.82, crestTarget: 2.7, rank: 5 },
@@ -902,13 +1369,15 @@ button { cursor: pointer; }
       ctx.restore();
     };
     if (style === 'cursor') {
-      // 终端光标：极细拖尾 + 2.8px 方块光标，8 帧亮暗呼吸
-      gradLine(9.5, 19.6, 1, 7, [[0, 0], [1, 0.4]]);
-      box(20.4, 3.3, 2.8, 7.4, phase < 0.5 ? 1 : 0.22);
+      // 终端光标：长渐隐拖尾 + 2.8px 方块光标；相邻光包（≈13.8px）拖尾首尾重叠成连续光流，
+      // 8 帧呼吸只做轻微明暗（0.6–1），避免整条光流同步熄灭后再亮起被看成「一次流动+间隔」。
+      gradLine(4.6, 19.8, 1, 7, [[0, 0], [0.55, 0.5], [1, 0.6]]);
+      const breathe = 0.6 + 0.4 * (0.5 + 0.5 * Math.cos(tau * phase));
+      box(20.4, 3.3, 2.8, 7.4, breathe);
     } else if (style === 'prompt') {
-      // 极客提示符 >_：细折角箭头 + 呼吸下划线
+      // 极客提示符 >_：细折角箭头 + 呼吸下划线（下限 0.55，始终保持可见）
       line([[10.2, 3.2], [14.8, 7], [10.2, 10.8]], 1.35, 0.95);
-      const on = phase < 0.5 ? 0.85 : 0.28;
+      const on = 0.55 + 0.4 * (0.5 + 0.5 * Math.cos(tau * phase));
       gradLine(16.2, 21.6, 1.35, 10.2, [[0, 0], [0.2, on], [1, on]]);
     } else if (style === 'reticle') {
       // HUD 准星：四段细刻度留出中心空隙 + 中心光点
@@ -924,7 +1393,7 @@ button { cursor: pointer; }
       for (let i = 0; i < 4; i++) {
         const wave = 0.5 + 0.5 * Math.sin(tau * (phase + i * 0.25));
         const h = base[i] * (0.62 + 0.38 * wave);
-        box(13.0 + i * 2.8, 7 - h / 2, 1.5, h, 0.35 + 0.65 * (i / 3));
+        box(13.0 + i * 2.8, 7 - h / 2, 1.5, h, 0.45 + 0.55 * (i / 3));
       }
     } else if (style === 'node') {
       // 菱形节点：空心菱形描边 + 中心光核
@@ -932,21 +1401,25 @@ button { cursor: pointer; }
       ctx.globalAlpha = 1; ctx.fillStyle = paint(1);
       ctx.beginPath(); ctx.arc(20, 7, 1.25, 0, tau); ctx.fill();
     } else if (style === 'meteor') {
-      // 流星：极细渐变直线尾 + 一个光点
+      // 流星：加粗渐变直线尾 + 更大光点（原 1.1/1.45 太小看不清）
       const g = ctx.createLinearGradient(1.5, 0, 21, 0);
-      g.addColorStop(0, paint(0)); g.addColorStop(0.55, paint(0.22)); g.addColorStop(1, paint(0.85));
+      g.addColorStop(0, paint(0)); g.addColorStop(0.55, paint(0.30)); g.addColorStop(1, paint(0.95));
       ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
-      ctx.lineWidth = 1.1; ctx.strokeStyle = g;
+      ctx.lineWidth = 1.8; ctx.strokeStyle = g;
       ctx.beginPath(); ctx.moveTo(1.5, 7); ctx.lineTo(20.4, 7); ctx.stroke();
       ctx.fillStyle = paint(1);
-      ctx.beginPath(); ctx.arc(22.3, 7, 1.45, 0, tau); ctx.fill();
+      ctx.beginPath(); ctx.arc(22.3, 7, 2.35, 0, tau); ctx.fill();
     } else if (style === 'arc') {
       // 电流：单根细折线，两处锐利折角
       line([[1.5, 7], [6.5, 7], [9.2, 3], [12.8, 11], [15.6, 7], [22, 7]], 1.3, 0.95);
     } else if (style === 'photon') {
-      // 光粒子：只有一个干净光点
-      ctx.globalAlpha = 1; ctx.fillStyle = paint(1);
-      ctx.beginPath(); ctx.arc(21.6, 7, 1.65, 0, tau); ctx.fill();
+      // 光粒子：加大光核 + 柔光晕（原 1.65 太小，13.8px 间距下看不清单颗光点）
+      const halo = ctx.createRadialGradient(21.6, 7, 0.6, 21.6, 7, 4.4);
+      halo.addColorStop(0, paint(0.30)); halo.addColorStop(1, paint(0));
+      ctx.globalAlpha = 1; ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(21.6, 7, 4.4, 0, tau); ctx.fill();
+      ctx.fillStyle = paint(1);
+      ctx.beginPath(); ctx.arc(21.6, 7, 2.6, 0, tau); ctx.fill();
     }
     ctx.globalAlpha = 1;
   }
@@ -959,9 +1432,60 @@ button { cursor: pointer; }
   const yesterdayTs = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1, 15, 0).getTime();
 
   const projects = [
-    { id: 'p1', name: 'yguangbxiu-cli', pinned: true, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t1', 't2', 't3', 't4', 't10', 't11', 't12'] },
-    { id: 'p2', name: 'api-server', pinned: false, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t5', 't6', 't7', 't13', 't14', 't15'] },
-    { id: 'p3', name: 'infra-tools', pinned: false, manualCollapsed: true, tempCollapsed: null, deferOrder: false, expandRest: false, taskIds: ['t8', 't9'] }
+    { id: 'p1', name: 'yguangbxiu-cli', pinned: true, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, branch: 'main', dirty: 0, ahead: 0, behind: 2, repoPath: '~/code/yguangbxiu-cli',
+      branches: [
+        { name: 'main', when: '3 小时前' },
+        { name: 'feat/push-auth', when: '昨天', commits: 5 },
+        { name: 'perf/test-speedup', when: '2 天前', commits: 3 },
+        { name: 'feat/cache-layer', when: '5 天前', commits: 8 },
+        { name: 'release/1.8', when: '上周', commits: 4, conflict: true }
+      ],
+      tree: [
+        { n: 'Sources', t: 'd', kids: [ { n: 'YgbxKit', t: 'd', kids: [
+          { n: 'Sidebar', t: 'd', kids: [
+            { n: 'TaskTreeView.swift', t: 'f', s: '42 KB' },
+            { n: 'SidebarWorkspaceRow.swift', t: 'f', s: '31 KB' },
+            { n: 'SidebarCircuitModel.swift', t: 'f', s: '28 KB' },
+            { n: 'SidebarCircuitCALayers.swift', t: 'f', s: '36 KB' } ] },
+          { n: 'Sessions', t: 'd', kids: [ { n: 'Workspace.swift', t: 'f', s: '19 KB' }, { n: 'WorkspaceStore.swift', t: 'f', s: '22 KB' } ] },
+          { n: 'App', t: 'd', kids: [ { n: 'AppDelegate.swift', t: 'f', s: '24 KB' } ] } ] } ] },
+        { n: 'config', t: 'd', kids: [ { n: 'app.json', t: 'f', s: '2 KB' } ] },
+        { n: 'docs', t: 'd', kids: [ { n: 'prototypes', t: 'd', kids: [ { n: 'sidebar-circuit-prototype.html', t: 'f', s: '186 KB' } ] } ] },
+        { n: 'img', t: 'd', kids: [ { n: 'preview-circuit-flow.png', t: 'f', s: '476 KB' } ] },
+        { n: 'Tests', t: 'd', kids: [ { n: 'WorktreeHoverMonitorTests.swift', t: 'f', s: '9 KB' } ] },
+        { n: 'Package.swift', t: 'f', s: '3 KB' },
+        { n: 'README.md', t: 'f', s: '7 KB' }
+      ], taskIds: ['t1', 'k1', 'k2', 't2', 't3', 'k3', 't4', 't10', 't11', 't12'] },
+    { id: 'p2', name: 'api-server', pinned: false, manualCollapsed: false, tempCollapsed: null, deferOrder: false, expandRest: false, branch: 'feat/sidebar-circuit-flow', dirty: 3, ahead: 1, behind: 0, repoPath: '~/code/api-server',
+      files: [
+        { s: 'M', p: 'src/api/retry_policy.go' },
+        { s: 'A', p: 'src/api/circuit_flow.go' },
+        { s: '?', p: 'notes/flow-todo.md' }
+      ],
+      branches: [
+        { name: 'feat/sidebar-circuit-flow', when: '12 分钟前' },
+        { name: 'test/retry', when: '昨天', commits: 3 },
+        { name: 'fix/timeout-retry', when: '3 天前', commits: 2 },
+        { name: 'main', when: '上周', commits: 6 },
+        { name: 'release/v2.4', when: '两周前', commits: 4, conflict: true }
+      ],
+      tree: [
+        { n: 'cmd', t: 'd', kids: [ { n: 'server', t: 'd', kids: [ { n: 'main.go', t: 'f', s: '6 KB' } ] } ] },
+        { n: 'internal', t: 'd', kids: [ { n: 'api', t: 'd', kids: [
+          { n: 'retry_policy.go', t: 'f', s: '11 KB' },
+          { n: 'circuit_flow.go', t: 'f', s: '8 KB' },
+          { n: 'handlers.go', t: 'f', s: '14 KB' } ] } ] },
+        { n: 'notes', t: 'd', kids: [ { n: 'flow-todo.md', t: 'f', s: '3 KB' } ] },
+        { n: 'go.mod', t: 'f', s: '2 KB' },
+        { n: 'Makefile', t: 'f', s: '1 KB' },
+        { n: 'README.md', t: 'f', s: '4 KB' }
+      ], taskIds: ['t5', 'k4', 'k5', 't6', 't7', 't13', 't14', 't15'] },
+    { id: 'p3', name: 'infra-tools', pinned: false, manualCollapsed: true, tempCollapsed: null, deferOrder: false, expandRest: false, branch: null, dirty: 0, repoPath: '~/code/infra-tools',
+      tree: [
+        { n: 'bin', t: 'd', kids: [ { n: 'build-queue.sh', t: 'f', s: '4 KB' } ] },
+        { n: 'scripts', t: 'd', kids: [ { n: 'package.sh', t: 'f', s: '7 KB' } ] },
+        { n: 'README.md', t: 'f', s: '2 KB' }
+      ], taskIds: ['t8', 't9'] }
   ];
 
   const tasks = new Map();
@@ -969,6 +1493,8 @@ button { cursor: pointer; }
   function makeTask(id, projectId, title, agent, modelShort, modelFull, effort, effortName, wtBranch, wtPath, status, extra = {}) {
     const t = {
       id, projectId, title, agent, modelShort, modelFull, effort, effortName, wtBranch, wtPath, status,
+      parent: extra.parent || null,   // 子任务指向父任务 id；父行展示与文件夹头同款的「容器」计数语法
+      kidsCollapsed: false,
       unread: !!extra.unread,
       pinned: !!extra.pinned,
       isNew: !!extra.isNew,
@@ -1034,6 +1560,12 @@ button { cursor: pointer; }
   makeTask('t13', 'p2', '补充 API 调用示例', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'done', { finishedAgoMs: 2 * DAY, summary: '调用示例已补齐。' });
   makeTask('t14', 'p2', '更新 README 说明', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 2, 'medium', null, null, 'done', { finishedAt: yesterdayTs, summary: 'README 已更新。' });
   makeTask('t15', 'p2', '整理错误码对照表', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 1, 'low', null, null, 'idle', { summary: '空闲待命。' });
+  // 子任务演示：父任务行标题后常显 chevron + 裸等宽计数（与文件夹头 .h-count 同款），点父任务行可折叠/展开子任务
+  makeTask('k1', 'p1', '补 JWT 刷新单测', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 2, 'medium', null, null, 'running', { parent: 't1', startedAgoMs: 9 * MIN, summary: '从主任务拆出：正在补刷新令牌的单元测试。' });
+  makeTask('k2', 'p1', '排查鉴权回归失败', 'deepseek', 'V4.1 Flash', 'deepseek-v4.1-flash', 1, 'low', null, null, 'done', { parent: 't1', unread: true, finishedAgoMs: 7 * MIN, summary: '定位到 2 个过期断言，修复方案已备好。' });
+  makeTask('k3', 'p1', '缓存压测脚本', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'question', { parent: 't3', startedAgoMs: 6 * MIN, summary: '压测目标选本地内存还是 Redis？等你确认。' });
+  makeTask('k4', 'p2', '同步 Java SDK 定义', 'claude', 'Sonnet 4.6', 'claude-sonnet-4-6', 2, 'medium', null, null, 'running', { parent: 't5', startedAgoMs: 21 * MIN, summary: '正在生成 Java SDK 桩代码。' });
+  makeTask('k5', 'p2', '同步 Go SDK 定义', 'codex', 'GPT-5 Codex', 'gpt-5-codex', 1, 'low', null, null, 'idle', { parent: 't5', summary: '排队等待，先等 Java 分支完成。' });
 
   const agentMeta = {
     claude: { name: 'Claude CLI', icon: '#i-claude' },
@@ -1067,6 +1599,11 @@ button { cursor: pointer; }
   let motionMode = 'full';
   const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   let reduceMotion = reduceMotionQuery.matches;
+  // 砖激活光晕等 CSS 动画的省电门控：eco/减少动态 → body.motion-eco（CSS 里退化为常亮细环）
+  function syncEcoClass() {
+    document.body.classList.toggle('motion-eco', motionMode === 'eco' || reduceMotion);
+  }
+  syncEcoClass();
 
   const pEls = new Map();
   const tEls = new Map();
@@ -1134,10 +1671,11 @@ button { cursor: pointer; }
       <svg class="rail-svg" aria-hidden="true"><path class="bus-path" d=""/><path class="bus-live" d=""/></svg>
       <div class="mote-layer" aria-hidden="true"></div>
       <div class="proj-head" data-pid="${p.id}">
+        <i class="head-rail" aria-hidden="true"></i>
         <div class="head-fx" aria-hidden="true"><div class="h-band"></div><div class="h-band"></div></div>
         <div class="head-inner">
           <button type="button" class="fold-btn" aria-expanded="true">
-            <span class="chev">${iconUse('#i-chev')}</span><span class="f-ico">${iconUse('#i-folder')}</span><span class="p-name"></span>
+            <span class="f-ico">${iconUse('#i-folder-open')}</span><span class="p-name"></span><span class="h-branch" hidden>${iconUse('#i-wt')}<span class="b-text"></span><i class="b-dirty" hidden></i></span>
           </button>
           <div class="head-meta">
             <span class="h-pin" hidden title="已置顶">${iconUse('#i-pin')}</span>
@@ -1171,19 +1709,24 @@ button { cursor: pointer; }
       badgeEl: section.querySelector('.h-badge'),
       countEl: section.querySelector('.h-count'),
       nameEl: section.querySelector('.p-name'),
+      branchEl: section.querySelector('.h-branch'),
+      bTextEl: section.querySelector('.h-branch .b-text'),
+      bDirtyEl: section.querySelector('.h-branch .b-dirty'),
+      headInnerEl: section.querySelector('.head-inner'),
       tasksEl: section.querySelector('.tasks'),
       moreBtn: section.querySelector('.more-btn'),
       busPathEl: section.querySelector('.bus-path'),
       busLiveEl: section.querySelector('.bus-live')
     };
     el.nameEl.textContent = p.name;
+    el.fIcoEl.title = `打开/收起「${p.name}」项目文件（右键：Finder / IDE / 复制路径）`;
     pEls.set(p.id, el);
     return el;
   }
 
   function createTaskEl(t) {
     const row = document.createElement('div');
-    row.className = 'task-row';
+    row.className = 'task-row' + (t.parent ? ' is-kid' : '');
     row.dataset.tid = t.id;
     row.dataset.ioKey = 't:' + t.id;
     row.setAttribute('role', 'button');
@@ -1198,7 +1741,7 @@ button { cursor: pointer; }
         <span class="mark"><span class="m-ico"><span class="m-spin"><span class="m-glyph"></span><span class="m-hot" hidden></span></span></span><i class="halo" hidden></i></span>
         <div class="row-main">
           <div class="l1">
-            <span class="title"><span class="t-text"></span><i class="u-dot" hidden></i></span>
+            <span class="title"><span class="t-text"></span><span class="kids-flag" hidden><span class="k-chev">${iconUse('#i-chev')}</span><span class="k-count"></span></span><i class="u-dot" hidden></i></span>
             <span class="state-text"></span>
           </div>
           <div class="l2">
@@ -1242,6 +1785,8 @@ button { cursor: pointer; }
       markSig: '',
       iconKey: null,
       tText: row.querySelector('.t-text'),
+      kidsFlag: row.querySelector('.kids-flag'),
+      kCount: row.querySelector('.k-count'),
       uDot: row.querySelector('.u-dot'),
       stateText: row.querySelector('.state-text'),
       wtSlot: row.querySelector('.wt-slot'),
@@ -1255,22 +1800,9 @@ button { cursor: pointer; }
       hover: false
     };
 
-    row.addEventListener('mouseenter', () => {
-      el.hover = true;
-      for (const a of el.bandAnims) if (a && a.playState === 'running') a.pause();
-      for (const a of el.moteAnims) if (a.playState === 'running') a.pause();
-      for (const a of el.moteFrameAnims) if (a && a.playState === 'running') a.pause();
-      for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'running') a.pause();
-    });
-    row.addEventListener('mouseleave', () => {
-      el.hover = false;
-      if (!document.hidden && motionMode !== 'eco' && !reduceMotion) {
-        for (const a of el.bandAnims) if (a && a.playState === 'paused') a.play();
-        for (const a of el.moteAnims) if (a.playState === 'paused') a.play();
-        for (const a of el.moteFrameAnims) if (a && a.playState === 'paused') a.play();
-        for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'paused') a.play();
-      }
-    });
+    // 悬停不暂停、不重建：光流与扫描持续流动（与原生 SidebarCircuit*Layer 行为一致）。
+    row.addEventListener('mouseenter', () => { el.hover = true; });
+    row.addEventListener('mouseleave', () => { el.hover = false; });
 
     row.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -1307,6 +1839,13 @@ button { cursor: pointer; }
     return `${Math.floor(dayDiff / 30)} 个月前`;
   }
 
+  // 直接子任务（未归档）：父行计数与折叠展开都读这个口径（同原生 TaskFamily.childCount 全量直子数）
+  function childrenOf(id) {
+    const out = [];
+    for (const t of tasks.values()) if (t.parent === id && !t.archived) out.push(t);
+    return out;
+  }
+
   function timeTextFor(t) {
     if (t.status === 'running') return t.startedAt ? `持续 ${formatDuration(Date.now() - t.startedAt)}` : '';
     if (t.status === 'approval' || t.status === 'question') return t.startedAt ? `等待 ${formatDuration(Date.now() - t.startedAt)}` : '';
@@ -1335,6 +1874,14 @@ button { cursor: pointer; }
 
     if (el.tText.textContent !== t.title) el.tText.textContent = t.title;
     if (el.stateText.textContent !== p.label) el.stateText.textContent = p.label;
+    // 父任务的子任务计数：与文件夹头同款「容器」语法（chevron 常显 + 裸等宽数字）
+    const kids = childrenOf(t.id);
+    el.kidsFlag.hidden = kids.length === 0;
+    if (kids.length > 0) {
+      if (el.kCount.textContent !== String(kids.length)) el.kCount.textContent = String(kids.length);
+      el.kidsFlag.title = `下含 ${kids.length} 个子任务（点击行折叠/展开）`;
+      el.row.classList.toggle('is-kids-collapsed', !!t.kidsCollapsed);
+    }
     el.uDot.hidden = !t.unread;
     el.uDot.className = 'u-dot ' + p.tone;
     el.row.classList.toggle('is-unread', t.unread);
@@ -1367,7 +1914,7 @@ button { cursor: pointer; }
     for (const m of el.motes) m.className = 'mote' + (p.profile ? ' ' + p.profile : '');
 
     const wtText = t.wtBranch ? `Worktree：${t.wtBranch}（${t.wtPath || ''}）` : '主工作目录（无 worktree）';
-    el.row.title = `${t.title}${t.pinned ? '（已置顶）' : ''}\n${agentMeta[t.agent].name} · ${t.modelFull} · 思考等级 ${t.effortName || '未获取'}\n${wtText}\n状态：${p.label}${timeLabel ? ' · ' + timeLabel : ''}${t.summary ? ' · ' + t.summary.slice(0, 48) : ''}\n（点击进入对话处理）`;
+    el.row.title = `${t.title}${t.pinned ? '（已置顶）' : ''}\n${agentMeta[t.agent].name} · ${t.modelFull} · 思考等级 ${t.effortName || '未获取'}\n${wtText}\n状态：${p.label}${timeLabel ? ' · ' + timeLabel : ''}${t.summary ? ' · ' + t.summary.slice(0, 48) : ''}${kids.length ? '\n下含 ' + kids.length + ' 个子任务' : ''}\n（点击进入对话处理）`;
   }
 
   function dominantGroup(p) {
@@ -1403,13 +1950,14 @@ button { cursor: pointer; }
     pEl.headEl.classList.toggle('is-collapsed', effCollapsed);
     pEl.tasksEl.hidden = effCollapsed;
     pEl.foldBtn.setAttribute('aria-expanded', String(!effCollapsed));
-    pEl.headEl.style.setProperty('--ha', effCollapsed ? '18%' : '12%');
+    pEl.headEl.style.setProperty('--ha', effCollapsed ? '30%' : '24%');
+    pEl.headEl.style.setProperty('--hc', effCollapsed ? '46%' : '40%');
 
     const d = dominantGroup(p);
     pEl.badgeEl.hidden = !d;
     pEl.badgeEl.textContent = d ? d.badge : '';
     pEl.badgeEl.className = 'h-badge' + (d ? ' ' + d.tone : '');
-    pEl.fIcoEl.className = 'f-ico' + (d ? ' ' + d.tone : '');
+    pEl.fIcoEl.className = 'f-ico' + (d ? ' ' + d.tone : '') + (pEl.fIcoEl.classList.contains('is-active') ? ' is-active' : '');
     pEl.badgeEl.title = d ? d.tip + '（点击查看所有状态明细）' : '全部安静';
 
     const activeList = p.taskIds.map((id) => tasks.get(id)).filter((t) => t && !t.archived);
@@ -1420,7 +1968,26 @@ button { cursor: pointer; }
     pEl.newEl.title = `新增任务 ${newCount} 条`;
     pEl.countEl.textContent = String(activeList.length);
     pEl.countEl.title = `共 ${activeList.length} 条任务`;
-    pEl.headEl.title = `${p.name}${p.pinned ? '（已置顶）' : ''}\n${d ? d.tip : '全部安静'}\n共 ${activeList.length} 条任务${newCount ? ' · 新增 ' + newCount : ''}`;
+    // git 分支标记：非 git 目录整体不渲染（零布局占位）；过长保留尾部，全名进 tooltip
+    if (p.branch) {
+      const shortBranch = p.branch.length > 18 ? '…' + p.branch.slice(-17) : p.branch;
+      if (pEl.bTextEl.textContent !== shortBranch) pEl.bTextEl.textContent = shortBranch;
+      pEl.branchEl.hidden = false;
+      pEl.bDirtyEl.hidden = !(p.dirty > 0);
+      pEl.branchEl.title = `当前分支：${p.branch}${p.dirty > 0 ? ` · ${p.dirty} 处未提交改动` : ''}（点击管理：切换 / 更新 / 提交 / 合并）`;
+      // 让步阶梯：放不下 → 先收文字留分叉图标；仍放不下 → 分支整体退场。
+      // 项目名与右侧状态徽标区都不为分支让位（原生对应 layoutPriority 顺序）。
+      pEl.branchEl.classList.remove('is-icon', 'is-gone');
+      if (pEl.headInnerEl.scrollWidth > pEl.headInnerEl.clientWidth + 1) {
+        pEl.branchEl.classList.add('is-icon');
+        if (pEl.headInnerEl.scrollWidth > pEl.headInnerEl.clientWidth + 1) {
+          pEl.branchEl.classList.add('is-gone');
+        }
+      }
+    } else {
+      pEl.branchEl.hidden = true;
+    }
+    pEl.headEl.title = `${p.name}${p.pinned ? '（已置顶）' : ''}\n${p.branch ? `分支 ${p.branch}${p.dirty > 0 ? ` · ${p.dirty} 处未提交` : ''}\n` : ''}${d ? d.tip : '全部安静'}\n共 ${activeList.length} 条任务${newCount ? ' · 新增 ' + newCount : ''}`;
 
     const hProfKey = d ? d.profile : null;
     if (pEl.hProfile !== hProfKey) {
@@ -1446,15 +2013,33 @@ button { cursor: pointer; }
   }
 
   function sortProjectIds(p) {
-    p.taskIds.sort((a, b) => {
-      const ta = tasks.get(a), tb = tasks.get(b);
-      if (!ta || !tb) return 0;
+    const cmp = (ta, tb) => {
       const pinDiff = (tb.pinned ? 1 : 0) - (ta.pinned ? 1 : 0);
       if (pinDiff !== 0) return pinDiff;
       const tierDiff = present(ta).tier - present(tb).tier;
       if (tierDiff !== 0) return tierDiff;
       return ta.order - tb.order;
-    });
+    };
+    const list = p.taskIds.map((id) => tasks.get(id)).filter(Boolean);
+    // 顶层排序只排主任务（父已删除/归档的孤儿子任务上移为顶层）；子任务始终紧跟其父
+    const kidsBy = new Map();
+    const mains = [];
+    for (const t of list) {
+      const par = t.parent ? tasks.get(t.parent) : null;
+      if (par && !par.archived) {
+        if (!kidsBy.has(par.id)) kidsBy.set(par.id, []);
+        kidsBy.get(par.id).push(t);
+      } else {
+        mains.push(t);
+      }
+    }
+    mains.sort(cmp);
+    const ids = [];
+    for (const m of mains) {
+      ids.push(m.id);
+      (kidsBy.get(m.id) || []).sort(cmp).forEach((k) => ids.push(k.id));
+    }
+    p.taskIds = ids;
     p.deferOrder = false;
     p.deferAnchorId = null;
   }
@@ -1466,9 +2051,34 @@ button { cursor: pointer; }
   function applyDomOrder(p) {
     const pEl = pEls.get(p.id);
     if (!pEl) return;
-    const filtered = filteredProjectTasks(p);
-    const limit = p.expandRest ? filtered.length : MAX_VISIBLE_TASKS;
-    const shownSet = new Set(filtered.slice(0, limit).map((t) => t.id));
+    const isFiltering = filterMode !== 'all' || searchQuery.length > 0;
+    const shownSet = new Set();
+    let restCount = 0;
+    if (isFiltering) {
+      // 筛选/搜索：命中即显示，父任务折叠不生效（同原生 narrowing 语义）
+      for (const id of p.taskIds) {
+        const t = tasks.get(id);
+        if (t && matchesFilter(t)) shownSet.add(id);
+      }
+    } else {
+      // 按「族」折叠：一个主任务 + 其可见子任务算一族；折叠起来的子任务不计入「展开其余 N 条」
+      let famIdx = 0;
+      for (const id of p.taskIds) {
+        const t = tasks.get(id);
+        if (!t) continue;
+        const par = t.parent ? tasks.get(t.parent) : null;
+        if (t.parent && par && !par.archived) continue; // 子任务随父族的显隐
+        const kids = childrenOf(id);
+        const familyTasks = 1 + (t.kidsCollapsed ? 0 : kids.length);
+        if (famIdx >= MAX_VISIBLE_TASKS) {
+          restCount += familyTasks;
+          if (!p.expandRest) { famIdx++; continue; }
+        }
+        famIdx++;
+        shownSet.add(id);
+        if (!t.kidsCollapsed) kids.forEach((k) => shownSet.add(k.id));
+      }
+    }
     const frag = document.createDocumentFragment();
     for (const id of p.taskIds) {
       const tEl = tEls.get(id);
@@ -1478,9 +2088,8 @@ button { cursor: pointer; }
     }
     pEl.tasksEl.appendChild(frag);
     pEl.tasksEl.appendChild(pEl.moreBtn);
-    const extra = Math.max(0, filtered.length - MAX_VISIBLE_TASKS);
-    pEl.moreBtn.hidden = extra === 0;
-    pEl.moreBtn.textContent = p.expandRest ? '收起多余任务' : `展开其余 ${extra} 条`;
+    pEl.moreBtn.hidden = restCount === 0;
+    pEl.moreBtn.textContent = p.expandRest ? '收起多余任务' : `展开其余 ${restCount} 条`;
     pEl.moreBtn.setAttribute('aria-expanded', String(p.expandRest));
   }
 
@@ -1696,6 +2305,29 @@ button { cursor: pointer; }
     }
   }
 
+  // 与原生 SidebarCircuitModel.pacedArrivals 同构：贪心抽取间隔 ≥ targetGap 的到达时刻，
+  // 并剔除会造成跨周期短间隔的尾部抽取（返回至少 1 个到达时刻）。
+  function pacedArrivals(arrLocals, P, targetGapMs) {
+    const sorted = arrLocals.slice().sort((a, b) => a - b);
+    if (sorted.length <= 1 || targetGapMs <= 0) return sorted;
+    const picked = [sorted[0]];
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i] - picked[picked.length - 1] >= targetGapMs - 1e-9) picked.push(sorted[i]);
+    }
+    while (picked.length > 1 && picked[0] + P - picked[picked.length - 1] < targetGapMs - 1e-9) picked.pop();
+    return picked;
+  }
+
+  function cyclicMinGap(arrLocals, P) {
+    if (arrLocals.length <= 1) return P;
+    let minGap = P;
+    for (let k = 0; k < arrLocals.length; k++) {
+      const next = arrLocals[(k + 1) % arrLocals.length] + (k === arrLocals.length - 1 ? P : 0);
+      minGap = Math.min(minGap, next - arrLocals[k]);
+    }
+    return minGap;
+  }
+
   function syncAnimations() {
     const enabled = animationsEnabled();
     const nowTL = document.timeline.currentTime;
@@ -1803,8 +2435,9 @@ button { cursor: pointer; }
           info.Tfly = (L / RAIL_SPEED) * 1000; // 精确按真实弧长计算飞行时间 → 全程严格 46px/s
           maxTfly = Math.max(maxTfly, info.Tfly);
         }
-        // 若最长飞行超过默认槽数周期，则放大节拍间隔保证单颗光包飞行完才隐退，同时尽量保持槽数适中（DOM 有界）
-        beatMs = Math.max(MIN_TRUNK_BEAT_MS, (maxTfly + 200) / 16);
+        // 若最长飞行超过默认槽数周期，则放大节拍间隔保证单颗光包飞行完才隐退；槽数上限 32
+        // 足以覆盖默认 5 行的文件夹（最长飞行 ~6s）而不放大节拍，主干间距恒为 13.8px 不断流。
+        beatMs = Math.max(MIN_TRUNK_BEAT_MS, (maxTfly + 200) / 32);
         beatMs = Math.round(beatMs * 100) / 100;
         const N = Math.max(12, 3 * M, Math.ceil((maxTfly + 200) / beatMs));
         const P = Math.round(N * beatMs * 100) / 100;
@@ -1844,13 +2477,11 @@ button { cursor: pointer; }
           info.slots = slotsByTask[idx].sort((a, b) => a - b);
           const arrLocals = info.slots.map((sl) => (sl * beatMs + info.Tfly) % P).sort((a, b) => a - b);
           info.arrLocals = arrLocals;
-          let minGap = P;
-          for (let k = 0; k < arrLocals.length; k++) {
-            const next = arrLocals[(k + 1) % arrLocals.length] + (k === arrLocals.length - 1 ? P : 0);
-            minGap = Math.min(minGap, next - arrLocals[k]);
-          }
+          const minGap = cyclicMinGap(arrLocals, P);
           info.minArrGap = minGap;
           info.TwWash = Math.max(900, Math.min(1500, minGap * 0.95)); // 保持柔和扫行速度
+          info.reactionArrLocals = pacedArrivals(arrLocals, P, REACTION_CADENCE_MS);
+          info.reactionMinGap = cyclicMinGap(info.reactionArrLocals, P);
         });
       }
 
@@ -1873,7 +2504,8 @@ button { cursor: pointer; }
         const fFly = Tfly / P;
         const TwWash = info.TwWash;
         const scanMode = resolveScanMode(profKey);
-        const sig = `${profKey}|${particleStyle}|${scanMode}|${Math.round(P)}|${K}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(TwWash)}|${Math.round(rowW)}|${Math.round(xIconRel * 10)}|${trunkX}|${iconY}|${iconX}|${Math.round(yStart)}|${CORNER_R}`;
+        const RC = info.reactionArrLocals.length;
+        const sig = `${profKey}|${particleStyle}|${scanMode}|${Math.round(P)}|${K}|${info.slots.join(',')}|${info.reactionArrLocals.join(',')}|${Math.round(Tfly * 100)}|${Math.round(TwWash)}|${Math.round(rowW)}|${Math.round(xIconRel * 10)}|${trunkX}|${iconY}|${iconX}|${Math.round(yStart)}|${CORNER_R}`;
 
         if (el.animSig !== sig) {
           el.bandAnims.forEach((a) => cancelAnim(a));
@@ -1961,7 +2593,7 @@ button { cursor: pointer; }
 
           let rowFx = rowFxByEl.get(el);
           if (!rowFx) { rowFx = el.bands[0].parentElement; rowFxByEl.set(el, rowFx); }
-          while (el.bands.length < K) {
+          while (el.bands.length < RC) {
             const b = document.createElement('div');
             b.className = 'scan-band ' + profKey;
             rowFx.appendChild(b);
@@ -2013,11 +2645,11 @@ button { cursor: pointer; }
               const rippleDur = Math.min(1350, mm.haloMaxMs * 1.1);
               const peakAlpha = mm.haloAlpha * 0.85;
               const midY = (info.rowH || 52) / 2;
-              for (let m = 0; m < K; m++) {
+              for (let m = 0; m < RC; m++) {
                 const bEl = el.bands[m];
                 bEl.style.display = 'block';
                 bEl.style.willChange = 'transform, opacity';
-                const arrLocal = (((info.slots[m] * info.Bstep + Tfly) % P) + P) % P;
+                const arrLocal = info.reactionArrLocals[m];
                 const frames = periodicPulseFrames(P, [arrLocal], 30, rippleDur,
                   [0.28, 0], [0.4, peakAlpha], [3.1, 0]);
                 if (!frames) continue;
@@ -2032,18 +2664,18 @@ button { cursor: pointer; }
                 el.bandAnims.push(bAnim);
               }
             } else {
-              for (let m = 0; m < K; m++) {
-                // 一一锁相：第 m 条柔光带在该光包抵达图标中心（depTime + Tfly）时，波峰恰好落在图标 x 上；周期 P 内只扫这一次
-                const depTime = epoch + info.slots[m] * info.Bstep;
+              for (let m = 0; m < RC; m++) {
+                // 一一锁相：第 m 条柔光带在该光包抵达图标中心（arr）时，波峰恰好落在图标 x 上；周期 P 内只扫这一次
+                const arr = info.reactionArrLocals[m];
                 const bEl = el.bands[m];
                 bEl.style.display = 'block';
                 bEl.style.willChange = 'transform';
                 const bAnim = trackAnim(bEl.animate(washKf, { duration: P, iterations: Infinity, easing: 'linear' }));
-                bAnim.startTime = alignedStartMs(depTime + Tfly - fHit * TwWash, P, nowTL);
+                bAnim.startTime = alignedStartMs(epoch + arr - fHit * TwWash, P, nowTL);
                 el.bandAnims.push(bAnim);
               }
             }
-            for (let b = K; b < el.bands.length; b++) {
+            for (let b = RC; b < el.bands.length; b++) {
               el.bands[b].style.display = 'none';
               el.bands[b].style.willChange = 'auto';
             }
@@ -2054,11 +2686,6 @@ button { cursor: pointer; }
             }
           }
           el.animSig = sig;
-          if (el.hover) {
-            for (const a of [...el.bandAnims, ...el.moteAnims, ...el.moteFrameAnims]) {
-              if (a && a.playState === 'running') a.pause();
-            }
-          }
         }
 
         // 分级抓眼球层：每一颗该任务的光包到达图标时都触发一次涟漪与边缘光（脉冲窗口互不重叠）
@@ -2066,32 +2693,32 @@ button { cursor: pointer; }
         const spec = MARK_MOTION[profKey] || MARK_MOTION.running;
         const wantHalo = wantMotes; // 粒子流动开启时，光包到达触发光环涟漪
         const wantEdge = wantScan && (profKey === 'approval' || isFocus); // 行边缘光属于扫描层
-        const attSig = `${profKey}|${wantHalo ? 1 : 0}|${wantEdge ? 1 : 0}|${Math.round(P)}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.minArrGap)}`;
+        const attSig = `${profKey}|${wantHalo ? 1 : 0}|${wantEdge ? 1 : 0}|${Math.round(P)}|${info.reactionArrLocals.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.reactionMinGap)}`;
         if (el.attSig !== attSig) {
           stopAttentionLayers(el);
-          const pulseDur = Math.min(spec.haloMaxMs, info.minArrGap * 0.72);
+          const pulseDur = Math.min(spec.haloMaxMs, info.reactionMinGap * 0.72);
           if (wantHalo) {
             el.halo.hidden = false;
             el.halo.style.willChange = 'transform, opacity';
-            el.haloAnim = buildMultiPulseAnim(el.halo, P, info.arrLocals, pulseDur, { alpha: spec.haloAlpha, scalePeak: spec.haloScale, edge: false }, nowTL);
+            el.haloAnim = buildMultiPulseAnim(el.halo, P, info.reactionArrLocals, pulseDur, { alpha: spec.haloAlpha, scalePeak: spec.haloScale, edge: false }, nowTL);
           }
           if (wantEdge) {
             el.edge.hidden = false;
             el.edge.className = 'edge-glow ' + profKey;
             el.edge.style.willChange = 'opacity';
-            el.edgeAnim = buildMultiPulseAnim(el.edge, P, info.arrLocals, pulseDur * 0.85, { alpha: profKey === 'approval' ? 0.85 : 0.6, edge: true, easing: 'ease-out' }, nowTL);
+            el.edgeAnim = buildMultiPulseAnim(el.edge, P, info.reactionArrLocals, pulseDur * 0.85, { alpha: profKey === 'approval' ? 0.85 : 0.6, edge: true, easing: 'ease-out' }, nowTL);
           }
           el.attSig = attSig;
         }
 
         // 状态图标动效：到达节拍（字形缩放 + hot 高亮淡入）与光环、柔光带峰值、光包到达同帧锁相；
-        // running/serving 额外让弧线按 MARK_SPIN_MS 连续自转，像粒子流一样；悬停只暂停不重建。
-        const markSig = `${profKey}|${Math.round(P)}|${info.slots.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.minArrGap)}`;
+        // running/serving 额外让弧线按 MARK_SPIN_MS 连续自转，像粒子流一样；悬停不暂停不重建。
+        const markSig = `${profKey}|${Math.round(P)}|${info.reactionArrLocals.join(',')}|${Math.round(Tfly * 100)}|${Math.round(info.reactionMinGap)}`;
         if (el.markSig !== markSig) {
           stopMarkMotion(el);
           const attackMs = 70;
-          const decayMs = Math.min(620, Math.max(220, info.minArrGap * 0.55));
-          const beatFrames = periodicPulseFrames(P, info.arrLocals, attackMs, decayMs,
+          const decayMs = Math.min(620, Math.max(220, info.reactionMinGap * 0.55));
+          const beatFrames = periodicPulseFrames(P, info.reactionArrLocals, attackMs, decayMs,
             [1, 0], [spec.beatScale, spec.hotAlpha], [1, 0]);
           if (beatFrames) {
             el.mIco.style.willChange = 'transform';
@@ -2118,16 +2745,6 @@ button { cursor: pointer; }
             el.spinAnim = spin;
           }
           el.markSig = markSig;
-          if (el.hover) {
-            for (const a of [el.spinAnim, el.beatAnim, el.hotAnim]) if (a && a.playState === 'running') a.pause();
-          }
-        }
-
-        if (!el.hover) {
-          for (const a of el.bandAnims) if (a && a.playState === 'paused') a.play();
-          for (const a of el.moteAnims) if (a.playState === 'paused') a.play();
-          for (const a of el.moteFrameAnims) if (a && a.playState === 'paused') a.play();
-          for (const a of [el.spinAnim, el.beatAnim, el.hotAnim, el.haloAnim, el.edgeAnim]) if (a && a.playState === 'paused') a.play();
         }
       }
 
@@ -2141,7 +2758,7 @@ button { cursor: pointer; }
         const B = M > 0 ? Math.max(1, Math.round(prof.crestTarget / (arrRef / 1000))) * arrRef : Math.max(1, Math.round(prof.crestTarget / (arrRef / 1000))) * arrRef;
         const Tw = 2 * B;
         const W = headRect.width || 324;
-        const Wwash = pEl.hBands[0].offsetWidth || 180;
+        const Wwash = pEl.hBands[0].offsetWidth || 210;
         const xPortInHead = fIcoRect.left - headRect.left + fIcoRect.width / 2;
         const fHit = (xPortInHead + Wwash / 2) / (W + Wwash);
         const hSig = `${pEl.hProfile}|${p.elCollapsed ? 'c' : 'e'}|${Math.round(Tw)}|${Math.round(W)}|${Math.round(xPortInHead * 10)}|${Math.round(phaseRef - epoch)}`;
@@ -2322,7 +2939,17 @@ button { cursor: pointer; }
   function setSelected(id, opts = {}) {
     const t = tasks.get(id);
     if (!t) return;
+    // 任务选中＝回到对话语境（文件视图是「顺手浏览」，不抢主流程）
+    if (convTab !== 'chat') { convTab = 'chat'; applyConvTab(); }
     settleDeferredOrders(id);
+    // 选中隐藏中的子任务（父被折叠）时先展开父族，保证行可见（同原生 revealFlashRow）
+    if (t.parent) {
+      const par = tasks.get(t.parent);
+      if (par && par.kidsCollapsed) {
+        par.kidsCollapsed = false;
+        updateTaskRow(par);
+      }
+    }
     const p = projects.find((item) => item.id === t.projectId);
     if (p && !p.expandRest) {
       const filtered = filteredProjectTasks(p);
@@ -2356,6 +2983,1376 @@ button { cursor: pointer; }
   rebuildSidebar(true);
   renderConversation();
 
+  // ===== 文件夹砖 → 项目文件浏览（2026-12-25）=====
+  // 语义分工：砖左键＝应用内浏览（右栏顶格切到文件视图，树跟随项目；激活砖带呼吸
+  // 光晕，作为「点我回对话」的唯一视图外提醒）；砖右键＝外部动作（Finder/IDE/终端/
+  // 复制路径）；折叠让位给行的其余区域。点任务行自动切回「对话」。
+  // 三栏（2026-12-25 用户方案）：左窄文件树 / 中文件预览（图片直出、Markdown 轻量
+  // 渲染、HTML 隔离预览、其余纯文本原样展示）/ 最右标题大纲（仅文档有标题时出现）。
+  let convTab = 'chat';
+  let filePid = null;
+  let fvSel = null; // { pid, rel } 当前选中文件
+  let fvMode = 'pretty'; // 可渲染格式（markdown / html / json）：'pretty' 美化 | 'source' 源码
+  let fvModeKey = null; // 模式归属文件（切换文件自动回到「美化」）
+  let fvDocOnly = false; // 「只看文档」筛选：仅保留 Markdown / HTML
+  let fvOpenBeforeFilter = null; // 开启筛选前的目录展开快照（关闭时恢复）
+  let fvTreeCollapsed = false; // 左侧文件树是否收起（预览独占空间）
+  let fvOutlineEls = []; // 与大纲项一一对应的标题 DOM（md 在普通 DOM，html 在 shadow root）
+  let fvOutlineActive = -1;
+  const ftOpen = new Set(); // 'pid:/dir/path' 已展开目录
+
+  function applyConvTab() {
+    const chat = convTab === 'chat';
+    document.querySelector('.conv-head').hidden = !chat;
+    document.getElementById('convScroll').hidden = !chat;
+    document.getElementById('composerForm').hidden = !chat;
+    document.getElementById('fileview').hidden = chat;
+    // 砖激活态回显：哪个项目的文件开着，哪块砖亮 + 呼吸光晕——左侧就是唯一的开关，
+    // 光晕就是「点我回对话」的提醒（文件视图顶格，视图内不设返回条）。
+    for (const [pid, pEl] of pEls) {
+      const active = !chat && pid === filePid;
+      pEl.fIcoEl.classList.toggle('is-active', active);
+      const proj = projects.find((i) => i.id === pid);
+      pEl.fIcoEl.title = active
+        ? `收起「${proj ? proj.name : ''}」文件视图，返回对话`
+        : `打开/收起「${proj ? proj.name : ''}」项目文件（右键：Finder / IDE / 复制路径）`;
+    }
+    if (!chat) renderFileView();
+  }
+
+  function openFileBrowser(p) {
+    // 砖＝文件视图开关（toggle）：该项目的文件已打开 → 再点收起回对话；否则打开/切换跟随
+    if (convTab === 'files' && filePid === p.id) {
+      convTab = 'chat';
+      applyConvTab();
+      setHint(`已收起「${p.name}」的文件视图，回到对话`);
+      return;
+    }
+    if (filePid !== p.id) fvSel = null; // 切换项目：回到默认文件（README.md 优先）
+    filePid = p.id;
+    fvQuery = '';
+    document.getElementById('fvSearchInput').value = '';
+    if (![...ftOpen].some((k) => k.startsWith(p.id + ':'))) {
+      const first = (p.tree || []).find((n) => n.t === 'd');
+      if (first) ftOpen.add(p.id + ':/' + first.n);
+    }
+    if (fvDocOnly) ftExpandDirsForDocs(p);
+    convTab = 'files';
+    applyConvTab();
+    setHint(`已打开「${p.name}」的项目文件：左树（顶部项目与分支、下方搜索）· 中预览（源码/美化可切换）· 右大纲${fvSel ? `，默认选中 ${fvSel.rel}` : ''}；点发光砖或任意任务行回到对话`);
+  }
+
+  function ftExt(name) {
+    const i = name.lastIndexOf('.');
+    return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+  }
+  function ftKindOf(name) {
+    const ext = ftExt(name);
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'heic'].includes(ext)) return 'image';
+    if (['md', 'markdown', 'mdx'].includes(ext)) return 'markdown';
+    if (['html', 'htm'].includes(ext)) return 'html';
+    if (['json', 'jsonc'].includes(ext)) return 'json';
+    return 'text';
+  }
+  function ftIconFor(name) {
+    return ftKindOf(name) === 'image' ? '#i-image' : '#i-file';
+  }
+  function ftDefaultFile(p) {
+    const all = [];
+    ftCollect(p.tree || [], '', all);
+    const readme = all.find((it) => it.t === 'f' && it.rel.toLowerCase() === 'readme.md');
+    if (readme) return readme.rel;
+    const first = all.find((it) => it.t === 'f');
+    return first ? first.rel : null;
+  }
+  function ftFileExists(p, rel) {
+    const all = [];
+    ftCollect(p.tree || [], '', all);
+    return all.some((it) => it.t === 'f' && it.rel === rel);
+  }
+  function ftIsDoc(name) {
+    const k = ftKindOf(name);
+    return k === 'markdown' || k === 'html';
+  }
+  function ftFilterDocsTree(nodes) {
+    const out = [];
+    for (const nd of nodes) {
+      if (nd.t === 'd') {
+        const kids = ftFilterDocsTree(nd.kids || []);
+        if (kids.length) out.push({ ...nd, kids });
+      } else if (ftIsDoc(nd.n)) {
+        out.push(nd);
+      }
+    }
+    return out;
+  }
+  function ftDocRels(p) {
+    const all = [];
+    ftCollect(p.tree || [], '', all);
+    return all.filter((it) => it.t === 'f' && ftIsDoc(it.n)).map((it) => it.rel);
+  }
+  function ftDefaultDoc(p) {
+    const all = [];
+    ftCollect(p.tree || [], '', all);
+    const docs = all.filter((it) => it.t === 'f' && ftIsDoc(it.n));
+    const readme = docs.find((it) => it.rel.toLowerCase() === 'readme.md');
+    return readme ? readme.rel : (docs[0] ? docs[0].rel : null);
+  }
+  function ftExpandDirsForDocs(p) {
+    for (const rel of ftDocRels(p)) {
+      const parts = rel.split('/');
+      let acc = '';
+      for (let i = 0; i < parts.length - 1; i++) {
+        acc += '/' + parts[i];
+        ftOpen.add(p.id + ':' + acc);
+      }
+    }
+  }
+
+  function ftRenderNodes(nodes, path, depth) {
+    let html = '';
+    for (const nd of nodes) {
+      const dirPath = path + '/' + nd.n; // 与 ftOpen / ftReveal 的 '/docs/...' key 格式保持一致
+      const rel = dirPath.slice(1); // data-file 用相对路径（无前导斜杠）
+      const key = filePid + ':' + dirPath;
+      if (nd.t === 'd') {
+        const open = ftOpen.has(key);
+        html += `<div class="ft-row dir${open ? ' is-open' : ''}" style="padding-left:${depth * 12}px" data-dir="${escapeHtml(key)}">
+          ${iconUse('#i-chev', 'ft-chev')}${iconUse(open ? '#i-folder-open' : '#i-folder', 'ft-ico')}<span class="ft-name">${escapeHtml(nd.n)}</span></div>`;
+        if (open) html += ftRenderNodes(nd.kids || [], dirPath, depth + 1);
+      } else {
+        const sel = fvSel && fvSel.pid === filePid && fvSel.rel === rel;
+        html += `<div class="ft-row file${sel ? ' is-sel' : ''}" style="padding-left:${depth * 12 + 12}px" data-file="${escapeHtml(rel)}">
+          ${iconUse(ftIconFor(nd.n), 'ft-ico')}<span class="ft-name">${escapeHtml(nd.n)}</span><span class="ft-size">${nd.s || ''}</span></div>`;
+      }
+    }
+    return html;
+  }
+
+  function renderTree(p) {
+    const treeEl = document.getElementById('fvTree');
+    const chip = document.getElementById('fvDocFilter');
+    chip.classList.toggle('is-on', fvDocOnly);
+    chip.setAttribute('aria-pressed', fvDocOnly ? 'true' : 'false');
+    document.getElementById('fvDocCount').textContent = String(ftDocRels(p).length);
+    document.getElementById('fvBody').classList.toggle('is-searching', !!fvQuery);
+    const base = fvDocOnly ? ftFilterDocsTree(p.tree || []) : (p.tree || []);
+    if (fvQuery) {
+      treeEl.innerHTML = ftSearchHtml(p, fvQuery);
+      return;
+    }
+    treeEl.innerHTML = ftRenderNodes(base, '', 0) || `<div class="bp-note">${fvDocOnly ? '没有 Markdown / HTML 文档' : '没有可见文件'}</div>`;
+  }
+
+  function renderFileView(opts = {}) {
+    const p = projects.find((i) => i.id === filePid);
+    if (!p) return;
+    const nameEl = document.getElementById('fvName');
+    nameEl.textContent = p.name;
+    nameEl.title = p.name;
+    document.getElementById('pvProjName').textContent = p.name;
+    const branchHtml = p.branch ? iconUse('#i-wt') + `<span>${escapeHtml(p.branch)}</span>` : '';
+    for (const id of ['fvBranch', 'pvProjBranch']) {
+      const el = document.getElementById(id);
+      el.hidden = !p.branch;
+      el.innerHTML = branchHtml;
+      el.title = p.branch ? `分支 ${p.branch}` : '';
+    }
+    let needsPreview = !!opts.forcePreview;
+    if (!fvSel || fvSel.pid !== p.id || !ftFileExists(p, fvSel.rel)) {
+      const def = fvDocOnly ? ftDefaultDoc(p) : ftDefaultFile(p);
+      fvSel = def ? { pid: p.id, rel: def } : null;
+      needsPreview = true;
+    } else if (fvDocOnly && !ftIsDoc(fvSel.rel)) {
+      const def = ftDefaultDoc(p);
+      fvSel = def ? { pid: p.id, rel: def } : fvSel;
+      needsPreview = true;
+    }
+    renderTree(p);
+    applyTreeCollapsed();
+    if (needsPreview) renderFilePreview();
+  }
+
+  /* ---- 文件预览（2026-12-25 用户方案，示意级实现）----
+     按扩展名分流四种展示：
+       image    → 图片直接展示（本地相对路径，失败回退内联 SVG 占位）
+       markdown → 轻量 Markdown 渲染（标题 / 段落 / 列表 / 任务项 / 代码块 / 引用 / 表格）
+       html     → Shadow DOM 隔离渲染（文档自带样式，不污染外壳）
+       text     → 其余格式原样展示（等宽纯文本，不做语法高亮）
+     大纲由渲染后的 h1–h3 提取：点击定位、滚动高亮；无标题时隐藏大纲列把空间还给预览。
+     原生落地时 Markdown/HTML 解析与大纲提取需换成熟解析器 + WKWebView（见页面底部说明）。 */
+  const FV_FALLBACK_IMG = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="560" viewBox="0 0 960 560">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#101722"/><stop offset="1" stop-color="#0a0e15"/></linearGradient></defs>
+      <rect width="960" height="560" fill="url(#g)"/>
+      <g fill="none" stroke="#2a3a52" stroke-width="2"><path d="M120 150h300M120 196h220M120 242h260"/></g>
+      <g font-family="-apple-system,PingFang SC,sans-serif" fill="#e7eaf0">
+        <text x="120" y="104" font-size="28" font-weight="700">图片预览占位</text>
+        <text x="120" y="296" font-size="14" fill="#8d96a8">原型引用本地图片失败时回退到这张示意 SVG</text>
+      </g>
+      <circle cx="770" cy="290" r="100" fill="#56c2e6" opacity=".14"/>
+      <circle cx="770" cy="290" r="48" fill="#56c2e6" opacity=".42"/>
+    </svg>`);
+
+  const FV_HTML_DEMO = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :host, body { color-scheme: dark; }
+  :host {
+    display: block; min-height: 100%; background: #0b111b; color: #e6edf7;
+    font: 13.5px/1.65 -apple-system, "PingFang SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 26px 28px 44px; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(86,194,230,.14); color: #56c2e6; font: 600 10.5px/1.7 ui-monospace, Menlo, monospace; letter-spacing: .05em; }
+  h1 { font-size: 23px; margin: 10px 0 8px; letter-spacing: .01em; }
+  h2 { font-size: 15.5px; margin: 26px 0 10px; padding-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,.1); }
+  h3 { font-size: 13.5px; margin: 17px 0 5px; color: #b9c6da; }
+  p { margin: 8px 0; color: #aab7c9; }
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin: 12px 0; }
+  .card { padding: 11px 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 10px; background: rgba(255,255,255,.035); }
+  .card b { display: block; color: #e6edf7; font-size: 12.5px; margin-bottom: 2px; }
+  .card span { color: #8d9ab0; font-size: 11px; }
+  .btn { display: inline-block; margin-top: 10px; padding: 6px 12px; border-radius: 7px; background: #56c2e6; color: #06212c; font-weight: 600; font-size: 12px; border: 0; }
+  code { padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,.08); font: 11.5px ui-monospace, Menlo, monospace; color: #cfe6f2; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 10px; border: 1px solid rgba(255,255,255,.09); }
+  th { color: #8d9ab0; font-weight: 600; background: rgba(255,255,255,.03); }
+  h1, h2, h3 { scroll-margin-top: 14px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">HTML PREVIEW</span>
+    <h1>Circuit Flow · 交互说明</h1>
+    <p>这是被选中的 HTML 文件在预览区的渲染效果：文档样式被隔离在预览内，不影响应用外壳；右侧大纲由文档标题自动提取。</p>
+    <h2>核心概念</h2>
+    <div class="cards">
+      <div class="card"><b>主干</b><span>一根静态细圆角主线</span></div>
+      <div class="card"><b>光包</b><span>共享 300ms 节拍连续流</span></div>
+      <div class="card"><b>节拍</b><span>到达即触发图标反应</span></div>
+    </div>
+    <h2>状态优先级</h2>
+    <table>
+      <thead><tr><th>状态</th><th>颜色</th><th>动效强度</th></tr></thead>
+      <tbody>
+        <tr><td>待批准</td><td>琥珀</td><td>最高</td></tr>
+        <tr><td>待回答</td><td>电光紫</td><td>高</td></tr>
+        <tr><td>运行中</td><td>青蓝</td><td>持续流动</td></tr>
+      </tbody>
+    </table>
+    <h2>如何验证</h2>
+    <h3>本地打开</h3>
+    <p>运行 <code>open docs/prototypes/sidebar-circuit-prototype.html</code> 即可直接体验。</p>
+    <h3>快速切换</h3>
+    <p>在左侧文件树点击 README.md、图片或代码文件，中间预览与右侧大纲会同步更新。</p>
+    <button class="btn" type="button">示意按钮（不触发操作）</button>
+  </div>
+</body>
+</html>`;
+
+  const FV_DOCS = {
+    'p1:README.md': { kind: 'markdown', content: `# yguangbxiu-cli
+
+一个把**任务会话**、**项目文件**与**侧栏电路动效**收进同一扇窗口的 macOS 命令行工作台。
+
+> 设计原则：信息分层靠静态样式完成，动效只在「光包到达」的那一帧爆发。
+
+## 功能特性
+
+- 侧栏按项目分组任务，光包沿主干与分支流动，轻重缓急一眼可辨
+- 文件夹砖一键打开项目文件，点任意任务行立即回到对话
+- 内置文件模糊搜索：\`pksw\` → \`Package.swift\`
+- 支持 Markdown 渲染、HTML 预览、图片直出与纯文本查看
+
+## 快速开始
+
+### 环境要求
+
+- macOS 14+
+- Swift 6 / Xcode 16+
+
+### 运行
+
+\`\`\`bash
+swift build
+swift run ygbx
+\`\`\`
+
+## 配置项
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| \`sidebar.flowSpeed\` | \`standard\` | 光流速度档位（fast / standard / slow） |
+| \`sidebar.circuitStaticMotion\` | \`false\` | 省电静态模式，关闭全部电路动画 |
+| \`sidebar.particleStyle\` | \`cursor\` | 粒子样式（cursor / prompt / bars …） |
+| \`sidebar.scanStyle\` | \`auto\` | 行扫描样式（prism / edge / grid / ripple …） |
+
+## 架构
+
+1. \`SidebarCircuitModel\`：纯逻辑调度、路径采样与光包排期
+2. \`SidebarCircuitCALayers\`：池化 CA 图层，签名不变不重建动画
+3. \`SidebarCircuitReadCoordinator\`：2 秒已读计时与排序冻结
+4. \`FileTreeModel\`：文件树列举、模糊搜索与预览数据源
+
+## 常见问题
+
+**为什么光包看起来断断续续？**
+检查速度档位与几何量化：\`beat\` 与 \`Tfly\` 的比值恒定时，光包间距稳定在约 13.8pt。
+
+**文件预览支持哪些格式？**
+图片、Markdown、HTML 与普通文本；其余二进制文件给出占位提示。` },
+    'p1:Package.swift': { kind: 'text', content: `// swift-tools-version: 6.0
+import PackageDescription
+
+let package = Package(
+    name: "yguangbxiu-cli",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "ygbx", targets: ["YgbxCLI"]),
+        .library(name: "YgbxKit", targets: ["YgbxKit"])
+    ],
+    targets: [
+        .target(name: "YgbxKit"),
+        .executableTarget(name: "YgbxCLI", dependencies: ["YgbxKit"]),
+        .testTarget(name: "YgbxKitTests", dependencies: ["YgbxKit"])
+    ]
+)` },
+    'p1:Sources/YgbxKit/Sidebar/TaskTreeView.swift': { kind: 'text', content: `import SwiftUI
+
+struct TaskTreeView: View {
+    @EnvironmentObject private var store: WorkspaceStore
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                ForEach(store.projects) { project in
+                    SidebarWorkspaceRow(project: project)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+}
+
+// 演示占位：其他格式按原样展示纯文本，不做语法高亮或结构渲染。` },
+    'p1:docs/prototypes/sidebar-circuit-prototype.html': { kind: 'html', content: FV_HTML_DEMO },
+    'p1:img/preview-circuit-flow.png': { kind: 'image', src: '../../img/preview-circuit-flow.png', meta: '2800 × 1800 · 476 KB' },
+    'p1:config/app.json': { kind: 'json', content: `{"app":{"name":"yguangbxiu-cli","version":"1.8.0","theme":"system","sidebar":{"flowSpeed":"standard","particleStyle":"cursor","scanStyle":"auto","staticMotion":false,"maxVisibleTasks":5}},"circuit":{"trunkBeatMs":300,"railSpeed":46,"focusOrder":["approval","question","fail","unread","running"],"enabled":true,"notes":null},"recentProjects":[{"name":"yguangbxiu-cli","branch":"main","pinned":true},{"name":"api-server","branch":"feat/sidebar-circuit-flow","pinned":false}]}` },
+    'p2:README.md': { kind: 'markdown', content: `# api-server
+
+轻量 HTTP API 服务，内置重试策略与熔断流控。
+
+## 接口约定
+
+- 所有响应统一返回 \`{ code, data, message }\`
+- 幂等写接口要求携带 \`Idempotency-Key\`
+- 超时默认 3s，最多重试 2 次（指数退避）
+
+## 目录结构
+
+- \`cmd/server\`：进程入口与配置加载
+- \`internal/api\`：路由、处理器、重试与熔断策略
+- \`notes/\`：设计草稿与待办
+
+## 本地运行
+
+\`\`\`bash
+make run
+curl http://localhost:8080/healthz
+\`\`\`
+
+## 配置
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| \`HTTP_ADDR\` | \`:8080\` | 监听地址 |
+| \`RETRY_MAX\` | \`2\` | 最大重试次数 |
+| \`RETRY_BACKOFF\` | \`200ms\` | 退避基数 |` },
+    'p2:notes/flow-todo.md': { kind: 'markdown', content: `# 光流联调待办
+
+## 已完成
+
+- [x] 主干节拍网格与光包配额
+- [x] 行柔光带与到达时刻锁相
+- [x] 折叠时 teardown 全部动画
+
+## 待验证
+
+- [ ] 多显示器切换后相位是否漂移
+- [ ] 窗口最小化恢复后的 beginTime 对齐
+- [ ] 省电静态模式下的动画计数归零
+
+> 备注：以上条目仅用于演示 Markdown 任务列表与大纲提取。` },
+    'p3:README.md': { kind: 'markdown', content: `# infra-tools
+
+内部基础设施脚本集合。
+
+## 脚本
+
+- \`bin/build-queue.sh\`：构建队列巡检
+- \`scripts/package.sh\`：发布包打包
+
+## 使用
+
+\`\`\`bash
+./bin/build-queue.sh --dry-run
+\`\`\`` }
+  };
+
+  function genericPlain(rel) {
+    const name = rel.split('/').pop();
+    const ext = ftExt(name);
+    const mark = ['sh', 'yml', 'yaml', 'toml'].includes(ext) || name === 'Makefile' ? '#' : '//';
+    return [
+      `${mark} ${rel}`,
+      `${mark} 演示占位内容：真实实现从磁盘读取原文，按等宽纯文本展示（不做渲染、不语法高亮）。`,
+      '',
+      `${mark} 1  数据模型`,
+      `${mark} 2  业务逻辑`,
+      `${mark} 3  错误处理`,
+      `${mark} 4  单元测试`,
+      '',
+      `func ${name.replace(/[^A-Za-z0-9_]/g, '_')}() {`,
+      `    print("${name}")`,
+      '}',
+      '',
+      `${mark} 继续滚动查看更长的纯文本内容……`
+    ].join('\n');
+  }
+
+  function fvDocFor(pid, rel) {
+    const key = pid + ':' + rel;
+    if (FV_DOCS[key]) return FV_DOCS[key];
+    const kind = ftKindOf(rel);
+    const name = rel.split('/').pop();
+    if (kind === 'image') return { kind: 'image', src: FV_FALLBACK_IMG, meta: '示意图片 · 960 × 560' };
+    if (kind === 'markdown') return { kind: 'markdown', content: `# ${name}\n\n演示占位：该 Markdown 文件暂无预置示例内容。` };
+    if (kind === 'html') return { kind: 'html', content: `<style>:host{display:block;min-height:100%;padding:24px;background:var(--main);color:var(--text);font:13px/1.7 -apple-system,"PingFang SC",sans-serif}</style><h1>${escapeHtml(name)}</h1><p>演示占位：该 HTML 文件暂无预置示例内容。</p>` };
+    if (kind === 'json') return { kind: 'json', content: JSON.stringify({ file: rel, note: '演示占位 JSON：切换到「美化」查看缩进与着色' }) };
+    return { kind: 'text', content: genericPlain(rel) };
+  }
+
+  /* JSON 美化：解析后 2 空格缩进 + 轻量着色（键 / 字符串 / 数字 / 布尔 / null）；
+     解析失败返回 null，由调用方回退到源码纯文本展示 */
+  function jsonPrettyHtml(src) {
+    let pretty;
+    try { pretty = JSON.stringify(JSON.parse(src), null, 2); } catch { return null; }
+    return pretty.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g, (m, str, colon, bool) => {
+      if (str) {
+        const s = escapeHtml(str);
+        return colon ? `<span class="j-key">${s}</span>${colon}` : `<span class="j-str">${s}</span>`;
+      }
+      if (bool) return `<span class="j-bool">${m}</span>`;
+      if (m === 'null') return `<span class="j-null">${m}</span>`;
+      return `<span class="j-num">${m}</span>`;
+    });
+  }
+
+  /* 轻量 Markdown 渲染器：只覆盖原型示意所需子集，原生落地应替换为成熟解析库 */
+  function mdStrip(text) {
+    return text
+      .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/\*\*([^*]+)\*\*/g, '$1')
+      .replace(/\*([^*]+)\*/g, '$1')
+      .replace(/~~([^~]+)~~/g, '$1');
+  }
+  function mdInline(raw) {
+    const codes = [];
+    let s = escapeHtml(raw).replace(/`([^`]+)`/g, (_, c) => {
+      codes.push(c);
+      return `\u0000${codes.length - 1}\u0000`;
+    });
+    s = s.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => `<img alt="${alt}" src="${url}">`);
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`);
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[Number(i)]}</code>`);
+    return s;
+  }
+  function renderMarkdown(src) {
+    const headings = [];
+    let headingSeq = 0;
+    function parseBlocks(list) {
+      const out = [];
+      let k = 0;
+      while (k < list.length) {
+        const line = list[k];
+        if (/^```/.test(line)) {
+          let code = '';
+          k++;
+          while (k < list.length && !/^```/.test(list[k])) { code += list[k] + '\n'; k++; }
+          k++;
+          out.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+          continue;
+        }
+        const hm = line.match(/^(#{1,3})\s+(.+)$/);
+        if (hm) {
+          const level = hm[1].length;
+          const text = hm[2].replace(/\s+#+\s*$/, '');
+          const id = `md-h-${headingSeq++}`;
+          headings.push({ level, text: mdStrip(text), id });
+          out.push(`<h${level} id="${id}">${mdInline(text)}</h${level}>`);
+          k++;
+          continue;
+        }
+        if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { out.push('<hr>'); k++; continue; }
+        if (/^\s*>\s?/.test(line)) {
+          const buf = [];
+          while (k < list.length && /^\s*>\s?/.test(list[k])) { buf.push(list[k].replace(/^\s*>\s?/, '')); k++; }
+          out.push(`<blockquote>${parseBlocks(buf)}</blockquote>`);
+          continue;
+        }
+        if (line.includes('|') && k + 1 < list.length && /^\s*\|?\s*:?-{2,}/.test(list[k + 1])) {
+          const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+          const head = cells(line);
+          k += 2;
+          const rows = [];
+          while (k < list.length && list[k].trim() && list[k].includes('|')) { rows.push(cells(list[k])); k++; }
+          out.push(`<table><thead><tr>${head.map((c) => `<th>${mdInline(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${mdInline(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+          continue;
+        }
+        if (/^\s*[-*+]\s+/.test(line)) {
+          const items = [];
+          while (k < list.length && /^\s*[-*+]\s+/.test(list[k])) {
+            let t = list[k].replace(/^\s*[-*+]\s+/, '');
+            let check = '';
+            const tm = t.match(/^\[([ xX])\]\s+(.*)$/);
+            if (tm) {
+              const done = tm[1].toLowerCase() === 'x';
+              t = tm[2];
+              check = `<span class="md-task${done ? ' is-done' : ''}">${done ? '✓' : ''}</span>`;
+            }
+            items.push(`<li>${check}${mdInline(t)}</li>`);
+            k++;
+          }
+          out.push(`<ul>${items.join('')}</ul>`);
+          continue;
+        }
+        if (/^\s*\d+\.\s+/.test(line)) {
+          const items = [];
+          while (k < list.length && /^\s*\d+\.\s+/.test(list[k])) {
+            items.push(`<li>${mdInline(list[k].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+            k++;
+          }
+          out.push(`<ol>${items.join('')}</ol>`);
+          continue;
+        }
+        if (!line.trim()) { k++; continue; }
+        const buf = [line];
+        k++;
+        while (k < list.length && list[k].trim()
+          && !/^(#{1,3}\s|```|\s*[-*+]\s+|\s*\d+\.\s+|\s*>)/.test(list[k])
+          && !(list[k].includes('|') && k + 1 < list.length && /^\s*\|?\s*:?-{2,}/.test(list[k + 1]))) {
+          buf.push(list[k]);
+          k++;
+        }
+        out.push(`<p>${buf.map(mdInline).join('<br>')}</p>`);
+      }
+      return out.join('');
+    }
+    return { html: parseBlocks(String(src).replace(/\r\n?/g, '\n').split('\n')), headings };
+  }
+
+  function setOutlineActive(i) {
+    if (i === fvOutlineActive) return;
+    fvOutlineActive = i;
+    document.querySelectorAll('#fvOutline .ol-item').forEach((el, idx) => {
+      el.classList.toggle('is-active', idx === i);
+    });
+  }
+  function updateOutlineActive() {
+    if (!fvOutlineEls.length) return;
+    const scroller = document.getElementById('fvPreviewScroll');
+    const base = scroller.getBoundingClientRect().top + 36;
+    let active = 0;
+    for (let i = 0; i < fvOutlineEls.length; i++) {
+      if (fvOutlineEls[i].getBoundingClientRect().top <= base) active = i;
+      else break;
+    }
+    if (scroller.scrollHeight > scroller.clientHeight + 4 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) active = fvOutlineEls.length - 1;
+    setOutlineActive(active);
+  }
+  function renderOutline(headings) {
+    const outline = document.getElementById('fvOutline');
+    const count = document.getElementById('fvOutlineCount');
+    const body = document.getElementById('fvBody');
+    fvOutlineActive = -1;
+    if (!headings.length) {
+      body.classList.add('no-outline');
+      outline.innerHTML = '';
+      count.textContent = '';
+      return;
+    }
+    body.classList.remove('no-outline');
+    count.textContent = String(headings.length);
+    outline.innerHTML = headings.map((h, i) =>
+      `<button type="button" class="ol-item lv-${h.level}" data-ol="${i}" title="${escapeHtml(h.text)}"><span class="ol-text">${escapeHtml(h.text)}</span></button>`
+    ).join('');
+  }
+
+  const FV_RENDERABLE = ['markdown', 'html', 'json'];
+
+  function renderFilePreview() {
+    const empty = document.getElementById('fvPvEmpty');
+    const mdBody = document.getElementById('fvMdBody');
+    const imgWrap = document.getElementById('fvImgWrap');
+    const htmlHost = document.getElementById('fvHtmlHost');
+    const jsonEl = document.getElementById('fvJson');
+    const plain = document.getElementById('fvPlain');
+    const scroll = document.getElementById('fvPreviewScroll');
+    const nameEl = document.getElementById('pvName');
+    const pathEl = document.getElementById('pvPath');
+    const tag = document.getElementById('pvTag');
+    const ico = document.getElementById('pvIco');
+    const modeEl = document.getElementById('pvMode');
+    const copyBtn = document.getElementById('pvCopyBtn');
+
+    [empty, mdBody, imgWrap, htmlHost, jsonEl, plain].forEach((el) => { el.hidden = true; });
+    copyBtn.hidden = true;
+    fvOutlineEls = [];
+    scroll.scrollTop = 0;
+
+    if (!fvSel || fvSel.pid !== filePid) {
+      nameEl.textContent = '未选择文件';
+      nameEl.title = '';
+      pathEl.textContent = '';
+      pathEl.title = '';
+      tag.hidden = true;
+      modeEl.hidden = true;
+      ico.innerHTML = iconUse('#i-file');
+      renderOutline([]);
+      empty.hidden = false;
+      return;
+    }
+
+    const rel = fvSel.rel;
+    const base = rel.split('/').pop();
+    const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+    const doc = fvDocFor(filePid, rel);
+    const renderable = FV_RENDERABLE.includes(doc.kind);
+    if (fvModeKey !== filePid + ':' + rel) {
+      fvMode = 'pretty';
+      fvModeKey = filePid + ':' + rel;
+    }
+    modeEl.hidden = !renderable;
+    modeEl.querySelectorAll('.pv-mode-btn').forEach((b) => b.classList.toggle('is-on', b.dataset.pvMode === fvMode));
+
+    const tagLabel = { image: '图片', markdown: 'Markdown', html: 'HTML', json: 'JSON', text: (ftExt(base) || 'text').toUpperCase() };
+    nameEl.textContent = base;
+    nameEl.title = rel;
+    pathEl.textContent = dir || '项目根目录';
+    pathEl.title = rel;
+    tag.textContent = tagLabel[doc.kind] || 'TEXT';
+    tag.hidden = false;
+    ico.innerHTML = iconUse(doc.kind === 'image' ? '#i-image' : (doc.kind === 'html' || doc.kind === 'json') ? '#i-code' : '#i-file');
+
+    let headings = [];
+    if (renderable && fvMode === 'source') {
+      // 源码视图：原始文本 + 一键复制；大纲列隐藏把宽度让给源码
+      plain.hidden = false;
+      plain.textContent = doc.content || '';
+      copyBtn.hidden = false;
+    } else if (doc.kind === 'markdown') {
+      const r = renderMarkdown(doc.content);
+      mdBody.innerHTML = r.html;
+      mdBody.hidden = false;
+      headings = r.headings;
+      fvOutlineEls = headings.map((h) => mdBody.querySelector('#' + h.id)).filter(Boolean);
+    } else if (doc.kind === 'html') {
+      htmlHost.hidden = false;
+      const root = htmlHost.shadowRoot || htmlHost.attachShadow({ mode: 'open' });
+      const parsed = new DOMParser().parseFromString(doc.content, 'text/html');
+      const styles = [...parsed.head.querySelectorAll('style')].map((s) => s.outerHTML).join('');
+      root.innerHTML = styles + parsed.body.innerHTML;
+      const hs = [...root.querySelectorAll('h1,h2,h3')];
+      hs.forEach((el, i) => { el.id = 'html-h-' + i; });
+      headings = hs.map((el, i) => ({ level: Number(el.tagName.slice(1)), text: el.textContent.trim(), id: el.id }));
+      fvOutlineEls = hs;
+    } else if (doc.kind === 'json') {
+      const pretty = jsonPrettyHtml(doc.content);
+      if (pretty !== null) {
+        jsonEl.innerHTML = pretty;
+        jsonEl.hidden = false;
+      } else {
+        plain.hidden = false;
+        plain.textContent = doc.content;
+        copyBtn.hidden = false;
+      }
+    } else if (doc.kind === 'image') {
+      imgWrap.hidden = false;
+      const img = document.getElementById('fvImg');
+      img.onerror = () => { img.onerror = null; img.src = FV_FALLBACK_IMG; };
+      img.src = doc.src;
+      img.alt = base;
+      document.getElementById('fvImgCap').textContent = `${rel}${doc.meta ? ' · ' + doc.meta : ''}`;
+    } else {
+      plain.hidden = false;
+      plain.textContent = doc.content;
+      copyBtn.hidden = false;
+    }
+    renderOutline(headings);
+    requestAnimationFrame(updateOutlineActive);
+  }
+
+  function fvHintFor(rel) {
+    const doc = fvDocFor(filePid, rel);
+    if (FV_RENDERABLE.includes(doc.kind)) {
+      if (fvMode === 'source') {
+        setHint(`已打开 ${rel} · 源码模式（等宽纯文本，可点复制按钮一键复制；右侧大纲已隐藏）`);
+        return;
+      }
+      const prettyName = { markdown: 'Markdown 美化渲染', html: 'HTML 美化预览', json: 'JSON 美化缩进' }[doc.kind];
+      const tail = doc.kind === 'json' ? '（JSON 无大纲，预览占满剩余宽度）' : (fvOutlineEls.length ? '，右侧展示标题大纲' : '（无标题，大纲列隐藏）');
+      setHint(`已打开 ${rel} · ${prettyName}${tail}；可切到「源码」复制原文`);
+      return;
+    }
+    const kindName = { image: '图片直接展示', text: '纯文本原样展示' }[doc.kind] || '预览';
+    setHint(`已打开 ${rel} · ${kindName}（无大纲，预览占满剩余宽度）`);
+  }
+
+  function fvSelectFile(rel) {
+    if (!fvSel || fvSel.pid !== filePid || fvSel.rel !== rel) {
+      fvSel = { pid: filePid, rel };
+      const p = projects.find((i) => i.id === filePid);
+      if (p) renderTree(p);
+      renderFilePreview();
+    }
+    fvHintFor(rel);
+  }
+
+  document.getElementById('pvMode').addEventListener('click', (e) => {
+    const btn = e.target.closest('.pv-mode-btn');
+    if (!btn || btn.dataset.pvMode === fvMode) return;
+    fvMode = btn.dataset.pvMode;
+    renderFilePreview();
+    if (fvSel) fvHintFor(fvSel.rel);
+  });
+
+  async function fvCopySource() {
+    if (!fvSel) return;
+    const doc = fvDocFor(filePid, fvSel.rel);
+    const text = doc.content || '';
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch { ok = false; }
+    }
+    setHint(ok ? `已复制 ${fvSel.rel} 源码（${text.length} 字符）` : `复制失败：浏览器未授予剪贴板权限（可手动选中源码复制）`);
+  }
+  document.getElementById('pvCopyBtn').addEventListener('click', fvCopySource);
+
+  function applyTreeCollapsed() {
+    document.getElementById('fvBody').classList.toggle('tree-collapsed', fvTreeCollapsed);
+    document.getElementById('fvTreeExpand').hidden = !fvTreeCollapsed;
+    const actions = document.getElementById('fvActions');
+    const pvSlot = document.getElementById('fvPvActions');
+    if (fvTreeCollapsed) pvSlot.appendChild(actions);
+    else document.querySelector('.fv-th-sub').appendChild(actions);
+    document.getElementById('pvProj').hidden = !fvTreeCollapsed;
+    document.getElementById('pvProjSep').hidden = !fvTreeCollapsed;
+  }
+  document.getElementById('fvTreeCollapse').addEventListener('click', () => {
+    fvTreeCollapsed = true;
+    fvQuery = '';
+    document.getElementById('fvSearchInput').value = '';
+    applyTreeCollapsed();
+    if (filePid) renderFileView();
+    setHint('已收起左侧文件树（点预览顶栏最左的展开按钮重新打开）');
+  });
+  document.getElementById('fvTreeExpand').addEventListener('click', () => {
+    fvTreeCollapsed = false;
+    applyTreeCollapsed();
+    if (filePid) renderFileView();
+    setHint('已展开左侧文件树（顶部项目栏下方为搜索与文档筛选）');
+  });
+
+  document.getElementById('fvDocFilter').addEventListener('click', () => {
+    const p = projects.find((i) => i.id === filePid);
+    if (!p) return;
+    fvDocOnly = !fvDocOnly;
+    if (fvDocOnly) {
+      fvOpenBeforeFilter = { pid: p.id, set: new Set(ftOpen) };
+      ftExpandDirsForDocs(p);
+      if (!fvSel || !ftIsDoc(fvSel.rel)) {
+        const def = ftDefaultDoc(p);
+        if (def) {
+          fvSel = { pid: p.id, rel: def };
+          renderFilePreview();
+        }
+      }
+      setHint(`已开启「只看文档」：仅显示 Markdown / HTML 文件（${ftDocRels(p).length} 个），已自动展开所在目录`);
+    } else {
+      if (fvOpenBeforeFilter && fvOpenBeforeFilter.pid === p.id) {
+        ftOpen.clear();
+        for (const k of fvOpenBeforeFilter.set) ftOpen.add(k);
+      }
+      fvOpenBeforeFilter = null;
+      setHint('已关闭「只看文档」，恢复显示全部文件');
+    }
+    renderFileView();
+  });
+
+  document.getElementById('fvOutline').addEventListener('click', (e) => {
+    const btn = e.target.closest('.ol-item');
+    if (!btn) return;
+    const i = Number(btn.dataset.ol);
+    const el = fvOutlineEls[i];
+    if (!el) return;
+    const scroller = document.getElementById('fvPreviewScroll');
+    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 12;
+    scroller.scrollTo({ top: Math.max(0, top), behavior: reduceMotion ? 'auto' : 'smooth' });
+    setOutlineActive(i);
+  });
+
+  let fvOutlineRaf = null;
+  document.getElementById('fvPreviewScroll').addEventListener('scroll', () => {
+    if (fvOutlineRaf !== null) return;
+    fvOutlineRaf = requestAnimationFrame(() => {
+      fvOutlineRaf = null;
+      updateOutlineActive();
+    });
+  }, { passive: true });
+
+  /* ---- 文件模糊搜索（2026-12-25 用户方案）----
+     子序列匹配（跳字即断则淘汰），打分权重：连续命中递增、路径段起点（/ . _ -）与
+     词首大写额外加分、长文件名轻惩罚——所以 crflow 能排到 circuit_flow.go，
+     pksw 能命中 Package.swift。命中后平铺结果列表（文件名高亮 + 相对目录），
+     点结果＝清查询、展开祖先目录在树中定位；ESC 清空回树。 */
+  let fvQuery = '';
+  function ftFuzzyScore(query, text) {
+    const q = query.toLowerCase(), t = text.toLowerCase();
+    let qi = 0, score = 0, streak = 0, prev = -2;
+    for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+      if (t[ti] !== q[qi]) continue;
+      const segStart = ti === 0 || /[\/._\-]/.test(t[ti - 1]);
+      streak = prev === ti - 1 ? streak + 1 : 1;
+      score += 10 + streak * 6 + (segStart ? 14 : 0) + (text[ti] === q[qi] || /[A-Z]/.test(text[ti]) ? 4 : 0);
+      prev = ti; qi++;
+    }
+    return qi < q.length ? null : score - text.length * 0.3;
+  }
+  function ftHighlight(text, query) {
+    const q = query.toLowerCase(), t = text.toLowerCase();
+    let qi = 0, html = '';
+    for (let i = 0; i < text.length; i++) {
+      const hit = qi < q.length && t[i] === q[qi];
+      if (hit) qi++;
+      html += hit ? `<span class="ft-hit-mark">${escapeHtml(text[i])}</span>` : escapeHtml(text[i]);
+    }
+    return html;
+  }
+  function ftCollect(nodes, dir, out) {
+    for (const nd of nodes) {
+      const rel = dir ? dir + '/' + nd.n : nd.n;
+      out.push({ n: nd.n, t: nd.t, s: nd.s || '', rel, dir });
+      if (nd.t === 'd') ftCollect(nd.kids || [], rel, out);
+    }
+  }
+  function ftHighlightSubstr(text, query) {
+    const i = text.toLowerCase().indexOf(query.toLowerCase());
+    if (i < 0) return escapeHtml(text);
+    return escapeHtml(text.slice(0, i)) + `<span class="ft-hit-mark">${escapeHtml(text.slice(i, i + query.length))}</span>` + escapeHtml(text.slice(i + query.length));
+  }
+  function ftContentHit(it, query) {
+    if (ftKindOf(it.n) === 'image') return null;
+    const doc = fvDocFor(filePid, it.rel);
+    const text = doc && typeof doc.content === 'string' ? doc.content : '';
+    if (!text) return null;
+    const idx = text.toLowerCase().indexOf(query.toLowerCase());
+    if (idx < 0) return null;
+    const lineStart = text.lastIndexOf('\n', idx - 1) + 1;
+    let lineEnd = text.indexOf('\n', idx);
+    if (lineEnd < 0) lineEnd = text.length;
+    const rawFull = text.slice(lineStart, lineEnd);
+    const lineNo = text.slice(0, idx).split('\n').length;
+    const trimmed = rawFull.trim();
+    const lead = rawFull.length - rawFull.trimStart().length;
+    const hitPos = idx - lineStart - lead;
+    let snip = trimmed;
+    if (trimmed.length > 78) {
+      const a = Math.max(0, hitPos - 26);
+      const b = Math.min(trimmed.length, hitPos + query.length + 40);
+      snip = (a > 0 ? '… ' : '') + trimmed.slice(a, b) + (b < trimmed.length ? ' …' : '');
+    }
+    return { lineNo, snip };
+  }
+  function ftSearchHtml(p, query) {
+    const all = [];
+    ftCollect(fvDocOnly ? ftFilterDocsTree(p.tree || []) : (p.tree || []), '', all);
+    const nameHits = [];
+    for (const it of all) {
+      const sc = ftFuzzyScore(query, it.n);
+      if (sc !== null) nameHits.push({ it, sc });
+    }
+    nameHits.sort((a, b) => b.sc - a.sc || a.it.n.length - b.it.n.length);
+    const nameRels = new Set(nameHits.map((h) => h.it.rel));
+    // 文件名未命中时再查文件内容（图片跳过），命中后带行号 + 片段
+    const contentHits = [];
+    for (const it of all) {
+      if (it.t !== 'f' || nameRels.has(it.rel)) continue;
+      const hit = ftContentHit(it, query);
+      if (hit) contentHits.push({ it, ...hit });
+    }
+    if (!nameHits.length && !contentHits.length) return `<div class="bp-note">没有匹配「${escapeHtml(query)}」的${fvDocOnly ? '文档' : '文件名或内容'}</div>`;
+    let html = '';
+    for (const { it } of nameHits.slice(0, 60)) {
+      const isDir = it.t === 'd';
+      const sel = !isDir && fvSel && fvSel.pid === filePid && fvSel.rel === it.rel;
+      html += `<div class="ft-row ${isDir ? 'dir' : 'file'}${sel ? ' is-sel' : ''}" style="padding-left:0"
+        ${isDir ? `data-dir="${escapeHtml(filePid + ':/' + it.rel)}"` : `data-file="${escapeHtml(it.rel)}"`}>
+        ${iconUse(isDir ? '#i-folder' : ftIconFor(it.n), 'ft-ico')}<span class="ft-name">${ftHighlight(it.n, query)}</span>
+        <span class="ft-hit-dir">${escapeHtml(it.dir || '/')}</span>${isDir ? '' : `<span class="ft-size">${it.s}</span>`}</div>`;
+    }
+    for (const h of contentHits.slice(0, 40)) {
+      const { it } = h;
+      const sel = fvSel && fvSel.pid === filePid && fvSel.rel === it.rel;
+      html += `<div class="ft-row file ft-hit-row${sel ? ' is-sel' : ''}" data-file="${escapeHtml(it.rel)}">
+        <div class="ft-hit-top">${iconUse(ftIconFor(it.n), 'ft-ico')}<span class="ft-name">${escapeHtml(it.n)}</span><span class="ft-hit-dir">${escapeHtml(it.dir || '/')}</span></div>
+        <div class="ft-hit-snippet"><span class="ft-hit-ln">L${h.lineNo}</span><span class="ft-hit-text">${ftHighlightSubstr(h.snip, query)}</span></div>
+      </div>`;
+    }
+    return html;
+  }
+  function ftReveal(dirRel) {
+    let acc = '';
+    for (const seg of dirRel ? dirRel.split('/') : []) {
+      acc = acc ? acc + '/' + seg : seg;
+      ftOpen.add(filePid + ':/' + acc);
+    }
+    fvQuery = '';
+    document.getElementById('fvSearchInput').value = '';
+    renderFileView();
+  }
+
+  document.getElementById('fvSearchInput').addEventListener('input', (e) => {
+    fvQuery = e.target.value.trim();
+    renderFileView();
+  });
+  document.getElementById('fvSearchInput').addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.target.value = '';
+    fvQuery = '';
+    renderFileView();
+  });
+
+  document.getElementById('fvTree').addEventListener('click', (e) => {
+    if (fvQuery) {
+      // 搜索结果模式：点击＝清查询、展开祖先目录，在树里定位该项
+      const row = e.target.closest('.ft-row');
+      if (!row) return;
+      if (row.classList.contains('dir')) {
+        const rel = row.dataset.dir.slice((filePid + ':/').length);
+        ftReveal(rel);
+        setHint(`已在树中展开「${rel}」`);
+      } else {
+        const rel = row.dataset.file;
+        fvSel = { pid: filePid, rel };
+        ftReveal(rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
+        renderFilePreview();
+        fvHintFor(rel);
+      }
+      return;
+    }
+    const dir = e.target.closest('.ft-row.dir');
+    if (dir) {
+      const key = dir.dataset.dir;
+      if (ftOpen.has(key)) ftOpen.delete(key); else ftOpen.add(key);
+      renderFileView();
+      return;
+    }
+    const f = e.target.closest('.ft-row.file');
+    if (f) fvSelectFile(f.dataset.file);
+  });
+
+  document.getElementById('fileview').addEventListener('click', (e) => {
+    const b = e.target.closest('.fvb-btn');
+    if (!b) return;
+    const p = projects.find((i) => i.id === filePid);
+    if (!p) return;
+    const msgs = {
+      finder: `演示占位：在 Finder 中显示 ${p.repoPath}`,
+      ide: `演示占位：用默认 IDE 打开 ${p.name}`,
+      copy: `已复制绝对路径：${p.repoPath}`
+    };
+    setHint(msgs[b.dataset.fv] || '');
+  });
+
+  // 砖右键菜单
+  const ctxMenu = document.createElement('div');
+  ctxMenu.className = 'ctx-menu';
+  ctxMenu.hidden = true;
+  document.body.appendChild(ctxMenu);
+  function closeCtx() { ctxMenu.hidden = true; ctxMenu.innerHTML = ''; }
+
+  function showCtxMenu(p, x, y) {
+    ctxMenu.innerHTML = `
+      <button type="button" class="ctx-item" data-cx="tree">${iconUse('#i-folder-open')}打开项目文件</button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-cx="finder">${iconUse('#i-ext')}在 Finder 中显示</button>
+      <button type="button" class="ctx-item" data-cx="ide">${iconUse('#i-code')}用 IDE 打开项目</button>
+      <button type="button" class="ctx-item" data-cx="term">${iconUse('#i-term')}在终端中打开</button>
+      <div class="ctx-sep"></div>
+      <button type="button" class="ctx-item" data-cx="path">${iconUse('#i-copy')}复制绝对路径</button>`;
+    ctxMenu.hidden = false;
+    ctxMenu.dataset.pid = p.id;
+    const mh = ctxMenu.offsetHeight || 200;
+    ctxMenu.style.left = Math.min(x, window.innerWidth - 200) + 'px';
+    ctxMenu.style.top = Math.min(y, window.innerHeight - mh - 8) + 'px';
+  }
+
+  projectsRoot.addEventListener('contextmenu', (e) => {
+    const fIco = e.target.closest('.f-ico');
+    if (!fIco) return;
+    e.preventDefault();
+    const head = fIco.closest('.proj-head');
+    const p = projects.find((i) => i.id === head.dataset.pid);
+    if (p) showCtxMenu(p, e.clientX, e.clientY);
+  });
+
+  ctxMenu.addEventListener('click', (e) => {
+    const it = e.target.closest('.ctx-item');
+    if (!it) return;
+    const p = projects.find((i) => i.id === ctxMenu.dataset.pid);
+    if (p) {
+      const act = it.dataset.cx;
+      if (act === 'tree') openFileBrowser(p);
+      else if (act === 'finder') setHint(`演示占位：在 Finder 中显示 ${p.repoPath}`);
+      else if (act === 'ide') setHint(`演示占位：用默认 IDE 打开 ${p.name}`);
+      else if (act === 'term') setHint(`演示占位：在终端于 ${p.repoPath} 打开新标签`);
+      else if (act === 'path') setHint(`已复制绝对路径：${p.repoPath}`);
+    }
+    closeCtx();
+  });
+  document.addEventListener('mousedown', (e) => {
+    if (!ctxMenu.hidden && !e.target.closest('.ctx-menu')) closeCtx();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !ctxMenu.hidden) closeCtx();
+  });
+
+  // ===== 分支管理浮层（点击头行分支标记打开）=====
+  // 设计：视图栈 main|commit|merge。主视图＝当前态 + 状态 chips + 图标动作条（更新/推送/
+  // 提交/合并/复制，徽标数字＝可做量）+ 分支列表（点击＝切换）+ worktree 行；
+  // 提交视图＝变更文件列表 + message（⌘↵ 提交）；合并视图＝复用分支列表选源分支。
+  // 高危操作全部走浮层内确认条：脏区切换→stash；落后推送→先拉后推；脏区合并→先去提交；
+  // 合并冲突→红条说明已中止、工作区未动。成功后头行一次性柔光扫过（eco/减弱动效跳过）。
+  // 浮层是 fixed 覆盖层，零布局影响。
+  let bpPid = null, bpView = 'main', bpFilterText = '', bpPending = null;
+  const branchPop = document.createElement('div');
+  branchPop.className = 'branch-pop';
+  branchPop.hidden = true;
+  document.body.appendChild(branchPop);
+  const fakeSha = () => Math.floor(Math.random() * 0xfffffff).toString(16).padStart(7, '0');
+
+  function copyBranchName(p) {
+    const pEl = pEls.get(p.id);
+    const done = () => {
+      if (pEl) {
+        pEl.branchEl.classList.add('is-copied');
+        setTimeout(() => pEl.branchEl.classList.remove('is-copied'), 800);
+      }
+      setHint(`已复制分支名：${p.branch}`);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(p.branch).then(done, done);
+    } else { done(); }
+  }
+
+  function headSweep(p) {
+    const pEl = pEls.get(p.id);
+    if (!pEl || motionMode === 'eco' || reduceMotion) return;
+    pEl.headEl.classList.remove('is-switched');
+    void pEl.headEl.offsetWidth;
+    pEl.headEl.classList.add('is-switched');
+    pEl.headEl.addEventListener('animationend', function onSweep(ev) {
+      if (ev.animationName !== 'head-sweep') return;
+      pEl.headEl.classList.remove('is-switched');
+      pEl.headEl.removeEventListener('animationend', onSweep);
+    });
+  }
+
+  function switchBranch(p, name) {
+    p.branch = name;
+    // 演示简化：切分支后各分支的脏区/领先落后按新分支重算，这里直接归零
+    p.dirty = 0; p.ahead = 0; p.behind = 0; p.files = [];
+    updateProjectHeader(p);
+    headSweep(p);
+    setHint(`「${p.name}」已切换到分支 ${name}；走线与任务状态按新分支重算（原生将触发 worktree/HEAD 重探测）`);
+    closeBranchPop();
+  }
+
+  function showConfirm(tone, html, btns) {
+    const bar = branchPop.querySelector('.bp-confirm');
+    if (!bar) return;
+    bar.className = 'bp-confirm' + (tone === 'red' ? ' red' : '');
+    bar.innerHTML = `${html}<div class="bp-btns">${btns.map((b) => `<button type="button" class="bp-btn ${b.cls || ''}" data-do="${b.act}">${b.label}</button>`).join('')}</div>`;
+    bar.hidden = false;
+    bar.scrollIntoView({ block: 'nearest' });
+  }
+
+  function commitNow(p, andPush) {
+    const ta = branchPop.querySelector('#bpMsg');
+    const msg = ta ? ta.value.trim() : '';
+    if (!msg) {
+      if (ta) ta.focus();
+      showConfirm('amber', '请先填写提交说明。', [{ label: '知道了', act: 'dismiss' }]);
+      return;
+    }
+    const n = (p.files || []).length;
+    const sha = fakeSha();
+    p.files = []; p.dirty = 0; p.ahead += 1;
+    if (andPush && p.behind > 0) {
+      setHint(`已提交 ${n} 个文件（${sha}）；推送已跳过——origin 有 ${p.behind} 个新提交，请先更新`);
+    } else if (andPush) {
+      p.ahead = 0;
+      setHint(`已提交 ${n} 个文件（${sha}）并推送到 origin/${p.branch}`);
+    } else {
+      setHint(`已提交 ${n} 个文件（${sha}）：「${msg.slice(0, 24)}」，领先 origin ${p.ahead} 个提交`);
+    }
+    updateProjectHeader(p);
+    headSweep(p);
+    bpView = 'main';
+    bpFilterText = '';
+    renderBranchPop();
+  }
+
+  function mergeFrom(p, name) {
+    const b = (p.branches || []).find((x) => x.name === name) || { commits: 3 };
+    if (b.conflict) {
+      showConfirm('red', `合并已中止：<b>${name}</b> 与 <b>${p.branch}</b> 有 <b>3</b> 个文件冲突，工作区未做任何改动。`, [{ label: '知道了', act: 'dismiss' }]);
+      return;
+    }
+    const n = b.commits || 3;
+    p.ahead += n;
+    updateProjectHeader(p);
+    headSweep(p);
+    setHint(`已将 ${name} 的 ${n} 个提交合并进 ${p.branch}（${fakeSha()}），领先 origin ${p.ahead} 个提交`);
+    bpView = 'main';
+    bpFilterText = '';
+    renderBranchPop();
+  }
+
+  function bpChipsHtml(p) {
+    const chips = [];
+    if (p.dirty > 0) chips.push(`<span class="bp-chip dirty">● ${p.dirty} 未提交</span>`);
+    if (p.behind > 0) chips.push(`<span class="bp-chip behind">↓ ${p.behind} 落后 origin</span>`);
+    if (p.ahead > 0) chips.push(`<span class="bp-chip ahead">↑ ${p.ahead} 待推送</span>`);
+    if (!chips.length) chips.push('<span class="bp-chip ahead">工作区干净</span>');
+    return chips.join('');
+  }
+
+  function bpListHtml(p, forMerge) {
+    const q = bpFilterText.trim().toLowerCase();
+    const list = (p.branches || []).filter((b) => (!forMerge || b.name !== p.branch) && (!q || b.name.toLowerCase().includes(q)));
+    if (!list.length) return '<div class="bp-empty">没有匹配的分支</div>';
+    return list.map((b) => `
+      <div class="bp-item${b.name === p.branch ? ' is-cur' : ''}" data-branch="${b.name}">
+        ${b.name === p.branch ? iconUse('#i-check', 'b-check') : '<span class="b-check"></span>'}
+        <span class="b-name">${b.name}</span><span class="b-when">${forMerge ? (b.commits || 3) + ' 提交 · ' + b.when : b.when}</span>
+      </div>`).join('');
+  }
+
+  function bpRender(p) {
+    const head = `<div class="bp-cur">${iconUse('#i-folder-open')}<span class="bp-name">${p.branch}</span><span class="bp-repo" title="${p.repoPath || ''}">${p.repoPath || ''}</span></div><div class="bp-chips">${bpChipsHtml(p)}</div>`;
+    if (bpView === 'commit') {
+      const files = p.files || [];
+      const dis = files.length ? '' : ' disabled';
+      branchPop.innerHTML = `${head}
+        <div class="bp-back"><button type="button" class="bp-bk" data-act="back" title="返回">${iconUse('#i-chev')}</button>提交改动<span class="bp-sub">${files.length} 个文件有变更</span></div>
+        ${files.length ? `<div class="bp-files">${files.map((f) => `<div class="bp-file"><span class="fs ${f.s}">${f.s === '?' ? '⁇' : f.s}</span><span class="fp" title="${f.p}">${f.p}</span></div>`).join('')}</div>` : '<div class="bp-note">工作区干净，没有待提交的变更</div>'}
+        <textarea id="bpMsg" class="bp-msg" placeholder="提交说明…（⌘↵ 提交）"${dis}></textarea>
+        <div class="bp-form"><button type="button" class="bp-btn blue" data-do="commit"${dis}>提交</button><button type="button" class="bp-btn" data-do="commitpush"${dis}>提交并推送</button></div>
+        <div class="bp-confirm" hidden></div>`;
+      return;
+    }
+    if (bpView === 'merge') {
+      branchPop.innerHTML = `${head}
+        <div class="bp-back"><button type="button" class="bp-bk" data-act="back" title="返回">${iconUse('#i-chev')}</button>合并分支<span class="bp-sub" title="选择要合并进 ${p.branch} 的源分支">合并进 ${p.branch}</span></div>
+        <div class="bp-search">${iconUse('#i-search')}<input id="bpFilter" type="text" placeholder="筛选分支（点击＝合并）" value="${bpFilterText}"></div>
+        <div class="bp-list">${bpListHtml(p, true)}</div>
+        <div class="bp-confirm" hidden></div>`;
+      return;
+    }
+    branchPop.innerHTML = `${head}
+      <div class="bp-ibar">
+        <button type="button" class="bp-ab" data-act="pull" title="从远端更新（pull --ff-only）">${iconUse('#i-pull')}${p.behind > 0 ? `<span class="ab-badge behind">↓${p.behind}</span>` : ''}</button>
+        <button type="button" class="bp-ab" data-act="push" title="推送到 origin/${p.branch}"${p.ahead > 0 ? '' : ' disabled'}>${iconUse('#i-push')}${p.ahead > 0 ? `<span class="ab-badge ahead">↑${p.ahead}</span>` : ''}</button>
+        <button type="button" class="bp-ab" data-act="commit" title="提交改动"${p.dirty > 0 ? '' : ' disabled'}>${iconUse('#i-commit')}${p.dirty > 0 ? `<span class="ab-badge dirty">●${p.dirty}</span>` : ''}</button>
+        <button type="button" class="bp-ab" data-act="merge" title="合并分支">${iconUse('#i-merge')}</button>
+        <button type="button" class="bp-ab" data-act="copy" title="复制分支名（⌥+点击标记同样）">${iconUse('#i-copy')}</button>
+      </div>
+      <div class="bp-search">${iconUse('#i-search')}<input id="bpFilter" type="text" placeholder="筛选分支（点击＝切换）" value="${bpFilterText}"></div>
+      <div class="bp-list">${bpListHtml(p, false)}</div>
+      <button type="button" class="bp-act" data-act="worktree">${iconUse('#i-wt')}基于此分支新建 worktree<span class="bp-key">⌥⌘W</span></button>
+      <div class="bp-confirm" hidden></div>`;
+  }
+
+  function renderBranchPop() {
+    const p = projects.find((item) => item.id === bpPid);
+    if (!p) return;
+    bpRender(p);
+    if (bpView === 'commit') {
+      const ta = branchPop.querySelector('#bpMsg');
+      if (ta && !ta.disabled) ta.focus();
+    }
+  }
+
+  function bpPosition(anchorEl) {
+    const r = anchorEl.getBoundingClientRect();
+    const w = 256;
+    const h = branchPop.offsetHeight || 300;
+    const left = Math.min(Math.max(8, r.left - 6), window.innerWidth - w - 10);
+    let top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 6);
+    branchPop.style.left = left + 'px';
+    branchPop.style.top = top + 'px';
+  }
+
+  function openBranchPop(p, anchorEl) {
+    if (bpPid === p.id) { closeBranchPop(); return; }
+    bpPid = p.id;
+    bpView = 'main'; bpFilterText = ''; bpPending = null;
+    bpRender(p);
+    branchPop.hidden = false;
+    bpPosition(anchorEl);
+  }
+
+  function closeBranchPop() {
+    bpPid = null;
+    bpView = 'main'; bpFilterText = ''; bpPending = null;
+    branchPop.hidden = true;
+    branchPop.innerHTML = '';
+  }
+
+  branchPop.addEventListener('click', (e) => {
+    if (!bpPid) return;
+    const p = projects.find((item) => item.id === bpPid);
+    if (!p) return;
+    const doBtn = e.target.closest('.bp-btn');
+    if (doBtn) {
+      const d = doBtn.dataset.do;
+      if (d === 'stash') {
+        const t = bpPending; bpPending = null;
+        if (t) switchBranch(p, t);
+      } else if (d === 'commit') {
+        commitNow(p, false);
+      } else if (d === 'commitpush') {
+        commitNow(p, true);
+      } else if (d === 'pullpush') {
+        const a = p.ahead, b = p.behind;
+        p.behind = 0; p.ahead = 0;
+        setHint(`已拉取 ${b} 个提交并推送 ${a} 个提交，${p.branch} 与 origin 同步`);
+        updateProjectHeader(p);
+        renderBranchPop();
+      } else if (d === 'gocommit') {
+        bpPending = null; bpView = 'commit'; renderBranchPop();
+      } else if (d === 'forcemerge') {
+        const t = bpPending; bpPending = null;
+        if (t) mergeFrom(p, t);
+      } else {
+        bpPending = null;
+        const bar = branchPop.querySelector('.bp-confirm');
+        if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+      }
+      return;
+    }
+    const act = e.target.closest('[data-act]');
+    if (act) {
+      switch (act.dataset.act) {
+        case 'back': bpView = 'main'; bpFilterText = ''; renderBranchPop(); break;
+        case 'pull':
+          if (p.behind > 0) {
+            const n = p.behind; p.behind = 0;
+            setHint(`「${p.name}」已从 origin/${p.branch} 快进拉取 ${n} 个提交`);
+            renderBranchPop();
+          } else setHint(`「${p.name}」已是最新（origin/${p.branch} 无新提交）`);
+          break;
+        case 'push':
+          if (p.ahead === 0) setHint('没有待推送的提交');
+          else if (p.behind > 0) showConfirm('amber', `origin/${p.branch} 有 <b>${p.behind}</b> 个新提交，直接推送会被拒绝（non-fast-forward）。`, [{ label: '拉取后推送', act: 'pullpush', cls: 'primary' }, { label: '取消', act: 'dismiss' }]);
+          else { const n = p.ahead; p.ahead = 0; setHint(`已推送 ${n} 个提交到 origin/${p.branch}`); renderBranchPop(); }
+          break;
+        case 'commit': bpView = 'commit'; renderBranchPop(); break;
+        case 'merge': bpView = 'merge'; bpFilterText = ''; renderBranchPop(); break;
+        case 'copy': copyBranchName(p); break;
+        case 'worktree': setHint(`演示占位：原生将打开 Create Worktree 面板，基于 ${p.branch} 建工作树并生成子文件夹`); break;
+      }
+      return;
+    }
+    const item = e.target.closest('.bp-item');
+    if (item) {
+      const name = item.dataset.branch;
+      if (bpView === 'merge') {
+        if (p.dirty > 0) {
+          bpPending = name;
+          showConfirm('amber', `工作区有 <b>${p.dirty}</b> 处未提交改动，直接合并可能失败。先提交？`, [{ label: '去提交', act: 'gocommit', cls: 'primary' }, { label: '仍要合并', act: 'forcemerge' }, { label: '取消', act: 'dismiss' }]);
+          return;
+        }
+        mergeFrom(p, name);
+        return;
+      }
+      if (name === p.branch) { closeBranchPop(); return; }
+      if (p.dirty > 0) {
+        bpPending = name;
+        showConfirm('amber', `工作区有 <b>${p.dirty}</b> 处未提交改动，直接切换会被 git 拒绝。先 stash 再切到 <b>${name}</b>？`, [{ label: 'stash 后切换', act: 'stash', cls: 'primary' }, { label: '取消', act: 'dismiss' }]);
+        return;
+      }
+      switchBranch(p, name);
+    }
+  });
+
+  branchPop.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'bpMsg' || !bpPid) return;
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      const p = projects.find((item) => item.id === bpPid);
+      if (p) commitNow(p, e.shiftKey);
+    }
+  });
+
+  branchPop.addEventListener('input', (e) => {
+    if (e.target.id !== 'bpFilter' || !bpPid) return;
+    const p = projects.find((item) => item.id === bpPid);
+    if (!p) return;
+    const pos = e.target.selectionStart;
+    bpFilterText = e.target.value;
+    bpRender(p);
+    const ni = branchPop.querySelector('#bpFilter');
+    ni.focus();
+    ni.setSelectionRange(pos, pos);
+  });
+
+  document.addEventListener('mousedown', (e) => {
+    if (branchPop.hidden) return;
+    if (branchPop.contains(e.target)) return;
+    if (e.target.closest('.h-branch')) return; // 标记自身的 click 负责 toggle 关闭
+    closeBranchPop();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || branchPop.hidden) return;
+    if (bpView !== 'main') { bpView = 'main'; bpFilterText = ''; renderBranchPop(); return; }
+    closeBranchPop();
+  });
+  projectsScroll.addEventListener('scroll', () => {
+    if (!branchPop.hidden) closeBranchPop();
+  });
+
   const projectsRootEl = document.getElementById('projectsRoot');
   projectsRootEl.addEventListener('click', (e) => {
     const moreBtn = e.target.closest('.more-btn');
@@ -2372,7 +4369,24 @@ button { cursor: pointer; }
         : `「${p.name}」已恢复默认：只展示前 ${MAX_VISIBLE_TASKS} 条任务，其余收起。`);
       return;
     }
-    const foldBtn = e.target.closest('.fold-btn');
+    const branchEl = e.target.closest('.h-branch');
+    if (branchEl && !branchEl.hidden) {
+      const head = branchEl.closest('.proj-head');
+      const p = head && projects.find((item) => item.id === head.dataset.pid);
+      if (!p || !p.branch) return;
+      // 普通点击＝打开分支管理浮层；⌥点击＝快速复制（老行为降级为快捷键）
+      if (e.altKey) copyBranchName(p);
+      else openBranchPop(p, branchEl);
+      return;
+    }
+    const fIco = e.target.closest('.f-ico');
+    if (fIco) {
+      const head = fIco.closest('.proj-head');
+      const p = head && projects.find((item) => item.id === head.dataset.pid);
+      if (p) openFileBrowser(p);
+      return;
+    }
+    const foldBtn = e.target.closest('.fold-btn, .head-rail'); // 状态轨也可点按折叠（与整行同语义）
     if (foldBtn) {
       const pid = foldBtn.closest('.proj-head').dataset.pid;
       const p = projects.find((item) => item.id === pid);
@@ -2441,7 +4455,18 @@ button { cursor: pointer; }
       }
     }
     const row = e.target.closest('.task-row');
-    if (row) setSelected(row.dataset.tid);
+    if (row) {
+      const t = tasks.get(row.dataset.tid);
+      setSelected(row.dataset.tid);
+      // 父任务行：点击同时折叠/展开子任务（同原生 TaskRowView 的 select + toggleKids，仅父行响应）
+      if (t && childrenOf(t.id).length && filterMode === 'all' && !searchQuery) {
+        t.kidsCollapsed = !t.kidsCollapsed;
+        updateTaskRow(t);
+        const proj = projects.find((item) => item.id === t.projectId);
+        if (proj) applyDomOrder(proj);
+        scheduleSync();
+      }
+    }
   });
 
   function firstVisibleTaskId(exceptId) {
@@ -2564,6 +4589,7 @@ button { cursor: pointer; }
   document.querySelectorAll('[data-motion]').forEach((btn) => {
     btn.addEventListener('click', () => {
       motionMode = btn.dataset.motion;
+      syncEcoClass();
       document.querySelectorAll('[data-motion]').forEach((b) => {
         const on = b === btn;
         b.classList.toggle('on', on);
@@ -2676,6 +4702,7 @@ button { cursor: pointer; }
   window.addEventListener('blur', clearReadTimer);
   reduceMotionQuery.addEventListener('change', (e) => {
     reduceMotion = e.matches;
+    syncEcoClass();
     scheduleSync();
     queuePerfBadge();
   });

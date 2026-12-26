@@ -333,7 +333,7 @@ struct AgentOverviewSidebar: View {
                 // The same tree the diff pill can root at a repo: this panel
                 // is its only home now, and it follows `store.fileTreeRoot`
                 // (project folder, or the pill's temporary override).
-                FileTreeView(store: store, model: store.fileTree)
+                FileTreeView(store: store, model: store.fileTree, presentation: .compact)
             }
             footer
         }

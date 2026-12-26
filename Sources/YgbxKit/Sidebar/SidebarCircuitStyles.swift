@@ -84,14 +84,17 @@ extension CircuitScanStyle {
 enum CircuitFlowSpeed: String, CaseIterable {
     case slow, standard, fast
 
-    /// Multiplier on every flow timing (flight time, trunk grid beat, wash, spin). Because flight
-    /// and beat scale together, the photon spacing on the trunk (speed × beat) is identical across
-    /// tiers — only the tempo changes. `fast` is the prototype reference tempo (46 pt/s, 300 ms).
+    /// Multiplier on every flow timing (flight time, trunk grid beat, wash, spin, sprite frames).
+    /// Because flight and beat scale together, the photon spacing on the trunk (speed × beat) is
+    /// identical across tiers — only the tempo changes.
+    /// `standard` IS the prototype reference tempo (46 pt/s, 300 ms grid): the departure rate that
+    /// reads as one continuous stream; slower tiers stretch the per-point arrival interval and
+    /// start looking pulsed again, so they are opt-in only.
     var durationScale: Double {
         switch self {
-        case .slow: 2.6
-        case .standard: 1.8
-        case .fast: 1.0
+        case .slow: 1.8
+        case .standard: 1.0
+        case .fast: 0.65
         }
     }
 
@@ -167,13 +170,19 @@ extension CircuitSprites {
                 ctx.setFillColor(color)
                 ctx.fillEllipse(in: CGRect(x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2))
             }
+            // Breathing floor: every multi-frame sprite keeps a clearly visible core in every
+            // frame. A deep off-phase (the old 0.22 block) dimmed the entire stream in lockstep
+            // on light cards and read as one pulse ending before the next began.
+            let breathe = 0.6 + 0.4 * (0.5 + 0.5 * cos(2 * .pi * phase))
             switch style {
             case .cursor:
-                gradLine(9.5, 19.6, 1, 7, [(0, 0), (1, 0.4)])
-                box(20.4, 3.3, 2.8, 7.4, phase < 0.5 ? 1 : 0.22)
+                // Long fading trail so neighbours on the shared 300ms grid (~13.8pt apart)
+                // overlap into one continuous stream, with a gently breathing terminal block.
+                gradLine(4.6, 19.8, 1, 7, [(0, 0), (0.55, 0.5), (1, 0.6)])
+                box(20.4, 3.3, 2.8, 7.4, breathe)
             case .prompt:
                 line([(10.2, 3.2), (14.8, 7), (10.2, 10.8)], 1.35, 0.95)
-                let on: CGFloat = phase < 0.5 ? 0.85 : 0.28
+                let on = 0.55 + 0.4 * (0.5 + 0.5 * cos(2 * .pi * phase))
                 gradLine(16.2, 21.6, 1.35, 10.2, [(0, 0), (0.2, on), (1, on)])
             case .reticle:
                 line([(12.2, 7), (16.3, 7)], 1.15, 0.92)
@@ -186,30 +195,38 @@ extension CircuitSprites {
                 for i in 0..<4 {
                     let wave = 0.5 + 0.5 * sin(2 * .pi * (phase + CGFloat(i) * 0.25))
                     let h = base[i] * (0.62 + 0.38 * wave)
-                    box(13.0 + CGFloat(i) * 2.8, 7 - h / 2, 1.5, h, 0.35 + 0.65 * (CGFloat(i) / 3))
+                    box(13.0 + CGFloat(i) * 2.8, 7 - h / 2, 1.5, h, 0.45 + 0.55 * (CGFloat(i) / 3))
                 }
             case .node:
                 line([(20, 2.3), (24.6, 7), (20, 11.7), (15.4, 7), (20, 2.3)], 1.2, 0.9)
                 dot(20, 7, 1.25)
             case .meteor:
-                let colors = [paint(0), paint(0.22), paint(0.85)] as CFArray
+                // Heavier meteor: thicker brighter tail + enlarged head (user feedback: too small).
+                let colors = [paint(0), paint(0.30), paint(0.95)] as CFArray
                 if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors,
                                               locations: [0, 0.55, 1]) {
                     ctx.saveGState()
                     ctx.move(to: CGPoint(x: 1.5, y: 7))
                     ctx.addLine(to: CGPoint(x: 20.4, y: 7))
-                    ctx.setLineWidth(1.1)
+                    ctx.setLineWidth(1.8)
                     ctx.replacePathWithStrokedPath()
                     ctx.clip()
                     ctx.drawLinearGradient(gradient, start: CGPoint(x: 1.5, y: 0),
                                            end: CGPoint(x: 21, y: 0), options: [])
                     ctx.restoreGState()
                 }
-                dot(22.3, 7, 1.45)
+                dot(22.3, 7, 2.35)
             case .arc:
                 line([(1.5, 7), (6.5, 7), (9.2, 3), (12.8, 11), (15.6, 7), (22, 7)], 1.3, 0.95)
             case .photon:
-                dot(21.6, 7, 1.65)
+                // Enlarged core with a soft radial halo so the light dot reads clearly at the
+                // ~13.8pt trunk spacing (user feedback: too small).
+                if let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                         colors: [paint(0.30), paint(0)] as CFArray, locations: [0, 1]) {
+                    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 21.6, y: 7), startRadius: 0.6,
+                                           endCenter: CGPoint(x: 21.6, y: 7), endRadius: 4.4, options: [])
+                }
+                dot(21.6, 7, 2.6)
             case .off: break
             }
         }
@@ -307,29 +324,37 @@ extension CircuitSprites {
         }
     }
 
-    /// Water-ripple scan sprite: three concentric rings centered in a square texture. The row layer
+    /// Water-ripple scan sprite: three concentric rings centered in a square texture, sized to the
+    /// prototype's 150px `.scan-band[data-mode="ripple"]` proportions (outer 50% of the box, inner
+    /// rings at 17% / 33% inset, 1.35 / 1.05 / 0.85 borders with 7 / 6 / 5 glows). The row layer
     /// anchors it on the mark center and scales it out on arrival, so each packet reads as a stone
     /// dropping into water and rings spreading across the row (clipped to the row bounds).
     static func ripple(profile: CircuitProfile, light: Bool) -> CGImage? {
         let key = Key(profile: profile, light: light, variant: "scan.ripple")
         return texture(key: key, width: 160, height: 160) { ctx, color in
-            let rings: [(CGFloat, CGFloat, CGFloat)] = [(66, 1.35, 1), (44, 1.05, 0.55), (22, 0.85, 0.30)]
+            let rings: [(radius: CGFloat, lineWidth: CGFloat, alpha: CGFloat, glow: CGFloat, glowAlpha: CGFloat)] = [
+                (78, 1.45, 0.92, 7, 0.45),
+                (51.5, 1.12, 0.55, 6, 0.28),
+                (26.5, 0.9, 0.32, 5, 0.16),
+            ]
             ctx.setLineCap(.round)
-            ctx.setShadow(offset: .zero, blur: 3, color: color.copy(alpha: 0.45) ?? color)
             ctx.setStrokeColor(color)
-            for (radius, lineWidth, alpha) in rings {
-                ctx.setAlpha(alpha)
-                ctx.setLineWidth(lineWidth)
-                ctx.strokeEllipse(in: CGRect(x: 80 - radius, y: 80 - radius, width: radius * 2, height: radius * 2))
+            for ring in rings {
+                ctx.setShadow(offset: .zero, blur: ring.glow, color: color.copy(alpha: ring.glowAlpha) ?? color)
+                ctx.setAlpha(ring.alpha)
+                ctx.setLineWidth(ring.lineWidth)
+                ctx.strokeEllipse(in: CGRect(x: 80 - ring.radius, y: 80 - ring.radius, width: ring.radius * 2, height: ring.radius * 2))
             }
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
         }
     }
 
-    /// Highlight ink for the mark's arrival flash: lighter on dark surfaces, deeper on light ones.
+    /// Highlight ink for the mark's arrival flash: lighter on dark surfaces (58% tone + 42% white),
+    /// deeper on light ones (82% tone + 18% black) — 1:1 with the prototype `.m-hot` mix.
     static func hotCGColor(for color: NSColor, light: Bool) -> CGColor {
         let resolved = resolvedNS(color, light: light).usingColorSpace(.sRGB) ?? color
         let target: CGFloat = light ? 0 : 1
-        let fraction: CGFloat = light ? 0.18 : 0.58
+        let fraction: CGFloat = light ? 0.18 : 0.42
         func mix(_ c: CGFloat) -> CGFloat { c + (target - c) * fraction }
         return NSColor(
             srgbRed: mix(resolved.redComponent),

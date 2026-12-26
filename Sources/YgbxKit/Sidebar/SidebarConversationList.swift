@@ -10,8 +10,13 @@ struct SidebarConversationList: View {
     @Bindable var store: WorkspaceStore
     let flashingId: UUID?
 
+    private let readCoordinator = SidebarCircuitReadCoordinator.shared
+
     var body: some View {
-        let groups = groupedEntries
+        // One sort per render: the drawn order, the sync signature and the
+        // armed target all read from the same list.
+        let computed = SidebarListRules.sortConversation(allEntries, sort: store.sidebarSort)
+        let groups = groupedEntries(computed)
         if groups.isEmpty {
             SidebarEmptyLabel(text: String(localized: "No matching sessions", bundle: .ygbxResources))
         } else {
@@ -34,7 +39,39 @@ struct SidebarConversationList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            // Same glide contract as the folder tree: armed moves commit after
+            // the settle window, then rows slide instead of teleporting.
+            .animation(
+                isStabilizing ? .easeInOut(duration: 0.3) : nil,
+                value: groups.flatMap { $0.entries.map { $0.row.id } }
+            )
+            .task(id: ConversationSyncSignature(
+                stabilize: isStabilizing, ids: computed.map(\.row.id)
+            )) {
+                if isStabilizing {
+                    readCoordinator.syncFolderOrder(
+                        group: Self.groupKey, computed: computed.map(\.row.id)
+                    )
+                } else {
+                    readCoordinator.clearFolderOrder(groups: [Self.groupKey])
+                }
+            }
         }
+    }
+
+    private static let groupKey = "conversations"
+
+    /// 最近结束 is the only state-driven key here; manual/created order and a
+    /// narrowing filter are user-driven and must land on the spot.
+    private var isStabilizing: Bool {
+        store.sidebarSortKey == .updated
+            && store.sidebarFilter == .all
+            && store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private struct ConversationSyncSignature: Equatable {
+        var stabilize: Bool
+        var ids: [UUID]
     }
 
     // MARK: - Data
@@ -65,8 +102,19 @@ struct SidebarConversationList: View {
         }
     }
 
-    private var groupedEntries: [Group] {
-        let sorted = SidebarListRules.sortConversation(allEntries, sort: store.sidebarSort)
+    private func groupedEntries(_ computed: [SidebarConversationEntry]) -> [Group] {
+        // Hold the previous committed order while a recency reorder is still
+        // inside its settle window; membership changes pass straight through.
+        let sorted: [SidebarConversationEntry]
+        if isStabilizing, !computed.isEmpty {
+            let byId = Dictionary(uniqueKeysWithValues: computed.map { ($0.row.id, $0) })
+            let shown = readCoordinator.displayedFolderOrder(
+                group: Self.groupKey, computed: computed.map(\.row.id)
+            )
+            sorted = shown.count == computed.count ? shown.compactMap { byId[$0] } : computed
+        } else {
+            sorted = computed
+        }
         guard !sorted.isEmpty else { return [] }
         // The prototype's `grouped` reads the RAW key: 手动排序 falls back to
         // 最近结束 for ordering but still draws a single 全部会话 group.

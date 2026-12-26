@@ -1,0 +1,152 @@
+import XCTest
+@testable import YgbxKit
+
+/// Pure-parser coverage for `GitWorkspaceModel` — the git-output decoding
+/// behind the Git view. No subprocesses: the runners are thin
+/// `WorktreeManager.runGit` wrappers, the parsing is where bugs hide.
+final class GitWorkspaceModelTests: XCTestCase {
+    // MARK: - parsePorcelain
+
+    func testParsePorcelainStatusClasses() {
+        let output = """
+        M  staged-modified.swift
+         M worktree-modified.swift
+        A  added.swift
+        D  deleted.swift
+        ?? untracked.txt
+        """
+        let files = GitWorkspaceModel.parsePorcelain(output)
+        XCTAssertEqual(files.map(\.code), ["M", "M", "A", "D", "?"])
+        XCTAssertEqual(files.map(\.path), [
+            "staged-modified.swift",
+            "worktree-modified.swift",
+            "added.swift",
+            "deleted.swift",
+            "untracked.txt",
+        ])
+    }
+
+    func testParsePorcelainRenameConflictAndSpaces() {
+        // Renames carry `old -> new` (keep the new name); unmerged pairs
+        // collapse to U; paths with spaces survive verbatim.
+        let output = """
+        R  old/name.txt -> new/name.txt
+        UU conflicted.txt
+        M  my file with spaces.txt
+        """
+        let files = GitWorkspaceModel.parsePorcelain(output)
+        XCTAssertEqual(files.count, 3)
+        XCTAssertEqual(files[0], GitWorkspaceModel.ChangedFile(code: "R", path: "new/name.txt"))
+        XCTAssertEqual(files[1], GitWorkspaceModel.ChangedFile(code: "U", path: "conflicted.txt"))
+        XCTAssertEqual(files[2], GitWorkspaceModel.ChangedFile(code: "M", path: "my file with spaces.txt"))
+    }
+
+    func testParsePorcelainEmptyIsCleanTree() {
+        XCTAssertTrue(GitWorkspaceModel.parsePorcelain("").isEmpty)
+        XCTAssertTrue(GitWorkspaceModel.parsePorcelain("\n").isEmpty)
+    }
+
+    /// Production feeds `git status --porcelain -z`: raw NUL-separated paths
+    /// keep spaces and non-ASCII names (no C-style quoting) and rename entries
+    /// carry the original path as their own trailing field.
+    func testParsePorcelainZHandlesSpacesUnicodeAndRenames() {
+        let output = "?? my file with spaces.txt\u{0}?? docs/自动更新.md\u{0}R  new/名.txt\u{0}old/名.txt\u{0}UU conflict.txt\u{0}"
+        let files = GitWorkspaceModel.parsePorcelain(output)
+        XCTAssertEqual(files.map(\.code), ["?", "?", "R", "U"])
+        XCTAssertEqual(files.map(\.path), [
+            "my file with spaces.txt",
+            "docs/自动更新.md",
+            "new/名.txt",
+            "conflict.txt",
+        ])
+    }
+
+    func testParseNumstatZHandlesSpacesAndRenames() {
+        let output = "12\t4\tSources/A.swift\u{0}3\t0\tmy file.txt\u{0}0\t0\t\u{0}old name.txt\u{0}new name.txt\u{0}"
+        let stats = GitWorkspaceModel.parseNumstat(output)
+        XCTAssertEqual(stats["Sources/A.swift"]?.insertions, 12)
+        XCTAssertEqual(stats["my file.txt"]?.insertions, 3)
+        XCTAssertEqual(stats["new name.txt"]?.insertions, 0)
+        XCTAssertEqual(stats["new name.txt"]?.deletions, 0)
+    }
+
+    // MARK: - parseAheadBehind
+
+    func testParseAheadBehindTabSeparated() {
+        // `rev-list --left-right --count HEAD...@{upstream}` → "ahead\tbehind".
+        let ab = GitWorkspaceModel.parseAheadBehind("3\t1")
+        XCTAssertEqual(ab?.ahead, 3)
+        XCTAssertEqual(ab?.behind, 1)
+    }
+
+    func testParseAheadBehindSyncedAndTrailingNewline() {
+        let ab = GitWorkspaceModel.parseAheadBehind("0\t0\n")
+        XCTAssertEqual(ab?.ahead, 0)
+        XCTAssertEqual(ab?.behind, 0)
+    }
+
+    func testParseAheadBehindGarbageMeansNoUpstream() {
+        // Empty / unparseable output (the command failed: no upstream, or an
+        // unborn HEAD) degrades to nil — the caller shows 0/0 and hides the
+        // push badge.
+        XCTAssertNil(GitWorkspaceModel.parseAheadBehind(""))
+        XCTAssertNil(GitWorkspaceModel.parseAheadBehind("fatal: no upstream"))
+        XCTAssertNil(GitWorkspaceModel.parseAheadBehind("1\t2\t3"))
+    }
+
+    // MARK: - parseBranchFormat
+
+    func testParseBranchFormatRows() {
+        // `%(refname:short)%09%(HEAD)%09%(upstream:short)%09%…` — the current
+        // row carries `*`, upstream is empty for local-only branches.
+        let output = """
+        main\t*\torigin/main\t2 hours ago\tab12cd3
+        feature/x\t\t\t5 days ago\tef45678
+        """
+        let branches = GitWorkspaceModel.parseBranchFormat(output)
+        XCTAssertEqual(branches.count, 2)
+        XCTAssertEqual(branches[0].name, "main")
+        XCTAssertTrue(branches[0].isCurrent)
+        XCTAssertEqual(branches[0].upstream, "origin/main")
+        XCTAssertEqual(branches[0].lastActivity, "2 hours ago")
+        XCTAssertEqual(branches[0].shortSHA, "ab12cd3")
+        XCTAssertEqual(branches[1].name, "feature/x")
+        XCTAssertFalse(branches[1].isCurrent)
+        XCTAssertNil(branches[1].upstream)
+        XCTAssertEqual(branches[1].shortSHA, "ef45678")
+    }
+
+    func testParseBranchFormatEmptyRepo() {
+        // A fresh `git init` has no refs — zero rows, not a crash.
+        XCTAssertTrue(GitWorkspaceModel.parseBranchFormat("").isEmpty)
+        XCTAssertTrue(GitWorkspaceModel.parseBranchFormat("\n\n").isEmpty)
+    }
+
+    func testParseBranchFormatShortRowStillNames() {
+        // A truncated tail (unexpected field count) must not drop the branch.
+        let branches = GitWorkspaceModel.parseBranchFormat("solo")
+        XCTAssertEqual(branches.count, 1)
+        XCTAssertEqual(branches[0].name, "solo")
+        XCTAssertFalse(branches[0].isCurrent)
+        XCTAssertNil(branches[0].upstream)
+    }
+
+    // MARK: - summarize
+
+    func testSummarizeKeepsFirstMeaningfulLineClipped() {
+        let stderr = """
+
+        error: failed to push some refs to 'origin'
+        hint: Updates were rejected because the remote contains work
+        """
+        XCTAssertEqual(
+            GitWorkspaceModel.summarize(stderr),
+            "error: failed to push some refs to 'origin'"
+        )
+
+        let long = String(repeating: "x", count: 200)
+        let clipped = GitWorkspaceModel.summarize(long)
+        XCTAssertEqual(clipped.count, 141) // 140 chars + ellipsis
+        XCTAssertTrue(clipped.hasSuffix("…"))
+    }
+}

@@ -72,6 +72,8 @@ struct SidebarView: View {
     /// Height of the sidebar's scroll viewport. Handed to each task tree so
     /// its 更多 row knows when scrolling has reached the visible bottom edge.
     @State private var listViewportHeight: CGFloat = 0
+    /// Shared order stabilizer for the folder / 会话 flat lists.
+    private let readCoordinator = SidebarCircuitReadCoordinator.shared
 
     // MARK: - 批量选择 marquee
 
@@ -511,9 +513,27 @@ struct SidebarView: View {
             query: store.sidebarQuery,
             scope: store.sidebarSearchScope
         )
+        // 最近结束 is the only key a live event stream can churn: every turn
+        // end promotes a folder, and two busy projects would otherwise trade
+        // the top slot every few seconds. The stabilizer freezes the on-screen
+        // order until a new one has held for the settle window, so flip-flops
+        // cancel and real moves glide (below). Narrowing and manual/created
+        // order are user-driven — they must land on the spot, never delayed.
+        let stabilizeFolders = store.sidebarSortKey == .updated && !groups.isNarrowing
+        let pinnedShown = stabilizeFolders
+            ? orderEntries(groups.pinned, group: "folders.pinned")
+            : groups.pinned
+        let othersShown = stabilizeFolders
+            ? orderEntries(groups.others, group: "folders.others")
+            : groups.others
         // ⌘-hold chips. Folders count top to bottom across both groups, so
-        // `⌥⌘3` is the third row on screen whatever the grouping did.
-        let folderLabels = SidebarKeyHints.labels(for: groups.ordered.map(\.id), folder: true)
+        // `⌥⌘3` is the third row on screen whatever the grouping did — read the
+        // *displayed* order, or the chips would point at different rows than
+        // the keys open while a settle window is running.
+        let folderLabels = SidebarKeyHints.labels(
+            for: (pinnedShown + othersShown).map(\.workspace.id),
+            folder: true
+        )
         // Resolved once per render: narrowing hands the selected chrome to this
         // id, and every folder's tree receives the same answer.
         let searchPick = store.resolvedSidebarSearchSelectionId
@@ -526,9 +546,9 @@ struct SidebarView: View {
             // so a folder glides to its new slot instead of teleporting; the
             // value is the visible order, so an unchanged list triggers nothing.
             Group {
-                if !groups.pinned.isEmpty {
+                if !pinnedShown.isEmpty {
                     SidebarGroupLabel(title: String(localized: "Pinned", bundle: .ygbxResources))
-                    ForEach(groups.pinned, id: \.workspace.id) { entry in
+                    ForEach(pinnedShown, id: \.workspace.id) { entry in
                         workspaceTree(
                             parent: entry.workspace,
                             parentIndex: entry.index,
@@ -537,9 +557,9 @@ struct SidebarView: View {
                         )
                     }
                 }
-                if !groups.others.isEmpty {
+                if !othersShown.isEmpty {
                     SidebarGroupLabel(title: String(localized: "All projects", bundle: .ygbxResources))
-                    ForEach(groups.others, id: \.workspace.id) { entry in
+                    ForEach(othersShown, id: \.workspace.id) { entry in
                         workspaceTree(
                             parent: entry.workspace,
                             parentIndex: entry.index,
@@ -549,8 +569,43 @@ struct SidebarView: View {
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.22), value: groups.ordered.map(\.id))
+            .animation(.easeInOut(duration: 0.3), value: (pinnedShown + othersShown).map(\.workspace.id))
+            .task(id: FolderSyncSignature(
+                stabilize: stabilizeFolders,
+                pinned: groups.pinned.map(\.workspace.id),
+                others: groups.others.map(\.workspace.id)
+            )) {
+                if stabilizeFolders {
+                    readCoordinator.syncFolderOrder(
+                        group: "folders.pinned", computed: groups.pinned.map(\.workspace.id)
+                    )
+                    readCoordinator.syncFolderOrder(
+                        group: "folders.others", computed: groups.others.map(\.workspace.id)
+                    )
+                } else {
+                    readCoordinator.clearFolderOrder(groups: ["folders.pinned", "folders.others"])
+                }
+            }
         }
+    }
+
+    /// Display order for one folder group, held steady by the stabilizer while a
+    /// recency reorder is still inside its settle window.
+    private func orderEntries(
+        _ entries: [(index: Int, workspace: Workspace)],
+        group: String
+    ) -> [(index: Int, workspace: Workspace)] {
+        let ids = entries.map(\.workspace.id)
+        let shown = readCoordinator.displayedFolderOrder(group: group, computed: ids)
+        guard shown.count == ids.count else { return entries }
+        let byId = Dictionary(uniqueKeysWithValues: entries.map { ($0.workspace.id, $0) })
+        return shown.compactMap { byId[$0] }
+    }
+
+    private struct FolderSyncSignature: Equatable {
+        var stabilize: Bool
+        var pinned: [UUID]
+        var others: [UUID]
     }
 
     // MARK: - 批量选择
@@ -896,6 +951,15 @@ private struct DraggableWorkspaceRow: View {
             onGoToSource: onGoToSource,
             onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
+            // Brick = this project's files toggle (prototype `.f-ico`); the
+            // active flag drives the wt wash + breathing halo.
+            onToggleFiles: store.isBulkSelecting ? nil : {
+                withAnimation(Theme.chromeTransition) {
+                    store.toggleFilesPanel(on: workspace.id)
+                }
+            },
+            filesPanelActive: store.filesPanelActiveFolderId == workspace.id,
+            onOpenGitView: { store.revealGitView(on: workspace.id) },
             bulkCount: store.bulkCount(for: workspace),
             bulkSelecting: store.isBulkSelecting,
             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace),

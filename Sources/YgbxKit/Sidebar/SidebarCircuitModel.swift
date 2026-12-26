@@ -404,8 +404,18 @@ enum SidebarCircuitModel {
     static let maxVisibleTasks = 5
     static let cornerRadiusMax: CGFloat = 9
     /// Shared trunk departure grid (prototype `MIN_TRUNK_BEAT_MS`): 300ms × 46px/s ≈ 13.8px spatial
-    /// gap between photons — smaller than any visible mote, so the trunk never shows a break.
+    /// gap between photons — smaller than the 26px mote sprite, so adjacent photons overlap into one
+    /// continuous band and the trunk never shows a break.
     static let minTrunkBeatMs: Double = 300
+
+    /// Snap a laid-out rect to the whole-point grid so SwiftUI's per-pass sub-pixel re-reports
+    /// don't change the mote FlightKey and restart the whole stream (the "intermittent flow" root
+    /// cause). 1pt routing precision is invisible against 26pt motes.
+    static func quantize(_ v: CGFloat) -> CGFloat { v.rounded() }
+    static func quantized(_ rect: CGRect) -> CGRect {
+        CGRect(x: quantize(rect.minX), y: quantize(rect.minY),
+               width: quantize(rect.width), height: quantize(rect.height))
+    }
     /// Running-arc spin period (prototype `MARK_SPIN_MS`): one turn per 1.45s, wall-clock locked.
     static let spinBeatMs: Double = 1450
     static let railSpeedPtPerSec: Double = 46
@@ -526,7 +536,9 @@ enum SidebarCircuitModel {
                 badgeText: "! \(approval + question)",
                 tone: .amber,
                 isSolidAmber: true,
-                tooltip: "\(String(localized: "Pending approval", bundle: .ygbxResources)) \(approval) · \(String(localized: "Waiting for input", bundle: .ygbxResources)) \(question)"
+                tooltip: String.localizedStringWithFormat(String(localized: "Needs attention %d", bundle: .ygbxResources), approval + question)
+                    + " · \(String(localized: "Pending approval", bundle: .ygbxResources)) \(approval)"
+                    + " · \(String(localized: "Waiting for input", bundle: .ygbxResources)) \(question)"
             )
         }
         if question > 0 {
@@ -566,23 +578,6 @@ enum SidebarCircuitModel {
             )
         }
         return nil
-    }
-
-    // MARK: Folder header meta (new-task badge)
-
-    /// Tasks created within this window count toward the folder head's `+n` badge.
-    static let newTaskWindow: TimeInterval = 24 * 3600
-
-    static func newTaskCount(createdAt dates: [Date], now: Date = Date()) -> Int {
-        dates.filter { date in
-            let age = now.timeIntervalSince(date)
-            return age >= 0 && age < newTaskWindow
-        }.count
-    }
-
-    @MainActor
-    static func newTaskCount(sessions: [Session], now: Date = Date()) -> Int {
-        newTaskCount(createdAt: sessions.map(\.createdAt), now: now)
     }
 
     // MARK: Row time text (running duration / waiting / finished ago)
@@ -822,7 +817,7 @@ enum SidebarCircuitModel {
         lengths.append((dOut, 1))
         lengths.append((L, 0))
 
-        let safeFly = min(0.96, max(0.05, flyFraction))
+        let safeFly = min(0.995, max(0.05, flyFraction))
         var out: [KeyframeSample] = []
         for (idx, sp) in lengths.enumerated() {
             let p = pos(at: sp.s)
@@ -871,9 +866,18 @@ enum SidebarCircuitModel {
         /// Departure offsets (ms, within `periodMs`) for the K pooled motes — each one is an exact
         /// multiple of `trunkBeatMs`, ascending.
         let startMs: [Double]
+        /// Arrival offsets (ms, within `periodMs`) for every mote — sorted.
         let arrLocals: [Double]
         let minArrGapMs: Double
         let twWashMs: Double
+        /// Paced subset of `arrLocals` (≥ `reactionCadenceMs × speed`) driving the row-level
+        /// reactions (wash/ripple/halo/beat/edge). On a dense single-task stream every 300ms slot
+        /// still carries a mote, but reactions fire at a readable cadence instead of piling up
+        /// overlapping rings/bands; on sparse multi-task streams every arrival reacts (stride 1).
+        let reactionArrLocals: [Double]
+        let reactionMinGapMs: Double
+
+        var reactionCount: Int { reactionArrLocals.count }
     }
 
     struct TrunkSchedule: Equatable {
@@ -932,13 +936,44 @@ enum SidebarCircuitModel {
         return ScheduleBundle(schedule: computeSchedule(inputs: inputs, speed: speed), radius: r, corner: corner)
     }
 
-    /// Grid slot ceiling when a long trunk forces the beat to stretch (prototype: `+200 / 16`).
-    static let trunkSlotCeiling: Int = 16
+    /// Grid slot ceiling when a long trunk forces the beat to stretch (prototype: `+200 / 32`).
+    /// 32 keeps the default 5-row folder (longest flight ≈ 6s) on the 300ms grid, so the trunk
+    /// stream never thins out into spaced pulses; only very tall expanded lists stretch the beat.
+    static let trunkSlotCeiling: Int = 32
     static let trunkSlotFloor: Int = 12
     static let trunkTailMarginMs: Double = 200
     /// Wash sweep duration bounds (prototype `TwWash = clamp(minArrGap × 0.95, 900, 1500)`).
     static let minWashMs: Double = 900
     static let maxWashMs: Double = 1500
+    /// Minimum spacing between row-level reactions (wash band, ripple, halo, mark beat, edge glow).
+    /// Keeps the sweep/ripple windows from overlapping when a single task owns every 300ms slot.
+    static let reactionCadenceMs: Double = 900
+
+    /// Greedy cyclic thinning: keep the first arrival, then the next one at least `targetGapMs`
+    /// later, dropping trailing picks that would leave a short wrap-around gap. Deterministic and
+    /// always returns at least one arrival when `arrLocals` is non-empty.
+    static func pacedArrivals(_ arrLocals: [Double], periodMs: Double, targetGapMs: Double) -> [Double] {
+        let sorted = arrLocals.sorted()
+        guard sorted.count > 1, targetGapMs > 0 else { return sorted }
+        var picked: [Double] = [sorted[0]]
+        for a in sorted.dropFirst() where a - picked[picked.count - 1] >= targetGapMs - 1e-9 {
+            picked.append(a)
+        }
+        while picked.count > 1, (picked[0] + periodMs) - picked[picked.count - 1] < targetGapMs - 1e-9 {
+            picked.removeLast()
+        }
+        return picked
+    }
+
+    static func cyclicMinGapMs(_ arrLocals: [Double], periodMs: Double) -> Double {
+        guard arrLocals.count > 1 else { return periodMs }
+        var minGap = periodMs
+        for idx in arrLocals.indices {
+            let next = arrLocals[(idx + 1) % arrLocals.count] + (idx == arrLocals.count - 1 ? periodMs : 0)
+            minGap = min(minGap, next - arrLocals[idx])
+        }
+        return minGap
+    }
 
     /// Continuous trunk flow (prototype §2 主干调度): every active task departs on one shared beat
     /// grid of `N` slots per cycle `P`; the slots are fully partitioned across tasks (2 guaranteed
@@ -1003,12 +1038,10 @@ enum SidebarCircuitModel {
             let Tfly = tFlights[i]
             let startMs = slotsByTask[i].sorted().map { Double($0) * beatMs }
             let arrLocals = startMs.map { ($0 + Tfly).truncatingRemainder(dividingBy: P) }.sorted()
-            var minGap = P
-            for idx in arrLocals.indices {
-                let next = arrLocals[(idx + 1) % arrLocals.count] + (idx == arrLocals.count - 1 ? P : 0)
-                minGap = min(minGap, next - arrLocals[idx])
-            }
+            let minGap = cyclicMinGapMs(arrLocals, periodMs: P)
             let twWash = max(minWashMs * scale, min(maxWashMs * scale, minGap * 0.95))
+            let reactionArr = pacedArrivals(arrLocals, periodMs: P, targetGapMs: reactionCadenceMs * scale)
+            let reactionMinGap = cyclicMinGapMs(reactionArr, periodMs: P)
             plans[input.id] = SlotPlan(
                 K: quotas[i],
                 TflyMs: Tfly,
@@ -1016,7 +1049,9 @@ enum SidebarCircuitModel {
                 startMs: startMs,
                 arrLocals: arrLocals,
                 minArrGapMs: minGap,
-                twWashMs: twWash
+                twWashMs: twWash,
+                reactionArrLocals: reactionArr,
+                reactionMinGapMs: reactionMinGap
             )
         }
         return TrunkSchedule(beatMs: spinBeatMs * scale, trunkBeatMs: beatMs, periodMs: P, speedScale: scale, plans: plans)
@@ -1055,6 +1090,27 @@ struct CircuitOrderBook: Equatable, Sendable {
     private(set) var deferAnchors: [UUID: UUID] = [:] // projectId -> anchor taskId
     private(set) var pinnedIDs: [UUID: Set<UUID>] = [:] // projectId -> pinned task IDs
 
+    /// A tier change no longer reshuffles the list on the spot: the on-screen order
+    /// freezes and the target order waits here until it has held for the whole
+    /// settle window. If the states flip back before then, the pending move is
+    /// dropped silently and the rows never jump at all.
+    struct PendingOrdering: Equatable, Sendable {
+        var target: [UUID]
+        var due: Date
+    }
+    private(set) var pending: [UUID: PendingOrdering] = [:] // projectId -> armed move
+    private(set) var lastMoveAt: [UUID: Date] = [:] // projectId -> last committed reorder
+
+    /// How long a new order must stay unchanged before rows actually move.
+    static let orderSettleDelay: TimeInterval = 1.5
+    /// Minimum gap between two committed moves of one project. Delays alone still
+    /// let alternating events (A tops, then B tops, 2s apart) churn the list —
+    /// the cooldown caps the rate so the top slot settles.
+    static let orderMoveCooldown: TimeInterval = 3.0
+
+    /// Earliest armed deadline, so the coordinator knows when to wake up.
+    var nextPendingDeadline: Date? { pending.values.map(\.due).min() }
+
     /// Prototype `sortProjectIds`: pinned rows lead their project ahead of the urgency ladder
     /// (`pinned` → `tier` → `order`). `baseIDs` is already pinned-first from `SidebarListRules.sortTasks`,
     /// so each bucket keeps the caller's native order while unpinned actionable rows float by tier.
@@ -1067,6 +1123,12 @@ struct CircuitOrderBook: Equatable, Sendable {
     }
 
     /// Non-mutating display order for a project.
+    ///
+    /// The view computes live tiers on every body pass, but `noteTiers` only runs
+    /// afterwards (`.task(id:)`), so the read side must hold the frozen order
+    /// itself whenever a tier change is in flight: a pending move is armed, or the
+    /// live tiers already differ from the last synced ones. Without the second
+    /// condition the rows would teleport for one frame before the book catches up.
     func displayedIDs(
         projectId: UUID,
         baseIDs: [UUID],
@@ -1075,7 +1137,10 @@ struct CircuitOrderBook: Equatable, Sendable {
     ) -> [UUID] {
         let pinned = newPinned ?? pinnedIDs[projectId] ?? []
         let sorted = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
-        guard deferAnchors[projectId] != nil else { return sorted }
+        let tierChurn = tiers[projectId].map { $0 != newTiers } ?? false
+        guard deferAnchors[projectId] != nil || pending[projectId] != nil || tierChurn else {
+            return sorted
+        }
         let frozen = orders[projectId] ?? sorted
         // Preserve frozen relative order for surviving tasks; insert brand-new tasks in sorted slots.
         // An explicit pin always leads, even while a read-defer anchor is active.
@@ -1103,13 +1168,20 @@ struct CircuitOrderBook: Equatable, Sendable {
     }
 
     /// Prototype `handleStateChange` tier-diff semantics for one project.
+    ///
+    /// Tier-driven reshuffles are *armed*, not applied: the rows keep their
+    /// on-screen slots until the target order has held for `orderSettleDelay`,
+    /// and consecutive moves of one project are spaced by `orderMoveCooldown`.
+    /// Flapping states (approval → running → quiet within seconds) cancel out
+    /// instead of dragging the same row up and down the list.
     mutating func noteTiers(
         projectId: UUID,
         baseIDs: [UUID],
         newTiers: [UUID: Int],
         selectedId: UUID?,
         changedIDs: Set<UUID>? = nil,
-        pinnedIDs newPinned: Set<UUID>? = nil
+        pinnedIDs newPinned: Set<UUID>? = nil,
+        now: Date = Date()
     ) {
         self.selectedId = selectedId
         let previous = tiers[projectId] ?? [:]
@@ -1129,11 +1201,23 @@ struct CircuitOrderBook: Equatable, Sendable {
         }
         tiers[projectId] = newTiers
         pinnedIDs[projectId] = pinned
+        let sorted = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
 
         if pinned != previousPinned {
             // Explicit pin/unpin: prototype `pinTask` sorts immediately and releases deferOrder.
-            orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+            orders[projectId] = sorted
             deferAnchors.removeValue(forKey: projectId)
+            pending.removeValue(forKey: projectId)
+            return
+        }
+
+        // Rows appearing or leaving are structural (a new task, a filter change):
+        // they must show up right away — only pure re-shuffles get the settle window.
+        if !beforeOrder.isEmpty, Set(baseIDs) != Set(beforeOrder) {
+            pending.removeValue(forKey: projectId)
+            orders[projectId] = deferAnchors[projectId] == nil
+                ? sorted
+                : displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: newTiers)
             return
         }
 
@@ -1145,7 +1229,7 @@ struct CircuitOrderBook: Equatable, Sendable {
                 deferAnchors[projectId] = selectedId
                 return
             } else if deferAnchors[projectId] == nil {
-                orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+                scheduleMove(projectId: projectId, target: sorted, holding: beforeOrder, now: now)
                 return
             }
         }
@@ -1161,7 +1245,8 @@ struct CircuitOrderBook: Equatable, Sendable {
         tierChanged: Bool,
         taskId: UUID,
         preTiers: [UUID: Int]? = nil,
-        pinnedIDs newPinned: Set<UUID>? = nil
+        pinnedIDs newPinned: Set<UUID>? = nil,
+        now: Date = Date()
     ) {
         self.selectedId = selectedId
         let oldMap = preTiers ?? tiers[projectId] ?? [:]
@@ -1170,10 +1255,12 @@ struct CircuitOrderBook: Equatable, Sendable {
         let beforeOrder = orders[projectId] ?? Self.orderedIDs(baseIDs: baseIDs, tiers: oldMap, pinnedIDs: previousPinned)
         tiers[projectId] = newTiers
         pinnedIDs[projectId] = pinned
+        let sorted = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
 
         if pinned != previousPinned {
-            orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+            orders[projectId] = sorted
             deferAnchors.removeValue(forKey: projectId)
+            pending.removeValue(forKey: projectId)
             return
         }
 
@@ -1182,7 +1269,7 @@ struct CircuitOrderBook: Equatable, Sendable {
                 orders[projectId] = beforeOrder
                 deferAnchors[projectId] = selectedId
             } else if deferAnchors[projectId] == nil {
-                orders[projectId] = Self.orderedIDs(baseIDs: baseIDs, tiers: newTiers, pinnedIDs: pinned)
+                scheduleMove(projectId: projectId, target: sorted, holding: beforeOrder, now: now)
             } else {
                 orders[projectId] = displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: newTiers)
             }
@@ -1190,6 +1277,40 @@ struct CircuitOrderBook: Equatable, Sendable {
             orders[projectId] = displayedIDs(projectId: projectId, baseIDs: baseIDs, tiers: newTiers)
         }
         _ = taskId
+    }
+
+    /// Freeze the current order and arm (or re-arm) the move to `target`. A target
+    /// that flips back to the on-screen order cancels silently — the rows never move.
+    private mutating func scheduleMove(
+        projectId: UUID,
+        target: [UUID],
+        holding current: [UUID],
+        now: Date
+    ) {
+        if target == current {
+            pending.removeValue(forKey: projectId)
+            orders[projectId] = current
+            return
+        }
+        var due = now.addingTimeInterval(Self.orderSettleDelay)
+        if let last = lastMoveAt[projectId] {
+            due = max(due, last.addingTimeInterval(Self.orderMoveCooldown))
+        }
+        pending[projectId] = PendingOrdering(target: target, due: due)
+        orders[projectId] = current
+    }
+
+    /// Commit every armed move whose settle window elapsed. Returns true when rows moved.
+    @discardableResult
+    mutating func applyPendingOrders(now: Date) -> Bool {
+        var applied = false
+        for (pid, entry) in Array(pending) where entry.due <= now {
+            orders[pid] = entry.target
+            lastMoveAt[pid] = now
+            pending.removeValue(forKey: pid)
+            applied = true
+        }
+        return applied
     }
 
     /// Prototype `settleDeferredOrders(exceptTaskId:)`.
@@ -1211,6 +1332,7 @@ struct CircuitOrderBook: Equatable, Sendable {
         if let projectTiers {
             for (pid, tMap) in projectTiers where deferAnchors[pid] == nil {
                 tiers[pid] = tMap
+                pending.removeValue(forKey: pid)
                 orders[pid] = Self.orderedIDs(
                     baseIDs: orders[pid] ?? Array(tMap.keys),
                     tiers: tMap,
@@ -1218,5 +1340,68 @@ struct CircuitOrderBook: Equatable, Sendable {
                 )
             }
         }
+    }
+}
+
+// MARK: - Flat-list order stabilizer (folders / 会话 dimension)
+
+/// Holds a flat id list (folders in the sidebar, entries in the 会话 dimension)
+/// steady against short-lived churn. Same contract as `CircuitOrderBook`'s armed
+/// moves, for the one list shape it does not cover: no tiers, just "the sort key
+/// says a different order than what is on screen".
+///
+/// Pure reorder → freeze and arm; the move commits only after the target order
+/// held for `settleDelay`, and two commits are spaced by `moveCooldown` so a
+/// busy event stream cannot make the top slot ping-pong. Membership changes
+/// (folder added/removed, filter narrowing) pass through immediately — hiding
+/// those reads as a bug, not as smoothness.
+struct SidebarOrderStabilizer: Equatable, Sendable {
+    private(set) var committed: [UUID] = []
+    private(set) var pendingTarget: [UUID]?
+    private(set) var pendingDue: Date?
+    private(set) var lastMoveAt: Date?
+
+    static let settleDelay: TimeInterval = 1.5
+    static let moveCooldown: TimeInterval = 3.0
+
+    /// What the list should draw right now.
+    func display(_ computed: [UUID]) -> [UUID] {
+        guard pendingTarget != nil || computed != committed else { return computed }
+        guard !committed.isEmpty, Set(computed) == Set(committed) else { return computed }
+        return committed
+    }
+
+    /// Records the latest computed order (call from a `.task(id:)`, never from body).
+    mutating func sync(_ computed: [UUID], now: Date) {
+        if computed == committed {
+            pendingTarget = nil
+            pendingDue = nil
+            return
+        }
+        if committed.isEmpty || Set(computed) != Set(committed) {
+            // First paint or a membership change (folder added / removed / filtered):
+            // pass through. Not a churn "move", so the cooldown does not start here.
+            committed = computed
+            pendingTarget = nil
+            pendingDue = nil
+            return
+        }
+        var due = now.addingTimeInterval(Self.settleDelay)
+        if let last = lastMoveAt {
+            due = max(due, last.addingTimeInterval(Self.moveCooldown))
+        }
+        pendingTarget = computed
+        pendingDue = due
+    }
+
+    /// Commit the armed move once its window elapsed. Returns true when the order moved.
+    @discardableResult
+    mutating func applyPending(now: Date) -> Bool {
+        guard let target = pendingTarget, let due = pendingDue, due <= now else { return false }
+        committed = target
+        pendingTarget = nil
+        pendingDue = nil
+        lastMoveAt = now
+        return true
     }
 }

@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文件 / Git 面板 · 改版原型图</title>
+<script>try{var t=localStorage.getItem("ygbx-proto-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: var(--lt-0d1118, #0d1118);
+  --card: var(--lt-151b25, #151b25);
+  --side: var(--lt-11161f, #11161f);
+  --inset: var(--lt-1a212d, #1a212d);
+  --track: var(--lt-1e2634, #1e2634);
+  --track-on: var(--lt-2b3648, #2b3648);
+  --ink: var(--lt-e9edf4, #e9edf4);
+  --dim: var(--lt-9aa4b6, #9aa4b6);
+  --faint: var(--lt-6b768a, #6b768a);
+  --accent: var(--lt-82aad2, #82aad2);
+  --accent-strong: var(--lt-9cc0e4, #9cc0e4);
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --on-accent: var(--lt-0b1220, #0b1220);
+  --amber: var(--lt-eab35c, #eab35c);
+  --mint: var(--lt-4fd1a5, #4fd1a5);
+  --red: var(--lt-f07a7a, #f07a7a);
+  --violet: var(--lt-b197fc, #b197fc);
+  --line: var(--ltw-.075, rgba(255,255,255,.075));
+  --line-soft: var(--ltw-.05, rgba(255,255,255,.05));
+  --hover: var(--ltw-.05, rgba(255,255,255,.05));
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lt-0d1118: #edf0f5;
+  --lt-151b25: #ffffff;
+  --lt-11161f: #f6f8fb;
+  --lt-1a212d: #f4f6fa;
+  --lt-1e2634: #e7ebf2;
+  --lt-2b3648: #ffffff;
+  --lt-e9edf4: #121826;
+  --lt-9aa4b6: #5c677b;
+  --lt-6b768a: #8c96a8;
+  --lt-82aad2: #3f74ab;
+  --lt-9cc0e4: #2f5f94;
+  --lt-0b1220: #ffffff;
+  --lt-eab35c: #b36f00;
+  --lt-4fd1a5: #0e8f65;
+  --lt-f07a7a: #d13b3b;
+  --lt-b197fc: #6d4bd8;
+  --ltw-.05: rgba(15,23,42,.045);
+  --ltw-.075: rgba(15,23,42,.08);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas); color: var(--ink);
+  font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; min-width: 0; }
+.page { max-width: 1140px; margin: 0 auto; padding: 26px 24px 38px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.page-head h1 { margin: 0 0 4px; font-size: 21px; font-weight: 700; letter-spacing: .005em; }
+.page-head p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.head-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.modes { display: inline-flex; gap: 1px; padding: 3px; border-radius: 10px; background: var(--track); }
+.modes button {
+  height: 28px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--dim); font-size: 12.5px; font-weight: 550; white-space: nowrap;
+}
+.modes button:hover { color: var(--ink); }
+.modes button.on { background: var(--track-on); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+.tool-btn {
+  height: 34px; padding: 0 13px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--card); color: var(--dim); font-size: 12.5px; white-space: nowrap;
+}
+.tool-btn:hover { color: var(--ink); border-color: var(--accent); }
+
+/* ---------- 窗口 ---------- */
+.window {
+  width: 100%; max-width: 1076px; margin: 0 auto; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--canvas);
+  box-shadow: 0 28px 70px rgba(0,0,0,.22), 0 4px 14px rgba(0,0,0,.10);
+}
+.window.narrow { max-width: 480px; }
+.window.narrow .side { display: none; }
+.titlebar {
+  height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 16px;
+  background: var(--side); border-bottom: 1px solid var(--line);
+}
+.dots { display: flex; gap: 7px; }
+.dots i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+.dots i:nth-child(1) { background: var(--lt-ff5f57, #ff5f57); }
+.dots i:nth-child(2) { background: var(--lt-febc2e, #febc2e); }
+.dots i:nth-child(3) { background: var(--lt-28c840, #28c840); }
+.titlebar .tb-name { margin: 0 auto; color: var(--dim); font-size: 12px; font-weight: 550; }
+.wbody { display: flex; height: 744px; min-width: 0; }
+.window.narrow .wbody { height: 640px; }
+
+/* 左侧项目栏（背景示意） */
+.side {
+  width: 232px; flex: none; background: var(--side); border-right: 1px solid var(--line);
+  padding: 14px 12px; display: flex; flex-direction: column;
+}
+.side-label { color: var(--faint); font-size: 11px; letter-spacing: .08em; padding: 0 8px 8px; }
+.proj-row {
+  display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 9px; border-radius: 10px;
+  color: var(--dim); margin-bottom: 3px; font-size: 13px; font-weight: 500;
+}
+.proj-row.active { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px var(--line-soft); }
+.proj-row .p-dot { width: 8px; height: 8px; border-radius: 3px; background: var(--accent); flex: none; }
+.proj-row .p-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-mark {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px; flex: none;
+  height: 24px; padding: 0 8px; border-radius: 7px; border: 0; background: transparent;
+  color: var(--accent); font: 600 11px/1 var(--mono);
+}
+.branch-mark.on { background: var(--accent-soft); }
+.branch-mark svg { width: 12px; height: 12px; }
+.branch-mark .dirty-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
+.side-foot { margin-top: auto; padding: 12px 8px 2px; color: var(--faint); font-size: 11.5px; line-height: 1.7; }
+
+/* ---------- 中央舞台：画布 + 单顶栏 + 卡片 ---------- */
+.stage {
+  --col-w: 348px;
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  position: relative; container-type: inline-size;
+  background: radial-gradient(110% 55% at 0% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 62%), var(--canvas);
+}
+.stage.view-files { --col-w: 332px; }
+.topbar {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 11px 14px 9px; position: relative; z-index: 20;
+  /* 左侧视图组铺满左列，右缘停在分栏缝的侧栏开关前 */
+  padding-right: calc(100% - var(--col-w) + 3px);
+}
+/* 侧栏开关锚定在左右分栏缝隙的正上方 */
+.topbar #sideToggle { position: absolute; top: 11px; left: calc(var(--col-w) + 3px); }
+.branch-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px 10px; position: relative; z-index: 19; min-width: 0; }
+.branch-row .tb-acts { margin-left: 0; }
+/* 拉取 / 推送与分支胶囊同款卡片，成组并排挨在分支说明后面 */
+.sync-group {
+  display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 11px; flex: none;
+  background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px var(--line);
+}
+.sync-group .tb-btn { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+.sync-group .tb-btn svg { width: 13px; height: 13px; }
+.icon-btn {
+  width: 34px; height: 34px; flex: none; display: inline-grid; place-items: center;
+  border: 0; border-radius: 9px; background: transparent; color: var(--dim);
+  transition: background .14s ease, color .14s ease;
+}
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn.on { background: var(--accent-soft); color: var(--accent-strong); }
+/* 顶栏工具：与分段轨道、分支胶囊同高的白色卡片按钮，整体大小视觉一致 */
+.topbar .icon-btn { background: var(--card); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px var(--line); }
+.topbar .icon-btn:hover { background: var(--card); color: var(--ink); box-shadow: 0 2px 6px rgba(0,0,0,.08), 0 0 0 1px var(--line); }
+.topbar .icon-btn.on { background: var(--accent-soft); color: var(--accent-strong); box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px color-mix(in srgb, var(--accent-strong) 42%, transparent); }
+.icon-btn.sm { width: 28px; height: 28px; }
+.icon-btn svg { width: 16px; height: 16px; }
+.icon-btn.sm svg { width: 14px; height: 14px; }
+
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--track); flex: 1 1 auto; min-width: 0; }
+.seg button {
+  flex: 1 1 0; height: 28px; min-width: 58px; justify-content: center; padding: 0 13px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--dim); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 5px;
+  transition: background .14s ease, color .14s ease;
+}
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: var(--track-on); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.02); }
+.seg .seg-count { font: 700 10.5px/1 var(--mono); color: var(--amber); }
+
+.branch-wrap { position: relative; flex: none; }
+.branch-btn {
+  height: 34px; padding: 0 10px 0 11px; border: 0; border-radius: 10px; background: var(--card);
+  box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px var(--line);
+  display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font: 600 12.5px/1 var(--mono);
+  transition: box-shadow .14s ease, background .14s ease;
+}
+.branch-btn:hover { box-shadow: 0 2px 6px rgba(0,0,0,.08), 0 0 0 1px var(--line); }
+.branch-btn.open { box-shadow: 0 2px 6px rgba(0,0,0,.10), 0 0 0 1px var(--accent-strong); }
+.branch-btn.open .b-caret svg { transform: rotate(180deg); }
+.branch-btn .b-ico { display: grid; place-items: center; color: var(--accent); }
+.branch-btn .b-ico svg { width: 14px; height: 14px; }
+.branch-btn .b-name { font-weight: 650; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-btn .b-arrow { font: 500 12px/1 var(--mono); color: var(--faint); margin: 0 -1px; }
+.branch-btn .b-ref { font: 500 11.5px/1 var(--mono); color: var(--faint); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch-btn .b-sync { display: inline-grid; place-items: center; color: var(--mint); flex: none; margin-left: -1px; }
+.branch-btn .b-sync svg { width: 12px; height: 12px; stroke-width: 2.4; }
+.branch-btn .b-caret { display: grid; place-items: center; color: var(--faint); }
+.branch-btn .b-caret svg { width: 12px; height: 12px; }
+.branch-sync { display: inline-grid; place-items: center; color: var(--mint); flex: none; margin-left: 1px; }
+.branch-sync svg { width: 12px; height: 12px; stroke-width: 2.4; }
+
+.tb-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: 2px; }
+.tb-btn.spinning svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tb-btn {
+  height: 34px; padding: 0 12px; border: 0; border-radius: 9px; flex: none;
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  transition: background .14s ease, filter .14s ease;
+}
+.tb-btn svg { width: 14px; height: 14px; }
+.tb-btn.soft { background: var(--accent-soft); color: var(--accent-strong); }
+.tb-btn.soft:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.tb-btn.primary { background: var(--accent-strong); color: var(--on-accent); }
+.tb-btn.primary:hover:not(:disabled) { filter: brightness(1.07); }
+.tb-btn.ghost { background: transparent; color: var(--dim); }
+.tb-btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.tb-btn:disabled { opacity: .42; cursor: default; }
+.tb-btn .tb-num { font: 700 11px/1 var(--mono); opacity: .92; }
+
+/* 分支列表：在分支行下方随文档流展开，占满整行，不悬浮 */
+.branch-panel {
+  flex: none; margin: 0 14px 10px; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 14px 30px -22px rgba(0,0,0,.18);
+}
+.bp-search {
+  height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; flex: none;
+  border-bottom: 1px solid var(--line-soft); color: var(--faint); font-size: 12.5px;
+}
+.bp-search svg { width: 14px; height: 14px; }
+.bp-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 12.5px; }
+.bp-search input::placeholder { color: var(--faint); }
+.kbd { font: 10px/1 var(--mono); color: var(--faint); border: 1px solid var(--line); border-radius: 5px; padding: 3px 5px; flex: none; }
+.bp-list { max-height: 214px; overflow-y: auto; padding: 6px 8px; }
+.bp-line {
+  height: 38px; display: flex; align-items: center; gap: 9px; padding: 0 11px; border-radius: 9px;
+  font: 500 12.5px/1 var(--mono); color: var(--dim); cursor: pointer;
+}
+.bp-line:hover { background: var(--hover); }
+.bp-line.cur .bp-name { font-weight: 700; color: var(--ink); }
+.bp-check { width: 16px; display: grid; place-items: center; color: var(--accent-strong); flex: none; }
+.bp-check svg { width: 13px; height: 13px; stroke-width: 2.3; }
+.bp-name { flex: 1; min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-sync { font: 600 10.5px/1 var(--mono); display: inline-flex; gap: 6px; flex: none; }
+.bp-sync .up { color: var(--accent); }
+.bp-sync .down { color: var(--mint); }
+.bp-when { font: 10.5px/1 var(--mono); color: var(--faint); flex: none; }
+.bp-merge { display: none; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; flex: none; }
+.bp-line:hover .bp-merge { display: inline-flex; align-items: center; }
+.bp-line:hover .bp-when { display: none; }
+.bp-empty { padding: 26px 10px; text-align: center; color: var(--faint); font-size: 12.5px; }
+.bp-foot { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line-soft); padding-right: 10px; }
+.bp-new {
+  height: 40px; padding: 0 13px; border: 0; border-radius: 9px; background: transparent;
+  display: flex; align-items: center; gap: 7px; color: var(--accent-strong); font-size: 12.5px; font-weight: 600;
+}
+.bp-new:hover { background: var(--hover); }
+.bp-new svg { width: 13px; height: 13px; }
+
+/* ---------- 卡片区 ---------- */
+.cards { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 0 14px 14px; }
+.card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 14px 30px -22px rgba(0,0,0,.18);
+  display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden;
+}
+.card-head {
+  height: 46px; flex: none; display: flex; align-items: center; gap: 7px;
+  padding: 0 10px 0 12px; border-bottom: 1px solid var(--line-soft); min-width: 0;
+}
+.card-title { font-size: 13px; font-weight: 650; color: var(--ink); white-space: nowrap; }
+.count-pill {
+  font: 650 11px/1 var(--mono); color: var(--dim); background: var(--inset);
+  padding: 4px 7px; border-radius: 999px; flex: none;
+}
+.cb-wrap { display: inline-grid; place-items: center; flex: none; padding: 4px; margin-left: -4px; }
+.cb-wrap input { margin: 0; width: 15px; height: 15px; accent-color: var(--accent-strong); }
+.link-btn {
+  height: 28px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--accent-strong); font-size: 12px; font-weight: 600; flex: none;
+}
+.link-btn:hover { background: var(--accent-soft); }
+.back-btn { display: none !important; }
+
+/* 变更卡 */
+.changes-card { width: 348px; flex: none; }
+.changes-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 10px; }
+.crow {
+  display: flex; align-items: center; gap: 7px; height: 31px; padding-right: 9px;
+  border-radius: 8px; cursor: pointer; min-width: 0;
+}
+.crow:hover { background: var(--hover); }
+.crow.active { background: color-mix(in srgb, var(--accent) 11%, transparent); }
+.crow.dir { color: var(--ink); font-size: 12.5px; font-weight: 550; }
+.crow.file { font: 12px/1 var(--mono); color: var(--dim); }
+.crow.active.file { color: var(--ink); }
+.crow .caret { width: 12px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.crow .caret svg { width: 11px; height: 11px; transform: rotate(90deg); }
+.crow .folder { width: 15px; flex: none; display: grid; place-items: center; color: var(--accent); }
+.crow .folder svg { width: 14px; height: 14px; }
+.crow input[type=checkbox] { margin: 0; width: 14px; height: 14px; flex: none; accent-color: var(--accent-strong); pointer-events: none; }
+.crow .code { width: 12px; flex: none; text-align: center; font: 700 10.5px/1 var(--mono); }
+.code.M { color: var(--amber); }
+.code.A, .code.Q { color: var(--mint); }
+.code.D { color: var(--red); }
+.code.R { color: var(--violet); }
+.crow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crow .stat, .diff-head .stat { flex: none; display: inline-flex; gap: 5px; font: 10.5px/1 var(--mono); color: var(--dim); }
+.stat .ins { color: var(--mint); }
+.stat .del { color: var(--red); }
+.stat .zero { color: var(--faint); }
+
+/* 提交区：收进变更卡底部 */
+.commit { flex: none; border-top: 1px solid var(--line-soft); padding: 10px 12px 12px; background: color-mix(in srgb, var(--inset) 55%, var(--card)); }
+.msg-input {
+  display: block; width: 100%; height: 40px; resize: none; padding: 10px 11px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink);
+  font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  outline: none; transition: border-color .14s ease, box-shadow .14s ease;
+}
+.msg-input::placeholder { color: var(--faint); }
+.msg-input:focus { border-color: var(--accent-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
+.commit-row { margin-top: 9px; display: flex; align-items: center; gap: 7px; }
+.commit-meta { font-size: 11.5px; color: var(--dim); white-space: nowrap; }
+.btn {
+  height: 30px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.btn.primary { background: var(--accent-strong); color: var(--on-accent); }
+.btn.primary:hover { filter: brightness(1.07); }
+.btn.ghost { color: var(--dim); }
+.btn.ghost:hover { background: var(--hover); color: var(--ink); }
+
+/* 差异卡 */
+.diff-card { flex: 1; }
+.diff-head .code-chip {
+  width: 20px; height: 20px; border-radius: 6px; flex: none; display: grid; place-items: center;
+  font: 700 10.5px/1 var(--mono); background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.diff-name { font-size: 13px; font-weight: 650; color: var(--ink); white-space: nowrap; }
+.diff-path { font: 11px/1 var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.diff-head .stat { margin-left: auto; font-size: 11px; }
+.diff-body { flex: 1; min-height: 0; overflow: auto; padding: 10px 0 14px; }
+.dl { display: flex; align-items: center; height: 22px; font: 12px/22px var(--mono); white-space: pre; color: var(--ink); }
+.dl-no { width: 46px; flex: none; text-align: right; padding-right: 12px; color: var(--faint); font-size: 11px; user-select: none; }
+.dl-sign { width: 16px; flex: none; text-align: center; color: var(--faint); user-select: none; }
+.dl.add { background: color-mix(in srgb, var(--mint) 10%, transparent); }
+.dl.add .dl-sign { color: var(--mint); }
+.dl.del { background: color-mix(in srgb, var(--red) 9%, transparent); }
+.dl.del .dl-sign { color: var(--red); }
+.dl.ctx { color: var(--dim); }
+.dl.meta { height: 28px; line-height: 28px; background: color-mix(in srgb, var(--inset) 85%, transparent); color: var(--faint); font-size: 11px; margin-bottom: 4px; }
+
+/* 空态 */
+.pane-empty {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 5px; padding: 24px 20px; text-align: center;
+}
+.empty-tile {
+  width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; margin-bottom: 8px;
+  background: var(--inset); color: var(--dim);
+}
+.empty-tile svg { width: 22px; height: 22px; }
+.empty-tile.mint { background: color-mix(in srgb, var(--mint) 13%, transparent); color: var(--mint); }
+.empty-title { font-size: 13.5px; font-weight: 650; color: var(--ink); }
+.empty-sub { font-size: 12px; color: var(--faint); line-height: 1.6; max-width: 280px; }
+.clean-title { font-size: 16px; font-weight: 700; color: var(--ink); letter-spacing: .005em; }
+.clean-card { flex: 1; }
+.clean-acts { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+
+/* 文件视图卡片 */
+.tree-card { width: 332px; flex: none; }
+.tree-head { padding: 12px 12px 10px; border-bottom: 1px solid var(--line-soft); }
+.tree-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; color: var(--ink); padding: 0 2px; }
+.tree-title > svg { width: 15px; height: 15px; color: var(--accent); }
+.tree-title .branch-mini { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font: 600 11px/1 var(--mono); }
+.tree-title .branch-mini svg { width: 12px; height: 12px; color: var(--accent); }
+.tree-actions { margin-left: 2px; display: inline-flex; align-items: center; gap: 1px; flex: none; }
+.tree-action {
+  width: 24px; height: 22px; flex: none; display: inline-grid; place-items: center; padding: 0;
+  border: 0; border-radius: 7px; background: transparent; color: var(--dim);
+}
+.tree-action:hover { background: var(--hover); color: var(--ink); }
+.tree-action svg { width: 13px; height: 13px; }
+.search-box {
+  display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 3px 0 10px; margin-top: 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--inset); color: var(--faint); font-size: 12.5px;
+}
+.search-box > svg { width: 14px; height: 14px; }
+.search-box .sb-query { flex: 1; min-width: 0; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-div { width: 1px; height: 16px; flex: none; background: var(--line); }
+.docs-toggle {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; height: 26px; padding: 0 8px;
+  border: 0; border-radius: 7px; background: transparent; color: var(--faint); font-size: 11px; font-weight: 550;
+}
+.docs-toggle svg { width: 12px; height: 12px; }
+.docs-toggle .docs-count { font: 550 10px/1 var(--mono); opacity: .72; }
+.tree-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 12px; }
+.trow { display: flex; align-items: center; gap: 6px; height: 29px; padding-right: 8px; border-radius: 8px; color: var(--dim); font: 12px/1 var(--mono); }
+.trow:hover { background: var(--hover); }
+.trow.sel { background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--ink); }
+.trow .caret { width: 12px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.trow .caret svg { width: 11px; height: 11px; }
+.trow .caret.open svg { transform: rotate(90deg); }
+.trow .ico { width: 15px; flex: none; display: grid; place-items: center; color: var(--faint); }
+.trow .ico svg { width: 13px; height: 13px; }
+.trow.dir { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; font-size: 12.5px; font-weight: 550; color: var(--ink); }
+.trow.dir .ico { color: var(--accent); }
+.trow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .stat { flex: none; display: inline-flex; gap: 4px; font: 10.5px/1 var(--mono); }
+.preview-card { flex: 1; }
+.pv-name { font-size: 13px; font-weight: 650; color: var(--ink); white-space: nowrap; }
+.pv-path { font: 11px/1 var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.mini-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--track); flex: none; }
+.mini-seg span { height: 24px; padding: 0 9px; display: inline-flex; align-items: center; border-radius: 6px; font-size: 11px; font-weight: 600; color: var(--faint); }
+.mini-seg span.on { background: var(--track-on); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.code-body { flex: 1; overflow: auto; padding: 16px 18px; font: 12px/1.9 var(--mono); color: var(--dim); white-space: pre; }
+.code-body .ln { color: var(--faint); display: inline-block; width: 30px; user-select: none; }
+.code-body .kw { color: var(--violet); }
+.code-body .cm { color: var(--faint); }
+
+/* ---------- 窄栏单列 ---------- */
+@container (max-width: 680px) {
+  .cards { padding: 0 10px 10px; gap: 8px; }
+  .changes-card, .tree-card { width: 100%; }
+  .diff-card, .preview-card { display: none; }
+  .stage.detail-open .changes-card, .stage.detail-open .tree-card { display: none; }
+  .stage.detail-open .diff-card, .stage.detail-open .preview-card { display: flex; }
+  .back-btn { display: inline-grid !important; }
+  .topbar { padding-right: 10px; }
+  .topbar .seg { flex: 0 0 auto; }
+  .topbar #sideToggle { position: static; margin-left: 0; }
+  .stage.collapsed .changes-card { display: none; }
+  .stage.collapsed .diff-card { display: flex; }
+}
+@container (max-width: 560px) {
+  .topbar { gap: 4px; padding: 10px 8px 8px; }
+  .topbar .seg { flex: 0 0 auto; }
+  .branch-row { padding: 0 8px 9px; }
+  .branch-panel { margin: 0 8px 10px; }
+  .tb-btn .tb-label { display: none; }
+  .clean-acts .tb-btn .tb-label { display: inline; }
+  .tb-btn { padding: 0 10px; }
+  .seg button { padding: 0 10px; }
+}
+@container (max-width: 410px) {
+  .seg button { padding: 0 8px; }
+  .clean-acts .tb-btn .tb-label { display: none; }
+}
+.stage.collapsed .changes-card, .stage.collapsed .tree-card { display: none; }
+
+/* ---------- 说明 ---------- */
+.notes-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+.note { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 15px; }
+.note .n-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 12.5px; font-weight: 650; color: var(--ink); }
+.note .n-num { width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong); font: 700 10.5px/1 var(--mono); flex: none; }
+.note p { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.65; }
+.foot-note { margin-top: 12px; text-align: center; color: var(--faint); font-size: 11.5px; }
+@media (max-width: 780px) { .notes-row { grid-template-columns: 1fr; } .side { display: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>文件 / Git 面板 · 改版原型图</h1>
+      <p>顶栏：分段铺满左列 → 刷新 → 侧栏开关（压分栏缝）· 分支胶囊 main → origin/main 后接拉取 / 推送同组 · 下方整行展开可搜索列表</p>
+    </div>
+    <div class="head-tools">
+      <div class="modes" id="modes">
+        <button type="button" data-mode="git" class="on">Git 视图</button>
+        <button type="button" data-mode="files">文件视图</button>
+        <button type="button" data-mode="narrow">窄栏</button>
+        <button type="button" data-mode="clean">干净状态</button>
+      </div>
+      <button class="tool-btn" id="themeBtn" type="button">切换深色</button>
+    </div>
+  </header>
+
+  <div class="window" id="window">
+    <div class="titlebar">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="tb-name">YguangbxiuCli — yguangbxiu-cli</span>
+    </div>
+    <div class="wbody">
+      <aside class="side">
+        <div class="side-label">项目</div>
+        <div class="proj-row active">
+          <span class="p-dot"></span><span class="p-name">yguangbxiu-cli</span>
+          <span class="branch-mark on" id="markBranch"></span>
+        </div>
+        <div class="proj-row"><span class="p-dot" style="background:var(--violet)"></span><span class="p-name">yguangbxiu-tool</span></div>
+        <div class="proj-row"><span class="p-dot" style="background:var(--mint)"></span><span class="p-name">endless-common-v2</span></div>
+        <div class="side-foot">分支徽标直达 Git 视图；<br>文件树只负责浏览与预览。</div>
+      </aside>
+      <main class="stage" id="stage">
+        <div class="topbar" id="topbar"></div>
+        <div class="branch-row" id="branchRow"></div>
+        <div class="branch-panel" id="branchPanel" hidden></div>
+        <div id="view" style="display:contents"></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="notes-row">
+    <div class="note">
+      <div class="n-head"><span class="n-num">1</span>顶栏铺满左列，侧栏开关压分栏缝</div>
+      <p>分段轨道拉伸铺满左列宽（文件 / Git 等分居中），刷新与侧栏开关同为 34px 卡片按钮紧接其后；侧栏按钮居中压在变更卡与差异卡的分栏缝隙正上方，收起后仍在原位。</p>
+    </div>
+    <div class="note">
+      <div class="n-head"><span class="n-num">2</span>分支胶囊合并远端，拉取 / 推送紧挨在后</div>
+      <p>一个胶囊写完「main → origin/main」，同步时尾部亮 ✓；拉取 / 推送同款卡片紧挨其后，不再散落两端。点开在下方整行展开列表，可搜索、不悬浮。</p>
+    </div>
+    <div class="note">
+      <div class="n-head"><span class="n-num">3</span>卡片式主区，提交贴着变更</div>
+      <p>变更与差异各为一张圆角卡片，提交说明和按钮收进变更卡底部；无变更时单卡居中给出同步动作，窄栏单列可下钻。</p>
+    </div>
+  </div>
+  <div class="foot-note">静态设计示意 · 可切换视图、分支浮层与深浅色 · 完整交互见 git-interaction-prototype.html</div>
+</div>
+
+<script>
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const state = { mode: 'git', branchOpen: false, query: '', active: 0, detailOpen: false, collapsed: false };
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  const ICON = {
+    branch: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M8.5 6h4a5.5 5.5 0 0 1 5.5 5.5v0"/></svg>',
+    folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    file: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="M12 4v13m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
+    up: '<svg viewBox="0 0 24 24"><path d="M12 20V7m0 0-4 4m4-4 4 4M5 4h14"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="m4.5 12.5 5 5L20 6.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>',
+    sidebar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+    caret: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+    back: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+    dots: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>',
+    reveal: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4m0 0-2-2m2 2 2-2"/></svg>',
+    ide: '<svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>',
+    path: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h9M5 17h6"/></svg>',
+    tray: '<svg viewBox="0 0 24 24"><path d="M4 13 7 5h10l3 8v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg>',
+    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+    scope: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    expandAll: '<svg viewBox="0 0 24 24"><rect x="4" y="8.5" width="16" height="7" rx="2"/><path d="M12 2v4m0 0-2.5-2.5M12 6l2.5-2.5M12 22v-4m0 0-2.5 2.5M12 18l2.5 2.5"/></svg>',
+    compressAll: '<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M12 8V3m0 0-2.5 2.5M12 3l2.5 2.5M12 16v5m0 0-2.5-2.5M12 21l2.5-2.5"/></svg>',
+    inbox: '<svg viewBox="0 0 24 24"><path d="M4 13 7 5h10l3 8v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg>'
+  };
+
+  const FILES = [
+    { code: 'A', name: 'GitWorkspaceView.swift', dir: 'Sources/YgbxKit/Sidebar', ins: 42, del: 18,
+      diff: [['ctx', 'struct GitWorkspaceView: View {'], ['add', '    // 顶栏收拢分支、同步动作与切换'], ['add', '    // 变更树 + 差异 + 提交条'], ['add', '    @State private var git = GitWorkspaceState()'], ['add', '    @State private var expandedDirs: Set<String> = []'], ['ctx', '    var body: some View {'], ['add', '        // 危险动作就地确认'], ['del', '        // 旧：同步条 + 内联分支列表']] },
+    { code: 'M', name: 'FileTreeModel.swift', dir: 'Sources/YgbxKit/Sidebar', ins: 28, del: 6, diff: [['add', '+// rows']] },
+    { code: 'M', name: 'FileTreeView.swift', dir: 'Sources/YgbxKit/Sidebar', ins: 16, del: 4, diff: [['add', '+// header']] },
+    { code: 'A', name: 'GitStatusCard.swift', dir: 'Sources/YgbxKit/Sidebar', ins: 64, del: 0, diff: [['add', '+// card']] },
+    { code: 'M', name: 'GitStatusFetcher.swift', dir: 'Sources/YgbxKit/Sessions', ins: 9, del: 3, diff: [['add', '+// fetch']] },
+    { code: 'M', name: 'Localizable.strings', dir: 'Sources/YgbxKit/Resources/zh-Hans.lproj', ins: 12, del: 5, diff: [['add', '+// copy']] },
+    { code: '?', name: 'git-interaction-prototype.html', dir: 'docs/prototypes', ins: 0, del: 0, diff: [['add', '+// proto']] }
+  ];
+
+  const ROWS = [
+    { kind: 'dir', depth: 0, name: 'Sources', ins: 171, del: 36 },
+    { kind: 'dir', depth: 1, name: 'YgbxKit', ins: 171, del: 36 },
+    { kind: 'dir', depth: 2, name: 'Sidebar', ins: 150, del: 28 },
+    { kind: 'file', depth: 3, f: 0 },
+    { kind: 'file', depth: 3, f: 1 },
+    { kind: 'file', depth: 3, f: 2 },
+    { kind: 'file', depth: 3, f: 3 },
+    { kind: 'dir', depth: 2, name: 'Sessions', ins: 9, del: 3 },
+    { kind: 'file', depth: 3, f: 4 },
+    { kind: 'dir', depth: 2, name: 'Resources', ins: 12, del: 5 },
+    { kind: 'dir', depth: 3, name: 'zh-Hans.lproj', ins: 12, del: 5 },
+    { kind: 'file', depth: 4, f: 5 },
+    { kind: 'dir', depth: 0, name: 'docs', ins: 0, del: 0 },
+    { kind: 'dir', depth: 1, name: 'prototypes', ins: 0, del: 0 },
+    { kind: 'file', depth: 2, f: 6 }
+  ];
+
+  const BRANCHES = [
+    { name: 'main', when: '2 小时前', ahead: 2, behind: 1, cur: true },
+    { name: 'feat/git-flow', when: '昨天' },
+    { name: 'fix/terminal-copy', when: '3 天前' },
+    { name: 'dev', when: '12-19' }
+  ];
+
+  const statHtml = (ins, del) => {
+    const out = [];
+    if (ins) out.push(`<span class="ins">+${ins}</span>`);
+    if (del) out.push(`<span class="del">−${del}</span>`);
+    if (!out.length) out.push('<span class="zero">±</span>');
+    return out.join('');
+  };
+
+  function topbarHtml() {
+    const isGit = state.mode !== 'files';
+    const dirty = state.mode === 'clean' ? 0 : FILES.length;
+    let html = `<div class="seg">
+        <button type="button" class="${isGit ? '' : 'on'}">文件</button>
+        <button type="button" class="${isGit ? 'on' : ''}">Git${isGit && dirty ? ` <span class="seg-count">${dirty}</span>` : ''}</button>
+      </div>
+      <button class="icon-btn" type="button" title="刷新 Git 状态（⌘R）" aria-label="刷新">${ICON.refresh}</button>`;
+    html += `<button class="icon-btn${state.collapsed ? ' on' : ''}" id="sideToggle" type="button" title="${state.collapsed ? '展开中间侧栏' : '收起中间侧栏'}" aria-label="切换中间侧栏">${ICON.sidebar}</button>`;
+    return html;
+  }
+
+  function branchRowHtml() {
+    if (state.mode === 'files') return '';
+    const behind = state.mode === 'clean' ? 0 : 1;
+    const ahead = state.mode === 'clean' ? 0 : 2;
+    const synced = behind === 0 && ahead === 0;
+    const sync = synced ? `<span class="b-sync" title="与 origin/main 已同步">${ICON.check}</span>` : '';
+    const acts = `<div class="sync-group">
+      <button class="tb-btn ${behind ? 'soft' : 'ghost'}" type="button" ${behind ? '' : 'disabled'} title="${behind ? `拉取 origin/main 的 ${behind} 个新提交` : '已是最新'}">${ICON.down}<span class="tb-label">拉取</span>${behind ? `<span class="tb-num">${behind}</span>` : ''}</button>
+      <button class="tb-btn ${ahead ? 'primary' : 'ghost'}" type="button" ${ahead ? '' : 'disabled'} title="${ahead ? `推送 ${ahead} 个提交到 origin/main` : '没有待推送的提交'}">${ICON.up}<span class="tb-label">推送</span>${ahead ? `<span class="tb-num">${ahead}</span>` : ''}</button>
+    </div>`;
+    return `<div class="branch-wrap" id="branchWrap">
+      <button class="branch-btn${state.branchOpen ? ' open' : ''}" id="branchBtn" type="button" title="切换分支（main → origin/main）" aria-expanded="${state.branchOpen}">
+        <span class="b-ico">${ICON.branch}</span><span class="b-name">main</span><span class="b-arrow">→</span><span class="b-ref">origin/main</span>${sync}<span class="b-caret">${ICON.caret}</span>
+      </button>
+    </div>${acts}`;
+  }
+
+  function branchPanelHtml() {
+    if (state.mode === 'files' || !state.branchOpen) return '';
+    const q = state.query.trim().toLowerCase();
+    const list = BRANCHES.filter((b) => !q || b.name.toLowerCase().includes(q));
+    const rows = list.length ? list.map((b) => `<div class="bp-line${b.cur ? ' cur' : ''}">
+        <span class="bp-check">${b.cur ? ICON.check : ''}</span>
+        <span class="bp-name">${esc(b.name)}</span>
+        ${b.cur ? `<span class="bp-sync"><span class="up">↑${b.ahead}</span><span class="down">↓${b.behind}</span></span>` : ''}
+        <span class="bp-when">${esc(b.when)}</span>
+        ${b.cur ? '' : '<button class="bp-merge" type="button">合并</button>'}
+      </div>`).join('') : '<div class="bp-empty">没有匹配的分支</div>';
+    return `
+      <div class="bp-search">${ICON.search}<input id="branchQuery" type="text" placeholder="搜索分支…" value="${esc(state.query)}" aria-label="搜索分支"><span class="kbd">Esc</span></div>
+      <div class="bp-list">${rows}</div>
+      <div class="bp-foot"><button class="bp-new" type="button">${ICON.plus}新建分支</button><span class="kbd">Esc 收起</span></div>`;
+  }
+
+  function changesCardHtml() {
+    // Folders default collapsed: the tree opens to top-level directory totals.
+    const rows = ROWS.filter((r) => r.depth === 0).map((r) => {
+      if (r.kind === 'dir') {
+        return `<div class="crow dir" style="padding-left:${10 + r.depth * 15}px">
+          <span class="caret">${ICON.chevron}</span><span class="folder">${ICON.folder}</span>
+          <span class="name">${r.name}</span><span class="stat">${statHtml(r.ins, r.del)}</span></div>`;
+      }
+      const f = FILES[r.f];
+      return `<div class="crow file${state.active === r.f ? ' active' : ''}" data-f="${r.f}" style="padding-left:${10 + r.depth * 15}px">
+        <input type="checkbox" checked><span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
+        <span class="name">${f.name}</span><span class="stat">${statHtml(f.ins, f.del)}</span></div>`;
+    }).join('');
+
+    return `<div class="card changes-card">
+      <header class="card-head">
+        <label class="cb-wrap"><input type="checkbox" checked></label>
+        <span class="card-title">更改</span><span class="count-pill">${FILES.length}</span>
+        <span class="grow"></span>
+        <button class="link-btn" type="button">全部收起</button>
+      </header>
+      <div class="changes-list">${rows}</div>
+      <div class="commit">
+        <textarea class="msg-input" placeholder="提交说明…（⌘↵ 提交）" aria-label="提交说明"></textarea>
+        <div class="commit-row">
+          <span class="commit-meta">已选全部 ${FILES.length} 项</span><span class="grow"></span>
+          <button class="btn ghost" type="button">提交并推送</button>
+          <button class="btn primary" type="button">提交</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function diffLinesHtml(f) {
+    let oldN = 12, newN = 12;
+    const meta = `<div class="dl meta"><span class="dl-no"></span><span class="dl-sign"></span><span>@@ -12,8 +12,8 @@</span></div>`;
+    return meta + f.diff.map(([kind, text]) => {
+      let no, sign = '';
+      if (kind === 'add') { no = newN++; sign = '+'; }
+      else if (kind === 'del') { no = oldN++; sign = '−'; }
+      else { no = newN; oldN++; newN++; }
+      return `<div class="dl ${kind}"><span class="dl-no">${no}</span><span class="dl-sign">${sign}</span><span>${text}</span></div>`;
+    }).join('');
+  }
+
+  function diffCardHtml() {
+    const f = FILES[state.active];
+    return `<div class="card diff-card">
+      <header class="card-head diff-head">
+        <button class="icon-btn sm back-btn" type="button" id="backBtn" title="返回更改列表（Esc）">${ICON.back}</button>
+        <span class="code-chip code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
+        <span class="diff-name">${f.name}</span><span class="diff-path">${f.dir}</span>
+        <span class="stat">${statHtml(f.ins, f.del)}</span>
+      </header>
+      <div class="diff-body">${diffLinesHtml(f)}</div>
+    </div>`;
+  }
+
+  function filesTreeHtml() {
+    const rows = [
+      ['dir', 0, 'Sources'], ['dir', 1, 'YgbxKit'], ['dir', 2, 'Sidebar'],
+      ['file', 3, 'GitWorkspaceView.swift', 0], ['file', 3, 'FileTreeModel.swift', 1],
+      ['file', 3, 'FileTreeView.swift', 2], ['file', 3, 'GitStatusCard.swift', 3],
+      ['clean', 3, 'SidebarView.swift'],
+      ['dir', 2, 'Sessions'], ['file', 3, 'GitStatusFetcher.swift', 4], ['clean', 3, 'WorkspaceStore.swift'],
+      ['dir', 2, 'Resources'], ['dir', 3, 'zh-Hans.lproj'], ['file', 4, 'Localizable.strings', 5],
+      ['dir', 0, 'docs'], ['dir', 1, 'prototypes'], ['file', 2, 'git-interaction-prototype.html', 6],
+      ['clean', 1, 'README.md'], ['clean', 0, 'README.md'], ['clean', 0, 'Package.swift']
+    ];
+    const docCount = rows.reduce((n, r) => n + (
+      (r[0] === 'file' && /\.(md|markdown|mdx|html|htm)$/i.test(FILES[r[3]].name))
+      || (r[0] === 'clean' && /\.(md|markdown|mdx|html|htm)$/i.test(r[2])) ? 1 : 0), 0);
+    // Folders default collapsed: only top-level entries render until opened.
+    const html = rows.filter((r) => r[1] === 0).map((r) => {
+      const pad = `padding-left:${9 + r[1] * 15}px`;
+      if (r[0] === 'dir') {
+        return `<div class="trow dir" style="${pad}"><span class="caret">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${r[2]}</span></div>`;
+      }
+      if (r[0] === 'clean') {
+        return `<div class="trow" style="${pad}"><span class="caret"></span><span class="ico">${ICON.file}</span><span class="name">${r[2]}</span></div>`;
+      }
+      const f = FILES[r[3]];
+      return `<div class="trow${r[3] === 0 ? ' sel' : ''}" style="${pad}"><span class="caret"></span><span class="ico">${ICON.file}</span><span class="name">${f.name}</span><span class="stat">${statHtml(f.ins, f.del)}</span></div>`;
+    }).join('');
+    return `<div class="card tree-card">
+      <div class="tree-head">
+        <div class="tree-title">${ICON.folder}<span>yguangbxiu-cli</span><span class="branch-mini">${ICON.branch}main</span>
+          <span class="tree-actions"><button class="tree-action" type="button" title="展开全部文件夹" aria-label="展开全部文件夹">${ICON.expandAll}</button><button class="tree-action" type="button" title="在文件树中定位" aria-label="在文件树中定位">${ICON.scope}</button><button class="tree-action" type="button" title="在 Finder 中显示" aria-label="在 Finder 中显示">${ICON.tray}</button><button class="tree-action" type="button" title="用 IDE 打开" aria-label="用 IDE 打开">${ICON.ide}</button><button class="tree-action" type="button" title="复制项目路径" aria-label="复制项目路径">${ICON.path}</button></span></div>
+        <div class="search-box">${ICON.search}<span class="sb-query">搜索文件 / 内容…</span><span class="sb-div"></span><button class="docs-toggle" type="button" title="仅显示 Markdown / HTML 文档">${ICON.file}<span>文档</span><span class="docs-count">${docCount}</span></button></div>
+      </div>
+      <div class="tree-list">${html}</div>
+    </div>`;
+  }
+
+  function previewCardHtml() {
+    return `<div class="card preview-card">
+      <header class="card-head">
+        <span class="code-chip A" style="width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font:700 10.5px/1 var(--mono);background:color-mix(in srgb,currentColor 14%,transparent);color:var(--mint)">A</span>
+        <span class="pv-name">GitWorkspaceView.swift</span>
+        <span class="pv-path">Sources/YgbxKit/Sidebar</span>
+        <div class="mini-seg"><span class="on">源代码</span><span>预览</span></div>
+        <button class="icon-btn sm" type="button" title="复制源码">${ICON.copy}</button>
+      </header>
+      <div class="code-body"><span class="ln">1</span><span class="kw">struct</span> GitWorkspaceView: View {
+<span class="ln">2</span>    let store: WorkspaceStore
+<span class="ln">3</span>    <span class="cm">// 顶栏收拢分支、同步动作与视图切换</span>
+<span class="ln">4</span>    var body: some View {
+<span class="ln">5</span>        VStack(spacing: 0) {
+<span class="ln">6</span>            changesCard
+<span class="ln">7</span>            diffCard
+<span class="ln">8</span>            commitBar
+<span class="ln">9</span>        }
+<span class="ln">10</span>   }
+<span class="ln">11</span>}</div>
+    </div>`;
+  }
+
+  function render() {
+    document.querySelectorAll('#modes [data-mode]').forEach((b) => b.classList.toggle('on', b.dataset.mode === state.mode));
+    $('#window').classList.toggle('narrow', state.mode === 'narrow');
+    const stage = $('#stage');
+    stage.classList.toggle('detail-open', state.mode === 'narrow' && state.detailOpen);
+    stage.classList.toggle('collapsed', state.collapsed);
+    stage.classList.toggle('view-files', state.mode === 'files');
+    stage.classList.toggle('single-pane', state.mode === 'clean');
+    $('#topbar').innerHTML = topbarHtml();
+    $('#branchRow').hidden = state.mode === 'files';
+    $('#branchRow').innerHTML = branchRowHtml();
+    const panelOpen = state.branchOpen && state.mode !== 'files';
+    $('#branchPanel').hidden = !panelOpen;
+    $('#branchPanel').innerHTML = branchPanelHtml();
+    $('#markBranch').innerHTML = `${ICON.branch}<span>main</span>${state.mode === 'clean' ? '' : '<span class="dirty-dot"></span>'}`;
+
+    let viewHtml;
+    if (state.mode === 'files') {
+      viewHtml = `<div class="cards">${state.collapsed ? '' : filesTreeHtml()}${previewCardHtml()}</div>`;
+    } else if (state.mode === 'clean') {
+      viewHtml = `<div class="cards"><div class="card clean-card"><div class="pane-empty">
+        <div class="empty-tile mint">${ICON.check}</div>
+        <div class="clean-title">工作区干净</div>
+        <div class="empty-sub">与 origin/main 已同步，没有待提交的改动</div>
+        <div class="clean-acts">
+          <button class="tb-btn ghost" type="button">${ICON.refresh}<span class="tb-label">刷新</span></button>
+        </div>
+      </div></div></div>`;
+    } else {
+      viewHtml = `<div class="cards">${changesCardHtml()}${diffCardHtml()}</div>`;
+    }
+    $('#view').innerHTML = viewHtml;
+    $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '切换深色' : '切换浅色';
+  }
+
+  $('#modes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-mode]');
+    if (!b) return;
+    state.mode = b.dataset.mode;
+    state.detailOpen = false;
+    state.branchOpen = false;
+    state.query = '';
+    state.collapsed = false;
+    render();
+  });
+  $('#themeBtn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('ygbx-proto-theme', next); } catch (err) {}
+    render();
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#sideToggle')) {
+      state.collapsed = !state.collapsed;
+      return render();
+    }
+    if (e.target.closest('#branchBtn')) {
+      state.branchOpen = !state.branchOpen;
+      if (state.branchOpen) state.query = '';
+      render();
+      const input = $('#branchQuery');
+      if (input) input.focus();
+      return;
+    }
+    if (state.branchOpen && e.target.closest('#branchPanel .bp-line')) {
+      state.branchOpen = false;
+      state.query = '';
+      return render();
+    }
+    if (state.branchOpen && !e.target.closest('#branchWrap') && !e.target.closest('#branchPanel')) {
+      state.branchOpen = false;
+      state.query = '';
+      return render();
+    }
+    const f = e.target.closest('[data-f]');
+    if (f) {
+      state.active = Number(f.dataset.f);
+      if (state.mode === 'narrow') state.detailOpen = true;
+      return render();
+    }
+    if (e.target.closest('#backBtn')) {
+      state.detailOpen = false;
+      return render();
+    }
+  });
+  document.addEventListener('input', (e) => {
+    if (e.target.id !== 'branchQuery') return;
+    state.query = e.target.value;
+    const pos = e.target.selectionStart;
+    $('#branchPanel').innerHTML = branchPanelHtml();
+    const next = $('#branchQuery');
+    if (next) { next.focus(); try { next.setSelectionRange(pos, pos); } catch (err) {} }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.branchOpen) {
+        if (state.query) {
+          state.query = '';
+          $('#branchPanel').innerHTML = branchPanelHtml();
+          const input = $('#branchQuery');
+          if (input) input.focus();
+          return;
+        }
+        state.branchOpen = false;
+        return render();
+      }
+      if (state.detailOpen) { state.detailOpen = false; return render(); }
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
