@@ -235,7 +235,8 @@ struct FileTreeView: View {
             systemName: "arrow.clockwise",
             help: String(localized: "Refresh Git status (⌘R)", bundle: .ygbxResources),
             spinning: gitState.isRefreshing,
-            isDisabled: gitState.isRefreshing || gitState.isBusy
+            isDisabled: gitState.isRefreshing || gitState.isBusy,
+            shortcut: "r"
         ) {
             Task { await gitState.refresh() }
         }

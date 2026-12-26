@@ -85,11 +85,22 @@ struct GitCardIconButton: View {
     var active: Bool = false
     var spinning: Bool = false
     var isDisabled: Bool = false
+    /// Optional keyboard shortcut bound while the button is mounted (`⌘R`
+    /// for the top-bar refresh, matching its help text).
+    var shortcut: KeyEquivalent? = nil
     let action: () -> Void
 
     @State private var hovered = false
 
     var body: some View {
+        if let shortcut {
+            button.keyboardShortcut(shortcut, modifiers: .command)
+        } else {
+            button
+        }
+    }
+
+    private var button: some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 14.5, weight: .medium))
