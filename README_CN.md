@@ -19,6 +19,12 @@
 
 ---
 
+## 应用图标
+
+![YguangbxiuCli 应用图标](branding/icons/icon-128.png)
+
+深海军蓝底板上只有两个符号和一句话。象牙白的 `>` 折角与短下划线是**终端提示符**——每天真正干活的地方；琥珀色四角火花，带着一点象牙白瞳孔，是**灵感迸发的瞬间**——你正在创造的东西。下划线压短、火花放大，就是「火花提示符 · 比例再平衡」：终端不再只是被动控制台，而是编码智能体与你并肩工作的地方，一个图标里同时写着 **终端智能体 + 灵感创造**。矢量源：[branding/AppIcon.svg](branding/AppIcon.svg)；各尺寸由 [scripts/render-app-icon.swift](scripts/render-app-icon.swift) 按同一张 120×120 设计网格逐尺寸绘制。
+
 ## 交互预览
 
 不用安装就能先摸清界面与交互 —— 最新的 [侧边栏电路联动交互原型](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html) 是自包含 HTML，可直接在浏览器中运行（GitHub 的 README 不执行 JS，所以下面的链接会打开可交互页面）：

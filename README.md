@@ -19,6 +19,12 @@ A minimal modern terminal built for AI coding. A sidebar that lists every projec
 
 ---
 
+## The app icon
+
+![YguangbxiuCli app icon](branding/icons/icon-128.png)
+
+A deep-navy plate carries two marks and one idea. The ivory `>` chevron and short underscore are the **terminal prompt** — where the work actually happens. The amber four-point spark, with its tiny ivory pupil, is the **flash of inspiration** — the idea you are creating. The underscore is held short and the spark set large: that is the *spark-prompt rebalance*. The terminal is no longer a passive console; it is where a coding agent works beside you, so **terminal agent + inspiration creation** sits in a single icon. Vector source: [branding/AppIcon.svg](branding/AppIcon.svg); every size is drawn from the same 120×120 design grid by [scripts/render-app-icon.swift](scripts/render-app-icon.swift).
+
 ## Interactive preview
 
 Explore the interface before installing anything — the latest [sidebar circuit motion prototype](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html) is a self-contained HTML page that runs directly in your browser (GitHub READMEs don't execute JavaScript, so the link opens a live interactive page):

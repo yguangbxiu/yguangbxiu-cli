@@ -19,6 +19,12 @@ AI コーディングのために作られた、ミニマルでモダンな macO
 
 ---
 
+## アプリアイコン
+
+![YguangbxiuCli アプリアイコン](branding/icons/icon-128.png)
+
+深いネイビーのプレートに、記号は 2 つ、想いは 1 つ。アイボリーの `>` シェブロンと短いアンダースコアは**ターミナルプロンプト** —— 実際に作業が起きる場所です。小さなアイボリーの瞳を宿した琥珀色の四芒星は**ひらめきの瞬間** —— あなたが生み出しているものです。アンダースコアを短く抑え、スパークを大きく据えるのが「スパークプロンプト・リバランス」：ターミナルはもはや受け身のコンソールではなく、コーディングエージェントが隣で働く場所であり、**ターミナルエージェント + インスピレーション創造**を 1 つのアイコンに込めています。ベクター原版: [branding/AppIcon.svg](branding/AppIcon.svg)。各サイズは [scripts/render-app-icon.swift](scripts/render-app-icon.swift) が同じ 120×120 のデザイングリッドから描画します。
+
 ## インタラクティブプレビュー
 
 インストールする前に、画面と操作をそのまま確認できます。最新の [サイドバー回路モーション原型](https://htmlpreview.github.io/?https://github.com/yguangbxiu/yguangbxiu-cli/blob/main/docs/prototypes/sidebar-circuit-prototype.html) は自己完結型 HTML で、ブラウザで直接動きます（GitHub の README は JavaScript を実行しないため、リンク先でインタラクティブなページが開きます）：
