@@ -23,7 +23,9 @@ A minimal modern terminal built for AI coding. A sidebar that lists every projec
 
 ![YguangbxiuCli app icon](branding/icons/icon-128.png)
 
-A deep-navy plate carries two marks and one idea. The ivory `>` chevron and short underscore are the **terminal prompt** — where the work actually happens. The amber four-point spark, with its tiny ivory pupil, is the **flash of inspiration** — the idea you are creating. The underscore is held short and the spark set large: that is the *spark-prompt rebalance*. The terminal is no longer a passive console; it is where a coding agent works beside you, so **terminal agent + inspiration creation** sits in a single icon. Vector source: [branding/AppIcon.svg](branding/AppIcon.svg); every size is drawn from the same 120×120 design grid by [scripts/render-app-icon.swift](scripts/render-app-icon.swift).
+*The prompt, and the spark.*
+
+On a deep-navy plate: an ivory `>` and short underscore for the terminal, an amber four-point spark for the flash of inspiration. **Terminal agent + inspiration creation**, in one mark. Vector source: [branding/AppIcon.svg](branding/AppIcon.svg).
 
 ## Interactive preview
 
