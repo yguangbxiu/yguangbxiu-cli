@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>长时护眼主题设计原型 · 10 款（日间 5 + 夜间 5）</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --pg: #0e1015;
+    --pg-card: #15181f;
+    --pg-card-2: #1a1e27;
+    --pg-line: #262b36;
+    --pg-ink: #e7eaf1;
+    --pg-dim: #9aa3b5;
+    --pg-faint: #667085;
+    --pg-accent: #a78bfa;
+    --pg-accent-soft: rgba(167,139,250,.14);
+    --pg-amber: #f0b46a;
+    --pg-blue: #7ea6f2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --ease: cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1000px 520px at 14% -8%, rgba(126,140,220,.12), transparent 62%),
+      radial-gradient(900px 500px at 88% 0%, rgba(190,140,250,.08), transparent 60%),
+      var(--pg);
+    color: var(--pg-ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 2px; border-radius: 6px; }
+
+  .page { max-width: 1420px; margin: 0 auto; padding: 34px 28px 56px; }
+
+  /* ---------- hero ---------- */
+  .eyebrow-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .eyebrow {
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--pg-accent); padding: 3px 10px; border: 1px solid rgba(167,139,250,.32);
+    border-radius: 999px; background: var(--pg-accent-soft);
+  }
+  .eyebrow.plain { color: var(--pg-dim); border-color: var(--pg-line); background: transparent; letter-spacing: .06em; }
+  .hero h1 {
+    margin: 0 0 10px; font-size: clamp(28px, 3vw, 38px); line-height: 1.2; letter-spacing: -.02em; font-weight: 700;
+  }
+  .hero h1 em { font-style: normal; color: var(--pg-accent); }
+  .hero .lede { margin: 0; max-width: 780px; color: var(--pg-dim); font-size: 14.5px; }
+
+  .principles {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+    margin: 26px 0 28px;
+  }
+  .pr {
+    padding: 14px 16px 13px; border: 1px solid var(--pg-line); border-radius: 12px;
+    background: linear-gradient(180deg, rgba(255,255,255,.025), transparent), var(--pg-card);
+  }
+  .pr .no { font-family: var(--mono); font-size: 11px; color: var(--pg-accent); letter-spacing: .08em; }
+  .pr h3 { margin: 4px 0 4px; font-size: 13.5px; font-weight: 650; letter-spacing: .01em; }
+  .pr p { margin: 0; font-size: 12px; color: var(--pg-dim); line-height: 1.65; }
+
+  /* ---------- toolbar ---------- */
+  .toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 18px;
+  }
+  .tabs {
+    display: inline-flex; padding: 3px; gap: 3px;
+    border: 1px solid var(--pg-line); border-radius: 11px; background: var(--pg-card);
+  }
+  .tabs button {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 32px; padding: 0 14px; border-radius: 8px;
+    color: var(--pg-dim); font-size: 12.5px; transition: background .18s var(--ease), color .18s var(--ease);
+  }
+  .tabs button:hover { color: var(--pg-ink); }
+  .tabs button.active { background: var(--pg-accent-soft); color: #ddd2ff; }
+  .tabs button .n {
+    display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px;
+    border-radius: 999px; background: rgba(255,255,255,.06); font-family: var(--mono);
+    font-size: 10px; color: var(--pg-dim);
+  }
+  .tabs button.active .n { background: rgba(167,139,250,.24); color: #e4dbff; }
+  .toolbar .hint { color: var(--pg-faint); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .toolbar .hint kbd {
+    font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border: 1px solid var(--pg-line);
+    border-radius: 4px; background: var(--pg-card); color: var(--pg-dim);
+  }
+
+  /* ---------- grid & cards ---------- */
+  .grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
+  }
+  .card {
+    border: 1px solid var(--pg-line); border-radius: 16px; background: var(--pg-card);
+    padding: 16px 16px 14px; display: flex; flex-direction: column; gap: 12px;
+    transition: border-color .2s var(--ease), transform .2s var(--ease), box-shadow .2s var(--ease);
+    cursor: pointer; position: relative;
+  }
+  .card:hover {
+    border-color: #3a4152; transform: translateY(-2px);
+    box-shadow: 0 18px 44px rgba(0,0,0,.35);
+  }
+  .card[hidden] { display: none; }
+  .card-head { display: flex; align-items: center; gap: 12px; }
+  .card-swatches { display: flex; flex: 0 0 auto; }
+  .card-swatches i {
+    width: 17px; height: 30px; border: 1px solid rgba(255,255,255,.14); margin-left: -5px; display: block;
+  }
+  .card-swatches i:first-child { margin-left: 0; border-radius: 7px 0 0 7px; }
+  .card-swatches i:last-child { border-radius: 0 7px 7px 0; }
+  .card-title { min-width: 0; flex: 1; }
+  .name-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .name-row h2 { margin: 0; font-size: 16px; font-weight: 680; letter-spacing: .01em; }
+  .name-row .en { font-family: var(--mono); font-size: 11px; color: var(--pg-faint); letter-spacing: .04em; }
+  .lineage { font-size: 11.5px; color: var(--pg-dim); margin-top: 1px; }
+  .mode-pill {
+    flex: 0 0 auto; font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    border: 1px solid transparent; font-weight: 600; letter-spacing: .02em;
+  }
+  .mode-pill.day { color: #f3c47f; background: rgba(240,180,106,.11); border-color: rgba(240,180,106,.3); }
+  .mode-pill.night { color: #aebcf5; background: rgba(126,166,242,.11); border-color: rgba(126,166,242,.3); }
+
+  /* ---------- mock workbench (theme-scoped) ---------- */
+  .mock {
+    border-radius: 11px; overflow: hidden; border: 1px solid var(--m-line);
+    background: var(--m-bg); color: var(--m-ink);
+    font-size: 11px; line-height: 1.5;
+    box-shadow: 0 14px 34px var(--m-shadow);
+    display: flex; flex-direction: column; min-width: 0;
+  }
+  .m-bar {
+    display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 11px;
+    background: var(--m-panel); border-bottom: 1px solid var(--m-line);
+  }
+  .m-dots { display: flex; gap: 5px; }
+  .m-dots i { width: 8px; height: 8px; border-radius: 50%; background: #ff5f57; opacity: .85; }
+  .m-dots i:nth-child(2) { background: #febc2e; }
+  .m-dots i:nth-child(3) { background: #28c840; }
+  .m-title { font-family: var(--mono); font-size: 10px; font-weight: 600; color: var(--m-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-title b { color: var(--m-ink); font-weight: 650; }
+  .m-bar-right { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+  .m-chip {
+    font-family: var(--mono); font-size: 9px; padding: 1px 6px; border-radius: 999px;
+    color: var(--m-accent); background: var(--m-sel); white-space: nowrap;
+  }
+  .m-body { display: flex; min-height: 0; height: 304px; }
+  .m-side {
+    flex: 0 0 186px; background: var(--m-panel); border-right: 1px solid var(--m-line);
+    padding: 9px 7px 8px; display: flex; flex-direction: column; gap: 1px; min-width: 0;
+  }
+  .m-seg {
+    display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; margin: 0 2px 9px;
+    border: 1px solid var(--m-line); border-radius: 7px; background: var(--m-bg);
+  }
+  .m-seg b, .m-seg span { font-size: 9.5px; padding: 1px 8px; border-radius: 5px; font-weight: 500; color: var(--m-ink-3); }
+  .m-seg b { background: var(--m-sel); color: var(--m-ink); font-weight: 600; }
+  .m-folder {
+    display: flex; align-items: center; gap: 5px; padding: 5px 5px 3px;
+    font-size: 9.5px; color: var(--m-ink-3); font-weight: 600; letter-spacing: .02em;
+  }
+  .m-folder .m-count {
+    margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--m-ink-3);
+    background: var(--m-sel); padding: 0 4px; border-radius: 4px;
+  }
+  .m-row {
+    display: flex; align-items: center; gap: 7px; padding: 5px 7px; border-radius: 6px;
+    color: var(--m-ink-2); min-width: 0; position: relative;
+  }
+  .m-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-row em { margin-left: auto; font-style: normal; font-family: var(--mono); font-size: 8.5px; color: var(--m-ink-3); }
+  .m-row .m-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--m-line); flex: 0 0 auto; }
+  .m-row.on { background: var(--m-sel); color: var(--m-ink); font-weight: 600; }
+  .m-row.on::before {
+    content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px;
+    border-radius: 2px; background: var(--m-accent);
+  }
+  .m-row.on .m-dot { background: var(--m-accent); }
+  .m-row.unread .m-dot { background: var(--m-orange); }
+  .m-side-foot {
+    margin-top: auto; padding: 7px 5px 0; border-top: 1px solid var(--m-line-soft);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 9.5px; color: var(--m-ink-3);
+  }
+  .m-kbd { font-family: var(--mono); font-size: 8.5px; color: var(--m-ink-3); border: 1px solid var(--m-line); border-radius: 4px; padding: 0 4px; }
+
+  .m-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--m-bg); }
+  .m-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px 7px; border-bottom: 1px solid var(--m-line-soft);
+  }
+  .m-h1 { font-size: 11.5px; font-weight: 650; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+  .m-tag {
+    font-size: 8.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
+    color: var(--m-green); background: color-mix(in srgb, var(--m-green) 14%, transparent);
+  }
+  .m-tag.ghost { color: var(--m-ink-3); background: transparent; border: 1px solid var(--m-line); font-family: var(--mono); }
+  .m-head-icons { color: var(--m-ink-3); letter-spacing: 2px; font-size: 10px; }
+  .m-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 9px 12px 6px; display: flex; flex-direction: column; gap: 7px; }
+  .m-user {
+    align-self: flex-end; max-width: 82%; padding: 5px 9px; border-radius: 8px 8px 2px 8px;
+    background: var(--m-raise); border: 1px solid var(--m-line); color: var(--m-ink); font-size: 10px;
+  }
+  .m-agent { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .m-agent-top { display: flex; align-items: center; gap: 5px; font-size: 9px; color: var(--m-ink-3); }
+  .m-agent-top .m-badge {
+    display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 4px;
+    background: var(--m-accent); color: var(--m-bg); font-family: var(--mono); font-size: 8px; font-weight: 700;
+  }
+  .m-agent-top .m-time { margin-left: auto; font-family: var(--mono); font-size: 8.5px; }
+  .m-agent p { margin: 0; font-size: 10px; color: var(--m-ink-2); line-height: 1.55; }
+  .m-code {
+    margin: 1px 0 0; padding: 7px 9px; border-radius: 7px; background: var(--m-code);
+    border: 1px solid var(--m-line-soft); font-family: var(--mono); font-size: 9px; line-height: 1.65;
+    color: var(--m-ink); overflow: hidden; white-space: pre;
+  }
+  .m-code .k { color: var(--m-accent); }
+  .m-code .f { color: var(--m-blue); }
+  .m-code .s { color: var(--m-green); }
+  .m-code .n { color: var(--m-orange); }
+  .m-code .p { color: var(--m-ink-2); }
+  .m-code .c { color: var(--m-ink-3); font-style: italic; }
+  .m-term {
+    margin: 0 12px 7px; padding: 5px 9px; border-radius: 6px; border: 1px solid var(--m-line-soft);
+    background: var(--m-panel); font-family: var(--mono); font-size: 9.5px; color: var(--m-ink-2);
+    display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden;
+  }
+  .m-ps { color: var(--m-accent); font-weight: 700; }
+  .m-caret { display: inline-block; width: 5px; height: 10px; background: var(--m-accent); border-radius: 1px; animation: blink 1.2s steps(2, start) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .m-compose {
+    margin: 0 12px 10px; padding: 6px 8px 6px 10px; border-radius: 8px; border: 1px solid var(--m-line);
+    background: var(--m-raise); display: flex; align-items: center; justify-content: space-between;
+    font-size: 9.5px; color: var(--m-ink-3);
+  }
+  .m-compose b {
+    display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 5px;
+    background: var(--m-accent); color: var(--m-bg); font-size: 9px; font-weight: 700;
+  }
+
+  /* card footer */
+  .card-metrics {
+    display: flex; align-items: stretch; gap: 0; border: 1px solid var(--pg-line);
+    border-radius: 10px; background: var(--pg-card-2); overflow: hidden;
+  }
+  .cm-item { padding: 7px 11px; min-width: 0; border-right: 1px solid var(--pg-line); }
+  .cm-item:last-child { border-right: 0; flex: 1; }
+  .cm-item b { display: block; font-size: 11.5px; font-weight: 650; color: var(--pg-ink); font-family: var(--mono); letter-spacing: -.01em; }
+  .cm-item span { display: block; font-size: 10px; color: var(--pg-faint); margin-top: 1px; }
+  .cm-item.scene b { font-family: var(--sans); font-weight: 600; font-size: 11.5px; }
+  .card-note { margin: 0; font-size: 12px; color: var(--pg-dim); line-height: 1.7; }
+  .card-open {
+    position: absolute; top: 12px; right: 12px; opacity: 0; transition: opacity .18s var(--ease);
+  }
+  /* keep open-hint button in header flow instead of absolute to avoid covering pill */
+  .card-open { display: none; }
+
+  /* ---------- modal ---------- */
+  .modal {
+    position: fixed; inset: 0; z-index: 50; display: none;
+    align-items: center; justify-content: center; padding: 24px;
+    background: rgba(4,5,9,.72); backdrop-filter: blur(10px);
+  }
+  .modal.open { display: flex; }
+  .modal-panel {
+    width: min(1180px, 100%); max-height: 92vh; overflow: auto;
+    background: #12141b; border: 1px solid #2c3240; border-radius: 18px;
+    box-shadow: 0 40px 120px rgba(0,0,0,.65);
+    animation: pop .22s var(--ease);
+  }
+  @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+  .modal-head {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+    padding: 14px 18px; background: rgba(18,20,27,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid #262b36;
+  }
+  .modal-head .m-swatches { display: flex; }
+  .modal-head .m-swatches i { width: 14px; height: 24px; margin-left: -4px; border: 1px solid rgba(255,255,255,.14); }
+  .modal-head .m-swatches i:first-child { margin-left: 0; border-radius: 6px 0 0 6px; }
+  .modal-head .m-swatches i:last-child { border-radius: 0 6px 6px 0; }
+  .modal-head .mh-title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+  .modal-head h2 { margin: 0; font-size: 17px; font-weight: 680; }
+  .modal-head .en { font-family: var(--mono); font-size: 11px; color: var(--pg-faint); }
+  .modal-head .lineage { width: 100%; margin-top: 1px; }
+  .mh-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .ghost-btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
+    border: 1px solid #2f3545; border-radius: 8px; background: #1a1e28;
+    color: #c3cad9; font-size: 12px; transition: border-color .15s, color .15s, background .15s;
+  }
+  .ghost-btn:hover { border-color: #46506a; color: #fff; background: #222836; }
+  .ghost-btn.icon { width: 30px; padding: 0; justify-content: center; font-family: var(--mono); }
+  .ghost-btn.close:hover { border-color: #7a4040; background: #2a1c1e; color: #ffb3b3; }
+  .modal-body { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+
+  .modal-mock .m-body { height: 430px; }
+  .modal-mock { font-size: 12px; }
+  .modal-mock .m-bar { height: 38px; padding: 0 14px; }
+  .modal-mock .m-title { font-size: 11.5px; }
+  .modal-mock .m-side { flex-basis: 224px; padding: 12px 9px 10px; }
+  .modal-mock .m-seg b, .modal-mock .m-seg span { font-size: 10.5px; padding: 2px 10px; }
+  .modal-mock .m-folder { font-size: 10.5px; padding: 7px 7px 4px; }
+  .modal-mock .m-row { font-size: 11.5px; padding: 7px 8px; gap: 8px; }
+  .modal-mock .m-row em { font-size: 9.5px; }
+  .modal-mock .m-row .m-dot { width: 6px; height: 6px; }
+  .modal-mock .m-head { padding: 11px 15px 9px; }
+  .modal-mock .m-h1 { font-size: 13px; }
+  .modal-mock .m-tag { font-size: 9.5px; padding: 1px 7px; }
+  .modal-mock .m-scroll { padding: 13px 15px 8px; gap: 9px; }
+  .modal-mock .m-user { font-size: 11.5px; padding: 7px 11px; }
+  .modal-mock .m-agent-top { font-size: 10px; }
+  .modal-mock .m-agent-top .m-badge { width: 15px; height: 15px; font-size: 9px; }
+  .modal-mock .m-agent p { font-size: 11.5px; }
+  .modal-mock .m-code { font-size: 10.5px; padding: 10px 12px; line-height: 1.7; }
+  .modal-mock .m-term { margin: 0 15px 9px; padding: 7px 11px; font-size: 11px; }
+  .modal-mock .m-compose { margin: 0 15px 13px; padding: 8px 9px 8px 12px; font-size: 11px; }
+  .modal-mock .m-compose b { width: 20px; height: 20px; font-size: 10px; }
+  .modal-mock .m-side-foot { font-size: 10.5px; padding: 9px 7px 0; }
+
+  .m-inspect {
+    flex: 0 0 218px; background: var(--m-panel); border-left: 1px solid var(--m-line);
+    padding: 11px 11px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow: hidden;
+  }
+  .mi-title { font-size: 9.5px; font-weight: 650; letter-spacing: .08em; color: var(--m-ink-3); text-transform: uppercase; margin-top: 5px; }
+  .mi-title:first-child { margin-top: 0; }
+  .mi-token { display: flex; align-items: center; gap: 7px; font-size: 10px; font-family: var(--mono); color: var(--m-ink-2); }
+  .mi-token i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--m-line); flex: 0 0 auto; }
+  .mi-token span { flex: 1; font-family: var(--sans); color: var(--m-ink-2); }
+  .mi-token em { font-style: normal; color: var(--m-ink-3); }
+  .mi-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 2px; }
+  .mi-stat { border: 1px solid var(--m-line); border-radius: 7px; padding: 6px 8px; background: var(--m-bg); }
+  .mi-stat b { display: block; font-family: var(--mono); font-size: 12px; font-weight: 650; color: var(--m-ink); }
+  .mi-stat span { font-size: 9px; color: var(--m-ink-3); }
+  .mi-notes { margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+  .mi-notes li { font-size: 10px; color: var(--m-ink-2); line-height: 1.55; padding-left: 10px; position: relative; }
+  .mi-notes li::before { content: ""; position: absolute; left: 0; top: 6px; width: 4px; height: 4px; border-radius: 50%; background: var(--m-accent); }
+  .mi-scene {
+    margin-top: auto; font-size: 10px; color: var(--m-accent); background: var(--m-sel);
+    padding: 5px 8px; border-radius: 7px; text-align: center; line-height: 1.45;
+  }
+
+  .modal-foot {
+    border: 1px solid #262b36; border-radius: 12px; background: #15181f;
+    padding: 13px 16px; display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px;
+  }
+  .modal-foot p { margin: 0; font-size: 12.5px; color: #b9c1d1; line-height: 1.75; }
+  .modal-foot .mf-title { font-size: 10.5px; letter-spacing: .08em; color: var(--pg-faint); text-transform: uppercase; margin-bottom: 5px; font-family: var(--mono); }
+  .palette-row { display: flex; flex-wrap: wrap; gap: 8px; align-content: flex-start; }
+  .pal { display: flex; flex-direction: column; gap: 3px; }
+  .pal i { width: 44px; height: 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,.12); display: block; }
+  .pal code { font-family: var(--mono); font-size: 9px; color: var(--pg-dim); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 14px); z-index: 80;
+    background: #222837; border: 1px solid #3a4356; color: #e7eaf1; font-size: 12.5px;
+    padding: 9px 16px; border-radius: 999px; opacity: 0; pointer-events: none;
+    transition: opacity .2s var(--ease), transform .2s var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  .foot {
+    margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--pg-line);
+    color: var(--pg-faint); font-size: 12px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .foot code { font-family: var(--mono); font-size: 11px; color: var(--pg-dim); }
+
+  @media (max-width: 1080px) {
+    .principles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid { grid-template-columns: 1fr; }
+    .modal-mock .m-inspect { display: none; }
+  }
+  @media (max-width: 720px) {
+    .page { padding: 22px 14px 40px; }
+    .principles { grid-template-columns: 1fr; }
+    .m-side { flex-basis: 142px; }
+    .m-row em { display: none; }
+    .modal-foot { grid-template-columns: 1fr; }
+    .modal { padding: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="eyebrow-row">
+      <span class="eyebrow">YguangbxiuCli · 主题系统</span>
+      <span class="eyebrow plain">原型 v1 · 2026-12-26</span>
+    </div>
+    <h1>长时护眼主题 · <em>10 款</em></h1>
+    <p class="lede">5 款日间 + 5 款夜间。参考 Solarized、Nord、Rosé Pine、Everforest、Kanagawa 等开源主题的长时阅读配方，重新校准底色亮度、正文对比与语义色饱和度。点击任意卡片可放大查看完整工作台与色板令牌。</p>
+
+    <div class="principles">
+      <div class="pr">
+        <div class="no">01</div>
+        <h3>白不刺眼</h3>
+        <p>日间底色避开 #fff，压在 81–88% 亮度区间（冷灰 #e6e9ee ～ 暖纸 #f4efe4），减少屏幕反光与眩光。</p>
+      </div>
+      <div class="pr">
+        <div class="no">02</div>
+        <h3>黑不吸光</h3>
+        <p>夜间底色避开 #000，统一带 3–6% 的色相偏移（暖炭 / 蓝灰 / 墨紫 / 林绿 / 墨蓝），降低亮字光晕。</p>
+      </div>
+      <div class="pr">
+        <div class="no">03</div>
+        <h3>对比收在中段</h3>
+        <p>正文对比控制在 6.4–13.4:1，不追求极致黑白；次级文字 ≥ 4.5:1，层级靠明度差而非粗线框。</p>
+      </div>
+      <div class="pr">
+        <div class="no">04</div>
+        <h3>语义色降饱和</h3>
+        <p>蓝 / 绿 / 橙 / 红统一降低饱和度并随底色提亮或压暗，避免霓虹色振颤，长时注视不累眼。</p>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" role="tablist" aria-label="主题筛选">
+        <button class="active" data-filter="all" role="tab" aria-selected="true">全部 <span class="n">10</span></button>
+        <button data-filter="day" role="tab" aria-selected="false">日间 <span class="n">5</span></button>
+        <button data-filter="night" role="tab" aria-selected="false">夜间 <span class="n">5</span></button>
+      </div>
+      <div class="hint">点击卡片放大预览 · <kbd>←</kbd><kbd>→</kbd> 切换 · <kbd>Esc</kbd> 关闭</div>
+    </div>
+  </header>
+
+  <main class="grid" id="grid"></main>
+
+  <footer class="foot">
+    <span>所有色值为原型演示；正文对比度与底色亮度按 WCAG 相对亮度实时计算。受光环境影响，实际观感请以真机屏幕为准。</span>
+    <span><code>docs/prototypes/eye-care-themes-prototype.html</code></span>
+  </footer>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-panel" id="modalPanel">
+    <div class="modal-head">
+      <div class="m-swatches" id="mhSwatches"></div>
+      <div class="mh-title" id="mhTitleWrap">
+        <h2 id="modalTitle"></h2>
+        <span class="en" id="mhEn"></span>
+        <span class="mode-pill" id="mhMode"></span>
+        <div class="lineage" id="mhLineage"></div>
+      </div>
+      <div class="mh-actions">
+        <button class="ghost-btn" id="btnCopy" title="复制为 CSS 变量">复制色板</button>
+        <button class="ghost-btn icon" id="btnPrev" aria-label="上一款">←</button>
+        <button class="ghost-btn icon" id="btnNext" aria-label="下一款">→</button>
+        <button class="ghost-btn icon close" id="btnClose" aria-label="关闭">✕</button>
+      </div>
+    </div>
+    <div class="modal-body">
+      <div class="mock modal-mock" id="modalMock"></div>
+      <div class="modal-foot">
+        <div>
+          <div class="mf-title">护眼说明</div>
+          <p id="modalNote"></p>
+        </div>
+        <div>
+          <div class="mf-title">关键色板</div>
+          <div class="palette-row" id="modalPalette"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">已复制</div>
+
+<script>
+/* ============================================================
+   主题数据：改色板只需改这里
+   ============================================================ */
+const THEMES = [
+  {
+    id: 'paper-moon', name: '纸月', en: 'Paper Moon', mode: 'day',
+    lineage: '暖纸底 · 赤陶点色 · 参考 Solarized Light / 纸书暖调',
+    scene: '白天 · 靠窗 / 室内柔光',
+    notes: ['底色 86% 亮度，压住白底反光', '赤陶作唯一强调色，视线有落点不跳跃', '正文对比居中偏上，窗边强光下仍清晰'],
+    note: '暖米色纸感压住白底反光，赤陶作为唯一强调色，视线上有落点但不跳跃；正文对比约 10:1，适合窗边或室内柔光下全天使用。',
+    tokens: { bg:'#f4efe4', panel:'#efe9dc', raise:'#faf6ec', line:'#ddd4c2', linesoft:'#e6dfd0', ink:'#3d372e', ink2:'#6b6253', ink3:'#978c7a', accent:'#b0603c', blue:'#4f7396', green:'#5f7d53', orange:'#b07a35', red:'#b2554a', code:'#eae3d4', sel:'rgba(176,96,60,.12)', shadow:'rgba(80,60,30,.16)' }
+  },
+  {
+    id: 'morning-mist', name: '晨雾', en: 'Morning Mist', mode: 'day',
+    lineage: '冷灰蓝底 · 青绿点色 · 参考 One Light / GitHub Dimmed',
+    scene: '白天 · 办公室冷光',
+    notes: ['冷灰蓝底贴合室内日光色温', '青绿强调与告警橙区分明确', '次级文字 4.95:1，信息层级清晰'],
+    note: '比纯白低一档的冷灰蓝与办公室日光色温一致，青绿强调色与告警橙区分明确；整洁克制，适合白天常规办公桌面。',
+    tokens: { bg:'#e6e9ee', panel:'#dde2e9', raise:'#f2f4f7', line:'#c7ced8', linesoft:'#d5dbe3', ink:'#2b3440', ink2:'#576475', ink3:'#8491a2', accent:'#2f7d8c', blue:'#3b76a8', green:'#4a8a63', orange:'#b07a3a', red:'#b5544f', code:'#d9dfe7', sel:'rgba(47,125,140,.12)', shadow:'rgba(40,55,75,.16)' }
+  },
+  {
+    id: 'celadon', name: '青釉', en: 'Celadon', mode: 'day',
+    lineage: '灰绿纸感 · 苔绿点色 · 参考 Everforest Light',
+    scene: '白天 · 阅读 / 写作',
+    notes: ['灰绿底接近自然光下的纸张观感', '绿系主色与植被色调同源，耐看', '正文对比 9.1:1，长文阅读稳定'],
+    note: '灰绿底接近纸张在自然光下的观感，苔绿主色与植被色调一致；写文档、读代码、浏览长文都稳定耐看。',
+    tokens: { bg:'#edf0e3', panel:'#e4e8d8', raise:'#f6f8ef', line:'#cfd5c0', linesoft:'#dbe0cd', ink:'#37423a', ink2:'#5e6b5f', ink3:'#8a968a', accent:'#567a52', blue:'#3f7684', green:'#567a52', orange:'#a8713a', red:'#a84f45', code:'#e2e7d6', sel:'rgba(86,122,82,.13)', shadow:'rgba(50,65,45,.15)' }
+  },
+  {
+    id: 'solarized-dawn', name: '宣纸', en: 'Solarized Dawn', mode: 'day',
+    lineage: '米黄底 · 经典蓝橙 · Solarized Light 改良',
+    scene: '白天 · 强光 / 老显示器',
+    notes: ['经典 Solarized 纸黄配方略暖化', '蓝橙互补配色语义边界清楚', '正文对比 7.9:1，宽容度高'],
+    note: '经典 Solarized 的纸黄底略微暖化、文字压深，蓝橙互补配色语义清晰；老显示器或环境光很强时最稳的安全牌。',
+    tokens: { bg:'#f6efdc', panel:'#efe7d0', raise:'#fbf6e9', line:'#d8ceb4', linesoft:'#e4dcc7', ink:'#3f4b4a', ink2:'#62706b', ink3:'#939c95', accent:'#2f7fa3', blue:'#2f7fa3', green:'#5f8038', orange:'#b0632a', red:'#b04a40', code:'#ece4cc', sel:'rgba(47,127,163,.12)', shadow:'rgba(60,50,20,.16)' }
+  },
+  {
+    id: 'rose-dawn', name: '晨曦', en: 'Rosé Dawn', mode: 'day',
+    lineage: '柔粉米白 · 紫藤点色 · 参考 Rosé Pine Dawn',
+    scene: '白天 · 柔和暖光',
+    notes: ['日间主题里最轻的一档对比（6.4:1）', '米白混入玫瑰调，柔和不甜腻', '紫藤强调色低饱和，不抢正文'],
+    note: '米白里混入一点玫瑰调，配低饱和紫藤强调，柔和但不甜腻；对比约 6.4:1，是日间主题里观感最轻的一档，适合光线柔和的桌面。',
+    tokens: { bg:'#f8f0e7', panel:'#f1e7dd', raise:'#fffaf3', line:'#e2d4c8', linesoft:'#eadfd4', ink:'#575279', ink2:'#6e6889', ink3:'#a09aae', accent:'#8c6fa6', blue:'#3d6f8c', green:'#4f7f6a', orange:'#a9783a', red:'#b4637a', code:'#f1e7dd', sel:'rgba(140,111,166,.13)', shadow:'rgba(90,60,40,.15)' }
+  },
+  {
+    id: 'ember', name: '暖炭', en: 'Ember', mode: 'night',
+    lineage: '暖炭底 · 琥珀点色 · 参考 Gruvbox / Solarized Dark 暖调',
+    scene: '夜间 · 睡前 / 低蓝光',
+    notes: ['全暖色暗底，几乎不发蓝光', '琥珀强调与背景同色相，夜晚最温和', '底色亮度仅约 1%，避免纯黑光晕'],
+    note: '全暖色暗底，几乎不发蓝光；琥珀强调与背景同色相，夜里看屏幕刺激最小，适合睡前两小时或需要低蓝光的场景。',
+    tokens: { bg:'#1c1a17', panel:'#161412', raise:'#262320', line:'#34302b', linesoft:'#2a2723', ink:'#d8d0c2', ink2:'#a09789', ink3:'#6f685c', accent:'#d29a5e', blue:'#7fa3bd', green:'#8fae7f', orange:'#d29a5e', red:'#cf7a6b', code:'#141210', sel:'rgba(210,154,94,.15)', shadow:'rgba(0,0,0,.5)' }
+  },
+  {
+    id: 'nord', name: '青黛', en: 'Nord', mode: 'night',
+    lineage: '极夜蓝灰 · 冰蓝点色 · 参考 Nord 极夜体系',
+    scene: '夜间 · 常规室内',
+    notes: ['低饱和蓝灰替代纯黑，雪白文字略压暗', '冷色系在夜间保持清晰但不刺眼', '极光语义色温和，图表/状态辨识稳'],
+    note: '低饱和蓝灰替代纯黑，雪白文字略微压暗；冷色系在夜间保持清晰度，同时避免冷白刺眼，是夜间常规使用的均衡选择。',
+    tokens: { bg:'#2e3440', panel:'#272c36', raise:'#353c4a', line:'#3f4858', linesoft:'#343c4a', ink:'#d8dee9', ink2:'#9aa5b8', ink3:'#6c788c', accent:'#88c0d0', blue:'#81a1c1', green:'#a3be8c', orange:'#d08770', red:'#bf616a', code:'#242933', sel:'rgba(136,192,208,.15)', shadow:'rgba(0,0,0,.45)' }
+  },
+  {
+    id: 'rose-pine', name: '暮紫', en: 'Rosé Pine', mode: 'night',
+    lineage: '墨紫底 · 紫藤点色 · 参考 Rosé Pine',
+    scene: '夜间 · 创作 / 审美向',
+    notes: ['墨紫底四周暗部带紫调不发闷', '紫藤 + 柔金语义色，夜间最柔的一档', '正文 13.4:1，暗底仍保持锐利'],
+    note: '墨紫底配紫藤强调，四周暗部带一点紫调而不发闷，是夜间主题里观感最柔的一档，适合创作、设计等对氛围敏感的场景。',
+    tokens: { bg:'#191724', panel:'#1a1826', raise:'#26233a', line:'#393552', linesoft:'#2e2b44', ink:'#e0def4', ink2:'#908caa', ink3:'#6e6a86', accent:'#c4a7e7', blue:'#9ccfd8', green:'#5f9e8f', orange:'#f6c177', red:'#eb6f92', code:'#1f1d2e', sel:'rgba(196,167,231,.16)', shadow:'rgba(0,0,0,.5)' }
+  },
+  {
+    id: 'everforest', name: '松墨', en: 'Everforest', mode: 'night',
+    lineage: '林灰绿底 · 苔绿点色 · 参考 Everforest Dark Soft',
+    scene: '夜间 · 编码长时',
+    notes: ['林灰绿底 + 暖米色文字，像绿罩台灯', '整体对比 7.4:1，偏柔和护眼', '语义色均为大地色系，无霓虹振颤'],
+    note: '林灰绿底配苔绿强调，文字用暖米色，像暗房里的绿罩台灯；整体对比 7.4:1 偏柔和，长时间编码眼睛不易干涩。',
+    tokens: { bg:'#2d353b', panel:'#232a2e', raise:'#343f44', line:'#3d484d', linesoft:'#333d42', ink:'#d3c6aa', ink2:'#a6b0a2', ink3:'#76817d', accent:'#a7c080', blue:'#7fbbb3', green:'#a7c080', orange:'#e69875', red:'#e67e80', code:'#262e32', sel:'rgba(167,192,128,.14)', shadow:'rgba(0,0,0,.45)' }
+  },
+  {
+    id: 'kanagawa', name: '浪墨', en: 'Kanagawa', mode: 'night',
+    lineage: '墨蓝底 · 和纸白 · 参考 Kanagawa Wave',
+    scene: '夜间 · 深色沉浸',
+    notes: ['深墨蓝底 + 和纸白正文，暖白减蓝光刺激', '浪蓝强调色沉静，层次靠明度拉开', '彩色语义色仍低饱和，浮世绘气质'],
+    note: '深墨蓝底 + 和纸白正文 + 浪蓝强调，日式和风配色；暖白文字减少蓝光刺激，同时保留足够层次，适合深夜沉浸式工作。',
+    tokens: { bg:'#1f1f28', panel:'#16161d', raise:'#2a2a37', line:'#363646', linesoft:'#2d2d3a', ink:'#dcd7ba', ink2:'#c8c093', ink3:'#727169', accent:'#7e9cd8', blue:'#7e9cd8', green:'#98bb6c', orange:'#e6a067', red:'#e46876', code:'#16161d', sel:'rgba(126,156,216,.16)', shadow:'rgba(0,0,0,.5)' }
+  }
+];
+
+/* ---------- helpers ---------- */
+const VARS = {
+  bg:'--m-bg', panel:'--m-panel', raise:'--m-raise', line:'--m-line', linesoft:'--m-line-soft',
+  ink:'--m-ink', ink2:'--m-ink-2', ink3:'--m-ink-3', accent:'--m-accent', blue:'--m-blue',
+  green:'--m-green', orange:'--m-orange', red:'--m-red', code:'--m-code', sel:'--m-sel', shadow:'--m-shadow'
+};
+function applyTheme(el, t) {
+  for (const k in VARS) el.style.setProperty(VARS[k], t.tokens[k]);
+}
+function lum(hex) {
+  const c = hex.slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function contrast(a, b) {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+const camel = id => id.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ---------- mock builders ---------- */
+function sidebarHTML(t) {
+  return `
+    <aside class="m-side">
+      <div class="m-seg"><b>任务</b><span>归档</span></div>
+      <div class="m-folder"><span>▾</span> yguangbxiu-cli <span class="m-count">4</span></div>
+      <div class="m-row on"><i class="m-dot"></i><span>主题系统调研</span><em>⌘1</em></div>
+      <div class="m-row"><i class="m-dot"></i><span>重构侧栏联动</span></div>
+      <div class="m-row unread"><i class="m-dot"></i><span>修复文件树刷新</span></div>
+      <div class="m-row"><i class="m-dot"></i><span>编写迁移脚本</span></div>
+      <div class="m-folder"><span>▾</span> endless-llm</div>
+      <div class="m-row"><i class="m-dot"></i><span>Jsonb 序列化排查</span></div>
+      <div class="m-side-foot"><span>3 个待处理</span><span class="m-kbd">⌘P</span></div>
+    </aside>`;
+}
+function mainHTML(t, full) {
+  const ratio = contrast(t.tokens.ink, t.tokens.bg).toFixed(1);
+  const extra = full ? `
+              <span class="c-c">// 语义色同步降饱和；对比手算一眼可见</span>
+              <span class="c-k">let</span> chips = [<span class="c-s">"日间"</span>, <span class="c-s">"夜间"</span>]
+              <span class="c-k">let</span> ret = <span class="c-f">contrast</span>(theme.ink, theme.bg) <span class="c-c">// ${ratio}:1</span>` : '';
+  return `
+    <section class="m-main">
+      <div class="m-head">
+        <div class="m-h1">主题系统调研 <span class="m-tag">进行中</span><span class="m-tag ghost">claude</span></div>
+        <div class="m-head-icons">···</div>
+      </div>
+      <div class="m-scroll">
+        <div class="m-user">帮我出 10 款长时护眼主题，日间夜间各 5 款，先看到色板。</div>
+        <div class="m-agent">
+          <div class="m-agent-top"><span class="m-badge">Y</span> YguangbxiuCli <span class="m-time">now</span></div>
+          <p>先定基调：正文对比收在中段，底色避开纯白与纯黑，语义色整体降饱和。</p>
+          <pre class="m-code"><span class="c-c">// ${t.name} ${t.en} · 底色 ${t.tokens.bg}</span>
+<span class="c-k">let</span> theme = <span class="c-f">Theme</span>.<span class="c-p">${camel(t.id)}</span>
+<span class="c-k">let</span> base = <span class="c-f">Color</span>(hex: <span class="c-s">"${t.tokens.bg}"</span>)<span class="c-p">${extra}</span></pre>
+        </div>
+      </div>
+      <div class="m-term"><span class="m-ps">❯</span> ygbx-cli theme apply ${t.id}<i class="m-caret"></i></div>
+      <div class="m-compose"><span>继续输入，或 @ 引用文件…</span><b>↵</b></div>
+    </section>`;
+}
+function miniMock(t) {
+  return `
+    <div class="m-bar">
+      <div class="m-dots"><i></i><i></i><i></i></div>
+      <div class="m-title"><b>ygbx-cli</b> / 主题系统调研</div>
+      <div class="m-bar-right"><span class="m-chip">${t.id}</span></div>
+    </div>
+    <div class="m-body">${sidebarHTML(t)}${mainHTML(t, false)}</div>`;
+}
+function inspectHTML(t) {
+  const ratio = contrast(t.tokens.ink, t.tokens.bg).toFixed(1);
+  const ratio2 = contrast(t.tokens.ink2, t.tokens.bg).toFixed(1);
+  const bgL = (lum(t.tokens.bg) * 100).toFixed(0);
+  const rows = [
+    ['底色', 'bg'], ['面板', 'panel'], ['正文', 'ink'], ['次级', 'ink2'],
+    ['强调', 'accent'], ['蓝', 'blue'], ['绿', 'green'], ['橙', 'orange']
+  ].map(([n, k]) => `<div class="mi-token"><i style="background:${t.tokens[k]}"></i><span>${n}</span><em>${t.tokens[k]}</em></div>`).join('');
+  return `
+    <aside class="m-inspect">
+      <div class="mi-title">色板令牌</div>
+      ${rows}
+      <div class="mi-title">阅读指标</div>
+      <div class="mi-stats">
+        <div class="mi-stat"><b>${ratio}:1</b><span>正文对比</span></div>
+        <div class="mi-stat"><b>${ratio2}:1</b><span>次级对比</span></div>
+        <div class="mi-stat"><b>${bgL}%</b><span>底色亮度</span></div>
+        <div class="mi-stat"><b>${t.mode === 'day' ? '日间' : '夜间'}</b><span>使用时段</span></div>
+      </div>
+      <div class="mi-title">护眼要点</div>
+      <ul class="mi-notes">${t.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+      <div class="mi-scene">${esc(t.scene)}</div>
+    </aside>`;
+}
+
+/* ---------- card render ---------- */
+const grid = document.getElementById('grid');
+const cardById = {};
+THEMES.forEach(t => {
+  const ratio = contrast(t.tokens.ink, t.tokens.bg).toFixed(1);
+  const sw = [t.tokens.bg, t.tokens.panel, t.tokens.ink, t.tokens.accent, t.tokens.green, t.tokens.blue];
+  const card = document.createElement('article');
+  card.className = 'card';
+  card.dataset.mode = t.mode;
+  card.dataset.id = t.id;
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.setAttribute('aria-label', `放大预览：${t.name} ${t.en}`);
+  card.innerHTML = `
+    <div class="card-head">
+      <div class="card-swatches">${sw.map(c => `<i style="background:${c}"></i>`).join('')}</div>
+      <div class="card-title">
+        <div class="name-row"><h2>${t.name}</h2><span class="en">${t.en}</span></div>
+        <div class="lineage">${esc(t.lineage)}</div>
+      </div>
+      <span class="mode-pill ${t.mode}">${t.mode === 'day' ? '日间' : '夜间'}</span>
+    </div>
+    <div class="mock">${miniMock(t)}</div>
+    <div class="card-metrics">
+      <div class="cm-item"><b>${ratio} : 1</b><span>正文对比</span></div>
+      <div class="cm-item"><b>${t.tokens.bg}</b><span>底色</span></div>
+      <div class="cm-item scene"><b>${esc(t.scene)}</b><span>推荐场景</span></div>
+    </div>
+    <p class="card-note">${esc(t.note)}</p>`;
+  applyTheme(card.querySelector('.mock'), t);
+  card.addEventListener('click', () => openModal(t.id));
+  card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModal(t.id); } });
+  grid.appendChild(card);
+  cardById[t.id] = card;
+});
+
+/* ---------- filters ---------- */
+let currentFilter = 'all';
+let visibleIds = THEMES.map(t => t.id);
+const tabs = [...document.querySelectorAll('.tabs button')];
+tabs.forEach(btn => btn.addEventListener('click', () => {
+  currentFilter = btn.dataset.filter;
+  tabs.forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-selected', b === btn); });
+  visibleIds = [];
+  THEMES.forEach(t => {
+    const show = currentFilter === 'all' || t.mode === currentFilter;
+    cardById[t.id].hidden = !show;
+    if (show) visibleIds.push(t.id);
+  });
+}));
+
+/* ---------- modal ---------- */
+const modal = document.getElementById('modal');
+const modalPanel = document.getElementById('modalPanel');
+const modalMock = document.getElementById('modalMock');
+let modalIdx = 0;
+
+function openModal(id) {
+  modalIdx = Math.max(0, visibleIds.indexOf(id));
+  renderModal();
+  modal.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  syncHash(id);
+  document.getElementById('btnClose').focus();
+}
+function closeModal() {
+  modal.classList.remove('open');
+  document.body.style.overflow = '';
+  syncHash('');
+  const back = cardById[visibleIds[modalIdx]];
+  if (back) back.focus();
+}
+function renderModal() {
+  const t = THEMES.find(x => x.id === visibleIds[modalIdx]);
+  const ratio = contrast(t.tokens.ink, t.tokens.bg).toFixed(1);
+  document.getElementById('modalTitle').textContent = `${t.name}`;
+  document.getElementById('mhEn').textContent = t.en;
+  document.getElementById('mhLineage').textContent = t.lineage;
+  const pill = document.getElementById('mhMode');
+  pill.className = `mode-pill ${t.mode}`;
+  pill.textContent = t.mode === 'day' ? '日间' : '夜间';
+  document.getElementById('mhSwatches').innerHTML =
+    [t.tokens.bg, t.tokens.panel, t.tokens.ink, t.tokens.accent, t.tokens.green, t.tokens.blue]
+      .map(c => `<i style="background:${c}"></i>`).join('');
+  modalMock.innerHTML = `
+    <div class="m-bar">
+      <div class="m-dots"><i></i><i></i><i></i></div>
+      <div class="m-title"><b>ygbx-cli</b> / 主题系统调研 <span style="color:var(--m-ink-3)">— ${t.name} ${t.en}</span></div>
+      <div class="m-bar-right"><span class="m-chip">${t.id}</span></div>
+    </div>
+    <div class="m-body">${sidebarHTML(t)}${mainHTML(t, true)}${inspectHTML(t)}</div>`;
+  applyTheme(modalMock, t);
+  document.getElementById('modalNote').textContent = t.note;
+  const palKeys = ['bg', 'panel', 'raise', 'ink', 'ink2', 'accent', 'blue', 'green', 'orange', 'red', 'code'];
+  document.getElementById('modalPalette').innerHTML = palKeys.map(k =>
+    `<div class="pal"><i style="background:${t.tokens[k]}"></i><code>${t.tokens[k]}</code></div>`).join('');
+  modalPanel.scrollTop = 0;
+}
+function stepModal(d) {
+  if (!visibleIds.length) return;
+  modalIdx = (modalIdx + d + visibleIds.length) % visibleIds.length;
+  renderModal();
+}
+document.getElementById('btnPrev').addEventListener('click', e => { e.stopPropagation(); stepModal(-1); });
+document.getElementById('btnNext').addEventListener('click', e => { e.stopPropagation(); stepModal(1); });
+document.getElementById('btnClose').addEventListener('click', closeModal);
+modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+modalPanel.addEventListener('click', e => e.stopPropagation());
+
+/* copy palette */
+const toast = document.getElementById('toast');
+let toastTimer;
+function showToast(msg) {
+  toast.textContent = msg;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 1600);
+}
+document.getElementById('btnCopy').addEventListener('click', async () => {
+  const t = THEMES.find(x => x.id === visibleIds[modalIdx]);
+  const lines = [`.ygbx-theme-${t.id} {`];
+  for (const k in VARS) lines.push(`  ${VARS[k]}: ${t.tokens[k]};`);
+  lines.push('}');
+  const text = `/* ${t.name} ${t.en} · 正文对比 ${contrast(t.tokens.ink, t.tokens.bg).toFixed(1)}:1 */\n` + lines.join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('已复制 CSS 变量');
+  } catch (err) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); showToast('已复制 CSS 变量'); }
+    catch (e2) { showToast('复制失败，请手动选择'); }
+    ta.remove();
+  }
+});
+
+/* deep link: #paper-moon opens that theme */
+function syncHash(id) {
+  try { history.replaceState(null, '', id ? `#${id}` : location.pathname + location.search); } catch (e) {}
+}
+const initialHash = decodeURIComponent(location.hash.slice(1));
+if (initialHash && visibleIds.includes(initialHash)) {
+  openModal(initialHash);
+}
+
+/* keyboard */
+document.addEventListener('keydown', e => {
+  if (!modal.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+  else if (e.key === 'ArrowLeft') { e.preventDefault(); stepModal(-1); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); stepModal(1); }
+});
+</script>
+</body>
+</html>

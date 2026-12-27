@@ -137,7 +137,7 @@ extension CircuitSprites {
     static func particle(_ style: CircuitParticleStyle, profile: CircuitProfile, light: Bool, frame: Int = 0) -> CGImage? {
         guard (0..<style.frameCount).contains(frame) else { return nil }
         let phase = CGFloat(frame) / CGFloat(max(1, style.frameCount))
-        let key = Key(profile: profile, light: light, variant: "particle.\(style.rawValue).\(frame)")
+        let key = Key(profile: profile, light: light, variant: "particle.\(style.rawValue).\(frame)", palette: Theme.resolved.eyeCarePalette?.tokens)
         return texture(key: key, width: 26, height: 14) { ctx, color in
             // Geek-minimal glyph set: terminal cursor, >_ prompt, HUD reticle, data bars and a
             // diamond circuit node. Crisp 1px-class strokes, single color, no glow or ornaments.
@@ -238,7 +238,7 @@ extension CircuitSprites {
         guard style != .off else { return nil }
         let mode = style.resolved(for: profile)
         if mode == .ripple { return ripple(profile: profile, light: light) }
-        let key = Key(profile: profile, light: light, variant: "scan." + mode.rawValue)
+        let key = Key(profile: profile, light: light, variant: "scan." + mode.rawValue, palette: Theme.resolved.eyeCarePalette?.tokens)
         return texture(key: key, width: 210, height: 56) { ctx, color in
             let W: CGFloat = 210
             let H: CGFloat = 56
@@ -330,7 +330,7 @@ extension CircuitSprites {
     /// anchors it on the mark center and scales it out on arrival, so each packet reads as a stone
     /// dropping into water and rings spreading across the row (clipped to the row bounds).
     static func ripple(profile: CircuitProfile, light: Bool) -> CGImage? {
-        let key = Key(profile: profile, light: light, variant: "scan.ripple")
+        let key = Key(profile: profile, light: light, variant: "scan.ripple", palette: Theme.resolved.eyeCarePalette?.tokens)
         return texture(key: key, width: 160, height: 160) { ctx, color in
             let rings: [(radius: CGFloat, lineWidth: CGFloat, alpha: CGFloat, glow: CGFloat, glowAlpha: CGFloat)] = [
                 (78, 1.45, 0.92, 7, 0.45),
@@ -367,7 +367,7 @@ extension CircuitSprites {
     /// Pre-baked status glyph textures (`normal` and `hot` flash overlay) matching `CircuitStatusGlyph`
     /// paths 1:1, so the CA-rendered mark and the static SwiftUI fallback look identical.
     static func glyph(_ kind: String, profile: CircuitProfile, light: Bool, hot: Bool) -> CGImage? {
-        let key = Key(profile: profile, light: light, variant: "glyph.\(kind)\(hot ? ".hot" : "")")
+        let key = Key(profile: profile, light: light, variant: "glyph.\(kind)\(hot ? ".hot" : "")", palette: Theme.resolved.eyeCarePalette?.tokens)
         return texture(key: key, width: Int(SidebarCircuitModel.glyphSize), height: Int(SidebarCircuitModel.glyphSize)) { ctx, color in
             let ink = hot ? hotCGColor(for: CircuitPalette.nsColor(for: profile.tone), light: light) : color
             if hot && !light {

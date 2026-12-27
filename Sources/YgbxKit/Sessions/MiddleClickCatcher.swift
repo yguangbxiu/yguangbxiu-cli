@@ -18,6 +18,13 @@ struct MiddleClickCatcher: NSViewRepresentable {
         nsView.action = action
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: MiddleClickView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     final class MiddleClickView: NSView {
         var action: (() -> Void)?
 

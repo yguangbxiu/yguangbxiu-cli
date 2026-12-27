@@ -222,11 +222,13 @@ final class FileTreeModelDocsOnlyTests: XCTestCase {
     func testDocsOnlyStartsCollapsedExpandsOnToggleAndRestoresOnDisable() throws {
         let (root, model) = try makeFixture()
         model.activate(root: root)
-        XCTAssertEqual(model.docCount, 2)
+        // Docs scan is lazy: no whole-repo walk until the filter is enabled.
+        XCTAssertEqual(model.docCount, 0)
         let normalIDs = model.rows.map(\.id)
 
         model.setDocsOnly(true)
         XCTAssertTrue(model.docsOnly)
+        XCTAssertEqual(model.docCount, 2)
         // Default collapsed: top-level rows only, `docs` is closed.
         XCTAssertEqual(model.rows.map { ($0.id as NSString).lastPathComponent }, ["docs", "README.md"])
         XCTAssertEqual(model.rows.map(\.depth), [0, 0])

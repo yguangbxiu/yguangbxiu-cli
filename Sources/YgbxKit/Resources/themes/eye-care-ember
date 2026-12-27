@@ -1,0 +1,23 @@
+# Ygbx theme: Ember · 暖炭
+# Ygbx eye-care tokens: {"bg":"#1c1a17","panel":"#161412","raise":"#262320","line":"#34302b","linesoft":"#2a2723","ink":"#d8d0c2","ink2":"#a09789","ink3":"#6f685c","accent":"#d29a5e","blue":"#7fa3bd","green":"#8fae7f","orange":"#d29a5e","red":"#cf7a6b","code":"#141210","sel":"rgba(210,154,94,.15)","shadow":"rgba(0,0,0,.5)"}
+background = #1c1a17
+foreground = #d8d0c2
+cursor-color = #d29a5e
+selection-background = #372D22
+selection-foreground = #d8d0c2
+palette = 0=#8b8374
+palette = 1=#cf7a6b
+palette = 2=#8fae7f
+palette = 3=#d29a5e
+palette = 4=#7fa3bd
+palette = 5=#d29a5e
+palette = 6=#7fa3bd
+palette = 7=#a09789
+palette = 8=#8b8374
+palette = 9=#cf7a6b
+palette = 10=#8fae7f
+palette = 11=#d29a5e
+palette = 12=#7fa3bd
+palette = 13=#d29a5e
+palette = 14=#d29a5e
+palette = 15=#d8d0c2

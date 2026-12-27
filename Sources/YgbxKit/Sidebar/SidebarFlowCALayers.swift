@@ -167,6 +167,13 @@ struct SidebarTileRingRepresentable: NSViewRepresentable {
         SidebarTileRingRenderer.build(view: view, kind: kind, tileSize: tileSize, animated: animated)
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarFlowHostingView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {

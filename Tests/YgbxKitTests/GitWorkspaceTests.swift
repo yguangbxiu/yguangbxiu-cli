@@ -63,6 +63,28 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertFalse(rows[3].isExpanded)
     }
 
+    func testFlatRowsDropDirectoriesAndSortByFileName() {
+        let rows = GitChangeTree.flatRows(sampleChanges())
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertTrue(rows.allSatisfy { $0.depth == 0 && !$0.isExpanded })
+        let names = rows.compactMap { row -> String? in
+            guard case .file(let change) = row.kind else { return nil }
+            return (change.path as NSString).lastPathComponent
+        }
+        XCTAssertEqual(names, [
+            "FileTreeView.swift",
+            "GitWorkspaceView.swift",
+            "git-interaction-prototype.html",
+            "README.md",
+        ].sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+        // Totals travel with the file row.
+        if case .file(let change) = rows[0].kind {
+            XCTAssertEqual(rows[0].totals, GitChangeTree.Totals(insertions: change.insertions, deletions: change.deletions))
+        } else {
+            XCTFail("flat rows must be file rows")
+        }
+    }
+
     func testChangeTreeSkipsParentEscapesAndSortsDirectoriesFirst() {
         let nodes = GitChangeTree.build([
             GitChangeTree.Change(code: "M", path: "../outside.swift", insertions: 1, deletions: 0),
@@ -141,6 +163,76 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertTrue(stash.contains("7"))
         let merge = GitCopy.pendingMessage(.mergeDirty(source: "dev", dirty: 4))
         XCTAssertTrue(merge.contains("4"))
+        let deleteBranch = GitCopy.pendingMessage(.deleteBranch(name: "feat/x"))
+        XCTAssertTrue(deleteBranch.contains("feat/x"))
+        let forceDelete = GitCopy.pendingMessage(.forceDeleteBranch(name: "feat/x", message: "not merged"))
+        XCTAssertTrue(forceDelete.contains("feat/x"))
+        let deleteRemote = GitCopy.pendingMessage(.deleteRemoteBranch(remote: "origin/feat/x"))
+        XCTAssertTrue(deleteRemote.contains("origin/feat/x"))
+        let rebase = GitCopy.pendingMessage(.rebaseDirty(source: "main", dirty: 2))
+        XCTAssertTrue(rebase.contains("main"))
+        XCTAssertTrue(rebase.contains("2"))
+        let track = GitCopy.pendingMessage(.stashTrack(remote: "origin/feat/x", local: "feat/x", dirty: 3))
+        XCTAssertTrue(track.contains("origin/feat/x"))
+        XCTAssertTrue(track.contains("3"))
+    }
+
+    @MainActor
+    func testHistoryRowsPairCommitsWithGraphLayout() {
+        let state = GitWorkspaceState()
+        let commits = [
+            GitWorkspaceModel.CommitEntry(
+                sha: "m", shortSHA: "m", author: "a", relativeDate: "now",
+                parents: ["x", "y"], refs: [], subject: "merge"
+            ),
+            GitWorkspaceModel.CommitEntry(
+                sha: "y", shortSHA: "y", author: "a", relativeDate: "now",
+                parents: [], refs: [], subject: "side"
+            ),
+            GitWorkspaceModel.CommitEntry(
+                sha: "x", shortSHA: "x", author: "a", relativeDate: "now",
+                parents: [], refs: [], subject: "main"
+            ),
+        ]
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main", commits: commits),
+            changes: []
+        )
+        XCTAssertEqual(state.historyRows.map(\.id), ["m", "y", "x"])
+        XCTAssertEqual(state.historyRows.map(\.graph.lane), [0, 1, 0])
+        XCTAssertEqual(state.historyLaneCount, 2)
+        XCTAssertTrue(state.historyRows[0].graph.isMerge)
+    }
+
+    @MainActor
+    func testHistorySearchFuzzyAndAuthorScope() {
+        let state = GitWorkspaceState()
+        let commits = [
+            GitWorkspaceModel.CommitEntry(
+                sha: "a3f9c21", shortSHA: "a3f9c21", author: "ygliu", relativeDate: "now",
+                parents: [], refs: ["HEAD → main"], subject: "Git 面板：提交历史泳道图"
+            ),
+            GitWorkspaceModel.CommitEntry(
+                sha: "19e4c77", shortSHA: "19e4c77", author: "wanghao01", relativeDate: "now",
+                parents: [], refs: [], subject: "护眼主题：新增青釉与松墨两套配色"
+            ),
+        ]
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main", commits: commits),
+            changes: []
+        )
+        state.historyQuery = "泳道"
+        XCTAssertEqual(state.historySearchHits.map(\.id), ["a3f9c21"])
+        XCTAssertNotNil(state.historySearchHits.first?.indices["subject"])
+
+        state.historyQuery = "wang"
+        state.historyScope = .author
+        XCTAssertEqual(state.historySearchHits.map(\.id), ["19e4c77"])
+        XCTAssertEqual(state.historySearchHits.first?.indices["author"], Set(0..<4))
+
+        state.historyScope = .all
+        state.historyQuery = "zzz"
+        XCTAssertTrue(state.historySearchHits.isEmpty)
     }
 
     @MainActor
@@ -203,5 +295,67 @@ final class GitWorkspaceTests: XCTestCase {
         store.gitWorkspace.rememberSync()
         XCTAssertEqual(store.gitWorkspace.syncCounts(for: "main").ahead, 1)
         XCTAssertEqual(store.gitWorkspace.syncCounts(for: "main").behind, 2)
+    }
+
+    func testGitTabAvailabilityDecisionRequiresMatchingCheckedFolder() {
+        XCTAssertFalse(GitWorkspaceState.shouldDisableGitTab(
+            checkedPath: nil, available: false, currentPath: "/tmp/a"
+        ))
+        XCTAssertFalse(GitWorkspaceState.shouldDisableGitTab(
+            checkedPath: "/tmp/a", available: true, currentPath: "/tmp/a"
+        ))
+        // A stale check for another folder must not disable the current tab.
+        XCTAssertFalse(GitWorkspaceState.shouldDisableGitTab(
+            checkedPath: "/tmp/other", available: false, currentPath: "/tmp/a"
+        ))
+        XCTAssertTrue(GitWorkspaceState.shouldDisableGitTab(
+            checkedPath: "/tmp/a", available: false, currentPath: "/tmp/a"
+        ))
+    }
+
+    @MainActor
+    func testMissingRepositoryFallsBackToFilesAndClearsGitState() {
+        let store = WorkspaceStore(
+            persistence: InMemoryPersistence(),
+            engineFactory: { TestEngine() }
+        )
+        store.setFileTreePage(.git)
+        let git = store.gitWorkspace
+        let noRepo = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(error: "Not a git repository (or git is unavailable)."),
+            changes: []
+        )
+        git.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main"),
+            changes: sampleChanges()
+        )
+        git.pending = .mergeAborted(message: "conflict")
+        git.notice = GitNotice(tone: .error, text: "failed")
+        git.branchPickerOpen = true
+        git.activePath = sampleChanges()[0].path
+        git.selectedPaths = Set(git.allFiles)
+        git.expandedDirs = git.allDirs
+        git.message = "draft"
+        git.selectionInitialized = true
+
+        XCTAssertTrue(GitWorkspaceState.shouldFallBackToFiles(on: noRepo))
+        XCTAssertFalse(GitWorkspaceState.shouldFallBackToFiles(on: git.viewState!))
+
+        // Leaving the Git page warrants a notice; refreshing from Files does not.
+        XCTAssertTrue(git.fallBackToFilesForMissingRepository())
+        XCTAssertEqual(store.fileTreePage, .files)
+        XCTAssertFalse(git.fallBackToFilesForMissingRepository())
+        XCTAssertNil(git.viewState)
+        XCTAssertNil(git.pending)
+        XCTAssertNil(git.notice)
+        XCTAssertFalse(git.branchPickerOpen)
+        XCTAssertNil(git.activePath)
+        XCTAssertTrue(git.selectedPaths.isEmpty)
+        XCTAssertTrue(git.expandedDirs.isEmpty)
+        XCTAssertTrue(git.diffLines.isEmpty)
+        XCTAssertTrue(git.diffRaw.isEmpty)
+        XCTAssertTrue(git.message.isEmpty)
+        XCTAssertFalse(git.selectionInitialized)
+        XCTAssertTrue(git.isGitUnavailableForCurrentFolder)
     }
 }

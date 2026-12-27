@@ -180,6 +180,63 @@ final class FileTreeModelTests: XCTestCase {
         XCTAssertEqual(model.rows.map(\.depth), [0, 0])
     }
 
+    func testFlatListShowsAllFilesDepthZeroAndRestoresTree() throws {
+        let (root, src, model) = try makeFixture()
+        model.flatScanRunner = { work, apply in apply(work()) }
+        model.activate(root: root)
+        model.setFlatList(true)
+        XCTAssertTrue(model.isFlatList)
+        XCTAssertFalse(model.canToggleFoldAll)
+        // Every file, including the nested one, appears flat at depth 0.
+        XCTAssertEqual(model.rows.map(\.id), [
+            src.appendingPathComponent("main.swift").path,
+            root.appendingPathComponent("readme.md").path,
+        ])
+        XCTAssertTrue(model.rows.allSatisfy { $0.depth == 0 && !$0.isExpanded })
+        // Selection still resolves against the flat list.
+        model.reveal(src.appendingPathComponent("main.swift"))
+        XCTAssertEqual(model.selectedId, src.appendingPathComponent("main.swift").path)
+        // Leaving flat mode restores the lazy tree.
+        model.setFlatList(false)
+        XCTAssertFalse(model.isFlatList)
+        XCTAssertEqual(model.rows.map(\.depth), [0, 0])
+        XCTAssertEqual(model.rows.first?.id, src.path)
+    }
+
+    func testDocsScanIsLazyAndOnlyRunsWhenFilterIsEnabled() throws {
+        let (root, _, model) = try makeFixture()
+        var pending: (() -> Void)?
+        model.listingRunner = { work, apply in
+            pending = { apply(work()) }
+        }
+        var docScans = 0
+        model.docScanRunner = { work, apply in
+            docScans += 1
+            apply(work())
+        }
+
+        model.activate(root: root)
+        XCTAssertTrue(model.isLoading)
+        pending?()
+        XCTAssertFalse(model.isLoading)
+        // Opening the tree never walks the whole repo for docs.
+        XCTAssertEqual(docScans, 0)
+        XCTAssertEqual(model.docCount, 0)
+
+        // The whole-tree doc walk only starts when the Docs filter is on.
+        model.setDocsOnly(true)
+        XCTAssertEqual(docScans, 1)
+        XCTAssertEqual(model.docCount, 1)
+    }
+
+    func testCancelledScansBailImmediately() throws {
+        let (root, _, _) = try makeFixture()
+        XCTAssertTrue(FileTreeLister.scanFlat(root: root, isCancelled: { true }).isEmpty)
+        XCTAssertTrue(FileTreeLister.expandAll(root: root, isCancelled: { true }).listed.isEmpty)
+        XCTAssertTrue(FileTreeSearch.scanDocs(root: root, isCancelled: { true }).tree.isEmpty)
+        XCTAssertTrue(FileTreeSearch.scan(root: root, query: "readme", isCancelled: { true }).isEmpty)
+    }
+
     func testActivateSchedulesRootListingThroughRunner() throws {
         let (root, src, model) = try makeFixture()
         var pending: (() -> Void)?
@@ -652,6 +709,139 @@ final class FileTreeSearchTests: XCTestCase {
         try FileManager.default.createDirectory(at: git.appendingPathComponent("hooks", isDirectory: true), withIntermediateDirectories: true)
         try FileManager.default.createFile(atPath: git.appendingPathComponent("hooks/flow.sh").path, contents: Data())
         XCTAssertTrue(FileTreeSearch.scan(root: tempRoot, query: "flow").isEmpty)
+    }
+}
+
+/// Git-ignored filtering: parser + snapshot semantics (no git subprocess).
+final class FileTreeGitIgnoreTests: XCTestCase {
+    func testParseSplitsIgnoredDirectoriesAndFiles() {
+        let parsed = FileTreeGitIgnore.parse(".build/\0secret.env\0docs/local/\0")
+        XCTAssertEqual(parsed.dirs, [".build", "docs/local"])
+        XCTAssertEqual(parsed.files, ["secret.env"])
+    }
+
+    func testSnapshotMatchesIgnoredEntriesAndDescendants() {
+        let snapshot = GitIgnoreSnapshot(
+            isRepo: true,
+            ignoredDirs: [".build"],
+            ignoredFiles: ["secret.env"]
+        )
+        XCTAssertEqual(snapshot.count, 2)
+        XCTAssertTrue(snapshot.isIgnored(relativePath: ".build"))
+        XCTAssertTrue(snapshot.isIgnored(relativePath: ".build/debug/out"))
+        XCTAssertTrue(snapshot.isIgnored(relativePath: "secret.env"))
+        XCTAssertFalse(snapshot.isIgnored(relativePath: "src/.build/out"))
+        XCTAssertFalse(snapshot.isIgnored(relativePath: "src/main.swift"))
+        let root = "/tmp/project"
+        XCTAssertTrue(snapshot.isIgnored(absolutePath: "/tmp/project/.build/debug/out", rootPath: root))
+        XCTAssertFalse(snapshot.isIgnored(absolutePath: "/tmp/other/.build/debug/out", rootPath: root))
+    }
+
+    func testNonRepoSnapshotIsEmptyAndNotGit() {
+        let snapshot = GitIgnoreSnapshot()
+        XCTAssertFalse(snapshot.isRepo)
+        XCTAssertEqual(snapshot.count, 0)
+        XCTAssertFalse(snapshot.isIgnored(relativePath: ".build/x"))
+    }
+}
+
+/// Model wiring for the git-ignore filter: default hides ignored entries,
+/// the eye toggle reveals them, and flat list + search share the same filter.
+@MainActor
+final class FileTreeGitIgnoreModelTests: XCTestCase {
+    private func makeFixture() throws -> (root: URL, model: FileTreeModel) {
+        let root = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ygbx-filetreeignore-\(UUID().uuidString)", isDirectory: true)
+        let buildDebug = root.appendingPathComponent(".build/debug", isDirectory: true)
+        let src = root.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: buildDebug, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: buildDebug.appendingPathComponent("out").path, contents: Data())
+        FileManager.default.createFile(atPath: src.appendingPathComponent("main.swift").path, contents: Data())
+        FileManager.default.createFile(atPath: root.appendingPathComponent("secret.env").path, contents: Data())
+        FileManager.default.createFile(atPath: root.appendingPathComponent("readme.md").path, contents: Data())
+        let model = FileTreeModel()
+        model.listingRunner = { work, apply in apply(work()) }
+        model.searchRunner = { work, apply in apply(work()) }
+        model.flatScanRunner = { work, apply in apply(work()) }
+        model.docScanRunner = { work, apply in apply(work()) }
+        model.gitIgnoreRunner = { work, apply in apply(work()) }
+        model.gitIgnoreFetcher = { _ in
+            GitIgnoreSnapshot(isRepo: true, ignoredDirs: [".build"], ignoredFiles: ["secret.env"])
+        }
+        addTeardownBlock {
+            await model.cancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+        return (root, model)
+    }
+
+    func testDefaultHidesIgnoredEntriesAndToggleRevealsThem() throws {
+        let (root, model) = try makeFixture()
+        model.activate(root: root)
+
+        XCTAssertTrue(model.isGitRepository)
+        XCTAssertEqual(model.ignoredCount, 2)
+        XCTAssertFalse(model.showIgnored)
+        XCTAssertEqual(model.rows.map(\.id), [
+            root.appendingPathComponent("src").path,
+            root.appendingPathComponent("readme.md").path,
+        ])
+        let build = try XCTUnwrap(model.rows.first { $0.id == root.appendingPathComponent("src").path })
+        guard case .entry(let srcNode) = build.kind else { return XCTFail("expected src entry") }
+        XCTAssertFalse(model.isIgnoredNode(srcNode))
+
+        // Toggle on: ignored dir + ignored file appear and are flagged as ignored.
+        model.setShowIgnored(true)
+        XCTAssertTrue(model.showIgnored)
+        XCTAssertEqual(model.rows.map(\.id), [
+            root.appendingPathComponent(".build").path,
+            root.appendingPathComponent("src").path,
+            root.appendingPathComponent("readme.md").path,
+            root.appendingPathComponent("secret.env").path,
+        ])
+        let buildRow = try XCTUnwrap(model.rows.first { $0.id == root.appendingPathComponent(".build").path })
+        guard case .entry(let buildNode) = buildRow.kind else { return XCTFail("expected .build entry") }
+        XCTAssertTrue(model.isIgnoredNode(buildNode))
+
+        // Toggle off: hidden again.
+        model.setShowIgnored(false)
+        XCTAssertEqual(model.rows.count, 2)
+    }
+
+    func testFlatListAndSearchShareTheIgnoredFilter() throws {
+        let (root, model) = try makeFixture()
+        model.activate(root: root)
+        model.setFlatList(true)
+        XCTAssertEqual(model.rows.map(\.id), [
+            root.appendingPathComponent("src/main.swift").path,
+            root.appendingPathComponent("readme.md").path,
+        ])
+
+        model.runSearch("secret")
+        XCTAssertTrue(model.searchHits.isEmpty)
+        model.runSearch("main")
+        XCTAssertEqual(model.searchHits.map(\.node.name), ["main.swift"])
+
+        // Showing ignored items rescans both flat list and active search.
+        model.runSearch("secret")
+        model.setShowIgnored(true)
+        XCTAssertEqual(model.searchHits.map(\.node.name), ["secret.env"])
+        XCTAssertEqual(model.rows.map(\.id), [
+            root.appendingPathComponent("src/main.swift").path,
+            root.appendingPathComponent(".build/debug/out").path,
+            root.appendingPathComponent("readme.md").path,
+            root.appendingPathComponent("secret.env").path,
+        ])
+    }
+
+    func testNonGitRootFiltersNothing() throws {
+        let (root, model) = try makeFixture()
+        model.gitIgnoreFetcher = { _ in GitIgnoreSnapshot() }
+        model.activate(root: root)
+        XCTAssertFalse(model.isGitRepository)
+        XCTAssertEqual(model.ignoredCount, 0)
+        XCTAssertEqual(model.rows.count, 4)
     }
 }
 

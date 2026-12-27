@@ -969,7 +969,14 @@ final class YgbxSettingsModel {
         let selection = appearanceMode.resolvesDark(systemIsDark: systemAppearanceIsDark)
             ? darkTerminalThemeSelection
             : lightTerminalThemeSelection
-        return terminalThemeChoices.first { $0.id == selection }
+        // Picker selections are bare theme ids and presets come first, so an
+        // exact id match keeps a user theme whose filename collides with a
+        // bundled id from shadowing the bundled preset. Stored values
+        // (`ygbx:<id>` or a raw user theme path) fall through to the resolver.
+        if let exact = terminalThemeChoices.first(where: { $0.id == selection }) {
+            return exact
+        }
+        return YgbxTerminalTheme.theme(for: selection, in: terminalThemeChoices)
     }
 
     var customLightTerminalThemeLabel: String? {
@@ -1822,8 +1829,16 @@ struct YgbxSettingsView: View {
                 Text(customLabel).tag(YgbxSettingsModel.customThemeSelection)
             }
             Section(String(localized: "Built-in", bundle: .ygbxResources)) {
-                ForEach(bundledThemes) { preset in
+                ForEach(bundledThemes.filter { $0.eyeCareTokens == nil }) { preset in
                     Text(preset.title).tag(preset.id)
+                }
+            }
+            let eyeCareThemes = bundledThemes.filter { $0.eyeCareTokens != nil }
+            if !eyeCareThemes.isEmpty {
+                Section(String(localized: "Eye Care", bundle: .ygbxResources)) {
+                    ForEach(eyeCareThemes) { preset in
+                        Text(preset.title).tag(preset.id)
+                    }
                 }
             }
             if !userThemes.isEmpty {

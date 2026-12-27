@@ -136,7 +136,13 @@ enum FileTreeSearch {
     /// `docsOnly` restricts both name and content hits to Markdown / HTML
     /// files (the prototype's "Docs only" chip) — directories are still
     /// walked because a doc can live deep inside one.
-    static func scan(root: URL, query: String, docsOnly: Bool = false) -> [Hit] {
+    static func scan(
+        root: URL,
+        query: String,
+        docsOnly: Bool = false,
+        isHidden: (FileNode) -> Bool = { _ in false },
+        isCancelled: () -> Bool = { false }
+    ) -> [Hit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         var nameHits: [Hit] = []
@@ -145,10 +151,14 @@ enum FileTreeSearch {
         // (directory, its path relative to root, depth)
         var stack: [(URL, String, Int)] = [(root, "", 0)]
         while let (dir, rel, depth) = stack.popLast() {
+            if isCancelled() { return [] }
             guard depth < maxDepth, visited < maxEntries else { continue }
             guard let children = try? FileTreeLister.children(of: dir) else { continue }
             visited += children.count
             for child in children {
+                // Git-ignored entries are hidden by default (the tree's eye
+                // toggle flips `isHidden` off, letting search reach them).
+                if isHidden(child) { continue }
                 // Docs-only hides dotfiles and dot-directories entirely — the
                 // prototype's "only the documents you care about" scope.
                 if docsOnly && child.name.hasPrefix(".") { continue }
@@ -178,6 +188,7 @@ enum FileTreeSearch {
         var contentCount = 0
         var bytesRead = 0
         for candidate in contentCandidates {
+            if isCancelled() { return [] }
             guard contentCount < contentBudget, bytesRead < maxContentTotalBytes else { break }
             guard let match = readContentMatch(
                 url: candidate.node.url,
@@ -252,20 +263,43 @@ enum FileTreeSearch {
     /// Off-main walk building the pruned "Docs only" tree: Markdown / HTML
     /// files plus every directory that contains one. Same entry/depth caps as
     /// `scan`, so a huge repo still answers in bounded time.
-    static func scanDocs(root: URL) -> DocScan {
+    static func scanDocs(
+        root: URL,
+        isHidden: (FileNode) -> Bool = { _ in false },
+        isCancelled: () -> Bool = { false }
+    ) -> DocScan {
+        // Level-parallel walk: each depth lists its directories through
+        // `childrenBatch`, then the pruned doc tree is assembled bottom-up
+        // from the collected listings (same ordering as the old DFS).
+        var rawChildren: [String: [FileNode]] = [:]
         var visited = 0
-        func walk(_ dir: URL, depth: Int) -> [DocNode] {
-            guard depth < maxDepth, visited < maxEntries else { return [] }
-            guard let children = try? FileTreeLister.children(of: dir) else { return [] }
-            visited += children.count
+        var level: [(url: URL, depth: Int)] = [(root, 0)]
+        while !level.isEmpty, visited < maxEntries {
+            if isCancelled() { return DocScan(tree: [], count: 0) }
+            let outcomes = FileTreeLister.childrenBatch(level.map(\.url))
+            var next: [(url: URL, depth: Int)] = []
+            for (offset, outcome) in outcomes.enumerated() {
+                let (dir, depth) = level[offset]
+                guard depth < maxDepth, case .success(let raw) = outcome else { continue }
+                let children = raw.filter { !isHidden($0) }
+                visited += children.count
+                rawChildren[dir.path] = children
+                guard depth + 1 < maxDepth, visited < maxEntries else { continue }
+                for child in children where child.isDirectory && !child.name.hasPrefix(".") {
+                    next.append((child.url, depth + 1))
+                }
+            }
+            level = next
+        }
+        func build(_ path: String) -> [DocNode] {
             var out: [DocNode] = []
-            for child in children {
+            for child in rawChildren[path] ?? [] {
                 // Docs-only excludes every dot-prefixed entry (files and
                 // directories) — `.env`, `.github`, `.notes` are not docs the
                 // user asked to browse.
                 if child.name.hasPrefix(".") { continue }
                 if child.isDirectory {
-                    let kids = walk(child.url, depth: depth + 1)
+                    let kids = build(child.url.path)
                     if !kids.isEmpty { out.append(DocNode(node: child, children: kids)) }
                 } else if isDocName(child.name) {
                     out.append(DocNode(node: child, children: []))
@@ -273,7 +307,7 @@ enum FileTreeSearch {
             }
             return out
         }
-        let tree = walk(root, depth: 0)
+        let tree = build(root.path)
         return DocScan(tree: tree, count: countDocs(tree))
     }
 

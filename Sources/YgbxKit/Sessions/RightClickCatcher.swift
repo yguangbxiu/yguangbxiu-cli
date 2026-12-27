@@ -23,6 +23,13 @@ struct RightClickCatcher: NSViewRepresentable {
         nsView.action = action
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SecondaryClickView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     final class SecondaryClickView: NSView {
         var action: ((UnitPoint) -> Void)?
 

@@ -42,6 +42,7 @@
 "Regular" = "常规";
 "Clear Glass" = "清透";
 "Built-in" = "内置";
+"Eye Care" = "护眼";
 "Custom" = "自定义";
 "System Default" = "系统默认";
 "mode" = "模式";
@@ -454,7 +455,6 @@
 "Close Worktree…" = "关闭工作树…";
 "Close workspace" = "关闭工作区";
 "Close worktree" = "关闭工作树";
-"Create worktree" = "创建工作树";
 "Custom (%@)" = "自定义（%@）";
 "CLOSE-OTHERS" = "关闭其他工作区";
 "CLOSE-WORKSPACE" = "关闭工作区";
@@ -923,6 +923,7 @@
 /* Center file view — Files / Git tabs */
 "Open Git view" = "打开 Git 视图";
 "Git" = "Git";
+"Git view unavailable — this folder is not a Git repository" = "当前目录不是 Git 仓库，无法打开 Git 视图";
 "Pull" = "拉取";
 "Push" = "推送";
 "Refresh" = "刷新";
@@ -940,6 +941,16 @@
 "Expand or collapse all directories (⌘E)" = "展开或收起全部目录（⌘E）";
 "Selected %d / %d" = "已选 %d / %d";
 "Grouped by directory · Click \"Expand all\" or ⌘E to view %d files" = "按目录汇总 · 点「全部展开」或 ⌘E 查看 %d 个文件";
+"Grouped by directory (tracked %d · untracked %d) · Click \"Expand all\" or ⌘E to view %d files" = "按目录汇总（已跟踪 %d · 未跟踪 %d）· 点「全部展开」或 ⌘E 查看 %d 个文件";
+"Tracked" = "已跟踪";
+"Untracked" = "未跟踪";
+"Staged automatically on commit" = "提交时自动加入暂存区";
+"Added" = "新增";
+"Modified" = "修改";
+"Deleted" = "删除";
+"Renamed" = "重命名";
+"Conflicted" = "冲突";
+"Submodule" = "子模块";
 "Clean working tree — nothing to commit" = "工作区干净，没有待提交的改动";
 "Clean working tree — nothing to preview" = "工作区干净，没有待预览的变更";
 "Select a changed file to view its diff" = "选择一个变更文件查看 diff";
@@ -985,11 +996,75 @@
 "No changes to commit" = "没有待提交的改动";
 "Synced with %@" = "与 %@ 已同步";
 "Synced with %@ · no changes to commit" = "与 %@ 已同步，没有待提交的改动";
+"History" = "历史";
+"No commits yet" = "暂无提交";
+"Select a commit" = "选择一条提交";
+"No changes in this commit" = "这次提交没有可显示的差异";
+"Tree view" = "树形列表";
+"Flat list" = "平铺列表";
+"Search branches / worktrees…" = "搜索分支 / worktree…";
+"No matching branches or worktrees" = "没有匹配的分支或 worktree";
+"Local branches" = "本地分支";
+"Remote branches" = "远程分支";
+"Worktrees" = "Worktree";
+"Main" = "主仓库";
+"Worktree" = "Worktree";
+"Loading files…" = "正在加载文件树…";
+"Load more commits" = "加载更多提交";
+"Collapse group" = "收起分组";
+"Expand group" = "展开分组";
+
+/* Git — commit graph + branch operations */
+"Fetch" = "获取";
+"Fetch all remotes" = "获取全部远程更新";
+"Branch actions" = "分支操作";
+"Switch to this branch" = "切换到此分支";
+"Merge into current branch" = "合并到当前分支";
+"Rebase current onto this" = "将当前分支变基到此分支";
+"Rebase anyway" = "仍要变基";
+"Rename branch" = "重命名分支";
+"Delete branch" = "删除分支";
+"Delete remote branch" = "删除远程分支";
+"Force delete" = "强制删除";
+"Copy branch name" = "复制分支名";
+"Copy commit SHA" = "复制提交 SHA";
+"Checkout as local branch" = "检出为本地分支";
+"Checkout %@ as a local branch" = "将 %@ 检出为本地分支";
+"Cherry-pick onto current branch" = "拣选到当前分支";
+"Revert this commit" = "还原此提交";
+"Create branch here…" = "在此提交新建分支…";
+"Branch name from %@…" = "分支名（基于 %@）…";
+"Stash & checkout" = "暂存并检出";
+"Delete branch \"%@\"? This cannot be undone." = "删除分支「%@」？此操作不可撤销。";
+"Branch \"%@\" is not fully merged. Force delete it?" = "分支「%@」尚未完全合并。强制删除？";
+"Delete remote branch %@? The deletion is pushed to the remote." = "删除远程分支 %@？该删除会推送到远程。";
+"%d uncommitted changes block checking out %@. Stash them and check out?" = "%d 处未提交改动会阻止检出 %@。暂存并检出？";
+"%d uncommitted changes block rebasing onto %@. Commit first?" = "%d 处未提交改动会阻止变基到 %@。先去提交？";
+
+/* Git — History / Changes fuzzy search */
+"Search commits / SHA / committer…" = "搜索提交 / SHA / 提交人…";
+"Search committer… (fuzzy)" = "搜索提交人…（支持模糊匹配）";
+"Search committers only" = "仅按提交人搜索";
+"Committer" = "提交人";
+"By committer" = "按提交人";
+"Found %d commits" = "找到 %d 条提交";
+"Found %d files" = "找到 %d 个文件";
+"Matching folders expanded" = "命中目录已自动展开";
+"No matching commits" = "没有匹配的提交";
+"No matching changed files" = "没有匹配的变更文件";
+"Filter by committer" = "按提交人筛选";
+"Search files / paths… (fuzzy)" = "搜索文件 / 路径…（支持模糊匹配）";
+"Filtered %d / %d" = "已筛出 %d / %d 项";
 
 /* File view — unified search + Docs filter */
 "Search files / content…" = "搜索文件 / 内容…";
 "Docs" = "文档";
 "Show only Markdown / HTML documents" = "仅显示 Markdown / HTML 文档";
+"Hidden %d git-ignored files / folders · Click to show" = "已隐藏 %d 项被 git 忽略的文件/文件夹 · 点击显示";
+"Showing %d git-ignored items · Click to hide" = "正在显示被 git 忽略的 %d 项 · 点击隐藏";
+"Ignored" = "忽略";
+"Ignored by git" = "被 git 忽略";
+"No visible files (git-ignored items hidden)" = "没有可见文件（被 git 忽略的项已隐藏）";
 "No active workspace" = "没有活动的工作区";
 "Folder unavailable" = "文件夹不可用";
 "No Markdown / HTML documents" = "没有 Markdown / HTML 文档";

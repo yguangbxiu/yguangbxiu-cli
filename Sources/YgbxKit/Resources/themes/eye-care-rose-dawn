@@ -1,0 +1,23 @@
+# Ygbx theme: Rosé Dawn · 晨曦
+# Ygbx eye-care tokens: {"bg":"#f8f0e7","panel":"#f1e7dd","raise":"#fffaf3","line":"#e2d4c8","linesoft":"#eadfd4","ink":"#575279","ink2":"#6e6889","ink3":"#a09aae","accent":"#8c6fa6","blue":"#3d6f8c","green":"#4f7f6a","orange":"#a9783a","red":"#b4637a","code":"#f1e7dd","sel":"rgba(140,111,166,.13)","shadow":"rgba(90,60,40,.15)"}
+background = #f8f0e7
+foreground = #575279
+cursor-color = #765d8c
+selection-background = #EADFDF
+selection-foreground = #494465
+palette = 0=#6e6a78
+palette = 1=#9e576b
+palette = 2=#497562
+palette = 3=#8e6431
+palette = 4=#3d6f8c
+palette = 5=#7c6293
+palette = 6=#3d6f8c
+palette = 7=#6e6889
+palette = 8=#6e6a78
+palette = 9=#9e576b
+palette = 10=#497562
+palette = 11=#8e6431
+palette = 12=#3d6f8c
+palette = 13=#7c6293
+palette = 14=#7c6293
+palette = 15=#575279

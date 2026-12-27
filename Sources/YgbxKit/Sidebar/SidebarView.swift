@@ -21,7 +21,7 @@ private enum SidebarSheet: Identifiable {
     }
 }
 
-struct SidebarView: View {
+struct SidebarView: View, @MainActor Equatable {
     /// Floor for the user-draggable width. Raised from 220 when the header
     /// gained its fourth action (批量选择): at 220 the two segment labels
     /// (项目 / 会话) wrapped to one character per line, which reads as a bug
@@ -65,6 +65,9 @@ struct SidebarView: View {
     /// Task row currently doing the prototype's `.task-flash` pulse — set by
     /// 回到当前任务, cleared by its own timer.
     @State private var flashTaskId: UUID?
+    /// Incremented on every locate request so repeat presses re-trigger the
+    /// row's highlight pulse even when `flashTaskId` is unchanged.
+    @State private var locatePulse = 0
     @State private var flashResetTask: Task<Void, Never>?
     /// Set only by `presentParkedSheetRequest`; cleared by
     /// `dismissCurrentSheet` or by SwiftUI itself (Esc / ⌘.).
@@ -410,7 +413,11 @@ struct SidebarView: View {
         ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 3) {
                 if store.sidebarViewDimension == .conversation {
-                    SidebarConversationList(store: store, flashingId: flashTaskId)
+                    SidebarConversationList(
+                        store: store,
+                        flashingId: flashTaskId,
+                        locatePulse: locatePulse
+                    )
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     projectRows
@@ -662,24 +669,35 @@ struct SidebarView: View {
         }
     }
 
-    /// 回到当前任务: expand, scroll to the active task and flash its row.
+    /// 回到当前任务: clear any filter hiding the row, expand, scroll to the
+    /// active task and pulse its highlight so the eye lands on the right row.
     private func performLocate(using proxy: ScrollViewProxy) {
         guard store.pendingLocateRequest != nil else { return }
         store.pendingLocateRequest = nil
         guard let workspace = store.active, let session = workspace.activeSession else { return }
 
         collapsedParents.remove(workspace.id)
+        // A narrowed list hides the selection cue and can filter out the
+        // target entirely; locate means "show me where I am", so clear it.
+        if store.isSidebarNarrowing {
+            store.clearSidebarSearch()
+            store.setSidebarFilter(.all)
+        }
 
+        locatePulse += 1
         flashResetTask?.cancel()
         flashTaskId = session.id
         flashResetTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.15))
+            try? await Task.sleep(for: .seconds(1.8))
             guard !Task.isCancelled else { return }
             flashTaskId = nil
         }
-        // One runloop tick so the project (and a just-expanded side task) is
-        // laid out before scrolling to its row — the prototype's 30ms delay.
+        // Layout settles across two ticks when a project or folded side task
+        // just expanded; scroll on both so the pulse lands on a visible row.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+            proxy.scrollTo(session.id, anchor: .center)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
             proxy.scrollTo(session.id, anchor: .center)
         }
     }
@@ -733,9 +751,11 @@ struct SidebarView: View {
                     workspace: parent,
                     store: store,
                     flashingId: flashTaskId,
+                    locatePulse: locatePulse,
                     searchSelectionId: searchPick,
                     listViewportHeight: listViewportHeight
                 )
+                .equatable()
 
                 if hasWorktrees && !isNarrowing {
                     ForEach(worktrees) { worktree in
@@ -799,6 +819,21 @@ struct SidebarView: View {
                 collapsedParents.insert(id)
             }
         }
+    }
+
+    // MARK: - Equatable
+
+    // SwiftUI re-evaluates a child's body every time its parent's body runs,
+    // even when the child's inputs are identical. ContentView re-renders on
+    // every chrome state change (right panel open/close, undo toast, window
+    // layout), and re-running the sidebar body walks every project's task tree
+    // (`circuitMainRows`, sorting, circuit schedules) — measured ~50ms with 73
+    // running agents, which sat directly in front of the file-tree switch.
+    // `store` is `@Observable`: anything the sidebar body actually reads still
+    // invalidates it on its own, so equality here only skips parent-driven
+    // re-renders.
+    static func == (lhs: SidebarView, rhs: SidebarView) -> Bool {
+        lhs.store === rhs.store
     }
 
     /// Bring the active workspace's row into the view hierarchy so its rename

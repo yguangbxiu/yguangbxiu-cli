@@ -24,6 +24,9 @@ struct YgbxTerminalTheme: Identifiable, Hashable {
     /// libghostty as the config source keeps relative path options anchored to
     /// the theme file instead of ygbx's process working directory.
     let userThemeURL: URL?
+    /// Explicit chrome / semantic palette for bundled eye-care themes; nil for
+    /// ordinary themes whose chrome is derived from background/foreground.
+    let eyeCareTokens: EyeCareTokens?
 
     var isBundled: Bool { source == .bundled }
 
@@ -108,7 +111,8 @@ struct YgbxTerminalTheme: Identifiable, Hashable {
             cursor: cursor,
             selectionBackground: selectionBackground,
             selectionForeground: selectionForeground,
-            palette: palette
+            palette: palette,
+            eyeCareTokens: EyeCareTokens.parse(from: text)
         )
     }
 
@@ -196,7 +200,8 @@ struct YgbxTerminalTheme: Identifiable, Hashable {
         cursor: String,
         selectionBackground: String,
         selectionForeground: String,
-        palette: [String]
+        palette: [String],
+        eyeCareTokens: EyeCareTokens?
     ) {
         self.id = id
         self.title = title
@@ -205,6 +210,7 @@ struct YgbxTerminalTheme: Identifiable, Hashable {
         self.foregroundHex = foreground
         self.source = .bundled
         self.userThemeURL = nil
+        self.eyeCareTokens = eyeCareTokens
         self.lines = [
             "background = \(background)",
             "foreground = \(foreground)",
@@ -231,6 +237,7 @@ struct YgbxTerminalTheme: Identifiable, Hashable {
         self.lines = lines
         self.source = .ghosttyUser
         self.userThemeURL = url.standardizedFileURL
+        self.eyeCareTokens = nil
     }
 
     private static func configKey(in line: String) -> String? {

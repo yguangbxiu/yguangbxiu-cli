@@ -5,6 +5,7 @@ import SwiftUI
 /// (`docs/prototypes/git-files-redesign-prototype.html`). Every colour is
 /// appearance-dynamic so the canvas + white-card layout tracks light and dark
 /// windows like the rest of the chrome.
+@MainActor
 enum GitChrome {
     private static func hex(_ value: UInt32, alpha: CGFloat = 1) -> NSColor {
         NSColor(
@@ -28,36 +29,62 @@ enum GitChrome {
         })
     }
 
-    static let canvas = dynamic(0x0D1118, 0xEDF0F5)
-    static let card = dynamic(0x151B25, 0xFFFFFF)
-    static let inset = dynamic(0x1A212D, 0xF4F6FA)
-    static let track = dynamic(0x1E2634, 0xE7EBF2)
-    static let trackOn = dynamic(0x2B3648, 0xFFFFFF)
-    static let ink = dynamic(0xE9EDF4, 0x121826)
-    static let dim = dynamic(0x9AA4B6, 0x5C677B)
-    static let faint = dynamic(0x6B768A, 0x8C96A8)
-    static let accent = dynamic(0x82AAD2, 0x3F74AB)
-    static let accentStrong = dynamic(0x9CC0E4, 0x2F5F94)
-    static let onAccent = dynamic(0x0B1220, 0xFFFFFF)
-    static let amber = dynamic(0xEAB35C, 0xB36F00)
-    static let mint = dynamic(0x4FD1A5, 0x0E8F65)
-    static let red = dynamic(0xF07A7A, 0xD13B3B)
-    static let violet = dynamic(0xB197FC, 0x6D4BD8)
+    /// Ordinary themes' hardcoded appearance-dynamic Git/Files palette.
+    @MainActor
+    private enum Legacy {
+        static let canvas = dynamic(0x0D1118, 0xEDF0F5)
+        static let card = dynamic(0x151B25, 0xFFFFFF)
+        static let inset = dynamic(0x1A212D, 0xF4F6FA)
+        static let track = dynamic(0x1E2634, 0xE7EBF2)
+        static let trackOn = dynamic(0x2B3648, 0xFFFFFF)
+        static let ink = dynamic(0xE9EDF4, 0x121826)
+        static let dim = dynamic(0x9AA4B6, 0x5C677B)
+        static let faint = dynamic(0x6B768A, 0x8C96A8)
+        static let accent = dynamic(0x82AAD2, 0x3F74AB)
+        static let accentStrong = dynamic(0x9CC0E4, 0x2F5F94)
+        static let onAccent = dynamic(0x0B1220, 0xFFFFFF)
+        static let amber = dynamic(0xEAB35C, 0xB36F00)
+        static let mint = dynamic(0x4FD1A5, 0x0E8F65)
+        static let red = dynamic(0xF07A7A, 0xD13B3B)
+        static let violet = dynamic(0xB197FC, 0x6D4BD8)
 
-    static let line = overlay(
-        dark: NSColor(white: 1, alpha: 0.075),
-        light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.08)
-    )
-    static let lineSoft = overlay(
-        dark: NSColor(white: 1, alpha: 0.05),
-        light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.05)
-    )
-    static let hover = overlay(
-        dark: NSColor(white: 1, alpha: 0.05),
-        light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.045)
-    )
+        static let line = overlay(
+            dark: NSColor(white: 1, alpha: 0.075),
+            light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.08)
+        )
+        static let lineSoft = overlay(
+            dark: NSColor(white: 1, alpha: 0.05),
+            light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.05)
+        )
+        static let hover = overlay(
+            dark: NSColor(white: 1, alpha: 0.05),
+            light: NSColor(srgbRed: 15 / 255, green: 23 / 255, blue: 42 / 255, alpha: 0.045)
+        )
+    }
 
-    static let accentSoft = accent.opacity(0.15)
+    private static var ec: EyeCarePalette? { Theme.resolved.eyeCarePalette }
+
+    static var canvas: Color { ec?.gitCanvas ?? Legacy.canvas }
+    static var card: Color { ec?.gitCard ?? Legacy.card }
+    static var inset: Color { ec?.gitInset ?? Legacy.inset }
+    static var track: Color { ec?.gitTrack ?? Legacy.track }
+    static var trackOn: Color { ec?.gitTrackOn ?? Legacy.trackOn }
+    static var ink: Color { ec?.gitInk ?? Legacy.ink }
+    static var dim: Color { ec?.gitDim ?? Legacy.dim }
+    static var faint: Color { ec?.gitFaint ?? Legacy.faint }
+    static var accent: Color { ec?.gitAccent ?? Legacy.accent }
+    static var accentStrong: Color { ec?.gitAccentStrong ?? Legacy.accentStrong }
+    static var onAccent: Color { ec?.gitOnAccent ?? Legacy.onAccent }
+    static var amber: Color { ec?.gitAmber ?? Legacy.amber }
+    static var mint: Color { ec?.gitMint ?? Legacy.mint }
+    static var red: Color { ec?.gitRed ?? Legacy.red }
+    static var violet: Color { ec?.gitViolet ?? Legacy.violet }
+
+    static var line: Color { ec?.gitLine ?? Legacy.line }
+    static var lineSoft: Color { ec?.gitLineSoft ?? Legacy.lineSoft }
+    static var hover: Color { ec?.gitHover ?? Legacy.hover }
+
+    static var accentSoft: Color { accent.opacity(0.15) }
 }
 
 extension View {

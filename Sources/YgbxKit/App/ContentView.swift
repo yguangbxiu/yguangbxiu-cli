@@ -26,6 +26,7 @@ struct ContentView: View {
                 ZStack(alignment: .topLeading) {
                     if store.sidebarMode != .hidden {
                         SidebarView(store: store)
+                            .equatable()
                             .frame(width: sidebarWidth)
                         Rectangle().fill(Theme.chromeSeparator)
                             .frame(width: 1)

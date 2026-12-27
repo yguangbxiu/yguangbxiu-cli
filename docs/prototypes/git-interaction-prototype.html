@@ -342,10 +342,34 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 .crow input[type=checkbox] { margin: 0; width: 14px; height: 14px; flex: none; accent-color: var(--accent-strong); cursor: pointer; }
 .crow .code { width: 12px; flex: none; text-align: center; font: 700 10.5px/1 var(--mono); }
 .code.M { color: var(--amber); }
-.code.A, .code.Q { color: var(--mint); }
+.code.A { color: var(--mint); }
+/* 未跟踪文件用独立蓝色 ? 徽标，不再与新增 A 共用薄荷绿（2026-12-27） */
+.code.Q { color: var(--accent); }
 .code.D, .code.U { color: var(--red); }
 .code.R { color: var(--violet); }
 .code.S { color: var(--faint); }
+/* 变更分组（2026-12-27）：更改列表按「已跟踪 / 未跟踪」分两段，段头带状态点与数量；
+   未跟踪行以「未跟踪」标签替代 diff 统计，与已跟踪的 A/M/D 等状态一眼可分。 */
+.change-sec + .change-sec { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.sec-head {
+  display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px;
+  color: var(--faint); font: 600 11px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  letter-spacing: .02em;
+}
+.sec-head .sec-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.sec-head .sec-dot.tracked { background: var(--amber); }
+.sec-head .sec-dot.untracked { background: var(--accent); }
+.sec-head .sec-note { font-weight: 500; opacity: .8; }
+.sec-head .sec-count { margin-left: auto; font: 550 10px/1 var(--mono); color: var(--faint); }
+.ut-tag {
+  flex: none; padding: 2px 5px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-strong); font: 550 9.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+}
+.status-tag {
+  flex: none; padding: 2px 6px; border-radius: 5px; background: var(--inset); color: var(--dim);
+  font: 550 10px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+}
+.status-tag.untracked { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent-strong); }
 .crow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crow .stat, .diff-head .stat { flex: none; display: inline-flex; gap: 5px; font: 10.5px/1 var(--mono); color: var(--dim); }
 .stat .ins { color: var(--mint); }
@@ -448,6 +472,13 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 .docs-toggle.on { background: var(--accent-soft); color: var(--accent-strong); font-weight: 650; }
 .docs-toggle svg { width: 12px; height: 12px; }
 .docs-toggle .docs-count { font: 550 10px/1 var(--mono); opacity: .72; }
+/* git 忽略项筛选（2026-12-27）：git 仓库默认隐藏被 .gitignore 忽略的文件/文件夹；搜索框右侧的
+   眼睛 chip（图标 + 隐藏数量）一键显示，展开后灰显 +「忽略」标签，与普通文件一眼可分。 */
+.ignore-toggle { padding: 0 7px; }
+.trow.ignored { color: var(--faint); }
+.trow.ignored .name { opacity: .82; }
+.trow.ignored:hover { color: var(--dim); }
+.ig-tag { flex: none; padding: 2px 5px; border-radius: 4px; background: var(--inset); color: var(--faint); font: 550 9.5px/1 var(--mono); }
 .tree-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 8px 12px; }
 .trow { display: flex; align-items: center; gap: 6px; height: 29px; padding-right: 8px; border-radius: 8px; cursor: pointer; color: var(--dim); font: 12px/1 var(--mono); }
 .trow:hover { background: var(--hover); color: var(--ink); }
@@ -624,6 +655,8 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
         <div class="rule"><span class="r-num">02</span><div><div class="r-title">一个分支胶囊写完「本地 → 远端」</div><div class="r-desc">胶囊内合并当前分支与远端（main → origin/main），同步时尾部亮 ✓，不再另起一段状态文字；拉取 / 推送与胶囊共用同款描边，紧挨在后成组并排。点开分支在下方整行展开列表：顶部搜索、行更舒展、可合并 / 新建，Esc 收起，不悬浮。</div></div></div>
         <div class="rule"><span class="r-num">03</span><div><div class="r-title">卡片式主区，提交贴着变更</div><div class="r-desc">变更与差异各为一张圆角卡片，靠浅画布、细边与轻投影分层；提交说明和按钮收进变更卡底部，不再单占一条横栏；危险动作仍在触发处就地确认。</div></div></div>
         <div class="rule"><span class="r-num">04</span><div><div class="r-title">无变更空态，窄栏单列</div><div class="r-desc">无变更时单卡居中，直接给出拉取 / 推送 / 刷新入口；窄栏收为单列，点文件进差异、返回或 Esc 回列表。</div></div></div>
+        <div class="rule"><span class="r-num">05</span><div><div class="r-title">文件树默认隐藏 git 忽略项</div><div class="r-desc">git 仓库默认只展示未被 .gitignore 忽略的文件与文件夹（搜索、只看文档、展开全部都基于同一棵过滤后的树）；搜索框「文档」右侧新增眼睛 chip，带隐藏数量，一键显示全部忽略项——展开后灰显并带「忽略」标签，再点收起。非 git 目录不做过滤。</div></div></div>
+        <div class="rule"><span class="r-num">06</span><div><div class="r-title">更改区分已跟踪与未跟踪</div><div class="r-desc">更改卡按「已跟踪 / 未跟踪」分两段，段头带状态点与数量；未跟踪行用蓝色 ? 徽标 +「未跟踪」标签（不再与新增 A 共用薄荷绿），并替代 diff 统计，选中提交时自动加入暂存区；差异顶栏同步显示状态标签（新增 / 修改 / 删除 / 重命名 / 未跟踪），已跟踪的 A/M/D/R 等状态仍以徽标色区分。</div></div></div>
       </div>
       <div class="note-card">
         <h2>新旧对比</h2>
@@ -667,6 +700,8 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     expandAll: '<svg viewBox="0 0 24 24"><rect x="4" y="8.5" width="16" height="7" rx="2"/><path d="M12 2v4m0 0-2.5-2.5M12 6l2.5-2.5M12 22v-4m0 0-2.5 2.5M12 18l2.5 2.5"/></svg>',
     compressAll: '<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="2"/><path d="M12 8V3m0 0-2.5 2.5M12 3l2.5 2.5M12 16v5m0 0-2.5-2.5M12 21l2.5-2.5"/></svg>',
     doc: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg>',
+    eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.2A9.7 9.7 0 0 1 12 5c6.5 0 10 7 10 7a17.4 17.4 0 0 1-3.2 4.2M6.5 6.8A17.7 17.7 0 0 0 2 12s3.5 7 10 7c1.6 0 3-.4 4.2-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
     reveal: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v4m0 0-2-2m2 2 2-2"/></svg>',
     ide: '<svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>',
     path: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h9M5 17h6"/></svg>',
@@ -713,7 +748,12 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
       { kind:'clean', name:'README.md' }
     ]},
     { kind:'clean', name:'README.md' },
-    { kind:'clean', name:'Package.swift' }
+    { kind:'clean', name:'Package.swift' },
+    // 被 .gitignore 忽略的演示项（2026-12-27）：文件树默认隐藏，点搜索框右侧眼睛 chip 显示
+    { kind:'dir', name:'.build', ignored:true, children:[
+      { kind:'dir', name:'debug', children:[ { kind:'clean', name:'ygbx' } ]}
+    ]},
+    { kind:'clean', name:'.DS_Store', ignored:true }
   ];
 
   const BRANCHES = [
@@ -746,7 +786,7 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
       view:'git',
       expandedDirs: new Set(),
       openChangeDirs: new Set(),
-      filter:'', fileFilter:'', docOnly:false, newBranch:false, message:'', msgError:'',
+      filter:'', fileFilter:'', docOnly:false, showIgnored:false, newBranch:false, message:'', msgError:'',
       inline:null, toast:null, toastErr:false,
       treeCollapsed:false, branchOpen:false, detailOpen:false,
       refreshing:false
@@ -889,6 +929,28 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
   /* ---------- 文件视图 ---------- */
   const DOC_RE = /\.(md|markdown|mdx|html|htm)$/i;
   const isDocName = (name) => DOC_RE.test(name);
+  // git 忽略项（2026-12-27）：git 仓库文件树默认隐藏被 .gitignore 忽略的文件/文件夹（ignored: true），
+  // 子项全被忽略的目录也整体视为忽略；搜索框右侧眼睛 chip 可切换显示（展开后灰显 +「忽略」标签）。
+  function countIgnored(nodes) {
+    let n = 0;
+    for (const x of nodes) {
+      if (x.ignored) { n += 1; continue; }
+      if (x.kind === 'dir') n += countIgnored(x.children);
+    }
+    return n;
+  }
+  function filterIgnored(nodes) {
+    const out = [];
+    for (const x of nodes) {
+      if (x.ignored) continue;
+      if (x.kind === 'dir') {
+        const kids = filterIgnored(x.children);
+        if (kids.length || !x.children.length) out.push({ ...x, children: kids });
+      } else out.push(x);
+    }
+    return out;
+  }
+  function effectiveTree() { return S.showIgnored ? TREE : filterIgnored(TREE); }
   const countDocs = (nodes) => nodes.reduce((n, x) => {
     if (x.kind === 'dir') return n + countDocs(x.children);
     if (x.kind === 'clean') return n + (isDocName(x.name) ? 1 : 0);
@@ -908,25 +970,28 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     return out;
   }
 
-  function fileRows(nodes, prefix, depth) {
+  function fileRows(nodes, prefix, depth, inheritedIgnored = false) {
     const searching = !!S.fileFilter;
     let out = '';
     for (const n of nodes) {
       const key = prefix ? `${prefix}/${n.name}` : n.name;
+      const ig = inheritedIgnored || !!n.ignored;
+      const igCls = ig ? ' ignored' : '';
+      const igTag = ig ? `<span class="ig-tag">忽略</span>` : '';
       if (n.kind === 'clean') {
         if (S.docOnly && !isDocName(n.name)) continue;
         if (S.fileFilter && !n.name.toLowerCase().includes(S.fileFilter)) continue;
-        out += `<div class="trow plain" style="padding-left:${8 + depth * 14}px"><span class="caret"></span><span class="ico">${ICON.file}</span><span class="name">${esc(n.name)}</span></div>`;
+        out += `<div class="trow plain${igCls}" style="padding-left:${8 + depth * 14}px"${ig ? ' title="被 git 忽略的文件"' : ''}><span class="caret"></span><span class="ico">${ICON.file}</span><span class="name">${esc(n.name)}</span>${igTag}</div>`;
       } else if (n.kind === 'dir') {
         if (S.docOnly && !hasDocDesc(n)) continue;
         if (searching) {
-          const inner = fileRows(n.children, key, depth + 1);
+          const inner = fileRows(n.children, key, depth + 1, ig);
           if (!inner) continue;
-          out += `<div class="trow dir" data-fdir="${esc(key)}" style="padding-left:${8 + depth * 14}px"><span class="caret open">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${esc(n.name)}</span></div>` + inner;
+          out += `<div class="trow dir${igCls}" data-fdir="${esc(key)}" style="padding-left:${8 + depth * 14}px"${ig ? ' title="被 git 忽略的文件夹"' : ''}><span class="caret open">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${esc(n.name)}</span>${igTag}</div>` + inner;
         } else {
           const open = S.expandedDirs.has(key);
-          out += `<div class="trow dir" data-fdir="${esc(key)}" style="padding-left:${8 + depth * 14}px"><span class="caret${open ? ' open' : ''}">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${esc(n.name)}</span></div>`;
-          if (open) out += fileRows(n.children, key, depth + 1);
+          out += `<div class="trow dir${igCls}" data-fdir="${esc(key)}" style="padding-left:${8 + depth * 14}px"${ig ? ' title="被 git 忽略的文件夹"' : ''}><span class="caret${open ? ' open' : ''}">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${esc(n.name)}</span>${igTag}</div>`;
+          if (open) out += fileRows(n.children, key, depth + 1, ig);
         }
       } else {
         const f = FILES[n.f];
@@ -966,7 +1031,9 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
   }
 
   function renderFiles() {
-    const rows = fileRows(TREE, '', 0);
+    const eff = effectiveTree();
+    const rows = fileRows(eff, '', 0);
+    const ignoredN = countIgnored(TREE);
     const tree = S.treeCollapsed ? '' : `<div class="card tree-card">
       <div class="tree-head">
         <div class="tree-title">${ICON.folder}<span class="ft-name">yguangbxiu-cli</span>
@@ -982,10 +1049,12 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
         <div class="search-box">${ICON.search}<input id="fileFilter" type="text" placeholder="搜索文件 / 内容…" value="${esc(S.fileFilter)}" aria-label="搜索文件">
           ${S.fileFilter ? `<button class="sb-clear" data-do="clearFileFilter" type="button" title="清空搜索" aria-label="清空搜索"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>` : ''}
           <span class="sb-div"></span>
-          <button class="docs-toggle${S.docOnly ? ' on' : ''}" data-do="toggleDocs" type="button" title="仅显示 Markdown / HTML 文档" aria-pressed="${S.docOnly}">${ICON.doc}<span>文档</span><span class="docs-count">${countDocs(TREE)}</span></button>
+          <button class="docs-toggle${S.docOnly ? ' on' : ''}" data-do="toggleDocs" type="button" title="仅显示 Markdown / HTML 文档" aria-pressed="${S.docOnly}">${ICON.doc}<span>文档</span><span class="docs-count">${countDocs(eff)}</span></button>
+          <span class="sb-div"></span>
+          <button class="docs-toggle ignore-toggle${S.showIgnored ? ' on' : ''}" data-do="toggleIgnored" type="button" title="${S.showIgnored ? `正在显示被 git 忽略的 ${ignoredN} 项（灰显带「忽略」标签）· 点击隐藏` : `已隐藏 ${ignoredN} 项被 git 忽略的文件/文件夹 · 点击显示`}" aria-label="显示被 git 忽略的文件" aria-pressed="${S.showIgnored}">${S.showIgnored ? ICON.eye : ICON.eyeOff}<span class="docs-count">${ignoredN}</span></button>
         </div>
       </div>
-      <div class="tree-list">${rows || `<div class="tree-empty">${S.docOnly ? '没有 Markdown / HTML 文档' : '没有匹配的文件'}</div>`}</div>
+      <div class="tree-list">${rows || `<div class="tree-empty">${S.docOnly ? '没有 Markdown / HTML 文档' : (ignoredN && !S.showIgnored ? '没有可见文件（被 git 忽略的项已隐藏）' : '没有匹配的文件')}</div>`}</div>
     </div>`;
     $('#filesView').innerHTML = `<div class="cards">${tree}${previewHtml()}</div>`;
   }
@@ -1025,6 +1094,24 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     else S.openChangeDirs = new Set(dirsWithChanges(TREE, '').keys);
   }
 
+  const isUntrackedFile = (f) => f.code === '?';
+  const STATUS_LABEL = { A:'新增', M:'修改', D:'删除', R:'重命名', C:'复制', U:'冲突', S:'子模块', '?':'未跟踪' };
+  // 按「已跟踪 / 未跟踪」拆出两棵变更树；同一目录若同时含两类变更会在两段中各出现一次
+  function filterChangesTree(nodes, fileByIdx, untracked) {
+    const out = [];
+    for (const n of nodes) {
+      if (n.kind === 'clean') continue;
+      if (n.kind === 'dir') {
+        const kids = filterChangesTree(n.children, fileByIdx, untracked);
+        if (kids.length) out.push({ ...n, children: kids });
+      } else {
+        const f = fileByIdx.get(n.f);
+        if (f && isUntrackedFile(f) === untracked) out.push(n);
+      }
+    }
+    return out;
+  }
+
   function buildChangeRows(nodes, prefix, depth) {
     const fileByIdx = new Map(S.files.map((f) => [f.idx, f]));
     let html = '', count = 0, ins = 0, del = 0;
@@ -1042,11 +1129,13 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
         const f = fileByIdx.get(n.f);
         if (!f) continue;
         count += 1; ins += f.ins; del += f.del;
-        html += `<div class="crow file${S.activeFile === f.idx ? ' active' : ''}" data-cfile="${f.idx}" style="padding-left:${10 + depth * 14}px">`
+        const ut = isUntrackedFile(f);
+        html += `<div class="crow file${S.activeFile === f.idx ? ' active' : ''}${ut ? ' untracked' : ''}" data-cfile="${f.idx}" style="padding-left:${10 + depth * 14}px"${ut ? ' title="未跟踪文件：尚未纳入 git，选中提交时会自动加入暂存区"' : ''}>`
           + `<input type="checkbox" data-file="${f.idx}" ${S.selected.has(f.idx) ? 'checked' : ''} aria-label="选择 ${esc(f.path)}">`
-          + `<span class="code ${f.code === '?' ? 'Q' : esc(f.code)}">${codeChar(f.code)}</span>`
+          + `<span class="code ${ut ? 'Q' : esc(f.code)}">${codeChar(f.code)}</span>`
           + `<span class="name" title="${esc(f.path)}">${esc(f.path.split('/').pop())}</span>`
-          + `<span class="stat">${statHtml(f.ins, f.del)}</span></div>`;
+          + (ut ? `<span class="ut-tag">未跟踪</span>` : `<span class="stat">${statHtml(f.ins, f.del)}</span>`)
+          + `</div>`;
       }
     }
     return { html, count, ins, del };
@@ -1124,9 +1213,23 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
       return;
     }
     const all = S.selected.size === dirty;
-    const tree = buildChangeRows(TREE, '', 0);
+    const fileByIdx = new Map(S.files.map((f) => [f.idx, f]));
+    const trackedCount = S.files.filter((f) => !isUntrackedFile(f)).length;
+    const untrackedCount = dirty - trackedCount;
+    const trackedRows = buildChangeRows(filterChangesTree(TREE, fileByIdx, false), '', 0);
+    const untrackedRows = buildChangeRows(filterChangesTree(TREE, fileByIdx, true), '', 0);
+    const treeHtml =
+      (trackedCount ? `<div class="change-sec">
+        <div class="sec-head"><span class="sec-dot tracked"></span><span>已跟踪</span><span class="sec-count">${trackedCount}</span></div>
+        ${trackedRows.html}
+      </div>` : '') +
+      (untrackedCount ? `<div class="change-sec">
+        <div class="sec-head"><span class="sec-dot untracked"></span><span>未跟踪</span><span class="sec-note">提交时自动加入暂存区</span><span class="sec-count">${untrackedCount}</span></div>
+        ${untrackedRows.html}
+      </div>` : '');
     const active = S.files.find((x) => x.idx === S.activeFile);
     const collapsedByDir = !allChangeDirsOpen();
+    const activeStatus = active ? (STATUS_LABEL[active.code] || active.code) : '';
     $('#gitView').innerHTML = `
       ${banner ? `<div class="git-banner">${banner}</div>` : ''}
       <div class="cards">
@@ -1137,7 +1240,7 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
             <span class="grow"></span>
             <button class="link-btn" data-do="toggleTree" type="button" title="展开 / 收起全部目录（⌘E）">${allChangeDirsOpen() ? '全部收起' : '全部展开'}</button>
           </header>
-          <div class="changes-list">${tree.html}${collapsedByDir ? `<div class="collapse-hint">${dirty} 个文件已按目录汇总 · <button class="link-inline" data-do="toggleTree" type="button">展开查看</button></div>` : ''}</div>
+          <div class="changes-list">${treeHtml}${collapsedByDir ? `<div class="collapse-hint">${dirty} 个文件已按目录汇总（已跟踪 ${trackedCount} · 未跟踪 ${untrackedCount}）· <button class="link-inline" data-do="toggleTree" type="button">展开查看</button></div>` : ''}</div>
           ${commitBarHtml()}
         </div>
         <div class="card diff-card">
@@ -1145,9 +1248,10 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
             <button class="icon-btn sm back-btn" data-do="backToList" type="button" title="返回更改列表（Esc）">${ICON.back}</button>
             ${active
               ? `<span class="code-chip code ${active.code === '?' ? 'Q' : esc(active.code)}">${codeChar(active.code)}</span>
+                 <span class="status-tag${active.code === '?' ? ' untracked' : ''}">${esc(activeStatus)}</span>
                  <span class="diff-name">${esc(active.path.split('/').pop())}</span>
                  <span class="diff-path">${esc(active.path.split('/').slice(0, -1).join('/'))}</span>
-                 <span class="stat">${statHtml(active.ins, active.del)}</span>`
+                 <span class="stat">${isUntrackedFile(active) ? '' : statHtml(active.ins, active.del)}</span>`
               : `<span class="card-title" style="color:var(--dim)">差异</span>`}
           </header>
           <div class="diff-body${active ? '' : ' empty'}">${diffBodyHtml()}</div>
@@ -1327,7 +1431,7 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     if (d === 'copySource') { say('已复制源码（演示）'); return render(); }
     if (d === 'foldAll') {
       if (S.expandedDirs.size) S.expandedDirs.clear();
-      else S.expandedDirs = new Set(allDirKeys(TREE, ''));
+      else S.expandedDirs = new Set(allDirKeys(effectiveTree(), ''));
       S.fileFilter = '';
       say(S.expandedDirs.size ? '已展开全部文件夹' : '已折叠全部文件夹', false);
       return render();
@@ -1335,7 +1439,7 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     if (d === 'locateFile') {
       const f = FILES[S.previewFile];
       if (f) {
-        S.fileFilter = ''; S.docOnly = false; S.treeCollapsed = false;
+        S.fileFilter = ''; S.docOnly = false; S.showIgnored = false; S.treeCollapsed = false;
         const parts = f.path.split('/');
         let acc = '';
         for (let i = 0; i < parts.length - 1; i++) {
@@ -1476,6 +1580,10 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
     if (f) { S.previewFile = Number(f.dataset.fpreview); return render(); }
     if (e.target.closest('[data-do="toggleDocs"]')) {
       S.docOnly = !S.docOnly;
+      return render();
+    }
+    if (e.target.closest('[data-do="toggleIgnored"]')) {
+      S.showIgnored = !S.showIgnored;
       return render();
     }
     if (e.target.closest('[data-do="clearFileFilter"]')) {

@@ -61,6 +61,19 @@ final class GitWorkspaceModelTests: XCTestCase {
         ])
     }
 
+    func testSplitChangesSeparatesTrackedFromUntracked() {
+        let changes = [
+            GitChangeTree.Change(code: "M", path: "Sources/A.swift", insertions: 4, deletions: 1),
+            GitChangeTree.Change(code: "?", path: "notes/new.md", insertions: 2, deletions: 0),
+            GitChangeTree.Change(code: "A", path: "Sources/B.swift", insertions: 9, deletions: 0),
+        ]
+        let split = GitWorkspaceModel.splitChanges(changes)
+        XCTAssertEqual(split.tracked.map(\.path), ["Sources/A.swift", "Sources/B.swift"])
+        XCTAssertEqual(split.untracked.map(\.path), ["notes/new.md"])
+        XCTAssertTrue(GitWorkspaceModel.splitChanges([]).tracked.isEmpty)
+        XCTAssertTrue(GitWorkspaceModel.splitChanges([]).untracked.isEmpty)
+    }
+
     func testParseNumstatZHandlesSpacesAndRenames() {
         let output = "12\t4\tSources/A.swift\u{0}3\t0\tmy file.txt\u{0}0\t0\t\u{0}old name.txt\u{0}new name.txt\u{0}"
         let stats = GitWorkspaceModel.parseNumstat(output)
@@ -129,6 +142,80 @@ final class GitWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(branches[0].name, "solo")
         XCTAssertFalse(branches[0].isCurrent)
         XCTAssertNil(branches[0].upstream)
+    }
+
+    // MARK: - remote branches / worktrees / log
+
+    func testParseRemoteBranchFormatSkipsSymbolicHead() {
+        let output = """
+        origin/main\t\t2 hours ago\tabc1234
+        origin/HEAD\trefs/remotes/origin/main\t2 hours ago\tabc1234
+        origin/feat/x\t\tyesterday\tdef5678
+        """
+        let entries = GitWorkspaceModel.parseRemoteBranchFormat(output)
+        XCTAssertEqual(entries.map(\.name), ["origin/main", "origin/feat/x"])
+        XCTAssertEqual(entries.map(\.shortSHA), ["abc1234", "def5678"])
+        XCTAssertEqual(entries[0].lastActivity, "2 hours ago")
+    }
+
+    func testParseWorktreeListMarksMainAndCurrent() {
+        let output = """
+        worktree /tmp/repo
+        HEAD abc123
+        branch refs/heads/main
+
+        worktree /tmp/repo-feat
+        HEAD def456
+        branch refs/heads/feat/x
+
+        worktree /tmp/repo-detached
+        HEAD 789abc
+        detached
+        """
+        let entries = GitWorkspaceModel.parseWorktreeList(output, currentPath: "/tmp/repo")
+        XCTAssertEqual(entries.count, 3)
+        XCTAssertEqual(entries[0].branch, "main")
+        XCTAssertTrue(entries[0].isMain)
+        XCTAssertTrue(entries[0].isCurrent)
+        XCTAssertEqual(entries[1].branch, "feat/x")
+        XCTAssertFalse(entries[1].isMain)
+        XCTAssertFalse(entries[1].isCurrent)
+        XCTAssertTrue(entries[2].isDetached)
+    }
+
+    func testParseLogDecodesRefsParentsAndMerge() {
+        let output = """
+        aaa\t aaa \tygliu\t2 hours ago\taaa bbb\tHEAD -> main, origin/main\tFix the thing
+        bbb\tbbb\tygliu\tyesterday\tbbb\t\tPlain commit
+        """
+        let entries = GitWorkspaceModel.parseLog(output)
+        XCTAssertEqual(entries.count, 2)
+        XCTAssertEqual(entries[0].sha, "aaa")
+        XCTAssertEqual(entries[0].refs, ["HEAD → main", "origin/main"])
+        XCTAssertEqual(entries[0].subject, "Fix the thing")
+        XCTAssertTrue(entries[0].isMerge)
+        XCTAssertEqual(entries[1].refs, [])
+        XCTAssertFalse(entries[1].isMerge)
+        XCTAssertEqual(entries[1].subject, "Plain commit")
+    }
+
+    // MARK: - remote branch helpers
+
+    func testRemoteBranchNameHelpersSplitAtFirstSlash() {
+        XCTAssertEqual(GitWorkspaceModel.remoteName(forRemoteBranch: "origin/main"), "origin")
+        XCTAssertEqual(GitWorkspaceModel.remoteBranchName(forRemoteBranch: "origin/main"), "main")
+        XCTAssertEqual(GitWorkspaceModel.remoteName(forRemoteBranch: "origin/feat/x"), "origin")
+        XCTAssertEqual(GitWorkspaceModel.remoteBranchName(forRemoteBranch: "origin/feat/x"), "feat/x")
+        XCTAssertEqual(GitWorkspaceModel.localBranchName(forRemoteBranch: "origin/feat/x"), "feat/x")
+        XCTAssertNil(GitWorkspaceModel.remoteName(forRemoteBranch: "main"))
+        XCTAssertNil(GitWorkspaceModel.remoteBranchName(forRemoteBranch: "origin/"))
+        XCTAssertEqual(GitWorkspaceModel.localBranchName(forRemoteBranch: "main"), "main")
+    }
+
+    func testOutcomeDefaultsToNoForceHint() {
+        let outcome = GitWorkspaceModel.Outcome(ok: false, message: "x")
+        XCTAssertFalse(outcome.committed)
+        XCTAssertFalse(outcome.requiresForce)
     }
 
     // MARK: - summarize

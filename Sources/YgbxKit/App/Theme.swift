@@ -61,6 +61,9 @@ enum Theme {
     /// permanently pressed button.
     static var chromeSelection: Color { resolved.chromeSelection }
 
+    /// Contrast-calibrated selection / locate cues shared by every task row.
+    static var taskSelectionStyle: TaskSelectionStyle { resolved.taskSelectionStyle }
+
     /// Color libghostty draws inside the terminal surface. Exposed as NSColor
     /// so AppKit code (engines, etc.) can reach it without bridging.
     static var terminalSurface: NSColor { resolved.backgroundColor }
@@ -229,6 +232,7 @@ enum Theme {
             themeId: theme?.id,
             backgroundHex: theme?.backgroundHex,
             foregroundHex: theme?.foregroundHex,
+            eyeCareTokens: theme?.eyeCareTokens,
             isDarkAppearance: isDarkAppearance
         )
         if let cached = cachedResolved, cached.cacheKey == key { return cached }
@@ -245,6 +249,7 @@ enum Theme {
             let themeId: String?
             let backgroundHex: String?
             let foregroundHex: String?
+            let eyeCareTokens: EyeCareTokens?
             let isDarkAppearance: Bool
         }
 
@@ -253,6 +258,10 @@ enum Theme {
         let foregroundColor: NSColor
         let chromeBackgroundColor: NSColor
         let isLight: Bool
+        let eyeCare: EyeCareTokens?
+        let eyeCarePalette: EyeCarePalette?
+        /// Contrast-guaranteed selection / locate cues for sidebar task rows.
+        let taskSelectionStyle: TaskSelectionStyle
         let chromeMuted: Color
         let chromeQuiet: Color
         let chromeFaint: Color
@@ -269,29 +278,61 @@ enum Theme {
             isDarkAppearance: Bool
         ) {
             self.cacheKey = cacheKey
-            self.backgroundColor = theme.flatMap { NSColor(hex: $0.backgroundHex) }
+            let eyeCare = theme?.eyeCareTokens
+            self.eyeCare = eyeCare
+            self.eyeCarePalette = eyeCare.map(EyeCarePalette.init(tokens:))
+            self.backgroundColor = NSColor(hex: eyeCare?.bg ?? "")
+                ?? theme.flatMap { NSColor(hex: $0.backgroundHex) }
                 ?? (isDarkAppearance ? defaultTerminalSurface : defaultLightTerminalSurface)
-            self.foregroundColor = theme.flatMap { NSColor(hex: $0.foregroundHex) }
+            self.foregroundColor = NSColor(hex: eyeCare?.ink ?? "")
+                ?? theme.flatMap { NSColor(hex: $0.foregroundHex) }
                 ?? (isDarkAppearance ? defaultForeground : defaultLightForeground)
             self.isLight = backgroundColor.relativeLuminance > 0.55
-            // Chrome sits one step off the surface so the terminal reads as
-            // the framed canvas. Dark themes nudge toward black, light
-            // themes toward the ink — keeps the chrome readable on each.
-            self.chromeBackgroundColor = isLight
-                ? mix(backgroundColor, foregroundColor, 0.035)
-                : mix(backgroundColor, sRGBBlack, 0.16)
-            let mutedNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.42 : 0.52)
-            let quietNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.56 : 0.62)
-            let faintNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.68 : 0.72)
-            let fgColor = Color(nsColor: foregroundColor)
-            self.chromeMuted = Color(nsColor: mutedNS)
-            self.chromeQuiet = Color(nsColor: quietNS)
-            self.chromeFaint = Color(nsColor: faintNS)
-            self.chromeHairline = fgColor.opacity(isLight ? 0.16 : 0.07)
-            self.chromeSeparator = fgColor.opacity(isLight ? 0.10 : 0.045)
-            self.chromeHover = fgColor.opacity(isLight ? 0.09 : 0.055)
-            self.chromeActive = fgColor.opacity(isLight ? 0.18 : 0.13)
-            self.chromeSelection = fgColor.opacity(isLight ? 0.14 : 0.10)
+            if let ec = eyeCare {
+                // Eye-care themes carry the prototype's explicit palette, so
+                // chrome uses the authored panel / ink tiers / hairlines
+                // directly instead of re-deriving them from surface + ink.
+                self.chromeBackgroundColor = NSColor(hex: ec.panel) ?? backgroundColor
+                let ink2 = NSColor(hex: ec.readableInk2) ?? foregroundColor
+                let ink3 = NSColor(hex: ec.readableInk3) ?? ink2
+                let selection = ec.selColor
+                self.chromeMuted = Color(nsColor: ink2)
+                self.chromeQuiet = Color(nsColor: mix(ink2, ink3, 0.5))
+                self.chromeFaint = Color(nsColor: ink3)
+                self.chromeHairline = ec.lineColor
+                self.chromeSeparator = ec.linesoftColor
+                self.chromeHover = selection.opacity(0.6)
+                self.chromeActive = selection
+                self.chromeSelection = selection
+            } else {
+                // Chrome sits one step off the surface so the terminal reads as
+                // the framed canvas. Dark themes nudge toward black, light
+                // themes toward the ink — keeps the chrome readable on each.
+                self.chromeBackgroundColor = isLight
+                    ? mix(backgroundColor, foregroundColor, 0.035)
+                    : mix(backgroundColor, sRGBBlack, 0.16)
+                let mutedNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.42 : 0.52)
+                let quietNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.56 : 0.62)
+                let faintNS = mix(foregroundColor, chromeBackgroundColor, isLight ? 0.68 : 0.72)
+                let fgColor = Color(nsColor: foregroundColor)
+                self.chromeMuted = Color(nsColor: mutedNS)
+                self.chromeQuiet = Color(nsColor: quietNS)
+                self.chromeFaint = Color(nsColor: faintNS)
+                self.chromeHairline = fgColor.opacity(isLight ? 0.16 : 0.07)
+                self.chromeSeparator = fgColor.opacity(isLight ? 0.10 : 0.045)
+                self.chromeHover = fgColor.opacity(isLight ? 0.09 : 0.055)
+                self.chromeActive = fgColor.opacity(isLight ? 0.18 : 0.13)
+                self.chromeSelection = fgColor.opacity(isLight ? 0.14 : 0.10)
+            }
+            // Compute against the exact unselected task surface (not
+            // CircuitPalette.taskBg, which reads Theme.resolved back and would
+            // recurse while this snapshot is being built).
+            let taskSurfaceHex = eyeCare?.raise ?? (isDarkAppearance ? "#1f2634" : "#ffffff")
+            let selectionAccentHex = eyeCare?.readableAccent ?? "#a68cfa"
+            self.taskSelectionStyle = TaskSelectionStyle.resolve(
+                surfaceHex: taskSurfaceHex,
+                accentHex: selectionAccentHex
+            )
         }
     }
 
@@ -307,13 +348,25 @@ enum Theme {
     /// rows and tab pills read identically. Hue picked for at-a-glance read:
     /// cool blue == "thinking", warm amber == "needs you", warm red == "look
     /// when free". Precedence (where multiple apply) is encoded by callers.
-    static let activityRunning = Color(.sRGB, red: 0.41, green: 0.69, blue: 0.86, opacity: 1)
-    static let activityAttention = Color(.sRGB, red: 0.91, green: 0.69, blue: 0.40, opacity: 1)
-    static let activityFailure = Color(.sRGB, red: 0.91, green: 0.40, blue: 0.40, opacity: 1)
+    static var activityRunning: Color {
+        resolved.eyeCare?.readableBlueColor
+            ?? Color(.sRGB, red: 0.41, green: 0.69, blue: 0.86, opacity: 1)
+    }
+    static var activityAttention: Color {
+        resolved.eyeCare?.readableOrangeColor
+            ?? Color(.sRGB, red: 0.91, green: 0.69, blue: 0.40, opacity: 1)
+    }
+    static var activityFailure: Color {
+        resolved.eyeCare?.readableRedColor
+            ?? Color(.sRGB, red: 0.91, green: 0.40, blue: 0.40, opacity: 1)
+    }
     /// "Operation succeeded" green — tool-call ✓ glyph, copy feedback,
     /// exit-0 tint. Named so success indicators can retune independently
     /// of the git-diff palette if the two ever diverge.
-    static let activitySuccess = Color(.sRGB, red: 0.45, green: 0.78, blue: 0.50, opacity: 1)
+    static var activitySuccess: Color {
+        resolved.eyeCare?.readableGreenColor
+            ?? Color(.sRGB, red: 0.45, green: 0.78, blue: 0.50, opacity: 1)
+    }
 
     /// Ring / glyph / numeral variants of the activity palette.
     ///
@@ -324,24 +377,28 @@ enum Theme {
     /// means running, amber still means waiting on you); only the contrast is
     /// restored. Same reasoning as `gitInsertion` / `gitDeletion` below.
     static var activityRunningInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableBlueColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.13, green: 0.40, blue: 0.70, opacity: 1)
             : activityRunning
     }
     static var activityAttentionInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableOrangeColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.64, green: 0.39, blue: 0.05, opacity: 1)
             : activityAttention
     }
     static var activityFailureInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableRedColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.70, green: 0.15, blue: 0.19, opacity: 1)
             : activityFailure
     }
     /// The 已完成 check — same reasoning: a 10pt mint glyph on near-white
     /// needs the deeper green to stay a signal instead of a smudge.
     static var activitySuccessInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableGreenColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.10, green: 0.45, blue: 0.24, opacity: 1)
             : activitySuccess
     }
@@ -353,7 +410,10 @@ enum Theme {
     /// places on a selected row: a 3pt leading bar, a 1pt ring and a violet
     /// fill — the row no longer wears a 当前 pill, so "you are here" has to be
     /// unmistakable without adding another badge.
-    static let taskSelection = Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
+    static var taskSelection: Color {
+        resolved.eyeCare?.readableAccentColor
+            ?? Color(.sRGB, red: 0.65, green: 0.55, blue: 0.98, opacity: 1)
+    }
 
     /// 批量勾选 — deliberately a step away from `taskSelection`'s violet: the
     /// violet bar says "you are here", the blue tick says "you have gathered
@@ -361,9 +421,13 @@ enum Theme {
     /// selected for archiving), so one hue doing both jobs would read as one
     /// state. Same light-theme deepening rule as the activity inks — an 11pt
     /// filled box on near-white needs the darker blue to stay a signal.
-    static let bulkSelect = Color(.sRGB, red: 0.43, green: 0.66, blue: 1.0, opacity: 1)
+    static var bulkSelect: Color {
+        resolved.eyeCare?.readableBlueColor
+            ?? Color(.sRGB, red: 0.43, green: 0.66, blue: 1.0, opacity: 1)
+    }
     static var bulkSelectInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableBlueColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.11, green: 0.38, blue: 0.78, opacity: 1)
             : bulkSelect
     }
@@ -376,13 +440,17 @@ enum Theme {
     /// away". They can be true of the same row at the same time, so one hue
     /// doing both jobs would make either one unreadable. Gold sits far enough
     /// from the attention orange to survive being adjacent.
-    static let taskUnread = Color(.sRGB, red: 1.0, green: 0.80, blue: 0.478, opacity: 1)
+    static var taskUnread: Color {
+        resolved.eyeCarePalette?.unreadGold
+            ?? Color(.sRGB, red: 1.0, green: 0.80, blue: 0.478, opacity: 1)
+    }
 
     /// Text / hairline variant. The luminous gold above is tuned to glow as a
     /// fill on dark chrome; as a glyph or a 1pt border on near-white it goes to
     /// a deep amber so it still reads as a signal rather than a smudge.
     static var taskUnreadInk: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCarePalette { return ec.unreadGold }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.60, green: 0.38, blue: 0.02, opacity: 1)
             : taskUnread
     }
@@ -390,7 +458,10 @@ enum Theme {
     /// The dark ink a filled unread badge writes its numeral in. Fixed rather
     /// than theme-derived: the badge's fill is `taskUnread` in both themes, so
     /// the numeral must stay dark in both.
-    static let taskUnreadBadgeInk = Color(.sRGB, red: 0.165, green: 0.110, blue: 0.024, opacity: 1)
+    static var taskUnreadBadgeInk: Color {
+        resolved.eyeCare?.bgColor
+            ?? Color(.sRGB, red: 0.165, green: 0.110, blue: 0.024, opacity: 1)
+    }
 
     /// The hot core of a row's sweep band — the prototype's
     /// `rgba(255,224,168,.66)`. A step lighter *and* a step more opaque than
@@ -399,7 +470,8 @@ enum Theme {
     /// across its whole width. On light chrome a near-white core disappears, so
     /// it drops to the deep amber ink, same rule as the wire.
     static var taskUnreadBeam: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCarePalette { return ec.unreadGold }
+        return resolved.isLight
             ? taskUnreadInk
             : Color(.sRGB, red: 1.0, green: 0.878, blue: 0.659, opacity: 1)
     }
@@ -428,14 +500,18 @@ enum Theme {
 
     /// The prototype's idle dot: a neutral chip that reads as "not doing
     /// anything", distinct from the lit states above.
-    static let taskIdleDot = Color(.sRGB, red: 0.36, green: 0.38, blue: 0.45, opacity: 1)
+    static var taskIdleDot: Color {
+        resolved.eyeCare?.readableInk3Color
+            ?? Color(.sRGB, red: 0.36, green: 0.38, blue: 0.45, opacity: 1)
+    }
 
     /// Sidebar header signals from the same prototype. The segment's active
     /// label is the prototype's light violet; on light chrome that label drops
     /// to a deeper violet so it stays readable on the tint. The chip accent is
     /// the prototype's blue (`--blue` family), deepened for light chrome.
     static var sidebarAccentText: Color {
-        chromeColorScheme == .dark
+        if let ec = resolved.eyeCare { return ec.readableAccentColor }
+        return chromeColorScheme == .dark
             ? Color(.sRGB, red: 0.847, green: 0.800, blue: 1.0, opacity: 1)
             : Color(.sRGB, red: 0.36, green: 0.27, blue: 0.70, opacity: 1)
     }
@@ -444,12 +520,14 @@ enum Theme {
     /// light chrome needs deeper variants because those luminous colors fall
     /// below readable text contrast on a near-white status surface.
     static var gitInsertion: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableGreenColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.12, green: 0.46, blue: 0.24, opacity: 1)
             : activitySuccess
     }
     static var gitDeletion: Color {
-        resolved.isLight
+        if let ec = resolved.eyeCare { return ec.readableRedColor }
+        return resolved.isLight
             ? Color(.sRGB, red: 0.68, green: 0.18, blue: 0.20, opacity: 1)
             : activityFailure
     }

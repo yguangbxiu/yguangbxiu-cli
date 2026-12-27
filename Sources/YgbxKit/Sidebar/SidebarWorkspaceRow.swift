@@ -739,7 +739,7 @@ struct SidebarWorkspaceRow: View {
                     .accessibilityLabel(countHelp)
                     .help(countHelp)
                     .onHover { setBadgeHelp($0, countHelp) }
-                // `.project-acts`: pin toggle / create worktree / new task — always visible so the
+                // `.project-acts`: pin toggle / new task — always visible so the
                 // folder head keeps its direct actions (not just the right-click menu).
                 HStack(spacing: 1) {
                     if let onTogglePin {
@@ -757,15 +757,6 @@ struct SidebarWorkspaceRow: View {
                             .foregroundStyle(Color(nsColor: CircuitPalette.text).opacity(0.7))
                             .frame(width: isWorktreeRow ? 20 : 22, height: isWorktreeRow ? 20 : 22)
                             .accessibilityLabel(Text(String(localized: "Pinned", bundle: .ygbxResources)))
-                    }
-                    if let onCreateWorktree {
-                        HoverableIconButton(
-                            systemName: "arrow.triangle.branch",
-                            fontSize: 10,
-                            size: isWorktreeRow ? 20 : 22,
-                            help: "Create worktree",
-                            action: { suppressRowTap(); onCreateWorktree() }
-                        )
                     }
                     if let onAddTask {
                         HoverableIconButton(

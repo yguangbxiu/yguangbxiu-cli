@@ -1,0 +1,23 @@
+# Ygbx theme: Morning Mist · 晨雾
+# Ygbx eye-care tokens: {"bg":"#e6e9ee","panel":"#dde2e9","raise":"#f2f4f7","line":"#c7ced8","linesoft":"#d5dbe3","ink":"#2b3440","ink2":"#576475","ink3":"#8491a2","accent":"#2f7d8c","blue":"#3b76a8","green":"#4a8a63","orange":"#b07a3a","red":"#b5544f","code":"#d9dfe7","sel":"rgba(47,125,140,.12)","shadow":"rgba(40,55,75,.16)"}
+background = #e6e9ee
+foreground = #2b3440
+cursor-color = #286a77
+selection-background = #D0DCE2
+selection-foreground = #2b3440
+palette = 0=#5f6875
+palette = 1=#a54c48
+palette = 2=#3d7252
+palette = 3=#895f2d
+palette = 4=#366b99
+palette = 5=#2a707e
+palette = 6=#366b99
+palette = 7=#576475
+palette = 8=#5f6875
+palette = 9=#a54c48
+palette = 10=#3d7252
+palette = 11=#895f2d
+palette = 12=#366b99
+palette = 13=#2a707e
+palette = 14=#2a707e
+palette = 15=#2b3440

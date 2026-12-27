@@ -1,0 +1,23 @@
+# Ygbx theme: Nord · 青黛
+# Ygbx eye-care tokens: {"bg":"#2e3440","panel":"#272c36","raise":"#353c4a","line":"#3f4858","linesoft":"#343c4a","ink":"#d8dee9","ink2":"#9aa5b8","ink3":"#6c788c","accent":"#88c0d0","blue":"#81a1c1","green":"#a3be8c","orange":"#d08770","red":"#bf616a","code":"#242933","sel":"rgba(136,192,208,.15)","shadow":"rgba(0,0,0,.45)"}
+background = #2e3440
+foreground = #d8dee9
+cursor-color = #88c0d0
+selection-background = #3C4956
+selection-foreground = #dbe1ec
+palette = 0=#8e9eb9
+palette = 1=#ef7984
+palette = 2=#a3be8c
+palette = 3=#d58b73
+palette = 4=#81a1c1
+palette = 5=#88c0d0
+palette = 6=#81a1c1
+palette = 7=#9aa5b8
+palette = 8=#8e9eb9
+palette = 9=#ef7984
+palette = 10=#a3be8c
+palette = 11=#d58b73
+palette = 12=#81a1c1
+palette = 13=#88c0d0
+palette = 14=#88c0d0
+palette = 15=#d8dee9

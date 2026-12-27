@@ -149,6 +149,13 @@ struct SourceEditorView: NSViewRepresentable {
         return scroll
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let editor = scroll.documentView as? SourceTextView else { return }
         context.coordinator.onEdit = onEdit
@@ -498,6 +505,13 @@ struct HTMLPreviewView: NSViewRepresentable {
         if let request = scrollRequest {
             context.coordinator.scroll(to: request, in: webView)
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: WKWebView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
     }
 
     @MainActor

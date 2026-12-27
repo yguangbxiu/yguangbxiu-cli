@@ -1,0 +1,23 @@
+# Ygbx theme: Rosé Pine · 暮紫
+# Ygbx eye-care tokens: {"bg":"#191724","panel":"#1a1826","raise":"#26233a","line":"#393552","linesoft":"#2e2b44","ink":"#e0def4","ink2":"#908caa","ink3":"#6e6a86","accent":"#c4a7e7","blue":"#9ccfd8","green":"#5f9e8f","orange":"#f6c177","red":"#eb6f92","code":"#1f1d2e","sel":"rgba(196,167,231,.16)","shadow":"rgba(0,0,0,.5)"}
+background = #191724
+foreground = #e0def4
+cursor-color = #c4a7e7
+selection-background = #342E43
+selection-foreground = #e0def4
+palette = 0=#837fa0
+palette = 1=#eb6f92
+palette = 2=#5f9e8f
+palette = 3=#f6c177
+palette = 4=#9ccfd8
+palette = 5=#c4a7e7
+palette = 6=#9ccfd8
+palette = 7=#908caa
+palette = 8=#837fa0
+palette = 9=#eb6f92
+palette = 10=#5f9e8f
+palette = 11=#f6c177
+palette = 12=#9ccfd8
+palette = 13=#c4a7e7
+palette = 14=#c4a7e7
+palette = 15=#e0def4

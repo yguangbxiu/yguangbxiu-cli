@@ -459,6 +459,13 @@ private struct AvatarGlowRepresentable: NSViewRepresentable {
         build(in: view)
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SidebarFlowHostingView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     private func build(in view: SidebarFlowHostingView) {
         guard let root = view.layer else { return }
         CATransaction.begin()
@@ -682,27 +689,14 @@ extension Workspace {
 // MARK: - Theme tokens (v5 flow palette)
 
 extension Theme {
-    // Selection card — cool slate fill + hairline (radius 11). The alphas are
-    // tuned so the current row reads at a glance on both chrome tones; the old
-    // 0.085 / 0.24 values vanished against the light sidebar.
-    static var sidebarSelectedCardFill: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.42, green: 0.52, blue: 0.72, opacity: 0.15)
-            : Color(.sRGB, red: 0.588, green: 0.675, blue: 0.824, opacity: 0.16)
-    }
-    static var sidebarSelectedCardStroke: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.28, green: 0.40, blue: 0.60, opacity: 0.5)
-            : Color(.sRGB, red: 0.745, green: 0.824, blue: 0.941, opacity: 0.42)
-    }
+    // Selection card — derived from the active theme's task surface and
+    // selection accent with contrast floors, so the selected row stays
+    // unmistakable on every bundled theme (including dark palettes whose
+    // legacy `taskSel` differed from `taskBg` by only 1–3% luminance).
+    static var sidebarSelectedCardFill: Color { resolved.taskSelectionStyle.fill }
+    static var sidebarSelectedCardStroke: Color { resolved.taskSelectionStyle.stroke }
     /// Leading accent bar on the selection card — the "you are here" cue.
-    /// Neutral cool slate on purpose: a status hue would disagree with the
-    /// row's own running / unread / failure colours.
-    static var sidebarSelectionAccent: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.30, green: 0.42, blue: 0.62, opacity: 0.95)
-            : Color(.sRGB, red: 0.75, green: 0.83, blue: 0.94, opacity: 0.9)
-    }
+    static var sidebarSelectionAccent: Color { resolved.taskSelectionStyle.bar }
 
     // v5 single cold flow palette — shared by the wire, particles, avatar
     // tile border/glow and the flowing clock. Dark values are the prototype's
@@ -711,29 +705,34 @@ extension Theme {
     // / unread gold / failure rose. Light themes deepen the same hues so they
     // still read on white chrome.
     static var sidebarFlowRunning: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.239, green: 0.435, blue: 0.769, opacity: 1)   // #3d6fc4
-            : Color(.sRGB, red: 0.561, green: 0.714, blue: 0.894, opacity: 1)   // #8fb6e4
+        resolved.eyeCarePalette?.flowRunning
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.239, green: 0.435, blue: 0.769, opacity: 1)   // #3d6fc4
+                : Color(.sRGB, red: 0.561, green: 0.714, blue: 0.894, opacity: 1))  // #8fb6e4
     }
     static var sidebarFlowApproval: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.761, green: 0.451, blue: 0.122, opacity: 1)   // #c2731f
-            : Color(.sRGB, red: 0.831, green: 0.592, blue: 0.373, opacity: 1)   // #d4975f
+        resolved.eyeCarePalette?.flowApproval
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.761, green: 0.451, blue: 0.122, opacity: 1)   // #c2731f
+                : Color(.sRGB, red: 0.831, green: 0.592, blue: 0.373, opacity: 1))  // #d4975f
     }
     static var sidebarFlowInput: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.482, green: 0.373, blue: 0.831, opacity: 1)   // #7b5fd4
-            : Color(.sRGB, red: 0.671, green: 0.620, blue: 0.910, opacity: 1)   // #ab9ee8
+        resolved.eyeCarePalette?.flowInput
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.482, green: 0.373, blue: 0.831, opacity: 1)   // #7b5fd4
+                : Color(.sRGB, red: 0.671, green: 0.620, blue: 0.910, opacity: 1))  // #ab9ee8
     }
     static var sidebarFlowUnread: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.541, green: 0.408, blue: 0.125, opacity: 1)   // #8a6820
-            : Color(.sRGB, red: 0.851, green: 0.706, blue: 0.478, opacity: 1)   // #d9b47a
+        resolved.eyeCarePalette?.flowUnread
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.541, green: 0.408, blue: 0.125, opacity: 1)   // #8a6820
+                : Color(.sRGB, red: 0.851, green: 0.706, blue: 0.478, opacity: 1))  // #d9b47a
     }
     static var sidebarFlowFailure: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.753, green: 0.337, blue: 0.400, opacity: 1)   // #c05666
-            : Color(.sRGB, red: 0.788, green: 0.545, blue: 0.584, opacity: 1)   // #c98b95
+        resolved.eyeCarePalette?.flowFailure
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.753, green: 0.337, blue: 0.400, opacity: 1)   // #c05666
+                : Color(.sRGB, red: 0.788, green: 0.545, blue: 0.584, opacity: 1))  // #c98b95
     }
     /// Effort chip hues for the model readout (max orange / high violet /
     /// medium blue / low muted), matching the prototype's `.model-effort`.
@@ -742,10 +741,12 @@ extension Theme {
         case "max":
             return sidebarFlowApproval
         case "high", "xhigh":
+            if let ec = resolved.eyeCarePalette { return ec.gitViolet }
             return resolved.isLight
                 ? Color(.sRGB, red: 0.482, green: 0.373, blue: 0.831, opacity: 1)   // #7b5fd4
                 : Color(.sRGB, red: 0.784, green: 0.722, blue: 1.0, opacity: 1)     // #c8b8ff
         case "medium":
+            if let ec = resolved.eyeCarePalette { return ec.gitAccent }
             return resolved.isLight
                 ? Color(.sRGB, red: 0.369, green: 0.510, blue: 0.780, opacity: 1)   // #5e82c7
                 : Color(.sRGB, red: 0.561, green: 0.659, blue: 0.847, opacity: 1)   // #8fa8d8
@@ -754,19 +755,22 @@ extension Theme {
         }
     }
     static var sidebarFlowDone: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.05, green: 0.50, blue: 0.32, opacity: 1)      // #0d8052
-            : Color(.sRGB, red: 0.357, green: 0.839, blue: 0.635, opacity: 1)   // #5bd6a2
+        resolved.eyeCarePalette?.flowDone
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.05, green: 0.50, blue: 0.32, opacity: 1)      // #0d8052
+                : Color(.sRGB, red: 0.357, green: 0.839, blue: 0.635, opacity: 1))  // #5bd6a2
     }
     static var sidebarFlowQueued: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.36, green: 0.45, blue: 0.58, opacity: 1)      // #5c7394
-            : Color(.sRGB, red: 0.667, green: 0.745, blue: 0.863, opacity: 1)   // #aabedc
+        resolved.eyeCarePalette?.flowQueued
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.36, green: 0.45, blue: 0.58, opacity: 1)      // #5c7394
+                : Color(.sRGB, red: 0.667, green: 0.745, blue: 0.863, opacity: 1))  // #aabedc
     }
     static var sidebarFlowSparkCore: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.04, green: 0.34, blue: 0.80, opacity: 1)      // #0a57cc
-            : Color(.sRGB, red: 0.918, green: 0.953, blue: 1.0, opacity: 1)     // #eaf3ff
+        resolved.eyeCarePalette?.flowSparkCore
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.04, green: 0.34, blue: 0.80, opacity: 1)      // #0a57cc
+                : Color(.sRGB, red: 0.918, green: 0.953, blue: 1.0, opacity: 1))    // #eaf3ff
     }
 
     // Avatar tile state border / glow strengths.
@@ -784,31 +788,36 @@ extension Theme {
 
     // Worktree mark (#8ed7ea family).
     static var sidebarWorktreeTint: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.03, green: 0.46, blue: 0.60, opacity: 1)      // #087599
-            : Color(.sRGB, red: 0.557, green: 0.843, blue: 0.918, opacity: 1)   // #8ed7ea
+        resolved.eyeCarePalette?.worktreeTint
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.03, green: 0.46, blue: 0.60, opacity: 1)      // #087599
+                : Color(.sRGB, red: 0.557, green: 0.843, blue: 0.918, opacity: 1))  // #8ed7ea
     }
 
     // Avatar tile — neutral glass; brand hue stays on the glyph only.
     static var sidebarTileFillTop: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.045)
-            : Color.white.opacity(0.055)
+        resolved.eyeCarePalette.map { $0.tileInk.opacity(0.055) }
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.045)
+                : Color.white.opacity(0.055))
     }
     static var sidebarTileFillBottom: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.018)
-            : Color.white.opacity(0.018)
+        resolved.eyeCarePalette.map { $0.tileInk.opacity(0.02) }
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.018)
+                : Color.white.opacity(0.018))
     }
     static var sidebarTileFillTopSelected: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.060)
-            : Color.white.opacity(0.075)
+        resolved.eyeCarePalette.map { $0.tileInk.opacity(0.075) }
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.060)
+                : Color.white.opacity(0.075))
     }
     static var sidebarTileFillBottomSelected: Color {
-        resolved.isLight
-            ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.028)
-            : Color.white.opacity(0.030)
+        resolved.eyeCarePalette.map { $0.tileInk.opacity(0.03) }
+            ?? (resolved.isLight
+                ? Color(.sRGB, red: 0.15, green: 0.20, blue: 0.30, opacity: 0.028)
+                : Color.white.opacity(0.030))
     }
 
 

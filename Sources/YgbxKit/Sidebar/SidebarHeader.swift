@@ -12,6 +12,8 @@ struct SidebarHeader: View {
     let onOpenFolder: () -> Void
 
     @State private var sortMenuOpen = false
+    @State private var locateButtonLit = false
+    @State private var locateLitTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -144,7 +146,17 @@ struct SidebarHeader: View {
                 fontSize: 13,
                 size: 26,
                 help: String(localized: "Back to the current task (⌘L)", bundle: .ygbxResources),
-                action: onLocate
+                action: {
+                    onLocate()
+                    locateButtonLit = true
+                    locateLitTask?.cancel()
+                    locateLitTask = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(600))
+                        guard !Task.isCancelled else { return }
+                        locateButtonLit = false
+                    }
+                },
+                activeTint: locateButtonLit ? Theme.taskSelectionStyle.locateHighlight : nil
             )
             HoverableIconButton(
                 systemName: "arrow.up.arrow.down",

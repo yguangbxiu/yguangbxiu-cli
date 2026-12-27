@@ -57,7 +57,11 @@ struct WorkspaceSplitRoot: View {
             // conversation column for the project's file tree). The page
             // tree stays mounted underneath — C2 — the overlay is opaque and
             // simply covers it; any task-row activation removes it again.
-            if store.centerFilesFolderId != nil {
+            // Only the ACTIVE workspace hosts it: every workspace's split root
+            // re-evaluates on this store change, and mounting a full file view
+            // in each hidden container multiplied the click → first frame work
+            // by the workspace count (measured seconds on six workspaces).
+            if store.centerFilesFolderId != nil, store.activeWorkspaceId == workspace.id {
                 FileTreeView(store: store, model: store.fileTree)
                     .background(Theme.chromeBackground)
                     .transition(.opacity)
@@ -2483,6 +2487,13 @@ private struct SelectionBarOverlay: NSViewRepresentable {
 
     func updateNSView(_ nsView: SelectionBarOverlayView, context: Context) {
         nsView.update(anchor: anchor, onQuote: onQuote, onCopy: onCopy)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: SelectionBarOverlayView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
     }
 }
 

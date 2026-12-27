@@ -237,4 +237,17 @@ struct PaneTreeHostRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PaneTreeHostView { host }
     func updateNSView(_ nsView: PaneTreeHostView, context: Context) {}
+
+    /// Fill-style host: answer the proposed size directly. Without this
+    /// SwiftUI falls back to AppKit's AutoLayout `fittingSize`, which populates
+    /// an NSISEngine over the entire subtree (every workspace hosting view +
+    /// terminal surface) on every layout pass — measured ~1s on a window with
+    /// several workspaces, which is exactly the lag when toggling the file tree
+    /// (the right panel changes the main pane's width).
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PaneTreeHostView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
 }

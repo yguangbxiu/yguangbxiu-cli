@@ -1,0 +1,23 @@
+# Ygbx theme: Kanagawa · 浪墨
+# Ygbx eye-care tokens: {"bg":"#1f1f28","panel":"#16161d","raise":"#2a2a37","line":"#363646","linesoft":"#2d2d3a","ink":"#dcd7ba","ink2":"#c8c093","ink3":"#727169","accent":"#7e9cd8","blue":"#7e9cd8","green":"#98bb6c","orange":"#e6a067","red":"#e46876","code":"#16161d","sel":"rgba(126,156,216,.16)","shadow":"rgba(0,0,0,.5)"}
+background = #1f1f28
+foreground = #dcd7ba
+cursor-color = #7e9cd8
+selection-background = #2E3344
+selection-foreground = #dcd7ba
+palette = 0=#8a897f
+palette = 1=#e46876
+palette = 2=#98bb6c
+palette = 3=#e6a067
+palette = 4=#7e9cd8
+palette = 5=#7e9cd8
+palette = 6=#7e9cd8
+palette = 7=#c8c093
+palette = 8=#8a897f
+palette = 9=#e46876
+palette = 10=#98bb6c
+palette = 11=#e6a067
+palette = 12=#7e9cd8
+palette = 13=#7e9cd8
+palette = 14=#7e9cd8
+palette = 15=#dcd7ba

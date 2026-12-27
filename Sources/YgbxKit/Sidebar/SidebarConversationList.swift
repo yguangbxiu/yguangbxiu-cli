@@ -9,6 +9,7 @@ import SwiftUI
 struct SidebarConversationList: View {
     @Bindable var store: WorkspaceStore
     let flashingId: UUID?
+    let locatePulse: Int
 
     private let readCoordinator = SidebarCircuitReadCoordinator.shared
 
@@ -31,6 +32,7 @@ struct SidebarConversationList: View {
                                 entry: entry,
                                 isSelected: isSelected(entry),
                                 isFlashing: flashingId == entry.row.id,
+                                locatePulse: locatePulse,
                                 store: store
                             )
                             .id(entry.row.id)
@@ -171,6 +173,7 @@ private struct SidebarConversationRow: View {
     let entry: SidebarConversationEntry
     let isSelected: Bool
     let isFlashing: Bool
+    let locatePulse: Int
     let store: WorkspaceStore
 
     @State private var isHovered = false
@@ -296,7 +299,7 @@ private struct SidebarConversationRow: View {
                         .fill(Theme.sidebarSelectedCardFill)
                         .overlay(
                             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1.5)
+                                .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 2)
                         )
                         .overlay(alignment: .leading) {
                             Capsule()
@@ -307,7 +310,7 @@ private struct SidebarConversationRow: View {
                         }
                 } else if isBulkChecked {
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(Theme.sidebarSelectedCardFill)
+                        .fill(Theme.taskSelectionStyle.fill.opacity(0.45))
                 } else if isHovered {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Theme.chromeForeground.opacity(0.035))
@@ -330,12 +333,7 @@ private struct SidebarConversationRow: View {
                 .padding(.leading, 4)
             }
         }
-        .overlay {
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
-                .allowsHitTesting(false)
-                .animation(isFlashing ? nil : .easeOut(duration: 1.05), value: isFlashing)
-        }
+        .locateHighlight(active: isFlashing, pulse: locatePulse, cornerRadius: 10)
         // `.st-flash` — a status change flashes this row in its new state's
         // colour, exactly like the task rows it mirrors.
         .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 10)

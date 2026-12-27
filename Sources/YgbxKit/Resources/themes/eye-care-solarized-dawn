@@ -1,0 +1,23 @@
+# Ygbx theme: Solarized Dawn · 宣纸
+# Ygbx eye-care tokens: {"bg":"#f6efdc","panel":"#efe7d0","raise":"#fbf6e9","line":"#d8ceb4","linesoft":"#e4dcc7","ink":"#3f4b4a","ink2":"#62706b","ink3":"#939c95","accent":"#2f7fa3","blue":"#2f7fa3","green":"#5f8038","orange":"#b0632a","red":"#b04a40","code":"#ece4cc","sel":"rgba(47,127,163,.12)","shadow":"rgba(60,50,20,.16)"}
+background = #f6efdc
+foreground = #3f4b4a
+cursor-color = #286d8c
+selection-background = #DEE2D5
+selection-foreground = #3e4948
+palette = 0=#676d68
+palette = 1=#b04a40
+palette = 2=#567433
+palette = 3=#9f5a26
+palette = 4=#2a7393
+palette = 5=#2a7393
+palette = 6=#2a7393
+palette = 7=#616e69
+palette = 8=#676d68
+palette = 9=#b04a40
+palette = 10=#567433
+palette = 11=#9f5a26
+palette = 12=#2a7393
+palette = 13=#2a7393
+palette = 14=#2a7393
+palette = 15=#3f4b4a

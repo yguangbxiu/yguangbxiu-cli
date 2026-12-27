@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import os
 
@@ -38,6 +39,72 @@ struct FileTreeRow: Identifiable, Equatable {
     let id: String
 }
 
+/// Snapshot of paths ignored by git for one tree root, produced by
+/// `git ls-files --others --ignored --exclude-standard --directory -z`.
+/// `isRepo == false` means the root isn't inside a git work tree — the tree
+/// then shows everything and hides the ignore-toggle chip.
+struct GitIgnoreSnapshot: Equatable, Sendable {
+    var isRepo = false
+    /// Relative paths (no trailing slash) of ignored directories / files.
+    var ignoredDirs: Set<String> = []
+    var ignoredFiles: Set<String> = []
+    /// Number of top-level ignored entries (an ignored directory counts once).
+    var count: Int { ignoredDirs.count + ignoredFiles.count }
+    var isEmpty: Bool { ignoredDirs.isEmpty && ignoredFiles.isEmpty }
+
+    /// Whether a path relative to the tree root is ignored. Any descendant of
+    /// an ignored directory is ignored too (git's `--directory` output only
+    /// names the directory itself).
+    func isIgnored(relativePath: String) -> Bool {
+        if ignoredFiles.contains(relativePath) || ignoredDirs.contains(relativePath) { return true }
+        guard !ignoredDirs.isEmpty else { return false }
+        var path = relativePath
+        while let slash = path.lastIndex(of: "/") {
+            path = String(path[..<slash])
+            if ignoredDirs.contains(path) { return true }
+        }
+        return false
+    }
+
+    /// Absolute-path convenience for model rows / scan closures.
+    func isIgnored(absolutePath: String, rootPath: String) -> Bool {
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard absolutePath.hasPrefix(prefix) else { return false }
+        return isIgnored(relativePath: String(absolutePath.dropFirst(prefix.count)))
+    }
+}
+
+/// Runs git for the tree's ignore snapshot and parses its output. Kept
+/// nonisolated so the parser unit-tests without a repo.
+enum FileTreeGitIgnore {
+    /// `--directory` prints ignored directories as `dir/` without walking
+    /// them, so `node_modules` / `.build` cost one line instead of thousands.
+    nonisolated static func fetch(root: URL) -> GitIgnoreSnapshot {
+        let result = WorktreeManager.runGit([
+            "-C", root.path, "--no-optional-locks", "ls-files",
+            "--others", "--ignored", "--exclude-standard", "--directory", "-z",
+        ], timeout: 3)
+        guard case .success(let output) = result else { return GitIgnoreSnapshot() }
+        let parsed = parse(output)
+        return GitIgnoreSnapshot(isRepo: true, ignoredDirs: parsed.dirs, ignoredFiles: parsed.files)
+    }
+
+    nonisolated static func parse(_ output: String) -> (dirs: Set<String>, files: Set<String>) {
+        var dirs = Set<String>()
+        var files = Set<String>()
+        for token in output.split(separator: "\0", omittingEmptySubsequences: true) {
+            var path = String(token)
+            if path.hasSuffix("/") {
+                path.removeLast()
+                if !path.isEmpty { dirs.insert(path) }
+            } else if !path.isEmpty {
+                files.insert(path)
+            }
+        }
+        return (dirs, files)
+    }
+}
+
 enum FileTreeLister {
     /// Entries never shown. Other dotfiles stay visible — developers live in
     /// `.env` / `.gitignore` — but `.git` is plumbing and `.DS_Store` is
@@ -50,31 +117,101 @@ enum FileTreeLister {
     /// "gone" — the model routes root failures to `rootError` and child
     /// failures to a placeholder row.
     static func children(of directory: URL) throws -> [FileNode] {
-        let urls = try FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
-            options: []
-        )
-        return urls.compactMap { url -> FileNode? in
-            let name = url.lastPathComponent
-            guard !hiddenNames.contains(name) else { return nil }
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            let isSymlink = values?.isSymbolicLink == true
-            return FileNode(
-                // `contentsOfDirectory` returns realpath'd URLs (a `/var/…` or
-                // `/tmp/…` root comes back under `/private/…`); standardize the
-                // `/private` back off so child ids share the root's prefix and
-                // path comparisons hold — the same normalization worktree paths use.
-                url: url.standardizedFileURL,
-                name: name,
-                isDirectory: values?.isDirectory == true && !isSymlink,
-                isSymlink: isSymlink
-            )
+        // POSIX `readdir` instead of `contentsOfDirectory` + per-entry
+        // `resourceValues`: `d_type` gives directory / symlink / file without
+        // a stat syscall per entry, roughly halving the cost of big folders
+        // (node_modules, dist, generated code). `d_type` is only unknown on
+        // exotic filesystems, where `lstat` fills in.
+        guard let handle = opendir(directory.path) else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .ENOENT)
         }
-        .sorted { lhs, rhs in
+        defer { closedir(handle) }
+        let base = directory.path.hasSuffix("/")
+            ? String(directory.path.dropLast())
+            : directory.path
+        var nodes: [FileNode] = []
+        nodes.reserveCapacity(64)
+        while let entry = readdir(handle) {
+            var nameBuf = entry.pointee.d_name
+            let name: String = withUnsafePointer(to: &nameBuf) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+                    String(cString: $0)
+                }
+            }
+            if name == "." || name == ".." || hiddenNames.contains(name) { continue }
+            let type = Int32(entry.pointee.d_type)
+            var isDirectory = type == DT_DIR
+            var isSymlink = type == DT_LNK
+            if type == DT_UNKNOWN || type == DT_WHT {
+                var st = stat()
+                if lstat(base + "/" + name, &st) == 0 {
+                    let mode = st.st_mode & S_IFMT
+                    isSymlink = mode == S_IFLNK
+                    isDirectory = mode == S_IFDIR && !isSymlink
+                } else {
+                    isDirectory = false
+                    isSymlink = false
+                }
+            }
+            nodes.append(FileNode(
+                // `directory` is already canonical (root is resolved once and
+                // children are built from it), so ids share one prefix and
+                // path comparisons hold.
+                url: URL(fileURLWithPath: base + "/" + name),
+                name: name,
+                isDirectory: isDirectory,
+                isSymlink: isSymlink
+            ))
+        }
+        nodes.sort { lhs, rhs in
             if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
+        return nodes
+    }
+
+    /// Failure placeholder for batch listings.
+    struct ListingFailure: Error {}
+
+    /// Thread-safe slot buffer for `concurrentPerform` directory batches.
+    private final class BatchBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var slots: [Result<[FileNode], Error>?]
+        init(count: Int) { slots = Array(repeating: nil, count: count) }
+        func set(_ value: Result<[FileNode], Error>, at index: Int) {
+            lock.lock()
+            slots[index] = value
+            lock.unlock()
+        }
+        func collect() -> [Result<[FileNode], Error>] {
+            lock.lock()
+            defer { lock.unlock() }
+            return slots.map { $0 ?? .failure(ListingFailure()) }
+        }
+    }
+
+    /// Lists a batch of directories with bounded concurrency (up to
+    /// `maxConcurrency` lanes, results in input order). Used by the whole-tree
+    /// walks — flat list, docs tree, expand-all, subtree refresh — so they
+    /// finish several times sooner on repos with many folders.
+    static func childrenBatch(
+        _ dirs: [URL],
+        maxConcurrency: Int = 4
+    ) -> [Result<[FileNode], Error>] {
+        guard !dirs.isEmpty else { return [] }
+        let workers = min(max(1, maxConcurrency), dirs.count)
+        if workers == 1 {
+            return dirs.map { dir in Result { try children(of: dir) } }
+        }
+        let box = BatchBox(count: dirs.count)
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            var index = worker
+            while index < dirs.count {
+                box.set(Result { try children(of: dirs[index]) }, at: index)
+                index += workers
+            }
+        }
+        return box.collect()
     }
 
     /// Result of an off-main expand cascade, merged back on the main actor.
@@ -103,7 +240,9 @@ enum FileTreeLister {
     static func expandAll(
         root: URL,
         maxDirectories: Int = expandAllMaxDirectories,
-        maxEntries: Int = expandAllMaxEntries
+        maxEntries: Int = expandAllMaxEntries,
+        isHidden: (FileNode) -> Bool = { _ in false },
+        isCancelled: () -> Bool = { false }
     ) -> ExpandAllListing {
         var result = ExpandAllListing()
         var queue: [URL] = [root]
@@ -113,17 +252,25 @@ enum FileTreeLister {
         while head < queue.count,
               result.listed.count + result.failed.count < maxDirectories,
               entries < maxEntries {
-            let dir = queue[head]
-            head += 1
-            do {
-                let children = try children(of: dir)
-                result.listed[dir.path] = children
-                entries += children.count
-                for child in children where child.isDirectory {
-                    queue.append(child.url)
+            if isCancelled() { return ExpandAllListing() }
+            let end = min(queue.count, head + 4)
+            let batch = Array(queue[head..<end])
+            head = end
+            let outcomes = childrenBatch(batch)
+            for (offset, outcome) in outcomes.enumerated() {
+                guard result.listed.count + result.failed.count < maxDirectories,
+                      entries < maxEntries else { break }
+                let dir = batch[offset]
+                switch outcome {
+                case .success(let children):
+                    result.listed[dir.path] = children
+                    entries += children.count
+                    for child in children where child.isDirectory && !isHidden(child) {
+                        queue.append(child.url)
+                    }
+                case .failure:
+                    result.failed.insert(dir.path)
                 }
-            } catch {
-                result.failed.insert(dir.path)
             }
         }
         result.expanded = Set(result.listed.keys).union(result.failed)
@@ -135,21 +282,80 @@ enum FileTreeLister {
     /// every previously-expanded directory that just became visible beneath
     /// it (outermost first — each level's listing feeds the walk). Pure; the
     /// model merges the result on the main actor and drops it if superseded.
-    static func listSubtree(start: URL, expanded: Set<String>) -> SubtreeListing {
+    static func listSubtree(
+        start: URL,
+        expanded: Set<String>,
+        isCancelled: () -> Bool = { false }
+    ) -> SubtreeListing {
         var result = SubtreeListing()
-        var stack: [URL] = [start]
-        while let dir = stack.popLast() {
-            do {
-                let children = try children(of: dir)
-                result.listed[dir.path] = children
-                for child in children where child.isDirectory && expanded.contains(child.url.path) {
-                    stack.append(child.url)
+        // Level-by-level so sibling expanded directories list in parallel
+        // (a re-activated tree with many open folders used to walk them one
+        // by one on the visible listing lane).
+        var level: [URL] = [start]
+        while !level.isEmpty {
+            if isCancelled() { return SubtreeListing() }
+            let outcomes = childrenBatch(level)
+            var next: [URL] = []
+            for (offset, outcome) in outcomes.enumerated() {
+                let dir = level[offset]
+                switch outcome {
+                case .success(let children):
+                    result.listed[dir.path] = children
+                    for child in children where child.isDirectory && expanded.contains(child.url.path) {
+                        next.append(child.url)
+                    }
+                case .failure:
+                    result.failed.insert(dir.path)
                 }
-            } catch {
-                result.failed.insert(dir.path)
             }
+            level = next
         }
         return result
+    }
+
+    /// Bounds for the flat (non-tree) file list: every file under the root in
+    /// one bounded walk so the toggle can never trigger an unbounded scan.
+    static let flatListMaxEntries = 4000
+    static let flatListMaxDepth = 12
+
+    /// Depth-first walk collecting every file under `root` (hidden names and
+    /// symlinks skipped), bounded by entry / depth caps. Sorted by file name
+    /// then full path so the flat list reads alphabetically regardless of
+    /// directory.
+    static func scanFlat(
+        root: URL,
+        maxEntries: Int = flatListMaxEntries,
+        maxDepth: Int = flatListMaxDepth,
+        isHidden: (FileNode) -> Bool = { _ in false },
+        isCancelled: () -> Bool = { false }
+    ) -> [FileNode] {
+        var files: [FileNode] = []
+        var level: [(dir: URL, depth: Int)] = [(root, 0)]
+        while !level.isEmpty, files.count < maxEntries {
+            if isCancelled() { return [] }
+            let outcomes = childrenBatch(level.map(\.dir))
+            var next: [(dir: URL, depth: Int)] = []
+            for (offset, outcome) in outcomes.enumerated() {
+                let depth = level[offset].depth
+                guard case .success(let children) = outcome else { continue }
+                for child in children where !isHidden(child) {
+                    if child.isDirectory {
+                        if depth + 1 < maxDepth {
+                            next.append((child.url, depth + 1))
+                        }
+                    } else if files.count < maxEntries {
+                        files.append(child)
+                    }
+                }
+            }
+            level = next
+        }
+        return files.sorted { lhs, rhs in
+            if lhs.name != rhs.name {
+                return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+            }
+            return lhs.url.path.localizedStandardCompare(rhs.url.path) == .orderedAscending
+        }
     }
 
     /// Flattens the expanded tree into the visible-row array. Recursing views
@@ -159,12 +365,13 @@ enum FileTreeLister {
         root: URL,
         childrenByDir: [String: [FileNode]],
         expandedDirs: Set<String>,
-        failedDirs: Set<String>
+        failedDirs: Set<String>,
+        isHidden: (FileNode) -> Bool = { _ in false }
     ) -> [FileTreeRow] {
         var rows: [FileTreeRow] = []
         // Children pushed in reverse so pop order matches display order.
         var stack: [(FileNode, Int)] =
-            (childrenByDir[root.path] ?? []).reversed().map { ($0, 0) }
+            (childrenByDir[root.path] ?? []).filter { !isHidden($0) }.reversed().map { ($0, 0) }
         while let (node, depth) = stack.popLast() {
             let path = node.url.path
             let isExpanded = node.isDirectory && expandedDirs.contains(path)
@@ -179,7 +386,7 @@ enum FileTreeLister {
                 ))
                 continue
             }
-            for child in (childrenByDir[path] ?? []).reversed() {
+            for child in (childrenByDir[path] ?? []).filter({ !isHidden($0) }).reversed() {
                 stack.append((child, depth + 1))
             }
         }
@@ -238,6 +445,24 @@ final class FileTreeModel {
     /// Number of Markdown / HTML files under the current root — the filter
     /// chip's count (prototype `fvDocCount`).
     private(set) var docCount = 0
+    /// Flat (non-tree) list mode: every file under the root as one sorted
+    /// list with its relative directory shown beside the name. Purely a
+    /// display toggle — selection, preview and watchers stay unchanged.
+    private(set) var isFlatList = false
+    /// Git-ignored entries for the current root (`git ls-files --others
+    /// --ignored --exclude-standard --directory`). Empty / `isRepo == false`
+    /// outside a git work tree — then nothing is filtered and the toggle chip
+    /// stays hidden.
+    private(set) var ignoreSnapshot = GitIgnoreSnapshot()
+    /// Show git-ignored files / folders in the tree. Git repos default to
+    /// hiding them; the eye chip in the search row flips this.
+    private(set) var showIgnored = false
+    private var ignoreScanVersion = 0
+    private let liveIgnoreScanVersion = OSAllocatedUnfairLock(initialState: 0)
+    private(set) var flatNodes: [FileNode] = []
+    private(set) var isScanningFlat = false
+    private var flatScanVersion = 0
+    private let liveFlatScanVersion = OSAllocatedUnfairLock(initialState: 0)
     /// A docs-only scan is in flight and no cached tree is available yet.
     private(set) var isScanningDocs = false
     private var docTree: [FileTreeSearch.DocNode] = []
@@ -312,6 +537,16 @@ final class FileTreeModel {
     /// drops superseded queued work before it starts.
     private static let listingQueue = DispatchQueue(label: "ygbx-cli.file-tree-listing", qos: .userInitiated)
 
+    /// Separate lane for whole-tree scans (docs tree, flat list, search,
+    /// expand-all). Keeping them off `listingQueue` means the visible tree's
+    /// root listing / folder expansion can never queue behind a 20k-entry
+    /// walk — the UI stays responsive while background scans run.
+    private static let scanQueue = DispatchQueue(label: "ygbx-cli.file-tree-scan", qos: .utility)
+
+    /// Lowest-priority lane for the speculative docs-tree scan: never queued
+    /// in front of a search / flat-list / expand-all the user just asked for.
+    private static let docsScanQueue = DispatchQueue(label: "ygbx-cli.file-tree-docs", qos: .utility)
+
     /// How listings execute. Production uses `listingQueue`; tests inject a
     /// synchronous runner so model assertions stay deterministic.
     var listingRunner: (
@@ -369,8 +604,12 @@ final class FileTreeModel {
             resetState(to: root)
         }
         scheduleListing(start: rootURL)
+        scheduleIgnoreScan()
         rebuildRows()
-        if rootURL != nil { scheduleDocScan() }
+        // The docs tree scan is deferred until the root listing lands (see
+        // `applyListing`): the first paint only waits for one directory read,
+        // never a whole-repo walk.
+        if isFlatList, rootURL != nil { scheduleFlatScan() }
         return token
     }
 
@@ -384,6 +623,9 @@ final class FileTreeModel {
         liveActivationToken.withLock { $0 = 0 }
         isLoading = false
         isSearching = false
+        searchVersion += 1
+        let version = searchVersion
+        liveSearchVersion.withLock { $0 = version }
         cancelAllWatchers()
     }
 
@@ -402,6 +644,7 @@ final class FileTreeModel {
         isSuspended = false
         guard isMounted else { return }
         scheduleListing(start: rootURL)
+        scheduleIgnoreScan()
         rebuildRows()
     }
 
@@ -425,8 +668,69 @@ final class FileTreeModel {
             return
         }
         scheduleListing(start: rootURL)
+        scheduleIgnoreScan()
         rebuildRows()
-        if rootURL != nil { scheduleDocScan() }
+        if isFlatList, rootURL != nil { scheduleFlatScan() }
+    }
+
+    /// Switch between the tree and the flat file list. Entering flat mode
+    /// kicks off a bounded off-main scan; leaving it restores the tree with
+    /// its expansion state untouched.
+    func setFlatList(_ enabled: Bool) {
+        guard isFlatList != enabled else { return }
+        isFlatList = enabled
+        if enabled {
+            scheduleFlatScan()
+        } else {
+            flatScanVersion += 1
+            let version = flatScanVersion
+            liveFlatScanVersion.withLock { $0 = version }
+            isScanningFlat = false
+        }
+        rebuildRows()
+    }
+
+    /// How flat-list scans execute; tests inject a synchronous runner.
+    var flatScanRunner: (
+        _ work: @escaping @Sendable () -> [FileNode],
+        _ apply: @escaping @MainActor ([FileNode]) -> Void
+    ) -> Void = { work, apply in
+        scanQueue.async {
+            let result = work()
+            DispatchQueue.main.async { apply(result) }
+        }
+    }
+
+    private func scheduleFlatScan() {
+        guard let root = rootURL, !rootError else {
+            flatNodes = []
+            isScanningFlat = false
+            return
+        }
+        flatScanVersion += 1
+        let version = flatScanVersion
+        liveFlatScanVersion.withLock { $0 = version }
+        let epoch = rootEpoch
+        let liveEpoch = liveRootEpoch
+        let liveVersion = liveFlatScanVersion
+        let hiddenCheck = makeHiddenCheck()
+        isScanningFlat = true
+        flatScanRunner({
+            let cancelled: () -> Bool = {
+                liveEpoch.withLock({ $0 }) != epoch || liveVersion.withLock({ $0 }) != version
+            }
+            guard !cancelled() else { return [] }
+            return FileTreeLister.scanFlat(root: root, isHidden: hiddenCheck, isCancelled: cancelled)
+        }, { [weak self] nodes in
+            self?.applyFlatScan(nodes, epoch: epoch, version: version)
+        })
+    }
+
+    private func applyFlatScan(_ nodes: [FileNode], epoch: Int, version: Int) {
+        guard epoch == rootEpoch, version == flatScanVersion else { return }
+        isScanningFlat = false
+        flatNodes = nodes
+        if isFlatList { rebuildRows() }
     }
 
     /// Toggle the "Docs only" filter. Enabling switches to the cached pruned
@@ -445,12 +749,14 @@ final class FileTreeModel {
     /// True when at least one folder is open (normal or docs-only tree) —
     /// drives the toolbar fold toggle's icon / action.
     var hasExpandedDirectories: Bool {
-        docsOnly ? !docExpandedDirs.isEmpty : !expandedDirs.isEmpty
+        if isFlatList { return false }
+        return docsOnly ? !docExpandedDirs.isEmpty : !expandedDirs.isEmpty
     }
 
     /// A fold toggle exists when something is expanded or a closed folder
     /// row is visible to open.
     var canToggleFoldAll: Bool {
+        if isFlatList { return false }
         if hasExpandedDirectories { return true }
         return rows.contains { row in
             guard case .entry(let node) = row.kind else { return false }
@@ -464,7 +770,7 @@ final class FileTreeModel {
     /// off-main (bounded by `FileTreeLister.expandAll` caps). Docs-only mode
     /// uses its in-memory pruned tree and expands instantly.
     func toggleFoldAll() {
-        guard rootURL != nil, !rootError, isActive else { return }
+        guard rootURL != nil, !rootError, isActive, !isFlatList else { return }
         if docsOnly {
             if docExpandedDirs.isEmpty {
                 docExpandedDirs = Set(Self.docDirectoryPaths(docTree))
@@ -490,11 +796,13 @@ final class FileTreeModel {
         let token = activationToken
         let liveEpoch = liveRootEpoch
         let liveToken = liveActivationToken
+        let hiddenCheck = makeHiddenCheck()
         expandAllRunner({
-            guard liveEpoch.withLock({ $0 }) == epoch,
-                  liveToken.withLock({ $0 }) == token
-            else { return FileTreeLister.ExpandAllListing() }
-            return FileTreeLister.expandAll(root: root)
+            let cancelled: () -> Bool = {
+                liveEpoch.withLock({ $0 }) != epoch || liveToken.withLock({ $0 }) != token
+            }
+            guard !cancelled() else { return FileTreeLister.ExpandAllListing() }
+            return FileTreeLister.expandAll(root: root, isHidden: hiddenCheck, isCancelled: cancelled)
         }, { [weak self] result in
             self?.applyExpandAll(result, epoch: epoch, token: token, version: version)
         })
@@ -534,6 +842,44 @@ final class FileTreeModel {
             version: listVersion
         )
         rebuildRows()
+    }
+
+    /// Toggle showing git-ignored entries (prototype eye chip). Flipping it
+    /// invalidates every derived view — rows, docs tree/count, flat list and
+    /// the active search — so all of them read the same filtered tree.
+    func setShowIgnored(_ enabled: Bool) {
+        guard showIgnored != enabled else { return }
+        showIgnored = enabled
+        if docsOnly || hasDocScan || isScanningDocs { scheduleDocScan() }
+        if isFlatList { scheduleFlatScan() }
+        rebuildRows()
+        if !currentSearchQuery.isEmpty { runSearch(currentSearchQuery) }
+    }
+
+    var isGitRepository: Bool { ignoreSnapshot.isRepo }
+    var ignoredCount: Int { ignoreSnapshot.isRepo ? ignoreSnapshot.count : 0 }
+
+    /// Whether `node` is hidden by the active git-ignore filter.
+    func isHiddenByIgnoredFilter(_ node: FileNode) -> Bool {
+        guard ignoreSnapshot.isRepo, !showIgnored, let rootPath = rootURL?.path else { return false }
+        return ignoreSnapshot.isIgnored(absolutePath: node.url.path, rootPath: rootPath)
+    }
+
+    /// Whether `node` is git-ignored regardless of the toggle — drives the
+    /// dimmed row + 「忽略」 tag while ignored entries are shown.
+    func isIgnoredNode(_ node: FileNode) -> Bool {
+        guard ignoreSnapshot.isRepo, let rootPath = rootURL?.path else { return false }
+        return ignoreSnapshot.isIgnored(absolutePath: node.url.path, rootPath: rootPath)
+    }
+
+    /// Hidden-predicate snapshot for one background walk (search / docs /
+    /// flat / expand-all) so the whole walk sees one consistent filter.
+    private func makeHiddenCheck() -> @Sendable (FileNode) -> Bool {
+        guard ignoreSnapshot.isRepo, !showIgnored, let rootPath = rootURL?.path else {
+            return { @Sendable _ in false }
+        }
+        let snapshot = ignoreSnapshot
+        return { @Sendable node in snapshot.isIgnored(absolutePath: node.url.path, rootPath: rootPath) }
     }
 
     private static func docDirectoryPaths(_ nodes: [FileTreeSearch.DocNode]) -> [String] {
@@ -589,7 +935,7 @@ final class FileTreeModel {
         _ work: @escaping @Sendable () -> FileTreeLister.ExpandAllListing,
         _ apply: @escaping @MainActor (FileTreeLister.ExpandAllListing) -> Void
     ) -> Void = { work, apply in
-        listingQueue.async {
+        scanQueue.async {
             let result = work()
             DispatchQueue.main.async { apply(result) }
         }
@@ -603,7 +949,7 @@ final class FileTreeModel {
         _ work: @escaping @Sendable () -> [FileTreeSearch.Hit],
         _ apply: @escaping @MainActor ([FileTreeSearch.Hit]) -> Void
     ) -> Void = { work, apply in
-        listingQueue.async {
+        scanQueue.async {
             let result = work()
             DispatchQueue.main.async { apply(result) }
         }
@@ -615,10 +961,57 @@ final class FileTreeModel {
         _ work: @escaping @Sendable () -> FileTreeSearch.DocScan,
         _ apply: @escaping @MainActor (FileTreeSearch.DocScan) -> Void
     ) -> Void = { work, apply in
-        listingQueue.async {
+        docsScanQueue.async {
             let result = work()
             DispatchQueue.main.async { apply(result) }
         }
+    }
+
+    /// How the git-ignore snapshot is fetched. Tests inject a synchronous
+    /// runner returning a synthetic snapshot instead of spawning git.
+    var gitIgnoreRunner: (
+        _ work: @escaping @Sendable () -> GitIgnoreSnapshot,
+        _ apply: @escaping @MainActor (GitIgnoreSnapshot) -> Void
+    ) -> Void = { work, apply in
+        scanQueue.async {
+            let snapshot = work()
+            DispatchQueue.main.async { apply(snapshot) }
+        }
+    }
+
+    /// The actual snapshot lookup — tests swap this for a synthetic snapshot.
+    var gitIgnoreFetcher: @Sendable (URL) -> GitIgnoreSnapshot = { FileTreeGitIgnore.fetch(root: $0) }
+
+    /// Refresh the ignore snapshot off-main (activation, root switch, root
+    /// watcher events). Version + epoch guards drop stale results.
+    private func scheduleIgnoreScan() {
+        guard isActive, let root = rootURL, !rootError else { return }
+        ignoreScanVersion += 1
+        let version = ignoreScanVersion
+        liveIgnoreScanVersion.withLock { $0 = version }
+        let epoch = rootEpoch
+        let liveEpoch = liveRootEpoch
+        let liveVersion = liveIgnoreScanVersion
+        let fetcher = gitIgnoreFetcher
+        gitIgnoreRunner({
+            let cancelled: () -> Bool = {
+                liveEpoch.withLock({ $0 }) != epoch || liveVersion.withLock({ $0 }) != version
+            }
+            guard !cancelled() else { return GitIgnoreSnapshot() }
+            return fetcher(root)
+        }, { [weak self] snapshot in
+            self?.applyIgnoreSnapshot(snapshot, epoch: epoch, version: version)
+        })
+    }
+
+    private func applyIgnoreSnapshot(_ snapshot: GitIgnoreSnapshot, epoch: Int, version: Int) {
+        guard epoch == rootEpoch, version == ignoreScanVersion, isActive else { return }
+        guard ignoreSnapshot != snapshot else { return }
+        ignoreSnapshot = snapshot
+        if docsOnly || hasDocScan || isScanningDocs { scheduleDocScan() }
+        if isFlatList { scheduleFlatScan() }
+        rebuildRows()
+        if !currentSearchQuery.isEmpty { runSearch(currentSearchQuery) }
     }
 
     /// Point the search at `query`; empty clears the results without a scan.
@@ -642,12 +1035,21 @@ final class FileTreeModel {
         let liveEpoch = liveRootEpoch
         let liveSearch = liveSearchVersion
         let docsOnlySnapshot = docsOnly
+        let hiddenCheck = makeHiddenCheck()
         searchRunner({
-            guard liveActivation.withLock({ $0 }) == activeToken,
-                  liveEpoch.withLock({ $0 }) == epoch,
-                  liveSearch.withLock({ $0 }) == version
-            else { return [] }
-            return FileTreeSearch.scan(root: root, query: trimmed, docsOnly: docsOnlySnapshot)
+            let cancelled: () -> Bool = {
+                liveActivation.withLock({ $0 }) != activeToken
+                    || liveEpoch.withLock({ $0 }) != epoch
+                    || liveSearch.withLock({ $0 }) != version
+            }
+            guard !cancelled() else { return [] }
+            return FileTreeSearch.scan(
+                root: root,
+                query: trimmed,
+                docsOnly: docsOnlySnapshot,
+                isHidden: hiddenCheck,
+                isCancelled: cancelled
+            )
         }, { [weak self] hits in
             self?.applySearch(hits, epoch: epoch, version: version)
         })
@@ -668,6 +1070,18 @@ final class FileTreeModel {
         let rootPath = root.path
         let target = url.standardizedFileURL.path
         guard target.hasPrefix(rootPath + "/") else { return }
+        // Revealing a git-ignored file (e.g. "locate current file" on an
+        // ignored preview) flips the filter on so its row can actually show.
+        if ignoreSnapshot.isRepo, !showIgnored,
+           ignoreSnapshot.isIgnored(absolutePath: target, rootPath: rootPath) {
+            setShowIgnored(true)
+        }
+        if isFlatList {
+            selectedId = target
+            pendingRevealSelection = nil
+            rebuildRows()
+            return
+        }
         if docsOnly {
             // The doc tree starts collapsed; expand the ancestor chain so the
             // revealed row is actually visible.
@@ -753,11 +1167,17 @@ final class FileTreeModel {
             return
         }
         if needsPrune { pruneUnreachable() }
-        // In docs-only mode the pruned tree is a separate scan; a root refresh
-        // (watcher or re-activate) must re-derive it or the filter goes stale.
-        if docsOnly, let rootPath,
+        // The docs tree is a lazy scan: it only runs while the Docs filter is
+        // actually on (or when the user flips it on). Opening the file tree
+        // never pays for a whole-repo walk.
+        if let rootPath,
            listing.listed[rootPath] != nil || listing.failed.contains(rootPath) {
-            scheduleDocScan()
+            if docsOnly {
+                scheduleDocScan()
+            } else if hasDocScan || isScanningDocs {
+                invalidateDocScan()
+            }
+            if isFlatList { scheduleFlatScan() }
         }
         rebuildRows()
         resolvePendingRevealSelection(after: listing)
@@ -810,6 +1230,7 @@ final class FileTreeModel {
         guard isActive, let rootPath = rootURL?.path else { return }
         guard dirPath == rootPath || childrenByDir[dirPath] != nil || expandedDirs.contains(dirPath)
         else { return }
+        if dirPath == rootPath { scheduleIgnoreScan() }
         scheduleListing(start: URL(fileURLWithPath: dirPath))
     }
 
@@ -832,20 +1253,39 @@ final class FileTreeModel {
         failedDirs.removeAll()
         gitDiff.removeAll()
         gitDiffDirTotals.removeAll()
+        ignoreScanVersion += 1
+        let ignoreVersion = ignoreScanVersion
+        liveIgnoreScanVersion.withLock { $0 = ignoreVersion }
+        ignoreSnapshot = GitIgnoreSnapshot()
+        showIgnored = false
         searchHits = []
         isSearching = false
         currentSearchQuery = ""
+        searchVersion += 1
+        let searchV = searchVersion
+        liveSearchVersion.withLock { $0 = searchV }
+        invalidateDocScan()
+        docExpandedDirs.removeAll()
+        flatScanVersion += 1
+        let flatVersion = flatScanVersion
+        liveFlatScanVersion.withLock { $0 = flatVersion }
+        flatNodes = []
+        isScanningFlat = false
+        pendingRevealSelection = nil
+        expandAllVersion += 1
+        isExpandingAll = false
+    }
+
+    /// Drops the cached docs tree and cancels any in-flight docs scan, so the
+    /// next Docs-filter toggle rescans lazily instead of reusing stale data.
+    private func invalidateDocScan() {
         docScanVersion += 1
         let version = docScanVersion
         liveDocScanVersion.withLock { $0 = version }
         docTree = []
         docCount = 0
         hasDocScan = false
-        docExpandedDirs.removeAll()
         isScanningDocs = false
-        pendingRevealSelection = nil
-        expandAllVersion += 1
-        isExpandingAll = false
     }
 
     /// Off-main scan of the pruned Markdown / HTML tree. Version + root epoch
@@ -864,12 +1304,14 @@ final class FileTreeModel {
         let epoch = rootEpoch
         let liveEpoch = liveRootEpoch
         let liveVersion = liveDocScanVersion
+        let hiddenCheck = makeHiddenCheck()
         isScanningDocs = true
         docScanRunner({
-            guard liveEpoch.withLock({ $0 }) == epoch,
-                  liveVersion.withLock({ $0 }) == version
-            else { return FileTreeSearch.DocScan(tree: [], count: 0) }
-            return FileTreeSearch.scanDocs(root: root)
+            let cancelled: () -> Bool = {
+                liveEpoch.withLock({ $0 }) != epoch || liveVersion.withLock({ $0 }) != version
+            }
+            guard !cancelled() else { return FileTreeSearch.DocScan(tree: [], count: 0) }
+            return FileTreeSearch.scanDocs(root: root, isHidden: hiddenCheck, isCancelled: cancelled)
         }, { [weak self] scan in
             self?.applyDocScan(scan, epoch: epoch, version: version)
         })
@@ -912,11 +1354,17 @@ final class FileTreeModel {
         let liveEpoch = liveRootEpoch
         let liveVersions = liveDirListVersions
         listingRunner({
-            guard liveActivation.withLock({ $0 }) == activeToken,
-                  liveEpoch.withLock({ $0 }) == epoch,
-                  liveVersions.withLock({ $0[startPath] }) == version
-            else { return FileTreeLister.SubtreeListing() }
-            return FileTreeLister.listSubtree(start: start, expanded: expandedSnapshot)
+            let cancelled: () -> Bool = {
+                liveActivation.withLock({ $0 }) != activeToken
+                    || liveEpoch.withLock({ $0 }) != epoch
+                    || liveVersions.withLock({ $0[startPath] }) != version
+            }
+            guard !cancelled() else { return FileTreeLister.SubtreeListing() }
+            return FileTreeLister.listSubtree(
+                start: start,
+                expanded: expandedSnapshot,
+                isCancelled: cancelled
+            )
         }, { [weak self] listing in
             self?.applyListing(listing, epoch: epoch, version: version)
         })
@@ -1013,14 +1461,21 @@ final class FileTreeModel {
             return
         }
         let newRows: [FileTreeRow]
-        if docsOnly {
+        if isFlatList {
+            let nodes = (docsOnly ? flatNodes.filter { FileTreeSearch.isDocName($0.name) } : flatNodes)
+                .filter { !isHiddenByIgnoredFilter($0) }
+            newRows = nodes.map {
+                FileTreeRow(kind: .entry($0), depth: 0, isExpanded: false, id: $0.id)
+            }
+        } else if docsOnly {
             newRows = flattenDocRows(depth: 0, nodes: docTree)
         } else {
             newRows = FileTreeLister.flatten(
                 root: root,
                 childrenByDir: childrenByDir,
                 expandedDirs: expandedDirs,
-                failedDirs: failedDirs
+                failedDirs: failedDirs,
+                isHidden: makeHiddenCheck()
             )
         }
         // Skip the assign when nothing changed — `.DS_Store` churn fires the
@@ -1047,6 +1502,14 @@ final class FileTreeModel {
     /// row is not currently visible because an ancestor is collapsed (or a
     /// docs-only directory is closed).
     private func selectionExistsInKnownTree(_ path: String) -> Bool {
+        // Hidden by the git-ignore filter is treated like filtered-out: the
+        // row vanished from the effective tree, so selection falls back to
+        // the default visible file instead of pinning an invisible row.
+        if ignoreSnapshot.isRepo, !showIgnored, let rootPath = rootURL?.path,
+           ignoreSnapshot.isIgnored(absolutePath: path, rootPath: rootPath) {
+            return false
+        }
+        if isFlatList { return flatNodes.contains { $0.id == path } }
         if docsOnly { return docTreeContains(path, nodes: docTree) }
         guard let rootPath = rootURL?.path, path.hasPrefix(rootPath + "/") else { return false }
         let parent = (path as NSString).deletingLastPathComponent
@@ -1067,6 +1530,9 @@ final class FileTreeModel {
         var out: [FileTreeRow] = []
         for item in nodes {
             let node = item.node
+            // The docs scan already prunes ignored entries; re-check here so
+            // flipping the ignore toggle hides rows on the same frame.
+            if isHiddenByIgnoredFilter(node) { continue }
             let isExpanded = node.isDirectory && docExpandedDirs.contains(node.url.path)
             out.append(FileTreeRow(kind: .entry(node), depth: depth, isExpanded: isExpanded, id: node.url.path))
             if isExpanded {

@@ -9,6 +9,7 @@ enum CircuitTone: String, Equatable, Sendable {
     case amber, violet, cyan, red, mint, green, muted
 }
 
+@MainActor
 enum CircuitPalette {
     struct ShadowSpec {
         let color: NSColor
@@ -39,79 +40,144 @@ enum CircuitPalette {
         }
     }
 
-    static let projBg = dynamic(0x1A202C, 0xEEF1F7)
-    static let projHead = dynamic(0x253045, 0xD9E3F1)
-    static let elev = dynamic(0x1C2230, 0xECEEF3)
-    static let sel = dynamic(0x1D2534, 0xE7ECF5)
-    static let text = dynamic(0xE7EAF0, 0x1A1F2B)
-    static let taskText = dynamic(0xD8DDE8, 0x2B3342)
-    static let muted = dynamic(0x8D96A8, 0x697286)
-    static let amber = dynamic(0xEAB35C, 0xC97900)
-    static let violet = dynamic(0xB197FC, 0x7A4DFF)
-    static let cyan = dynamic(0x56C2E6, 0x0284C7)
-    static let red = dynamic(0xF07575, 0xDC2626)
-    static let mint = dynamic(0x4FD1A5, 0x0E9F6E)
-    static let green = dynamic(0x52C496, 0x159957)
-    static let wire = dynamic(0x333D4F, 0xD3D9E4)
-    static let wireLive = dynamic(0x5A6D87, 0x9AA9BD)
-    static let wt = dynamic(0x6F94B8, 0x5D84AD)
-    static let claude = dynamic(0xD98A6C, 0xC96042)
-    static let deepseek = dynamic(0x6C94F2, 0x3B67E8)
-    static let codex = dynamic(0x3AB596, 0x0D8F6C)
-    static let onAmber = dynamic(0x261800, 0xFFFFFF)
+    /// Ordinary themes' hardcoded appearance-dynamic circuit palette. Kept as
+    /// cached `static let`s so switching to an eye-care theme adds no dynamic
+    /// NSColor allocation on every body evaluation.
+    @MainActor
+    private enum Legacy {
+        static let projBg = dynamic(0x1A202C, 0xEEF1F7)
+        static let projHead = dynamic(0x253045, 0xD9E3F1)
+        static let elev = dynamic(0x1C2230, 0xECEEF3)
+        static let sel = dynamic(0x1D2534, 0xE7ECF5)
+        static let text = dynamic(0xE7EAF0, 0x1A1F2B)
+        static let taskText = dynamic(0xD8DDE8, 0x2B3342)
+        static let muted = dynamic(0x8D96A8, 0x697286)
+        static let amber = dynamic(0xEAB35C, 0xC97900)
+        static let violet = dynamic(0xB197FC, 0x7A4DFF)
+        static let cyan = dynamic(0x56C2E6, 0x0284C7)
+        static let red = dynamic(0xF07575, 0xDC2626)
+        static let mint = dynamic(0x4FD1A5, 0x0E9F6E)
+        static let green = dynamic(0x52C496, 0x159957)
+        static let wire = dynamic(0x333D4F, 0xD3D9E4)
+        static let wireLive = dynamic(0x5A6D87, 0x9AA9BD)
+        static let wt = dynamic(0x6F94B8, 0x5D84AD)
+        static let claude = dynamic(0xD98A6C, 0xC96042)
+        static let deepseek = dynamic(0x6C94F2, 0x3B67E8)
+        static let codex = dynamic(0x3AB596, 0x0D8F6C)
+        static let onAmber = dynamic(0x261800, 0xFFFFFF)
 
-    static let projLine = dynamicOverlay(
-        NSColor(white: 1, alpha: 0.09),
-        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.10)
-    )
-    static let headLine = dynamicOverlay(
-        NSColor(white: 1, alpha: 0.09),
-        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.12)
-    )
-    static let projHl = dynamicOverlay(
-        NSColor(white: 1, alpha: 0.07),
-        NSColor(white: 1, alpha: 0.85)
-    )
-    static let groupBg = dynamic(0x181E29, 0xEBEFF6)
-    static let groupInsetShadow = dynamicOverlay(
-        NSColor(white: 0, alpha: 0.22),
-        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.045)
-    )
-    static let groupLine = dynamicOverlay(
-        NSColor(white: 1, alpha: 0.03),
-        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.03)
-    )
-    static let taskBg = dynamic(0x1F2634, 0xFFFFFF)
-    static let taskSel = dynamic(0x273148, 0xE9EFFB)
-    static let taskLine = dynamicOverlay(
-        NSColor(white: 1, alpha: 0.072),
-        NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.09)
-    )
+        static let projLine = dynamicOverlay(
+            NSColor(white: 1, alpha: 0.09),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.10)
+        )
+        static let headLine = dynamicOverlay(
+            NSColor(white: 1, alpha: 0.09),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.12)
+        )
+        static let projHl = dynamicOverlay(
+            NSColor(white: 1, alpha: 0.07),
+            NSColor(white: 1, alpha: 0.85)
+        )
+        static let groupBg = dynamic(0x181E29, 0xEBEFF6)
+        static let groupInsetShadow = dynamicOverlay(
+            NSColor(white: 0, alpha: 0.22),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.045)
+        )
+        static let groupLine = dynamicOverlay(
+            NSColor(white: 1, alpha: 0.03),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.03)
+        )
+        static let taskBg = dynamic(0x1F2634, 0xFFFFFF)
+        static let taskSel = dynamic(0x273148, 0xE9EFFB)
+        static let taskLine = dynamicOverlay(
+            NSColor(white: 1, alpha: 0.072),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.09)
+        )
 
-    static let projShadow: [ShadowSpec] = [
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.26),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.06)),
-                   radius: 2, x: 0, y: 1),
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.60),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.18)),
-                   radius: 10, x: 0, y: 7),
-    ]
-    static let taskShadow: [ShadowSpec] = [
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.32),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
-                   radius: 2, x: 0, y: 1),
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.14),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.04)),
-                   radius: 6, x: 0, y: 2),
-    ]
-    static let taskShadowSel: [ShadowSpec] = [
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.38),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.14)),
-                   radius: 5, x: 0, y: 2),
-        ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.22),
-                                         NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
-                   radius: 11, x: 0, y: 5),
-    ]
+        static let projShadow: [ShadowSpec] = [
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.26),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.06)),
+                       radius: 2, x: 0, y: 1),
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.60),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.18)),
+                       radius: 10, x: 0, y: 7),
+        ]
+        static let taskShadow: [ShadowSpec] = [
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.32),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
+                       radius: 2, x: 0, y: 1),
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.14),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.04)),
+                       radius: 6, x: 0, y: 2),
+        ]
+        static let taskShadowSel: [ShadowSpec] = [
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.38),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.14)),
+                       radius: 5, x: 0, y: 2),
+            ShadowSpec(color: dynamicOverlay(NSColor(white: 0, alpha: 0.22),
+                                             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)),
+                       radius: 11, x: 0, y: 5),
+        ]
+    }
+
+    /// Active theme's eye-care snapshot. `Theme.resolved` reads the observable
+    /// settings model, so every SwiftUI body touching a circuit colour
+    /// re-evaluates automatically when the theme changes.
+    private static var ec: EyeCarePalette? { Theme.resolved.eyeCarePalette }
+
+    static var projBg: NSColor { ec?.projBg ?? Legacy.projBg }
+    static var projHead: NSColor { ec?.projHead ?? Legacy.projHead }
+    static var elev: NSColor { ec?.elev ?? Legacy.elev }
+    static var sel: NSColor { ec?.sel ?? Legacy.sel }
+    static var text: NSColor { ec?.text ?? Legacy.text }
+    static var taskText: NSColor { ec?.taskText ?? Legacy.taskText }
+    static var muted: NSColor { ec?.muted ?? Legacy.muted }
+    static var amber: NSColor { ec?.amber ?? Legacy.amber }
+    static var violet: NSColor { ec?.violet ?? Legacy.violet }
+    static var cyan: NSColor { ec?.cyan ?? Legacy.cyan }
+    static var red: NSColor { ec?.red ?? Legacy.red }
+    static var mint: NSColor { ec?.mint ?? Legacy.mint }
+    static var green: NSColor { ec?.green ?? Legacy.green }
+    static var wire: NSColor { ec?.wire ?? Legacy.wire }
+    static var wireLive: NSColor { ec?.wireLive ?? Legacy.wireLive }
+    static var wt: NSColor { ec?.wt ?? Legacy.wt }
+    // Agent brand hues are identity marks, not chrome — they stay fixed.
+    static var claude: NSColor { Legacy.claude }
+    static var deepseek: NSColor { Legacy.deepseek }
+    static var codex: NSColor { Legacy.codex }
+    static var onAmber: NSColor { ec?.onAmber ?? Legacy.onAmber }
+
+    static var projLine: NSColor { ec?.projLine ?? Legacy.projLine }
+    static var headLine: NSColor { ec?.headLine ?? Legacy.headLine }
+    static var projHl: NSColor { ec?.projHl ?? Legacy.projHl }
+    static var groupBg: NSColor { ec?.groupBg ?? Legacy.groupBg }
+    static var groupInsetShadow: NSColor { ec?.groupInsetShadow ?? Legacy.groupInsetShadow }
+    static var groupLine: NSColor { ec?.groupLine ?? Legacy.groupLine }
+    static var taskBg: NSColor { ec?.taskBg ?? Legacy.taskBg }
+    static var taskSel: NSColor { ec?.taskSel ?? Legacy.taskSel }
+    static var taskLine: NSColor { ec?.taskLine ?? Legacy.taskLine }
+
+    static var projShadow: [ShadowSpec] {
+        if let ec { return [
+            ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.45), radius: 2, x: 0, y: 1),
+            ShadowSpec(color: ec.shadowColor, radius: 10, x: 0, y: 7),
+        ] }
+        return Legacy.projShadow
+    }
+    static var taskShadow: [ShadowSpec] {
+        if let ec { return [
+            ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.55), radius: 2, x: 0, y: 1),
+            ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.35), radius: 6, x: 0, y: 2),
+        ] }
+        return Legacy.taskShadow
+    }
+    static var taskShadowSel: [ShadowSpec] {
+        if let ec { return [
+            ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.70), radius: 5, x: 0, y: 2),
+            ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.45), radius: 11, x: 0, y: 5),
+        ] }
+        return Legacy.taskShadowSel
+    }
 
     static func nsColor(for tone: CircuitTone) -> NSColor {
         switch tone {

@@ -284,6 +284,13 @@ private struct AttentionRingRepresentable: NSViewRepresentable {
         build(in: view, sig: sig)
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ActivityLayerHostView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     private func build(in view: ActivityLayerHostView, sig: AttentionRingSignature) {
         guard let root = view.layer else { return }
         CATransaction.begin()
@@ -383,6 +390,13 @@ private struct ActivitySpinnerRepresentable: NSViewRepresentable {
         guard context.coordinator.signature != sig else { return }
         context.coordinator.signature = sig
         build(in: view, sig: sig)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: ActivityLayerHostView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
     }
 
     private func build(in view: ActivityLayerHostView, sig: ActivitySpinnerSignature) {

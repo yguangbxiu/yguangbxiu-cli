@@ -24,10 +24,11 @@ enum CircuitRowSpace {
 
 /// Project → task → side-task tree rendered with the circuit prototype's card grammar.
 /// Data, context menus, drag/bulk selection, pin, key hints and task titles all reuse the existing store.
-struct TaskTreeView: View {
+struct TaskTreeView: View, @MainActor Equatable {
     @Bindable var workspace: Workspace
     let store: WorkspaceStore
     var flashingId: UUID? = nil
+    var locatePulse: Int = 0
     var searchSelectionId: UUID? = nil
     var listViewportHeight: CGFloat = 0
 
@@ -42,6 +43,20 @@ struct TaskTreeView: View {
     @AppStorage("sidebar.circuitStaticMotion") private var staticMotion = false
 
     private static let taskLimit = SidebarCircuitModel.maxVisibleTasks
+
+    /// Parent-driven re-renders (sidebar selection, files-panel toggle, right
+    /// panel open/close) pass identical inputs; skipping body avoids re-running
+    /// `circuitMainRows` + the circuit schedule for every group. Every data
+    /// change the body actually reads is `@Observable` (store / workspace), so
+    /// it still invalidates this view on its own.
+    static func == (lhs: TaskTreeView, rhs: TaskTreeView) -> Bool {
+        lhs.workspace === rhs.workspace
+            && lhs.store === rhs.store
+            && lhs.flashingId == rhs.flashingId
+            && lhs.locatePulse == rhs.locatePulse
+            && lhs.searchSelectionId == rhs.searchSelectionId
+            && lhs.listViewportHeight == rhs.listViewportHeight
+    }
 
     var body: some View {
         let mainInfo = circuitMainRows()
@@ -187,6 +202,9 @@ struct TaskTreeView: View {
         }
         .onChange(of: flashingId) { _, id in
             revealFlashRow(id)
+        }
+        .onChange(of: locatePulse) { _, _ in
+            revealFlashRow(flashingId)
         }
         .onChange(of: workspace.activeSession?.id) { _, id in
             revealHiddenActiveTask(id)
@@ -359,6 +377,7 @@ struct TaskTreeView: View {
             workspace: workspace,
             store: store,
             isFlashing: flashingId == row.id,
+            locatePulse: locatePulse,
             isContext: isContextRow(row),
             keyLabel: keyLabels[row.id],
             searchSelectionId: searchSelectionId,
@@ -380,6 +399,7 @@ struct TaskTreeView: View {
                         workspace: workspace,
                         store: store,
                         isFlashing: flashingId == kid.id,
+                        locatePulse: locatePulse,
                         isContext: false,
                         keyLabel: keyLabels[kid.id],
                         searchSelectionId: searchSelectionId,
@@ -459,6 +479,7 @@ private struct TaskRowView: View {
     @Bindable var workspace: Workspace
     let store: WorkspaceStore
     var isFlashing = false
+    var locatePulse: Int = 0
     var isContext = false
     var keyLabel: String? = nil
     var searchSelectionId: UUID? = nil
@@ -521,16 +542,21 @@ private struct TaskRowView: View {
     private var iconXRel: CGFloat { leadingPad + SidebarCircuitModel.markSize / 2 }
 
     private var rowSurfaceNS: NSColor {
-        CircuitPalette.rowSurface(
+        if showsSelection { return Theme.taskSelectionStyle.fillNS }
+        return CircuitPalette.rowSurface(
             profile: circuitProfile,
             isFocus: isFocus,
-            isSelected: showsSelection,
+            isSelected: false,
             isHovered: isHovered
         )
     }
 
     private var titleFont: Font {
-        .system(size: 13, weight: hasUnread && presentation.profile != nil ? .semibold : .regular)
+        .system(
+            size: 13,
+            weight: hasUnread && presentation.profile != nil ? .semibold
+                : (showsSelection ? .medium : .regular)
+        )
     }
 
     private var titleColor: Color {
@@ -683,11 +709,11 @@ private struct TaskRowView: View {
     private var rowBackdrop: some View {
         let pres = presentation
         let strokeColor: Color = showsSelection
-            ? Color(nsColor: CircuitPalette.text).opacity(0.28)
+            ? Theme.sidebarSelectedCardStroke
             : (isHovered
                 ? Color(nsColor: CircuitPalette.text).opacity(0.13)
                 : Color(nsColor: CircuitPalette.taskLine))
-        let strokeWidth: CGFloat = showsSelection ? 1.5 : 1
+        let strokeWidth: CGFloat = showsSelection ? 2 : 1
         let shadows = showsSelection ? CircuitPalette.taskShadowSel : CircuitPalette.taskShadow
         return ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -699,7 +725,7 @@ private struct TaskRowView: View {
                 .modifier(CircuitShadowStack(specs: shadows))
             if isBulkChecked {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Theme.sidebarSelectedCardFill)
+                    .fill(Theme.taskSelectionStyle.fill.opacity(0.45))
             }
             SidebarCircuitRowFXView(
                 profile: pres.profile,
@@ -713,7 +739,18 @@ private struct TaskRowView: View {
             )
             .allowsHitTesting(false)
 
-            if pres.accentBarWidth > 0 {
+            if showsSelection {
+                // Selection owns the leading rail: a status hue here would
+                // compete with the "you are here" signal on attention/fail rows.
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0, bottomLeadingRadius: 0,
+                    bottomTrailingRadius: 3, topTrailingRadius: 3
+                )
+                .fill(Theme.sidebarSelectionAccent)
+                .frame(width: 3.5)
+                .padding(.vertical, 4)
+                .allowsHitTesting(false)
+            } else if pres.accentBarWidth > 0 {
                 UnevenRoundedRectangle(
                     topLeadingRadius: 0, bottomLeadingRadius: 0,
                     bottomTrailingRadius: 3, topTrailingRadius: 3
@@ -850,13 +887,8 @@ private struct TaskRowView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(surface).padding(-3))
             }
         }
-        // Locate flash ring (`⌘L` / 回到当前任务).
-        .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(Theme.activitySuccess.opacity(isFlashing ? 0.6 : 0), lineWidth: 2)
-                .allowsHitTesting(false)
-                .animation(isFlashing ? nil : .easeOut(duration: 1.05), value: isFlashing)
-        }
+        // Locate highlight pulse (`⌘L` / 回到当前任务).
+        .locateHighlight(active: isFlashing, pulse: locatePulse, cornerRadius: 9)
         .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 9)
         .opacity(isContext ? 0.62 : 1)
         // Status flips (approval → running → quiet) repaint the card fill, stroke,

@@ -36,6 +36,7 @@ struct FileTreeView: View {
     @AppStorage("fileTree.treePaneWidth") private var treePaneWidth: Double = 348
     @FocusState private var searchFocused: Bool
     @State private var docsFilterHovered = false
+    @State private var ignoreFilterHovered = false
     @State private var outlineHidden = false
     @State private var locateRequest: LocateRequest?
     @State private var locateToken = 0
@@ -75,12 +76,9 @@ struct FileTreeView: View {
         .background(presentation == .full ? GitChrome.canvas : Theme.chromeBackground)
         .onAppear {
             activationToken = model.activate(root: store.fileTreeRoot)
-            store.refreshFileTreeGitDiff()
             selectDefaultFileIfNeeded()
             syncPreviewToSelection()
-            if store.gitWorkspace.snapshot == nil {
-                Task { await store.gitWorkspace.reload() }
-            }
+            scheduleBackgroundGitSync(reloadIfNeeded: true)
         }
         // Tokened: an animated unmount's late onDisappear must not deactivate
         // the model a newer mount just activated (frozen-tree race).
@@ -93,7 +91,6 @@ struct FileTreeView: View {
         // tree — only switching projects does.
         .onChange(of: store.fileTreeRoot?.path) { _, newPath in
             model.setRoot(newPath.map { URL(fileURLWithPath: $0) })
-            store.refreshFileTreeGitDiff()
             // A query aimed at the previous project must not haunt the next.
             query = ""
             activeOutlineId = nil
@@ -101,6 +98,7 @@ struct FileTreeView: View {
             htmlScrollRequest = nil
             selectDefaultFileIfNeeded()
             syncPreviewToSelection()
+            scheduleBackgroundGitSync(reloadIfNeeded: store.gitWorkspace.snapshot == nil)
         }
         .onChange(of: query) { _, q in
             model.runSearch(q)
@@ -153,8 +151,31 @@ struct FileTreeView: View {
         }
         .onKeyPress(KeyEquivalent("g"), phases: .down) { press in
             guard press.modifiers.contains(.command), press.modifiers.contains(.shift) else { return .ignored }
+            if store.fileTreePage == .files && isGitTabUnavailable {
+                GitCopy.showRepositoryUnavailableNotice()
+                return .handled
+            }
             store.toggleFileTreePage()
             return .handled
+        }
+    }
+
+    /// Git subprocesses (numstat diff, repo probe, full snapshot) are useful
+    /// but not needed to paint the tree. Starting them a beat after the page
+    /// appears keeps the click → first frame path free of competing git I/O.
+    private func scheduleBackgroundGitSync(reloadIfNeeded: Bool) {
+        Task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard !Task.isCancelled else { return }
+            store.refreshFileTreeGitDiff()
+            // Compact (right panel) renders the tree only — no Git tab, no
+            // branch badge — so the repo probe / full git snapshot would be
+            // pure background contention right after the panel opens.
+            guard presentation == .full else { return }
+            await store.gitWorkspace.probeRepository()
+            if reloadIfNeeded, store.gitWorkspace.snapshot == nil {
+                await store.gitWorkspace.reload()
+            }
         }
     }
 
@@ -349,10 +370,15 @@ struct FileTreeView: View {
             Rectangle()
                 .fill(presentation == .full ? GitChrome.lineSoft : Theme.chromeSeparator)
                 .frame(height: 1)
-            searchField
-                .padding(.horizontal, presentation == .full ? 12 : 8)
-                .padding(.top, presentation == .full ? 10 : 8)
-                .padding(.bottom, presentation == .full ? 8 : 6)
+            HStack(spacing: 6) {
+                searchField
+                if presentation == .full {
+                    listModeToggle
+                }
+            }
+            .padding(.horizontal, presentation == .full ? 12 : 8)
+            .padding(.top, presentation == .full ? 10 : 8)
+            .padding(.bottom, presentation == .full ? 8 : 6)
             treeContent
         }
     }
@@ -423,10 +449,26 @@ struct FileTreeView: View {
         max(store.active?.activeSession?.gitStatus.filesChanged ?? 0, store.fileTree.gitDiff.count)
     }
 
+    /// Known-unavailable after a repository check for the current folder:
+    /// the Git tab stays dimmed with an explanation instead of opening and
+    /// bouncing back after an async fetch.
+    private var isGitTabUnavailable: Bool {
+        store.gitWorkspace.isGitUnavailableForCurrentFolder
+    }
+
     private func pageSwitcher(stretch: Bool) -> some View {
         HStack(spacing: 2) {
             pageTab(String(localized: "Files", bundle: .ygbxResources), page: .files, badge: nil, stretch: stretch)
-            pageTab(String(localized: "Git", bundle: .ygbxResources), page: .git, badge: gitDirtyCount, stretch: stretch)
+            pageTab(
+                String(localized: "Git", bundle: .ygbxResources),
+                page: .git,
+                badge: gitDirtyCount,
+                stretch: stretch,
+                isDisabled: isGitTabUnavailable,
+                help: isGitTabUnavailable
+                    ? String(localized: "Git view unavailable — this folder is not a Git repository", bundle: .ygbxResources)
+                    : nil
+            )
         }
         .padding(3)
         .background(
@@ -441,10 +483,18 @@ struct FileTreeView: View {
         _ title: String,
         page: WorkspaceStore.FileTreePage,
         badge: Int?,
-        stretch: Bool
+        stretch: Bool,
+        isDisabled: Bool = false,
+        help: String? = nil
     ) -> some View {
         let active = store.fileTreePage == page
         return Button {
+            // Keep the button hit-testable so clicking it (or hovering for its
+            // tooltip) explains why the Git tab is unavailable.
+            guard !isDisabled else {
+                if page == .git { GitCopy.showRepositoryUnavailableNotice() }
+                return
+            }
             guard store.fileTreePage != page else { return }
             withAnimation(.easeOut(duration: 0.12)) { store.setFileTreePage(page) }
         } label: {
@@ -467,8 +517,10 @@ struct FileTreeView: View {
                     .shadow(color: Color.black.opacity(active ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .opacity(isDisabled ? 0.42 : 1)
         }
         .buttonStyle(.plain)
+        .help(help ?? title)
         .accessibilityLabel(title)
     }
 
@@ -640,6 +692,25 @@ struct FileTreeView: View {
                 hover: hover
             )
             .padding(.trailing, 3)
+
+            // Git repos hide `.gitignore`d entries by default; this compact
+            // eye chip (icon + hidden count) is the only way back to them.
+            if model.isGitRepository {
+                Rectangle()
+                    .fill(divider)
+                    .frame(width: 1, height: full ? 16 : 14)
+                    .padding(.trailing, 3)
+                ignoreFilterButton(
+                    full: full,
+                    height: height,
+                    radius: radius,
+                    accent: accent,
+                    accentSoft: accentSoft,
+                    faint: faint,
+                    hover: hover
+                )
+                .padding(.trailing, 3)
+            }
         }
         .frame(height: height)
         .background(
@@ -701,28 +772,156 @@ struct FileTreeView: View {
         selectDefaultFileIfNeeded()
     }
 
+    /// Compact eye chip for git-ignored entries: closed-eye + hidden count at
+    /// rest, open-eye highlighted while ignored items are shown. Hidden on
+    /// non-git folders (the model reports `isGitRepository == false`).
+    private func ignoreFilterButton(
+        full: Bool,
+        height: CGFloat,
+        radius: CGFloat,
+        accent: Color,
+        accentSoft: Color,
+        faint: Color,
+        hover: Color
+    ) -> some View {
+        let hiddenCount = model.ignoredCount
+        let help: String = model.showIgnored
+            ? String(
+                format: String(localized: "Showing %d git-ignored items · Click to hide", bundle: .ygbxResources),
+                hiddenCount
+            )
+            : String(
+                format: String(localized: "Hidden %d git-ignored files / folders · Click to show", bundle: .ygbxResources),
+                hiddenCount
+            )
+        return Button {
+            toggleIgnoredFilter()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: model.showIgnored ? "eye" : "eye.slash")
+                    .font(.system(size: full ? 10.5 : 9.5, weight: .medium))
+                if hiddenCount > 0 {
+                    Text(verbatim: "\(hiddenCount)")
+                        .font(Theme.mono(full ? 10 : 9.5, weight: .medium))
+                        .opacity(0.72)
+                }
+            }
+            .foregroundStyle(model.showIgnored ? accent : faint)
+            .padding(.horizontal, full ? 7 : 6)
+            .frame(height: height - 8)
+            .background(
+                RoundedRectangle(cornerRadius: radius - 3, style: .continuous)
+                    .fill(model.showIgnored ? accentSoft : (ignoreFilterHovered ? hover : Color.clear))
+            )
+            .contentShape(RoundedRectangle(cornerRadius: radius - 3, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { ignoreFilterHovered = $0 }
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(model.showIgnored ? .isSelected : [])
+    }
+
+    private func toggleIgnoredFilter() {
+        withAnimation(.easeOut(duration: 0.15)) {
+            model.setShowIgnored(!model.showIgnored)
+        }
+        selectDefaultFileIfNeeded()
+    }
+
+    /// Tree ⇄ flat-list switch beside the search box. Only changes how the
+    /// same files are displayed; selection / preview / watchers stay intact.
+    private var listModeToggle: some View {
+        HStack(spacing: 1) {
+            listModeButton(
+                systemName: "list.bullet.indent",
+                active: !model.isFlatList,
+                help: String(localized: "Tree view", bundle: .ygbxResources)
+            ) { model.setFlatList(false) }
+            listModeButton(
+                systemName: "list.bullet",
+                active: model.isFlatList,
+                help: String(localized: "Flat list", bundle: .ygbxResources)
+            ) { model.setFlatList(true) }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(GitChrome.track)
+        )
+    }
+
+    private func listModeButton(
+        systemName: String,
+        active: Bool,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(active ? GitChrome.ink : GitChrome.faint)
+                .frame(width: 24, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(active ? GitChrome.trackOn : Color.clear)
+                        .shadow(color: Color.black.opacity(active ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
     // MARK: - Tree content
+
+    /// True while the tree has nothing to show yet and a listing is on the
+    /// way — including the one-frame window before `onAppear` activates the
+    /// model for a new root. Drives the loading skeleton so the page switch
+    /// responds instantly instead of flashing "Empty folder".
+    private var isTreeLoading: Bool {
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return model.isSearching && model.searchHits.isEmpty
+        }
+        guard store.active != nil else { return false }
+        if store.fileTreeRoot != nil, model.rootURL == nil { return true }
+        if model.isLoading { return true }
+        if model.docsOnly, model.isScanningDocs, model.rows.isEmpty { return true }
+        if model.isFlatList, model.isScanningFlat, model.rows.isEmpty { return true }
+        return false
+    }
 
     @ViewBuilder
     private var treeContent: some View {
-        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            searchResults
-        } else if store.active == nil {
-            emptyState("square.dashed", String(localized: "No active workspace", bundle: .ygbxResources))
-        } else if model.isLoading || (model.docsOnly && model.isScanningDocs && model.rows.isEmpty) {
-            loadingState
-        } else if model.rootError {
-            emptyState("folder.badge.questionmark", String(localized: "Folder unavailable", bundle: .ygbxResources))
-        } else if model.rows.isEmpty {
-            emptyState(
-                model.docsOnly ? "doc.text" : "folder",
-                model.docsOnly
-                    ? String(localized: "No Markdown / HTML documents", bundle: .ygbxResources)
-                    : String(localized: "Empty folder", bundle: .ygbxResources)
-            )
-        } else {
-            treeList
+        Group {
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchResults
+            } else if store.active == nil {
+                emptyState("square.dashed", String(localized: "No active workspace", bundle: .ygbxResources))
+            } else if isTreeLoading {
+                loadingState
+            } else if model.rootError {
+                emptyState("folder.badge.questionmark", String(localized: "Folder unavailable", bundle: .ygbxResources))
+            } else if model.rows.isEmpty {
+                if model.isGitRepository, !model.showIgnored, model.ignoredCount > 0 {
+                    emptyState(
+                        "eye.slash",
+                        String(localized: "No visible files (git-ignored items hidden)", bundle: .ygbxResources)
+                    )
+                } else {
+                    emptyState(
+                        model.docsOnly ? "doc.text" : "folder",
+                        model.docsOnly
+                            ? String(localized: "No Markdown / HTML documents", bundle: .ygbxResources)
+                            : String(localized: "Empty folder", bundle: .ygbxResources)
+                    )
+                }
+            } else {
+                treeList
+            }
         }
+        .animation(.easeOut(duration: 0.16), value: isTreeLoading)
     }
 
     /// The expanded tree. `ScrollViewReader` + the `selectedId` hop is the
@@ -739,7 +938,8 @@ struct FileTreeView: View {
                             row: row,
                             model: model,
                             store: store,
-                            dirtyFileURL: preview.isDirty ? preview.url : nil
+                            dirtyFileURL: preview.isDirty ? preview.url : nil,
+                            flatDir: flatDirectory(for: row)
                         )
                             .id(row.id)
                     }
@@ -767,6 +967,20 @@ struct FileTreeView: View {
             // the previous workspace's tree are meaningless here.
             .id(model.rootURL?.path)
         }
+    }
+
+    /// In flat-list mode each row shows its relative directory beside the
+    /// name; tree rows return nil so nothing changes there.
+    private func flatDirectory(for row: FileTreeRow) -> String? {
+        guard model.isFlatList, case .entry(let node) = row.kind, !node.isDirectory,
+              let root = model.rootURL
+        else { return nil }
+        let rootPath = root.standardizedFileURL.path
+        let path = node.url.standardizedFileURL.path
+        guard path.hasPrefix(rootPath + "/") else { return nil }
+        let rel = String(path.dropFirst(rootPath.count + 1))
+        let dir = (rel as NSString).deletingLastPathComponent
+        return dir.isEmpty ? nil : dir
     }
 
     /// Scroll the requested row into view once it is actually present; the
@@ -834,9 +1048,7 @@ struct FileTreeView: View {
     }
 
     private var loadingState: some View {
-        ProgressView()
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        FileTreeLoadingSkeleton()
     }
 
     private func emptyState(_ symbol: String, _ message: String) -> some View {
@@ -1306,6 +1518,8 @@ private struct FileTreeRowView: View {
     let store: WorkspaceStore
     /// The file with unsaved inline edits, marked with `*` in the tree.
     let dirtyFileURL: URL?
+    /// Relative directory shown beside the name in flat-list mode.
+    var flatDir: String? = nil
 
     @State private var isHovered = false
     @State private var isContextMenuOpen = false
@@ -1370,6 +1584,7 @@ private struct FileTreeRowView: View {
 
     private func entryRow(_ node: FileNode) -> some View {
         let isSelected = model.selectedId == row.id
+        let isIgnored = model.isIgnoredNode(node)
         return rowShell {
             // Lane 1: disclosure chevron — directories only, and in its own
             // lane. Files leave it empty so every name starts on one axis.
@@ -1387,7 +1602,7 @@ private struct FileTreeRowView: View {
             // the name it merely labelled.
             Image(systemName: rowSymbol(node))
                 .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(iconColor(node, selected: isSelected))
+                .foregroundStyle(iconColor(node, selected: isSelected, ignored: isIgnored))
                 .frame(width: Self.iconColumn)
             // The name takes ALL remaining width (truncating internally) and
             // the badge is fixedSize — during a panel-width drag every frame's
@@ -1397,7 +1612,7 @@ private struct FileTreeRowView: View {
             HStack(spacing: 0) {
                 Text(node.name)
                     .font(Theme.display(12))
-                    .foregroundStyle(nameColor(selected: isSelected))
+                    .foregroundStyle(nameColor(selected: isSelected, ignored: isIgnored))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .padding(.leading, 4)
@@ -1411,7 +1626,19 @@ private struct FileTreeRowView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            diffBadge(node)
+            if let flatDir {
+                Text(verbatim: flatDir)
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.chromeFaint)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .padding(.leading, 6)
+            }
+            if isIgnored {
+                ignoredTag
+            } else {
+                diffBadge(node)
+            }
         }
         .animation(.easeOut(duration: 0.15), value: row.isExpanded)
         .hoverableRowBackground(isActive: isSelected, isHovered: isHovered)
@@ -1470,15 +1697,31 @@ private struct FileTreeRowView: View {
 
     /// Glyph tint — folders read as containers, files as leaves, the selected
     /// row promotes to full foreground. No hue; ygbx's chrome stays monochrome.
-    private func iconColor(_ node: FileNode, selected: Bool) -> Color {
+    private func iconColor(_ node: FileNode, selected: Bool, ignored: Bool = false) -> Color {
         if selected { return Theme.chromeForeground }
+        if ignored { return Theme.chromeFaint.opacity(0.85) }
         if node.isDirectory { return Theme.chromeMuted }
         return isHovered ? Theme.chromeForeground.opacity(0.75) : Theme.chromeMuted.opacity(0.8)
     }
 
-    private func nameColor(selected: Bool) -> Color {
+    private func nameColor(selected: Bool, ignored: Bool = false) -> Color {
         if selected { return Theme.chromeForeground }
+        if ignored { return Theme.chromeMuted.opacity(isHovered ? 0.95 : 0.82) }
         return Theme.chromeForeground.opacity(isHovered ? 0.95 : 0.86)
+    }
+
+    /// Small 「忽略」 pill shown at the trailing edge of git-ignored rows when
+    /// the eye toggle is on — replaces the diff badge (ignored files never
+    /// carry one).
+    private var ignoredTag: some View {
+        Text(String(localized: "Ignored", bundle: .ygbxResources))
+            .font(Theme.mono(9.5, weight: .medium))
+            .foregroundStyle(Theme.chromeFaint)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.chromeHover))
+            .padding(.leading, 6)
+            .fixedSize()
     }
 
     /// Compact chip shown under the cursor while dragging — icon + name on the
@@ -1561,5 +1804,158 @@ private struct FileTreeRowView: View {
                 .opacity(0.8)
                 .padding(.leading, 6)
         }
+    }
+}
+
+/// Immediate feedback while the root listing is in flight: a small status line
+/// plus shimmering placeholder rows, so switching to the Files tab visibly
+/// reacts on the first frame instead of sitting blank until the disk answers.
+/// Reduce Motion keeps the skeleton static (no sweeping highlight).
+private struct FileTreeLoadingSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let widths: [CGFloat] = [132, 104, 158, 88, 146, 118, 96]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                ProgressView()
+                    .controlSize(.mini)
+                Text(String(localized: "Loading files…", bundle: .ygbxResources))
+                    .font(Theme.display(11.5))
+                    .foregroundStyle(Theme.chromeMuted)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 10)
+
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(widths.enumerated()), id: \.offset) { index, width in
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .fill(Theme.chromeHairline)
+                            .frame(width: 12, height: 12)
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Theme.chromeHairline)
+                            .frame(width: width, height: 9)
+                            .opacity(1 - Double(index % 3) * 0.14)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 26)
+                    .padding(.horizontal, 8)
+                }
+            }
+            .overlay {
+                if !reduceMotion {
+                    FileTreeShimmerBand()
+                        .allowsHitTesting(false)
+                        .mask(
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(Array(widths.enumerated()), id: \.offset) { _, width in
+                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                        .frame(width: width + 19, height: 9)
+                                        .padding(.horizontal, 8)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .frame(height: 26)
+                                }
+                            }
+                            .padding(.top, 4)
+                        )
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// Sweeping highlight for the loading skeleton, driven by a Core Animation
+/// layer instead of a SwiftUI `repeatForever` animation. SwiftUI animation
+/// values are evaluated on the main thread and re-enter the hosting view's
+/// graph every frame (the same reason the sidebar activity marks moved to CA),
+/// which competes with the very listing the skeleton is waiting for.
+private struct FileTreeShimmerBand: NSViewRepresentable {
+    final class Host: MotionVisibilityHostView {
+        private let band = CAGradientLayer()
+        private var isAnimating = false
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            layer?.masksToBounds = true
+            band.startPoint = CGPoint(x: 0, y: 0.5)
+            band.endPoint = CGPoint(x: 1, y: 0.5)
+            band.opacity = 0
+            layer?.addSublayer(band)
+        }
+
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override var isFlipped: Bool { true }
+
+        func configure(animated: Bool) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let ink = NSColor(Theme.chromeForeground).withAlphaComponent(0.10).cgColor
+            band.colors = [NSColor.clear.cgColor, ink, NSColor.clear.cgColor]
+            CATransaction.commit()
+            guard animated != isAnimating else { return }
+            isAnimating = animated
+            restart()
+        }
+
+        override func layout() {
+            super.layout()
+            let bandWidth = max(1, bounds.width * 0.45)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            band.bounds = CGRect(x: 0, y: 0, width: bandWidth, height: bounds.height)
+            band.position = CGPoint(x: -bandWidth / 2, y: bounds.midY)
+            CATransaction.commit()
+            restart()
+        }
+
+        private func restart() {
+            band.removeAnimation(forKey: "sweep")
+            guard isAnimating, bounds.width > 0 else {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                band.opacity = 0
+                CATransaction.commit()
+                return
+            }
+            let bandWidth = band.bounds.width
+            let sweep = CABasicAnimation(keyPath: "position.x")
+            sweep.fromValue = -bandWidth / 2
+            sweep.toValue = bounds.width + bandWidth / 2
+            sweep.duration = 1.15
+            sweep.repeatCount = .infinity
+            sweep.timingFunction = CAMediaTimingFunction(name: .linear)
+            sweep.isRemovedOnCompletion = false
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            band.opacity = 1
+            CATransaction.commit()
+            band.add(sweep, forKey: "sweep")
+        }
+    }
+
+    func makeNSView(context: Context) -> Host {
+        let view = Host()
+        view.configure(animated: true)
+        return view
+    }
+
+    func updateNSView(_ nsView: Host, context: Context) {
+        nsView.configure(animated: true)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: Host, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
     }
 }

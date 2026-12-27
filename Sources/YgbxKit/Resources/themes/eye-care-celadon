@@ -1,0 +1,23 @@
+# Ygbx theme: Celadon · 青釉
+# Ygbx eye-care tokens: {"bg":"#edf0e3","panel":"#e4e8d8","raise":"#f6f8ef","line":"#cfd5c0","linesoft":"#dbe0cd","ink":"#37423a","ink2":"#5e6b5f","ink3":"#8a968a","accent":"#567a52","blue":"#3f7684","green":"#567a52","orange":"#a8713a","red":"#a84f45","code":"#e2e7d6","sel":"rgba(86,122,82,.13)","shadow":"rgba(50,65,45,.15)"}
+background = #edf0e3
+foreground = #37423a
+cursor-color = #4d6d4a
+selection-background = #D9E1D0
+selection-foreground = #37423a
+palette = 0=#656d65
+palette = 1=#a84f45
+palette = 2=#51734d
+palette = 3=#906132
+palette = 4=#3d7280
+palette = 5=#51734d
+palette = 6=#3d7280
+palette = 7=#5e6b5f
+palette = 8=#656d65
+palette = 9=#a84f45
+palette = 10=#51734d
+palette = 11=#906132
+palette = 12=#3d7280
+palette = 13=#51734d
+palette = 14=#51734d
+palette = 15=#37423a

@@ -31,6 +31,16 @@ struct TerminalTabHost: NSViewRepresentable {
     func updateNSView(_ nsView: TerminalTabHostView, context: Context) {
         nsView.update(pane: pane, grabsFocusOnMount: grabsFocusOnMount, isPageActive: isPageActive)
     }
+
+    /// Flexible host: take the proposed size instead of asking AppKit for an
+    /// AutoLayout `fittingSize` over the terminal NSView subtree on every
+    /// layout pass.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalTabHostView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
 }
 
 @MainActor

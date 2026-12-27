@@ -10,6 +10,9 @@ enum CircuitSprites {
         let profile: CircuitProfile
         let light: Bool
         let variant: String
+        /// Pre-baked CGImages are cached by key; including the eye-care token
+        /// snapshot invalidates the sprites when the user switches themes.
+        let palette: EyeCareTokens?
     }
 
     static var cache: [Key: CGImage] = [:]
@@ -29,7 +32,7 @@ enum CircuitSprites {
 
     /// Ring sprite for icon ripple (drawn large so 0.85 → 1.85 scale stays sharp).
     static func haloImage(profile: CircuitProfile, light: Bool) -> CGImage? {
-        let key = Key(profile: profile, light: light, variant: "halo")
+        let key = Key(profile: profile, light: light, variant: "halo", palette: Theme.resolved.eyeCarePalette?.tokens)
         if let cached = cache[key] { return cached }
         let px = 128
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -1119,6 +1122,15 @@ struct SidebarCircuitRowFXView: NSViewRepresentable {
             )
         }
     }
+
+    /// Fill-style overlay: answer the proposal directly so SwiftUI never runs
+    /// an AppKit AutoLayout `fittingSize` pass per row on sidebar re-layout.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CircuitLayerHostView<SidebarCircuitRowFXLayer>, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
 }
 
 struct SidebarCircuitMarkFXView: NSViewRepresentable {
@@ -1147,6 +1159,13 @@ struct SidebarCircuitMarkFXView: NSViewRepresentable {
             )
         }
     }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CircuitLayerHostView<SidebarCircuitMarkLayer>, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
 }
 
 struct SidebarCircuitTreeFlowView: NSViewRepresentable {
@@ -1171,6 +1190,13 @@ struct SidebarCircuitTreeFlowView: NSViewRepresentable {
             view.managedLayer.configure(size: size, rows: rows, schedule: schedule, yStart: yStart, radius: radius, animated: animated, light: light, style: style)
         }
     }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CircuitLayerHostView<SidebarCircuitTreeLayer>, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
 }
 
 struct SidebarCircuitHeaderFlow: NSViewRepresentable {
@@ -1188,5 +1214,12 @@ struct SidebarCircuitHeaderFlow: NSViewRepresentable {
             guard let view else { return }
             view.managedLayer.configure(size: size, profile: profile, collapsed: collapsed, animated: animated, light: light)
         }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: CircuitLayerHostView<SidebarCircuitHeaderLayer>, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
     }
 }

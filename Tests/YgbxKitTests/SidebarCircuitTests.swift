@@ -212,6 +212,25 @@ final class SidebarCircuitTests: XCTestCase {
     }
 
     func testRedesignPaletteTokensAndShadowLayers() {
+        // These are the legacy circuit palette's fixed tokens; pin the model
+        // to an ordinary theme so an eye-care theme selected in settings.json
+        // cannot change what this test asserts.
+        let model = YgbxSettingsModel.shared
+        let savedAppearance = model.appearanceMode
+        let savedSystemDark = model.systemAppearanceIsDark
+        let savedLight = model.lightTerminalThemeSelection
+        let savedDark = model.darkTerminalThemeSelection
+        defer {
+            model.appearanceMode = savedAppearance
+            model.systemAppearanceIsDark = savedSystemDark
+            model.lightTerminalThemeSelection = savedLight
+            model.darkTerminalThemeSelection = savedDark
+            _ = Theme.resolved
+        }
+        model.appearanceMode = .light
+        model.lightTerminalThemeSelection = YgbxTerminalTheme.defaultLightStoredValue
+        model.darkTerminalThemeSelection = YgbxTerminalTheme.defaultDarkStoredValue
+
         func hex(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UInt32 {
             UInt32(round(r * 255)) << 16 | UInt32(round(g * 255)) << 8 | UInt32(round(b * 255))
         }

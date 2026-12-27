@@ -30,13 +30,27 @@ final class YgbxTerminalThemeTests: XCTestCase {
         XCTAssertEqual(theme.lines.filter { $0.hasPrefix("palette = ") }.count, 16)
     }
 
+    /// Settings stores `storedValue` (`ygbx:<id>`), not bare `id`; the resolver
+    /// must accept both so `Theme.resolved` sees the selected preset.
+    func testThemeResolverMatchesBundledStoredValue() throws {
+        let themes = YgbxTerminalTheme.availableThemes()
+        let themed = try XCTUnwrap(YgbxTerminalTheme.theme(for: "ygbx:eye-care-paper-moon", in: themes))
+        XCTAssertEqual(themed.id, "eye-care-paper-moon")
+        XCTAssertEqual(themed.storedValue, "ygbx:eye-care-paper-moon")
+        XCTAssertNotNil(themed.eyeCareTokens)
+        XCTAssertEqual(
+            YgbxTerminalTheme.theme(for: "ygbx:one-dark", in: themes)?.id,
+            "one-dark"
+        )
+    }
+
     private func bundledThemeText() throws -> String {
         let resource = try XCTUnwrap(Bundle.module.url(forResource: "one-dark", withExtension: nil))
         return try String(contentsOf: resource, encoding: .utf8)
     }
 
     func testBundledThemesLoadFromPackagedGhosttyThemeFiles() throws {
-        XCTAssertEqual(YgbxTerminalTheme.presets.count, 42)
+        XCTAssertEqual(YgbxTerminalTheme.presets.count, 52)
         XCTAssertEqual(
             Set(YgbxTerminalTheme.presets.map(\.id)).count,
             YgbxTerminalTheme.presets.count

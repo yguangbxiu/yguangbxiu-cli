@@ -22,6 +22,34 @@ enum GitWorkspaceModel {
         var shortSHA: String
     }
 
+    struct RemoteBranchEntry: Equatable, Sendable {
+        /// `origin/feat/x` as printed by `%(refname:short)`.
+        var name: String
+        var lastActivity: String
+        var shortSHA: String
+    }
+
+    struct WorktreeEntry: Equatable, Sendable, Identifiable {
+        var path: String
+        var branch: String
+        var isMain: Bool
+        var isDetached: Bool
+        var isCurrent: Bool
+        var id: String { path }
+    }
+
+    struct CommitEntry: Equatable, Sendable, Identifiable {
+        var sha: String
+        var shortSHA: String
+        var author: String
+        var relativeDate: String
+        var parents: [String]
+        var refs: [String]
+        var subject: String
+        var id: String { sha }
+        var isMerge: Bool { parents.count > 1 }
+    }
+
     struct Snapshot: Equatable, Sendable {
         var branch: String = ""
         var repoPath: String = ""
@@ -30,6 +58,11 @@ enum GitWorkspaceModel {
         var behind: Int = 0
         var hasUpstream: Bool = false
         var branches: [BranchEntry] = []
+        var remoteBranches: [RemoteBranchEntry] = []
+        var worktrees: [WorktreeEntry] = []
+        /// First page of commit history; more pages load on demand.
+        var commits: [CommitEntry] = []
+        var hasMoreCommits: Bool = false
         /// Non-nil when the directory is not a usable git repo.
         var error: String? = nil
 
@@ -42,6 +75,9 @@ enum GitWorkspaceModel {
         /// True when a commit landed even though a follow-up step (push) failed —
         /// the host must still clear the message / selection and reload.
         var committed: Bool = false
+        /// True when a guarded `branch -d` refused because the branch is not
+        /// fully merged — the host offers a force delete instead of a dead end.
+        var requiresForce: Bool = false
     }
 
     struct GitViewState: Equatable, Sendable {
@@ -53,6 +89,34 @@ enum GitWorkspaceModel {
     /// the checked-out row; upstream is empty for branches that lack one.
     static let branchFormat =
         "%(refname:short)%09%(HEAD)%09%(upstream:short)%09%(committerdate:relative)%09%(objectname:short)"
+
+    /// Remote branches: `%(symref)` is non-empty for `origin/HEAD` and is
+    /// skipped so only real remote refs are listed.
+    static let remoteBranchFormat =
+        "%(refname:short)%09%(symref)%09%(committerdate:relative)%09%(objectname:short)"
+
+    /// Commit log: full sha, short sha, author, relative date, parents,
+    /// decoration (`HEAD -> main, origin/main`), subject.
+    static let logFormat =
+        "%H%x09%h%x09%an%x09%ar%x09%P%x09%D%x09%s"
+
+    /// Splits porcelain changes into tracked (`A/M/D/R/U/...`) and untracked
+    /// (`?`) buckets — the changes card renders them as two sections so an
+    /// untracked file never reads like a staged addition.
+    nonisolated static func splitChanges(
+        _ changes: [GitChangeTree.Change]
+    ) -> (tracked: [GitChangeTree.Change], untracked: [GitChangeTree.Change]) {
+        var tracked: [GitChangeTree.Change] = []
+        var untracked: [GitChangeTree.Change] = []
+        for change in changes {
+            if change.code == "?" {
+                untracked.append(change)
+            } else {
+                tracked.append(change)
+            }
+        }
+        return (tracked, untracked)
+    }
 
     // MARK: Pure parsers
 
@@ -156,6 +220,123 @@ enum GitWorkspaceModel {
         return entries
     }
 
+    /// Rows of `branch -r --format=remoteBranchFormat`. Symbolic refs
+    /// (`origin/HEAD`) and malformed rows drop.
+    nonisolated static func parseRemoteBranchFormat(_ output: String) -> [RemoteBranchEntry] {
+        var entries: [RemoteBranchEntry] = []
+        for raw in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let fields = raw.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard let name = fields.first, !name.isEmpty else { continue }
+            if fields.count > 1, !fields[1].isEmpty { continue }
+            if name.hasSuffix("/HEAD") { continue }
+            entries.append(RemoteBranchEntry(
+                name: name,
+                lastActivity: fields.count > 2 ? fields[2] : "",
+                shortSHA: fields.count > 3 ? fields[3] : ""
+            ))
+        }
+        return entries
+    }
+
+    /// `git worktree list --porcelain` records separated by blank lines.
+    /// The first record is always the main worktree.
+    nonisolated static func parseWorktreeList(_ output: String, currentPath: String? = nil) -> [WorktreeEntry] {
+        var entries: [WorktreeEntry] = []
+        var path = ""
+        var branch = ""
+        var detached = false
+        var bare = false
+        func flush() {
+            guard !path.isEmpty else { return }
+            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+            let current = currentPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path } == standardized
+            entries.append(WorktreeEntry(
+                path: path,
+                branch: branch.isEmpty ? (detached ? "HEAD" : "") : branch,
+                isMain: entries.isEmpty,
+                isDetached: detached,
+                isCurrent: current
+            ))
+            path = ""
+            branch = ""
+            detached = false
+            bare = false
+        }
+        for raw in output.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(raw).trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                flush()
+                continue
+            }
+            if line.hasPrefix("worktree ") {
+                flush()
+                path = String(line.dropFirst("worktree ".count))
+            } else if line.hasPrefix("branch ") {
+                let ref = String(line.dropFirst("branch ".count))
+                branch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
+            } else if line == "detached" {
+                detached = true
+            } else if line == "bare" {
+                bare = true
+            }
+        }
+        flush()
+        return entries.filter { !$0.path.isEmpty && !bare }
+    }
+
+    /// Commit history page size — the snapshot carries one page and the
+    /// History card appends further pages on demand.
+    static let commitPageSize = 30
+
+    struct CommitPage: Equatable, Sendable {
+        var entries: [CommitEntry]
+        var hasMore: Bool
+    }
+
+    /// One lazily requested page of commit history. Fetches `count + 1` rows
+    /// to learn whether another page exists.
+    nonisolated static func fetchCommitPage(
+        repo: String,
+        skip: Int,
+        count: Int = commitPageSize
+    ) -> CommitPage {
+        let out = git([
+            "-C", repo, "--no-optional-locks", "log",
+            "--topo-order",
+            "--skip=\(max(0, skip))", "-n", "\(count + 1)",
+            "--format=\(logFormat)",
+        ], timeout: 10) ?? ""
+        let parsed = parseLog(out)
+        return CommitPage(entries: Array(parsed.prefix(count)), hasMore: parsed.count > count)
+    }
+
+    /// Rows of `log --format=logFormat`: newest first. Rows with fewer than
+    /// the six metadata fields drop; the subject keeps any extra tabs.
+    nonisolated static func parseLog(_ output: String) -> [CommitEntry] {
+        var entries: [CommitEntry] = []
+        for raw in output.split(separator: "\n", omittingEmptySubsequences: true) {
+            let fields = raw.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard fields.count >= 6, !fields[0].isEmpty else { continue }
+            let subject = fields.count > 6 ? fields[6...].joined(separator: "\t") : ""
+            let parents = fields[4].split(separator: " ").map(String.init)
+            let refs = fields[5]
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+                .map { $0.replacingOccurrences(of: "HEAD -> ", with: "HEAD → ") }
+            entries.append(CommitEntry(
+                sha: fields[0],
+                shortSHA: fields[1],
+                author: fields[2],
+                relativeDate: fields[3],
+                parents: parents,
+                refs: refs,
+                subject: subject
+            ))
+        }
+        return entries
+    }
+
     /// `git diff --numstat` rows: `insertions<TAB>deletions<TAB>path`.
     /// `-` in either count means a binary file (0 / 0). Production parses the
     /// `-z` form (`a\td\tpath\0`, or `a\td\t\0old\0new\0` for a rename) so
@@ -208,6 +389,13 @@ enum GitWorkspaceModel {
 
     // MARK: Git runs (blocking — call off-main)
 
+    /// Cheap one-command check used by the Files page before the Git view is
+    /// mounted, so a folder without a repository can disable the Git tab up
+    /// front instead of flashing the Git page open and bouncing back.
+    nonisolated static func hasRepository(near dir: URL) -> Bool {
+        git(["-C", dir.path, "--no-optional-locks", "rev-parse", "--show-toplevel"], timeout: 3) != nil
+    }
+
     nonisolated static func fetchSnapshot(near dir: URL, fallbackBranch: String) -> Snapshot {
         guard let top = git(["-C", dir.path, "--no-optional-locks", "rev-parse", "--show-toplevel"], timeout: 3) else {
             return Snapshot(
@@ -228,6 +416,22 @@ enum GitWorkspaceModel {
         let branchOut = git([
             "-C", top, "--no-optional-locks", "branch", "--sort=-committerdate", "--format=\(branchFormat)",
         ], timeout: 5) ?? ""
+        let remoteOut = git([
+            "-C", top, "--no-optional-locks", "branch", "-r", "--sort=-committerdate",
+            "--format=\(remoteBranchFormat)",
+        ], timeout: 5) ?? ""
+        let worktreeOut = git([
+            "-C", top, "--no-optional-locks", "worktree", "list", "--porcelain",
+        ], timeout: 5) ?? ""
+        // Fetch one extra row: its presence tells the UI there is another
+        // page without a separate `rev-list --count`.
+        let logOut = git([
+            "-C", top, "--no-optional-locks", "log",
+            "--topo-order",
+            "-n", "\(commitPageSize + 1)",
+            "--format=\(logFormat)",
+        ], timeout: 5) ?? ""
+        let parsedCommits = parseLog(logOut)
         return Snapshot(
             branch: branch,
             repoPath: top,
@@ -235,7 +439,11 @@ enum GitWorkspaceModel {
             ahead: ab?.ahead ?? 0,
             behind: ab?.behind ?? 0,
             hasUpstream: ab != nil,
-            branches: parseBranchFormat(branchOut)
+            branches: parseBranchFormat(branchOut),
+            remoteBranches: parseRemoteBranchFormat(remoteOut),
+            worktrees: parseWorktreeList(worktreeOut, currentPath: top),
+            commits: Array(parsedCommits.prefix(commitPageSize)),
+            hasMoreCommits: parsedCommits.count > commitPageSize
         )
     }
 
@@ -398,6 +606,12 @@ enum GitWorkspaceModel {
         ], timeout: 10) ?? ""
     }
 
+    /// Patch text for one commit — `--format=` suppresses the commit header
+    /// because the detail card renders sha / subject / author itself.
+    nonisolated static func commitPatch(repo: String, sha: String) -> String {
+        git(["-C", repo, "--no-optional-locks", "show", "--no-color", "--unified=3", "--format=", sha], timeout: 10) ?? ""
+    }
+
     nonisolated static func switchBranch(repo: String, to branch: String, stash: Bool) -> Outcome {
         if stash,
            case .failure(let e) = WorktreeManager.runGit(
@@ -414,7 +628,12 @@ enum GitWorkspaceModel {
             + (stash ? " — changes stashed; run `git stash pop` to restore" : ""))
     }
 
-    nonisolated static func createBranch(repo: String, name: String, stash: Bool) -> Outcome {
+    nonisolated static func createBranch(
+        repo: String,
+        name: String,
+        startPoint: String? = nil,
+        stash: Bool
+    ) -> Outcome {
         if stash,
            case .failure(let e) = WorktreeManager.runGit(
                ["-C", repo, "stash", "push", "-u", "-m", "ygbx: create \(name)"],
@@ -422,10 +641,152 @@ enum GitWorkspaceModel {
            ) {
             return Outcome(ok: false, message: "Stash failed: \(summarize(e.description))")
         }
-        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "checkout", "-b", name], timeout: 30) {
+        var args = ["-C", repo, "checkout", "-b", name]
+        if let startPoint, !startPoint.isEmpty { args.append(startPoint) }
+        if case .failure(let e) = WorktreeManager.runGit(args, timeout: 30) {
             return Outcome(ok: false, message: "Create branch failed: \(summarize(e.description))")
         }
         return Outcome(ok: true, message: "Created and switched to \(name)")
+    }
+
+    /// Rename a local branch. `git branch -m` also renames the checked-out
+    /// branch, keeping its upstream configuration attached.
+    nonisolated static func renameBranch(repo: String, from old: String, to new: String) -> Outcome {
+        let trimmed = new.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return Outcome(ok: false, message: "Enter a new branch name.")
+        }
+        guard trimmed != old else {
+            return Outcome(ok: true, message: "Branch name unchanged.")
+        }
+        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "branch", "-m", old, trimmed], timeout: 30) {
+            return Outcome(ok: false, message: "Rename failed: \(summarize(e.description))")
+        }
+        return Outcome(ok: true, message: "Renamed \(old) → \(trimmed)")
+    }
+
+    /// Delete a local branch. The guarded form (`-d`) refuses unmerged
+    /// branches; the caller then offers a force delete (`-D`).
+    nonisolated static func deleteBranch(repo: String, name: String, force: Bool) -> Outcome {
+        let flag = force ? "-D" : "-d"
+        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "branch", flag, name], timeout: 30) {
+            let msg = summarize(e.description)
+            let unmerged = !force && (msg.localizedCaseInsensitiveContains("not fully merged")
+                || msg.localizedCaseInsensitiveContains("not merged"))
+            return Outcome(
+                ok: false,
+                message: unmerged ? "Branch \(name) is not fully merged." : "Delete branch failed: \(msg)",
+                requiresForce: unmerged
+            )
+        }
+        return Outcome(ok: true, message: "Deleted branch \(name).")
+    }
+
+    /// Delete a remote-tracking branch on its remote (`git push <remote>
+    /// --delete <branch>`). `origin/feat/x` splits at the first slash into
+    /// remote `origin` and branch `feat/x`.
+    nonisolated static func deleteRemoteBranch(repo: String, remoteBranch: String) -> Outcome {
+        guard let remote = remoteName(forRemoteBranch: remoteBranch),
+              let branch = remoteBranchName(forRemoteBranch: remoteBranch)
+        else {
+            return Outcome(ok: false, message: "Invalid remote branch: \(remoteBranch)")
+        }
+        if case .failure(let e) = WorktreeManager.runGit(
+            ["-C", repo, "push", remote, "--delete", branch], timeout: 90
+        ) {
+            return Outcome(ok: false, message: "Delete remote branch failed: \(summarize(e.description))")
+        }
+        return Outcome(ok: true, message: "Deleted remote branch \(remoteBranch).")
+    }
+
+    /// Check out a remote branch as a new local branch tracking it.
+    nonisolated static func checkoutRemoteBranch(
+        repo: String,
+        remoteBranch: String,
+        localName: String,
+        stash: Bool
+    ) -> Outcome {
+        if stash,
+           case .failure(let e) = WorktreeManager.runGit(
+               ["-C", repo, "stash", "push", "-u", "-m", "ygbx: checkout \(remoteBranch)"],
+               timeout: 30
+           ) {
+            return Outcome(ok: false, message: "Stash failed: \(summarize(e.description))")
+        }
+        if case .failure(let e) = WorktreeManager.runGit(
+            ["-C", repo, "checkout", "-b", localName, "--track", remoteBranch], timeout: 30
+        ) {
+            let note = stash ? " (changes were stashed — `git stash pop` to restore)" : ""
+            return Outcome(ok: false, message: "Checkout failed: \(summarize(e.description))\(note)")
+        }
+        return Outcome(ok: true, message: "Checked out \(localName) tracking \(remoteBranch)")
+    }
+
+    /// `origin/feat/x` → `feat/x` (the default local branch name for checkout).
+    nonisolated static func localBranchName(forRemoteBranch name: String) -> String {
+        remoteBranchName(forRemoteBranch: name) ?? name
+    }
+
+    /// `origin/feat/x` → `origin`.
+    nonisolated static func remoteName(forRemoteBranch name: String) -> String? {
+        guard let slash = name.firstIndex(of: "/") else { return nil }
+        let remote = String(name[..<slash])
+        return remote.isEmpty ? nil : remote
+    }
+
+    /// `origin/feat/x` → `feat/x`.
+    nonisolated static func remoteBranchName(forRemoteBranch name: String) -> String? {
+        guard let slash = name.firstIndex(of: "/") else { return nil }
+        let branch = String(name[name.index(after: slash)...])
+        return branch.isEmpty ? nil : branch
+    }
+
+    /// Rebase the checked-out branch onto `target`. Any non-zero exit aborts
+    /// the rebase so the tree never sits mid-conflict from this view.
+    nonisolated static func rebase(repo: String, onto target: String) -> Outcome {
+        let current = currentBranch(repo: repo)
+        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "rebase", target], timeout: 90) {
+            _ = WorktreeManager.runGit(["-C", repo, "rebase", "--abort"], timeout: 15)
+            return Outcome(
+                ok: false,
+                message: "Rebase aborted — \(current) could not be rebased onto \(target); the working tree is untouched. \(summarize(e.description))"
+            )
+        }
+        return Outcome(ok: true, message: "Rebased \(current) onto \(target).")
+    }
+
+    /// Fetch every remote and prune deleted remote-tracking refs.
+    nonisolated static func fetchAll(repo: String) -> Outcome {
+        if case .failure(let e) = WorktreeManager.runGit(
+            ["-C", repo, "fetch", "--all", "--prune"], timeout: 120
+        ) {
+            return Outcome(ok: false, message: "Fetch failed: \(summarize(e.description))")
+        }
+        return Outcome(ok: true, message: "Fetched all remotes.")
+    }
+
+    /// Cherry-pick one commit onto the checked-out branch; conflicts abort.
+    nonisolated static func cherryPick(repo: String, sha: String) -> Outcome {
+        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "cherry-pick", sha], timeout: 60) {
+            _ = WorktreeManager.runGit(["-C", repo, "cherry-pick", "--abort"], timeout: 15)
+            return Outcome(
+                ok: false,
+                message: "Cherry-pick aborted — conflicts; the working tree is untouched. \(summarize(e.description))"
+            )
+        }
+        return Outcome(ok: true, message: "Cherry-picked \(shortSHA(repo: repo, sha: sha)).")
+    }
+
+    /// Revert one commit on the checked-out branch; conflicts abort.
+    nonisolated static func revert(repo: String, sha: String) -> Outcome {
+        if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "revert", "--no-edit", sha], timeout: 60) {
+            _ = WorktreeManager.runGit(["-C", repo, "revert", "--abort"], timeout: 15)
+            return Outcome(
+                ok: false,
+                message: "Revert aborted — conflicts; the working tree is untouched. \(summarize(e.description))"
+            )
+        }
+        return Outcome(ok: true, message: "Reverted \(shortSHA(repo: repo, sha: sha)).")
     }
 
     /// Merge with the conflict guard-rail: any non-zero exit gets a
@@ -453,6 +814,11 @@ enum GitWorkspaceModel {
 
     private nonisolated static func currentBranch(repo: String) -> String {
         git(["-C", repo, "--no-optional-locks", "rev-parse", "--abbrev-ref", "HEAD"], timeout: 3) ?? ""
+    }
+
+    private nonisolated static func shortSHA(repo: String, sha: String) -> String {
+        git(["-C", repo, "--no-optional-locks", "rev-parse", "--short", sha], timeout: 3)
+            ?? (sha.count > 7 ? String(sha.prefix(7)) : sha)
     }
 
     private nonisolated static func untrackedLineCount(repo: String, path: String) -> Int {

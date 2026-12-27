@@ -5,6 +5,13 @@ struct WindowDragHandle: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { DragHandleView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? nsView.bounds.width,
+            height: proposal.height ?? nsView.bounds.height
+        )
+    }
+
     private final class DragHandleView: NSView {
         override var mouseDownCanMoveWindow: Bool { false }
 

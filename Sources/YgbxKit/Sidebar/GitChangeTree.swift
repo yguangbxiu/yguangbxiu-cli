@@ -106,6 +106,29 @@ enum GitChangeTree {
         return out
     }
 
+    /// Flat (non-tree) view of the same changes: no directory rows, sorted by
+    /// file name then full path. Rows keep depth 0 so the view can reuse the
+    /// same row layout and show the relative directory beside the name.
+    static func flatRows(_ changes: [Change]) -> [Row] {
+        changes
+            .filter { !$0.path.split(separator: "/").contains("..") }
+            .sorted { lhs, rhs in
+                let ln = (lhs.path as NSString).lastPathComponent
+                let rn = (rhs.path as NSString).lastPathComponent
+                if ln != rn { return ln.localizedStandardCompare(rn) == .orderedAscending }
+                return lhs.path.localizedStandardCompare(rhs.path) == .orderedAscending
+            }
+            .map { change in
+                Row(
+                    id: "file:\(change.path)",
+                    depth: 0,
+                    isExpanded: false,
+                    kind: .file(change),
+                    totals: Totals(insertions: change.insertions, deletions: change.deletions)
+                )
+            }
+    }
+
     /// Every directory path in the tree — the target set of "expand all".
     static func allDirPaths(in nodes: [Node]) -> Set<String> {
         var out: Set<String> = []

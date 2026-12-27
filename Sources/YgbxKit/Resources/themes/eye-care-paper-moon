@@ -1,0 +1,23 @@
+# Ygbx theme: Paper Moon · 纸月
+# Ygbx eye-care tokens: {"bg":"#f4efe4","panel":"#efe9dc","raise":"#faf6ec","line":"#ddd4c2","linesoft":"#e6dfd0","ink":"#3d372e","ink2":"#6b6253","ink3":"#978c7a","accent":"#b0603c","blue":"#4f7396","green":"#5f7d53","orange":"#b07a35","red":"#b2554a","code":"#eae3d4","sel":"rgba(176,96,60,.12)","shadow":"rgba(80,60,30,.16)"}
+background = #f4efe4
+foreground = #3d372e
+cursor-color = #995334
+selection-background = #ECDED0
+selection-foreground = #3d372e
+palette = 0=#736a5d
+palette = 1=#aa5147
+palette = 2=#58734d
+palette = 3=#8e632b
+palette = 4=#4c6e90
+palette = 5=#a15837
+palette = 6=#4c6e90
+palette = 7=#6b6253
+palette = 8=#736a5d
+palette = 9=#aa5147
+palette = 10=#58734d
+palette = 11=#8e632b
+palette = 12=#4c6e90
+palette = 13=#a15837
+palette = 14=#a15837
+palette = 15=#3d372e

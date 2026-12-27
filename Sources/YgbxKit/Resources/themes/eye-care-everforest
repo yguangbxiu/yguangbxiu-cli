@@ -1,0 +1,23 @@
+# Ygbx theme: Everforest · 松墨
+# Ygbx eye-care tokens: {"bg":"#2d353b","panel":"#232a2e","raise":"#343f44","line":"#3d484d","linesoft":"#333d42","ink":"#d3c6aa","ink2":"#a6b0a2","ink3":"#76817d","accent":"#a7c080","blue":"#7fbbb3","green":"#a7c080","orange":"#e69875","red":"#e67e80","code":"#262e32","sel":"rgba(167,192,128,.14)","shadow":"rgba(0,0,0,.45)"}
+background = #2d353b
+foreground = #d3c6aa
+cursor-color = #a7c080
+selection-background = #3E4845
+selection-foreground = #ebddbd
+palette = 0=#93a19c
+palette = 1=#e77f81
+palette = 2=#a7c080
+palette = 3=#e69875
+palette = 4=#7fbbb3
+palette = 5=#a7c080
+palette = 6=#7fbbb3
+palette = 7=#a6b0a2
+palette = 8=#93a19c
+palette = 9=#e77f81
+palette = 10=#a7c080
+palette = 11=#e69875
+palette = 12=#7fbbb3
+palette = 13=#a7c080
+palette = 14=#a7c080
+palette = 15=#d3c6aa
