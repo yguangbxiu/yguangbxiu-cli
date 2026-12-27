@@ -98,6 +98,41 @@ final class SidebarModelReadoutTests: XCTestCase {
         )
     }
 
+    func testDshSessionIndexCacheFollowsFileRewrites() throws {
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-dsh-index-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        try writeSessionIndex(home: home, entries: [
+            "cid-a": ["derived": ["model": "first-model"]]
+        ])
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home, conversationId: "cid-a")?.model,
+            "first-model"
+        )
+        // A live dsh-tui rewrite (a new conversation, a model switch) must
+        // invalidate the cached map on the next read. The replacement is
+        // longer so size + mtime both move even on coarse clocks.
+        try writeSessionIndex(home: home, entries: [
+            "cid-a": ["derived": ["model": "second-longer-model"]],
+            "cid-b": ["derived": ["model": "task-b-model"]]
+        ])
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home, conversationId: "cid-a")?.model,
+            "second-longer-model"
+        )
+        XCTAssertEqual(
+            DshModelConfigReadout.read(home: home, conversationId: "cid-b")?.model,
+            "task-b-model"
+        )
+        // Deleting the index drops the entry (and the cache), so the global
+        // fallback takes over again.
+        try FileManager.default.removeItem(
+            at: home.appendingPathComponent(DshModelConfigReadout.configFolderName, isDirectory: true)
+                .appendingPathComponent("session-index.json")
+        )
+        XCTAssertNil(DshModelConfigReadout.read(home: home, conversationId: "cid-b"))
+    }
+
     func testParsesModelAndEffortFromStandardFlags() {
         let readout = SidebarModelReadout.parse(
             command: "dsh-tui --continue --model deepseek-v4.1-flash --effort max"

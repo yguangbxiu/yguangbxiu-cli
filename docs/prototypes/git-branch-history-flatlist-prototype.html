@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Git 分支列表宽度 / 提交历史 / 平铺列表 · 简略原型图</title>
+<title>Git 分支列表 / 提交历史 / 右键菜单 / 路径直达 · 简略原型图</title>
 <script>try{var t=localStorage.getItem("ygbx-proto-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 <style>
 :root {
@@ -193,7 +193,7 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 .btn.ghost { color: var(--dim); }
 
 /* ② 提交历史卡 */
-.history-card { width: 100%; }
+.history-card { width: 348px; }
 .hist-row { display: flex; align-items: flex-start; gap: 9px; padding: 0 10px; height: 48px; border-radius: 9px; cursor: pointer; min-width: 0; }
 .hist-row:hover { background: var(--hover); }
 .hist-row.active { background: color-mix(in srgb, var(--accent) 11%, transparent); }
@@ -234,6 +234,45 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 .trow.dir { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; font-size: 12.5px; font-weight: 550; color: var(--ink); }
 .trow.dir .ico { color: var(--accent); }
 .trow .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trow .code { width: 12px; flex: none; text-align: center; font: 700 10.5px/1 var(--mono); }
+.trow .stat { flex: none; display: inline-flex; gap: 5px; font: 10.5px/1 var(--mono); }
+.trow.dir { cursor: pointer; }
+.trow[data-ft-file], .trow[data-ft-result] { cursor: pointer; }
+.inline-rename { flex: 1; min-width: 0; height: 23px; padding: 0 6px; border: 1px solid var(--accent-strong); border-radius: 6px; background: var(--card); color: var(--ink); font: 500 12px/1 var(--mono); outline: none; box-shadow: 0 0 0 2px var(--accent-soft); }
+
+/* 统一右键菜单（变更树 / 提交文件清单 / 文件树共用同一组件） */
+.ctx-menu { position: fixed; z-index: 120; min-width: 224px; max-width: 300px; padding: 5px; border: 1px solid var(--line); border-radius: 11px; background: var(--card); box-shadow: 0 16px 40px -12px rgba(0,0,0,.45), 0 3px 10px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 1px; animation: ctxIn .11s ease-out; }
+@keyframes ctxIn { from { opacity: 0; transform: translateY(-3px) scale(.985); } to { opacity: 1; transform: none; } }
+.ctx-item { height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 12.5px; text-align: left; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.ctx-item:hover, .ctx-item.active { background: var(--hover); }
+.ctx-item .ctx-ico { width: 15px; height: 15px; flex: none; display: grid; place-items: center; color: var(--dim); }
+.ctx-item .ctx-ico svg { width: 13px; height: 13px; }
+.ctx-item .ctx-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ctx-item .ctx-kbd { font: 10px/1 var(--mono); color: var(--faint); flex: none; }
+.ctx-item.danger { color: var(--red); }
+.ctx-item.danger .ctx-ico { color: var(--red); }
+.ctx-item.disabled { color: var(--faint); cursor: default; }
+.ctx-item.disabled .ctx-ico { color: var(--faint); }
+.ctx-item.disabled:hover { background: transparent; }
+.ctx-sep { height: 1px; margin: 4px 6px; background: var(--line-soft); flex: none; }
+
+/* 危险动作就地确认（回滚 / 移到废纸篓共用） */
+.ctx-confirm { position: fixed; z-index: 121; width: 286px; padding: 11px 12px 10px; border: 1px solid color-mix(in srgb, var(--red) 32%, transparent); border-radius: 12px; background: var(--card); box-shadow: 0 16px 40px -12px rgba(0,0,0,.45), 0 3px 10px rgba(0,0,0,.16); animation: ctxIn .12s ease-out; }
+.ctx-confirm-title { font-size: 12.5px; font-weight: 650; color: var(--ink); line-height: 1.45; word-break: break-word; }
+.ctx-confirm-msg { margin-top: 4px; font-size: 11.5px; line-height: 1.55; color: var(--dim); }
+.ctx-confirm-acts { margin-top: 10px; display: flex; justify-content: flex-end; gap: 6px; }
+.ctx-confirm-btn { height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--hover); color: var(--dim); font-size: 11.5px; font-weight: 600; }
+.ctx-confirm-btn:hover { color: var(--ink); }
+.ctx-confirm-btn.danger { background: color-mix(in srgb, var(--red) 16%, transparent); color: var(--red); }
+.ctx-confirm-btn.danger:hover { background: color-mix(in srgb, var(--red) 24%, transparent); }
+
+/* 轻提示 */
+.proto-toast { position: fixed; left: 50%; bottom: 22px; z-index: 200; transform: translateX(-50%) translateY(8px); max-width: 520px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 12px; box-shadow: 0 10px 28px -10px rgba(0,0,0,.4); opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.proto-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.path-hint { display: inline-block; max-width: 100%; padding: 2px 6px; border-radius: 5px; background: var(--inset); color: var(--dim); font: 10.5px/1.5 var(--mono); word-break: break-all; }
+.search-meta { flex-wrap: wrap; row-gap: 2px; }
+.search-meta .path-mode { color: var(--accent-strong); font-weight: 650; }
+.tree-empty { padding: 26px 12px; text-align: center; color: var(--faint); font-size: 12px; }
 
 /* 文件视图卡片 */
 .tree-card { width: 332px; flex: none; }
@@ -247,6 +286,9 @@ svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; s
 .tree-action:hover { background: var(--hover); color: var(--ink); }
 .tree-action svg { width: 13px; height: 13px; }
 .search-box { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--inset); color: var(--faint); font-size: 12.5px; }
+.search-box:focus-within { border-color: var(--accent-strong); background: var(--card); box-shadow: 0 0 0 2px var(--accent-soft); color: var(--accent-strong); }
+.search-box input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font-size: 12.5px; padding: 0; }
+.search-box input::placeholder { color: var(--faint); }
 
 /* 历史 / 更改卡内搜索 */
 .card-search { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-bottom: 1px solid var(--line-soft); }
@@ -278,7 +320,44 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
 .code-body .kw { color: var(--violet); }
 .code-body .cm { color: var(--faint); }
 
-.notes-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
+/* 提交详情：提交 → 文件清单 → 单文件差异 */
+.hf-sha { font: 650 11px/1 var(--mono); color: var(--accent-strong); background: var(--accent-soft); padding: 4px 6px; border-radius: 6px; flex: none; }
+.commit-files-card .card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.commit-files-card .card-head > .pv-path { flex: none; max-width: 42%; }
+.hf-summary { flex: none; display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid var(--line-soft); color: var(--faint); font: 10.5px/1.4 var(--mono); }
+.hf-summary .stat { display: inline-flex; gap: 5px; }
+.hf-go { width: 12px; flex: none; display: grid; place-items: center; color: var(--faint); opacity: .5; }
+.hf-go svg { width: 11px; height: 11px; }
+.crow:hover .hf-go { opacity: 1; color: var(--dim); }
+.hf-back { color: var(--dim); background: var(--hover); }
+.hf-back:hover { color: var(--ink); }
+.hf-back svg { width: 14px; height: 14px; }
+.hf-pos { font: 10.5px/1 var(--mono); color: var(--faint); flex: none; }
+.hf-diff-head .pv-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.hf-diff-head .pv-path { flex: 1 1 40px; }
+.hf-diff-head .stat { flex: none; display: inline-flex; gap: 5px; font: 10.5px/1 var(--mono); }
+.file-code { width: 20px; height: 20px; flex: none; border-radius: 6px; display: grid; place-items: center; font: 700 10.5px/1 var(--mono); background: color-mix(in srgb, currentColor 14%, transparent); }
+.file-code.M { color: var(--amber); } .file-code.A { color: var(--mint); } .file-code.D { color: var(--red); } .file-code.R { color: var(--accent-strong); }
+.diff-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 0 14px; font: 12px/1.85 var(--mono); color: var(--dim); }
+.dl { display: flex; width: max-content; min-width: 100%; padding: 0 14px; }
+.dl .ln { flex: none; width: 34px; text-align: right; padding-right: 9px; color: var(--faint); opacity: .8; user-select: none; }
+.dl .sign { flex: none; width: 16px; text-align: center; color: var(--faint); user-select: none; }
+.dl .txt { flex: 1; white-space: pre; }
+.dl.add { background: color-mix(in srgb, var(--mint) 10%, transparent); color: var(--ink); }
+.dl.add .sign { color: var(--mint); }
+.dl.del { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--ink); }
+.dl.del .sign { color: var(--red); }
+.dl.hunk { margin: 4px 0; padding-top: 2px; padding-bottom: 2px; background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--accent-strong); }
+.diff-seg { flex: none; display: inline-flex; gap: 1px; padding: 2px; border-radius: 7px; background: var(--track); }
+.diff-seg button { height: 22px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--dim); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; white-space: nowrap; }
+.diff-seg button:hover { color: var(--ink); }
+.diff-seg button.on { background: var(--track-on); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+.full-body { color: var(--ink); }
+.fl { display: flex; width: max-content; min-width: 100%; padding: 0 14px; }
+.fl .ln { flex: none; width: 42px; text-align: right; padding-right: 12px; color: var(--faint); opacity: .8; user-select: none; }
+.fl .txt { flex: 1; white-space: pre; }
+
+.notes-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 16px; }
 .note { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 14px 15px; }
 .note .n-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 12.5px; font-weight: 650; }
 .note .n-num { width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong); font: 700 10.5px/1 var(--mono); flex: none; }
@@ -291,8 +370,8 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
 <div class="page">
   <header class="page-head">
     <div>
-      <h1>Git 分支列表宽度 · 提交历史 · 平铺列表</h1>
-      <p>① 分支列表只占左列宽 + 分支操作菜单 · ② Git 提交历史泳道图 + 模糊 / 提交人搜索 · ③ 文件 / 更改支持树形 ⇄ 平铺切换与模糊搜索</p>
+      <h1>Git 分支列表 · 提交历史 · 右键菜单与路径直达</h1>
+      <p>① 分支列表只占左列宽 + 分支操作菜单 · ② 提交历史泳道图 + 提交 → 文件清单 → 单文件差异下钻 · ③ 文件 / 更改树形 ⇄ 平铺 + 绝对 / 相对路径直达搜索 · ④ 变更树 / 文件树共用一套右键菜单（查看差异 / 回滚 / 打开 / 复制路径 / 重命名 / 废纸篓）</p>
     </div>
     <div class="head-tools">
       <div class="modes" id="modes">
@@ -335,20 +414,35 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     </div>
     <div class="note">
       <div class="n-head"><span class="n-num">2</span>Git 增加提交历史（泳道图）</div>
-      <p>左卡默认打开「历史」页（排在「更改」前），按拓扑序列出当前分支的提交（含已合并分支的泳道）：多泳道连线呈现分叉与合并，每条侧分支泳道两端都接在提交节点上（合并提交画空心环、分叉汇聚回共同祖先、泳道自动复用收窄），不出现悬空的分支线头；带短 sha、标题、作者、相对时间与分支 / 远端 / tag 标签；右键提交可复制 SHA、在此新建分支、Cherry-pick 或 Revert；切到「更改」再处理改动。<br><strong>搜索</strong>：卡头下独立搜索行，⌘F 聚焦；默认在标题 / SHA / ref / 提交人里按空格分词做子序列模糊匹配，命中字符高亮，结果切换为紧凑列表（不再画泳道，避免筛掉节点后断线）；右侧「提交人」胶囊切换为只搜提交人，也可直接点任意提交的作者名一步筛出该作者；非空时显示「找到 N 条提交」与清除（Esc 先清空再退出）。</p>
+      <p>左卡默认打开「历史」页（排在「更改」前），按拓扑序列出当前分支的提交（含已合并分支的泳道）：多泳道连线呈现分叉与合并，每条侧分支泳道两端都接在提交节点上（合并提交画空心环、分叉汇聚回共同祖先、泳道自动复用收窄），不出现悬空的分支线头；带短 sha、标题、作者、相对时间与分支 / 远端 / tag 标签；右键提交可复制 SHA、在此新建分支、Cherry-pick 或 Revert；切到「更改」再处理改动。<br><strong>提交详情（两级下钻）</strong>：点提交先在右卡看该提交的<strong>文件清单</strong>（卡头短 sha + 标题 + 作者时间；汇总行「N 个文件变更」+ 总增删；每行 M/A/D 状态、文件名、灰色相对目录、+/− 行数、右侧 › 提示可点），点任一文件下钻到<strong>该文件的差异</strong>（卡头返回按钮 + 位置 2/3 + 状态徽标 + 文件名 / 目录 / 增删 + 复制；正文双行号 + hunk 头 + 增行薄荷底 / 删行红底），返回按钮、Esc 或再点左侧提交回到文件清单；切换提交时自动重置回文件清单。<br><strong>展示形态（差异 / 全文）</strong>：文件差异卡头右侧提供两态胶囊（默认「差异」）：<strong>差异</strong>展示双行号增删高亮；<strong>全文</strong>展示修改后的完整文件（单行号、无红绿底，已删除文件显示空态）。切换时保留当前滚动位置；形态选择跨文件 / 跨提交 / 工作区「更改」页保持，刷新后回到默认差异。工作区「更改」页的差异卡同样带该切换。<br><strong>搜索</strong>：卡头下独立搜索行，⌘F 聚焦；默认在标题 / SHA / ref / 提交人里按空格分词做子序列模糊匹配，命中字符高亮，结果切换为紧凑列表（不再画泳道，避免筛掉节点后断线）；右侧「提交人」胶囊切换为只搜提交人，也可直接点任意提交的作者名一步筛出该作者；非空时显示「找到 N 条提交」与清除（Esc 先清空再退出）。</p>
     </div>
     <div class="note">
-      <div class="n-head"><span class="n-num">3</span>树形 ⇄ 平铺列表</div>
-      <p>文件树与更改树标题行右侧都有同一个图标切换：树形（可折叠层级）与平铺（去掉目录层、按文件名排、右侧灰色显示相对目录）。仅切换显示，不改数据与选中。<br><strong>变更搜索</strong>：更改卡同样在卡头下加搜索行（⌘F），对文件名与相对目录分词做子序列模糊匹配并高亮；树形下自动展开命中目录、隐藏无关目录与文件（目录统计只算命中项），平铺下同时高亮文件名与目录；显示「找到 N 个文件」与清除，提交区计数同步为「已筛出 N / 总数 项」。</p>
+      <div class="n-head"><span class="n-num">3</span>树形 ⇄ 平铺列表 + 路径直达搜索</div>
+      <p>文件树与更改树标题行右侧都有同一个图标切换：树形（可折叠层级）与平铺（去掉目录层、按文件名排、右侧灰色显示相对目录）。仅切换显示，不改数据与选中。<br><strong>变更搜索</strong>：更改卡同样在卡头下加搜索行（⌘F），对文件名与相对目录分词做子序列模糊匹配并高亮；树形下自动展开命中目录、隐藏无关目录与文件（目录统计只算命中项），平铺下同时高亮文件名与目录；显示「找到 N 个文件」与清除，提交区计数同步为「已筛出 N / 总数 项」。<br><strong>路径直达（两处搜索框共用）</strong>：输入相对路径（<code>Sources/YgbxKit/Sidebar/FileTreeView.swift</code>、<code>./docs/prototypes</code> 或目录前缀）按完整路径分段匹配；粘贴绝对路径（<code>/Users/ygliu/IdeaProjects/yguangbxiu-cli/...</code> 或 <code>~/...</code>）自动映射为项目相对路径并高亮；越界绝对路径提示「不在当前项目内」并可一键退回按文件名搜索。↵ 直接打开 / 定位首个命中，Esc 清空。</p>
+    </div>
+    <div class="note">
+      <div class="n-head"><span class="n-num">4</span>变更树 / 文件树统一右键菜单</div>
+      <p>在更改页的变更文件 / 目录、提交详情的文件清单、以及文件树的文件 / 目录上右键，弹出<strong>同一个菜单组件</strong>：图标 + 文字 + 快捷键、分组分隔线、危险项红色、键盘 ↑↓ / ↵ / Esc 可用，点击外部或滚动自动关闭。<br><strong>共享动作表</strong>：查看差异、打开文件、用 IDE 打开、在 Finder 中显示、复制路径、复制相对路径、插入路径到终端、重命名…、回滚更改（仅工作区变更 / 变更目录出现）、移到废纸篓（仅文件树出现）；提交文件清单复用同一菜单但只保留只读动作（无重命名 / 回滚 / 废纸篓）。<br><strong>共享交互件</strong>：重命名复用同一个内联输入行（↵ 保存 / Esc 取消 / 失焦提交，重名校验），回滚与废纸篓复用同一个就地确认浮层（红色危险态，确认后 Toast 反馈）。文件树与变更树共享同一套路径模型，重命名 / 删除后两棵树与差异卡同步更新；文件树里带未提交更改的文件右键可直接「查看差异」跳到 Git 更改页。<br><strong>Swift 复用落点</strong>：抽共享 <code>FileContextMenu</code>（视图）+ <code>FileAction</code>（动作枚举与 when 可用性）+ <code>FileOperations</code>（重命名 / 废纸篓 / 回滚 / 复制 / 打开 / Finder / IDE）；<code>GitWorkspaceView</code>（变更树 + 提交文件清单）与 <code>FileTreeView</code> 只负责把 target 交给同一组件；路径解析 <code>parseFileQuery</code> / 路径匹配 <code>matchPathQuery</code> 下沉到 <code>FileTreeSearch.swift</code>，两处搜索框与原生 <code>GitWorkspaceModel</code> 筛选共用。</p>
     </div>
   </div>
-  <div class="foot-note">简略设计原型 · 可切换视图、展开分支列表与深浅色</div>
+  <div class="foot-note">设计原型 · 可切换视图、展开分支列表与深浅色；右键任意文件 / 文件夹体验统一菜单</div>
 </div>
+<div class="ctx-menu" id="ctxMenu" role="menu" hidden></div>
+<div class="ctx-confirm" id="ctxConfirm" role="alertdialog" hidden></div>
+<div class="proto-toast" id="protoToast" role="status" aria-live="polite" hidden></div>
 <script>
 (function () {
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const state = { mode: 'git', leftTab: 'history', branchOpen: false, query: '', active: 0, hist: 0, histQuery: '', histScope: 'all', fileQuery: '', treeMode: { files: 'tree', changes: 'tree' }, collapsed: { local: false, remote: true, worktrees: true }, menuFor: null, pendingDelete: null, renaming: null, branchHint: '' };
+  const state = { mode: 'git', leftTab: 'history', branchOpen: false, query: '', active: 0, hist: 0, histFile: null, diffView: 'diff', histQuery: '', histScope: 'all', fileQuery: '', ftQuery: '', treeMode: { files: 'tree', changes: 'tree' }, collapsed: { local: false, remote: true, worktrees: true }, menuFor: null, pendingDelete: null, renaming: null, branchHint: '',
+    expandedDirs: new Set(), collapsedChangeDirs: new Set(),
+    fileSel: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift',
+    fileRenaming: null, // { scope: 'changes' | 'tree', path }
+    ctxMenu: null, // { x, y, target }
+    ctxConfirm: null, // { x, y, title, message, confirmLabel, run }
+    ctxPoint: { x: 0, y: 0 },
+    toastTimer: null };
+  const REPO_ROOT = '/Users/ygliu/IdeaProjects/yguangbxiu-cli';
 
   const ICON = {
     branch: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="8" r="2.5"/><path d="M6 8.5v7M8.5 6h4a5.5 5.5 0 0 1 5.5 5.5v0"/></svg>',
@@ -363,6 +457,7 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     sidebar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>',
     refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
     chevron: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+    back: '<svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
     tree: '<svg viewBox="0 0 24 24"><path d="M4 6h6M4 12h6M4 18h6M13 6h7M13 12h7M13 18h7"/><path d="M10 6v12"/></svg>',
     flat: '<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
     scope: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
@@ -370,17 +465,110 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     ide: '<svg viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>',
     path: '<svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h9M5 17h6"/></svg>',
     copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
-    expandAll: '<svg viewBox="0 0 24 24"><rect x="4" y="8.5" width="16" height="7" rx="2"/><path d="M12 2v4m0 0-2.5-2.5M12 6l2.5-2.5M12 22v-4m0 0-2.5 2.5M12 18l2.5 2.5"/></svg>'
+    expandAll: '<svg viewBox="0 0 24 24"><rect x="4" y="8.5" width="16" height="7" rx="2"/><path d="M12 2v4m0 0-2.5-2.5M12 6l2.5-2.5M12 22v-4m0 0-2.5 2.5M12 18l2.5 2.5"/></svg>',
+    diff: '<svg viewBox="0 0 24 24"><path d="M6 4v16M18 4v16M4 9h4M4 15h4M16 9h4M16 15h4"/></svg>',
+    undo: '<svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24"><path d="m4 20 4.5-1 10-10-3.5-3.5-10 10z"/><path d="m13.5 7 3.5 3.5"/></svg>',
+    terminal: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3M13 15h4"/></svg>'
   };
 
   const FILES = [
-    { code: 'A', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', ins: 42, del: 18 },
-    { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeModel.swift', ins: 28, del: 6 },
-    { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeView.swift', ins: 16, del: 4 },
-    { code: 'A', path: 'Sources/YgbxKit/Sidebar/GitHistoryModel.swift', ins: 64, del: 0 },
-    { code: 'M', path: 'Sources/YgbxKit/Sessions/GitStatusFetcher.swift', ins: 9, del: 3 },
-    { code: 'M', path: 'Sources/YgbxKit/Resources/zh-Hans.lproj/Localizable.strings', ins: 12, del: 5 },
-    { code: '?', path: 'docs/prototypes/git-branch-history-flatlist-prototype.html', ins: 0, del: 0 }
+    { code: 'A', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', ins: 42, del: 18, lines: [
+      '@@ -0,0 +1,18 @@',
+      '+import SwiftUI',
+      '+',
+      '+struct GitWorkspaceView: View {',
+      '+    let store: WorkspaceStore',
+      '+    @Binding var treeCollapsed: Bool',
+      '+    var narrow: Bool = false',
+      '+',
+      '+    var body: some View {',
+      '+        VStack(spacing: 0) {',
+      '+            branchRow',
+      '+            cardsArea',
+      '+        }',
+      '+        .task { await git.reload() }',
+      '+    }',
+      '+}',
+    ] },
+    { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeModel.swift', ins: 28, del: 6, lines: [
+      '@@ -38,7 +38,13 @@ final class FileTreeModel {',
+      '     var treeMode: TreeMode = .tree',
+      '+    var searchQuery = ""',
+      '+',
+      '+    var searchActive: Bool {',
+      '+        !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty',
+      '+    }',
+      '     var selectedId: String?',
+      '     @Published var rows: [FileNode] = []',
+    ] },
+    { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeView.swift', ins: 16, del: 4, lines: [
+      '@@ -60,9 +60,15 @@ struct FileTreeView: View {',
+      '     var body: some View {',
+      '         VStack(spacing: 0) {',
+      '             pageBar',
+      '-            fileList',
+      '+            switch model.treeMode {',
+      '+            case .tree: fileList',
+      '+            case .flat: flatList',
+      '+            }',
+      '         }',
+      '     }',
+    ] },
+    { code: 'A', path: 'Sources/YgbxKit/Sidebar/GitHistoryModel.swift', ins: 64, del: 0, lines: [
+      '@@ -0,0 +1,18 @@',
+      '+import Foundation',
+      '+',
+      '+/// One page of commit history plus its swim-lane geometry.',
+      '+struct GitHistorySnapshot: Sendable {',
+      '+    let commits: [GitWorkspaceModel.CommitEntry]',
+      '+    let rows: [GitCommitGraph.Row]',
+      '+    let laneCount: Int',
+      '+}',
+      '+',
+      '+extension GitWorkspaceModel {',
+      '+    static let historyPageSize = 30',
+      '+',
+      '+    static func loadHistory(repo: String, skip: Int = 0) -> [CommitEntry] {',
+      '+        let out = git(["-C", repo, "log", "--skip=\\(skip)"]) ?? ""',
+      '+        return parseLog(out)',
+      '+    }',
+      '+}',
+    ] },
+    { code: 'M', path: 'Sources/YgbxKit/Sessions/GitStatusFetcher.swift', ins: 9, del: 3, lines: [
+      '@@ -18,7 +18,11 @@ enum GitStatusFetcher {',
+      '     static func fetch(repo: String) -> Snapshot {',
+      '         let branch = git(["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"]) ?? ""',
+      '-        let commits = GitWorkspaceModel.fetchCommits(repo: repo)',
+      '+        let counts = aheadBehind(repo: repo, branch: branch)',
+      '+        let commits = GitWorkspaceModel.fetchCommitPage(',
+      '+            repo: repo, skip: 0',
+      '+        ).entries',
+      '         return Snapshot(branch: branch, commits: commits)',
+      '     }',
+    ] },
+    { code: 'M', path: 'Sources/YgbxKit/Resources/zh-Hans.lproj/Localizable.strings', ins: 12, del: 5, lines: [
+      '@@ -188,6 +188,10 @@',
+      ' "History" = "历史";',
+      ' "Changes" = "更改";',
+      '-"Select a commit" = "选择提交";',
+      '+"Select a commit" = "选择一条提交";',
+      '+"Commit files" = "提交文件";',
+      '+"Back to file list" = "返回文件列表";',
+      ' "Working tree clean" = "工作区干净";',
+    ] },
+    { code: '?', path: 'docs/prototypes/git-branch-history-flatlist-prototype.html', ins: 0, del: 0, lines: [
+      '@@ -0,0 +1,8 @@',
+      '+<!doctype html>',
+      '+<html lang="zh-CN">',
+      '+<head>',
+      '+  <meta charset="utf-8">',
+      '+  <title>Git 分支历史 · 平铺列表原型</title>',
+      '+</head>',
+      '+<body>',
+      '+  <div class="window">…</div>',
+    ] },
   ];
   const BRANCHES = [
     { name: 'main', when: '2 小时前', ahead: 2, behind: 1, cur: true },
@@ -399,12 +587,230 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     { branch: 'fix/terminal-copy', path: '.worktrees/terminal-copy', tag: 'worktree' }
   ];
   const COMMITS = [
-    { sha: 'a3f9c21', subject: 'Git 面板：提交历史泳道图与分支操作', author: 'ygliu', when: '2 小时前', refs: ['HEAD → main', 'origin/main'], parents: ['7b2e0d4'] },
-    { sha: '7b2e0d4', subject: '文件树与更改树支持树形 / 平铺切换', author: 'ygliu', when: '昨天', refs: [], parents: ['e91c5a8'] },
-    { sha: 'e91c5a8', subject: 'Merge branch feat/git-history into main', author: 'wanghao01', when: '昨天', refs: [], parents: ['4c07be1', 'd55a9f0'] },
-    { sha: 'd55a9f0', subject: '侧栏：文件夹头状态轨替代折叠字形', author: 'hayabusha', when: '2 天前', refs: ['feat/git-history'], parents: ['19e4c77'] },
-    { sha: '4c07be1', subject: '修复窄栏下差异卡返回按钮丢失', author: 'ygliu', when: '2 天前', refs: [], parents: ['19e4c77'] },
-    { sha: '19e4c77', subject: '护眼主题：新增青釉与松墨两套配色', author: 'wanghao01', when: '4 天前', refs: ['tag: v0.60.0'], parents: [] }
+    {
+      sha: 'a3f9c21', subject: 'Git 面板：提交历史泳道图与分支操作', author: 'ygliu', when: '2 小时前', refs: ['HEAD → main', 'origin/main'], parents: ['7b2e0d4'],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', lines: [
+          '@@ -1042,10 +1042,16 @@ private var cardsArea: some View {',
+          '     @ViewBuilder',
+          '     private var cardsArea: some View {',
+          '         Group {',
+          '             if git.snapshot == nil || git.snapshot?.error != nil {',
+          '-                ProgressView()',
+          '+                ProgressView()',
+          '+                    .controlSize(.small)',
+          '             } else if narrow {',
+          '-                if detailOpen { detailCard } else { leftCard }',
+          '+                if detailOpen {',
+          '+                    detailCard',
+          '+                } else {',
+          '+                    leftCard',
+          '+                }',
+          '             }',
+          '         }',
+        ] },
+        { code: 'A', path: 'Sources/YgbxKit/Sidebar/GitHistoryModel.swift', lines: [
+          '@@ -0,0 +1,24 @@',
+          '+import Foundation',
+          '+',
+          '+/// One page of commit history plus its swim-lane geometry.',
+          '+struct GitHistorySnapshot: Sendable {',
+          '+    let commits: [GitWorkspaceModel.CommitEntry]',
+          '+    let rows: [GitCommitGraph.Row]',
+          '+    let laneCount: Int',
+          '+}',
+          '+',
+          '+extension GitWorkspaceModel {',
+          '+    static let historyPageSize = 30',
+          '+',
+          '+    static func loadHistory(repo: String, skip: Int = 0) -> [CommitEntry] {',
+          '+        let out = git([',
+          '+            "-C", repo, "--no-optional-locks", "log",',
+          '+            "--skip=\\(skip)", "-n", "\\(historyPageSize + 1)",',
+          '+            "--format=\\(logFormat)",',
+          '+        ]) ?? ""',
+          '+        return parseLog(out)',
+          '+    }',
+          '+}',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Resources/zh-Hans.lproj/Localizable.strings', lines: [
+          '@@ -188,7 +188,11 @@',
+          ' "History" = "历史";',
+          ' "Changes" = "更改";',
+          '-"Select a commit" = "选择提交";',
+          '+"Select a commit" = "选择提交";',
+          '+"Commit files" = "提交文件";',
+          '+"View file changes" = "查看文件改动";',
+          '+"Back to file list" = "返回文件列表";',
+          ' "Copy commit SHA" = "复制提交 SHA";',
+          ' "Working tree clean" = "工作区干净";',
+        ] },
+      ],
+    },
+    {
+      sha: '7b2e0d4', subject: '文件树与更改树支持树形 / 平铺切换', author: 'ygliu', when: '昨天', refs: [], parents: ['e91c5a8'],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeView.swift', lines: [
+          '@@ -64,8 +64,14 @@ struct FileTreeView: View {',
+          '     var body: some View {',
+          '         VStack(spacing: 0) {',
+          '             pageBar',
+          '-            fileList',
+          '+            switch model.treeMode {',
+          '+            case .tree:',
+          '+                fileList',
+          '+            case .flat:',
+          '+                flatList',
+          '+            }',
+          '         }',
+          '     }',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', lines: [
+          '@@ -1090,6 +1090,13 @@',
+          '     private var gitLeftTabs: some View {',
+          '         HStack(spacing: 1) {',
+          '             leftTabButton(.history, title: "History", count: git.commits.count)',
+          '             leftTabButton(.changes, title: "Changes", count: dirty)',
+          '         }',
+          '+        .padding(2)',
+          '+        .background(',
+          '+            RoundedRectangle(cornerRadius: 8, style: .continuous)',
+          '+                .fill(GitChrome.track)',
+          '+        )',
+          '     }',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitChangeTree.swift', lines: [
+          '@@ -212,7 +212,12 @@ enum GitChangeTree {',
+          '         var rows: [Row] = []',
+          '         var index = 0',
+          '         while index < paths.count {',
+          '-            rows.append(Row(path: paths[index], depth: 0))',
+          '+            let path = paths[index]',
+          '+            rows.append(Row(',
+          '+                path: path,',
+          '+                depth: path.split(separator: "/").count - 1',
+          '+            ))',
+          '             index += 1',
+          '         }',
+        ] },
+      ],
+    },
+    {
+      sha: 'e91c5a8', subject: 'Merge branch feat/git-history into main', author: 'wanghao01', when: '昨天', refs: [], parents: ['4c07be1', 'd55a9f0'],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', lines: [
+          '@@ -1078,9 +1078,12 @@',
+          '     @ViewBuilder',
+          '     private var leftCard: some View {',
+          '-        changesCard',
+          '+        if git.leftTab == .history {',
+          '+            historyCard',
+          '+        } else {',
+          '+            changesCard',
+          '+        }',
+          '     }',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/FileTreeModel.swift', lines: [
+          '@@ -41,6 +41,10 @@ final class FileTreeModel {',
+          '     var treeMode: TreeMode = .tree',
+          '+    var searchQuery = ""',
+          '+',
+          '+    var searchActive: Bool {',
+          '+        !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty',
+          '+    }',
+          '     var selectedId: String?',
+        ] },
+      ],
+    },
+    {
+      sha: 'd55a9f0', subject: '侧栏：文件夹头状态轨替代折叠字形', author: 'hayabusha', when: '2 天前', refs: ['feat/git-history'], parents: ['19e4c77'],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/SidebarCircuitCALayers.swift', lines: [
+          '@@ -318,9 +318,13 @@ final class SidebarCircuitFolderLayer: CALayer {',
+          '     private func layoutFoldRail() {',
+          '-        rail.isHidden = true',
+          '-        chevron.isHidden = false',
+          '+        rail.isHidden = false',
+          '+        let expanded = !isCollapsed',
+          '+        rail.backgroundColor = expanded',
+          '+            ? Theme.wt.cgColor',
+          '+            : Theme.muted.cgColor',
+          '+        rail.insetY = expanded ? 9 : 17',
+          '     }',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/SidebarWorkspaceRow.swift', lines: [
+          '@@ -128,10 +128,8 @@ struct SidebarWorkspaceRow: View {',
+          '             HStack(spacing: 8) {',
+          '-                Button(action: onToggleCollapse) {',
+          '-                    Image(systemName: "chevron.right")',
+          '-                }',
+          '-                .buttonStyle(.plain)',
+          '+                FoldRail(expanded: !collapsed, onTap: onToggleCollapse)',
+          '                 folderTile',
+          '                 projectName',
+          '             }',
+        ] },
+      ],
+    },
+    {
+      sha: '4c07be1', subject: '修复窄栏下差异卡返回按钮丢失', author: 'ygliu', when: '2 天前', refs: [], parents: ['19e4c77'],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift', lines: [
+          '@@ -2306,6 +2306,10 @@',
+          '     private var diffHeader: some View {',
+          '         HStack(spacing: 7) {',
+          '+            if narrow {',
+          '+                backButton',
+          '+            }',
+          '             if let path = git.activePath,',
+          '                let change = git.changes.first(where: { $0.path == path }) {',
+          '@@ -2318,6 +2322,7 @@',
+          '                 Spacer(minLength: 4)',
+          '+                diffTotals(change.totals)',
+          '             } else {',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/Sidebar/GitWorkspaceChrome.swift', lines: [
+          '@@ -12,6 +12,12 @@ enum GitChrome {',
+          '+    static var backButtonBackground: Color {',
+          '+        hover',
+          '+    }',
+          '+',
+          '     static let cardCorner: CGFloat = 14',
+        ] },
+      ],
+    },
+    {
+      sha: '19e4c77', subject: '护眼主题：新增青釉与松墨两套配色', author: 'wanghao01', when: '4 天前', refs: ['tag: v0.60.0'], parents: [],
+      files: [
+        { code: 'M', path: 'Sources/YgbxKit/App/EyeCareTheme.swift', lines: [
+          '@@ -28,6 +28,16 @@ enum EyeCareTheme: String, CaseIterable {',
+          '     case paperMoon',
+          '     case morningMist',
+          '     case celadon',
+          '+    case pineInk',
+          '+',
+          '+    var displayName: String {',
+          '+        switch self {',
+          '+        case .paperMoon: return "纸月"',
+          '+        case .morningMist: return "晨雾"',
+          '+        case .celadon: return "青釉"',
+          '+        case .pineInk: return "松墨"',
+          '+        }',
+          '+    }',
+          ' }',
+        ] },
+        { code: 'M', path: 'Sources/YgbxKit/App/EyeCarePalette.swift', lines: [
+          '@@ -54,6 +54,12 @@',
+          '     static let celadon = EyeCarePalette(',
+          '         canvas: "#eef2ea", ink: "#1f2a22", accent: "#3f7a5a"',
+          '     )',
+          '+    static let pineInk = EyeCarePalette(',
+          '+        canvas: "#171a17", ink: "#e6ebe3", accent: "#7fb08a"',
+          '+    )',
+          ' }',
+        ] },
+      ],
+    },
   ];
 
   // 模糊搜索：按空格分词，每个词在目标字段中按子序列匹配（支持跳跃字符）。
@@ -500,13 +906,43 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
   }
   const LANE_VARS = ['--accent', '--violet', '--mint', '--amber', '--red'];
   const laneVar = (lane) => `var(${LANE_VARS[((lane % LANE_VARS.length) + LANE_VARS.length) % LANE_VARS.length]})`;
-  const FILES_TREE = [
-    ['dir', 0, 'Sources'], ['dir', 1, 'YgbxKit'], ['dir', 2, 'Sidebar'],
-    ['file', 3, 0], ['file', 3, 1], ['file', 3, 2], ['file', 3, 3],
-    ['dir', 2, 'Sessions'], ['file', 3, 4],
-    ['dir', 2, 'Resources'], ['dir', 3, 'zh-Hans.lproj'], ['file', 4, 5],
-    ['dir', 0, 'docs'], ['dir', 1, 'prototypes'], ['file', 2, 6],
-    ['clean', 0, 'README.md'], ['clean', 0, 'Package.swift']
+  // 文件树（嵌套结构；路径由遍历时按祖先名推导，重命名目录后子树路径自动跟随）
+  const FILE_TREE = [
+    { kind: 'dir', name: 'Sources', children: [
+      { kind: 'dir', name: 'YgbxKit', children: [
+        { kind: 'dir', name: 'Sidebar', children: [
+          { kind: 'file', name: 'GitWorkspaceView.swift' },
+          { kind: 'file', name: 'GitWorkspaceModel.swift' },
+          { kind: 'file', name: 'GitWorkspaceChrome.swift' },
+          { kind: 'file', name: 'GitHistoryModel.swift' },
+          { kind: 'file', name: 'GitChangeTree.swift' },
+          { kind: 'file', name: 'FileTreeView.swift' },
+          { kind: 'file', name: 'FileTreeModel.swift' },
+          { kind: 'file', name: 'FileTreeSearch.swift' },
+          { kind: 'file', name: 'SidebarCircuitCALayers.swift' },
+          { kind: 'file', name: 'SidebarWorkspaceRow.swift' }
+        ] },
+        { kind: 'dir', name: 'Sessions', children: [
+          { kind: 'file', name: 'GitStatusFetcher.swift' }
+        ] },
+        { kind: 'dir', name: 'Resources', children: [
+          { kind: 'dir', name: 'zh-Hans.lproj', children: [
+            { kind: 'file', name: 'Localizable.strings' }
+          ] }
+        ] },
+        { kind: 'dir', name: 'App', children: [
+          { kind: 'file', name: 'EyeCareTheme.swift' },
+          { kind: 'file', name: 'EyeCarePalette.swift' }
+        ] }
+      ] }
+    ] },
+    { kind: 'dir', name: 'docs', children: [
+      { kind: 'dir', name: 'prototypes', children: [
+        { kind: 'file', name: 'git-branch-history-flatlist-prototype.html' }
+      ] }
+    ] },
+    { kind: 'file', name: 'README.md' },
+    { kind: 'file', name: 'Package.swift' }
   ];
 
   const statHtml = (ins, del) => {
@@ -518,10 +954,504 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
   };
   const dirOf = (p) => p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
   const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const activeChanges = () => FILES.filter((f) => !f.reverted);
+  const changeForPath = (path) => FILES.find((f) => !f.reverted && f.path === path);
+
+  // ---- 文件树路径工具（文件树 / 变更树 / 右键菜单共用同一套路径语义） ----
+  function walkTree(nodes, prefix, fn, depth = 0) {
+    for (const node of nodes) {
+      const path = prefix ? prefix + '/' + node.name : node.name;
+      fn(node, path, depth);
+      if (node.kind === 'dir' && node.children) walkTree(node.children, path, fn, depth + 1);
+    }
+  }
+  function findTreeNode(path) {
+    let found = null;
+    walkTree(FILE_TREE, '', (node, p) => { if (p === path) found = node; });
+    return found;
+  }
+  function pathExistsInTree(path) { return !!findTreeNode(path); }
+  function flattenTreeFiles() {
+    const out = [];
+    walkTree(FILE_TREE, '', (node, path) => { if (node.kind === 'file') out.push({ name: node.name, path, dir: dirOf(path) }); });
+    return out;
+  }
+  function allTreeDirPaths() {
+    const out = [];
+    walkTree(FILE_TREE, '', (node, path) => { if (node.kind === 'dir') out.push(path); });
+    return out;
+  }
+  function ancestorsOf(path) {
+    const parts = path.split('/');
+    const out = [];
+    let p = '';
+    for (let i = 0; i < parts.length - 1; i++) { p = p ? p + '/' + parts[i] : parts[i]; out.push(p); }
+    return out;
+  }
+  function removeTreeNode(path) {
+    const parts = path.split('/');
+    let list = FILE_TREE;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const dir = list.find((n) => n.kind === 'dir' && n.name === parts[i]);
+      if (!dir) return false;
+      list = dir.children;
+    }
+    const idx = list.findIndex((n) => n.name === parts[parts.length - 1]);
+    if (idx < 0) return false;
+    list.splice(idx, 1);
+    return true;
+  }
+
+  // ---- 路径直达搜索：两处搜索框共用（parseFileQuery → matchFileEntry → partIndices） ----
+  function parseFileQuery(raw, repoRoot = REPO_ROOT) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return { mode: 'none', raw: '' };
+    let q = trimmed.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+    if (q === '~' || q.startsWith('~/')) q = '/Users/ygliu' + q.slice(1);
+    if (q.startsWith('/')) {
+      const root = repoRoot.replace(/\/+$/, '');
+      if (q === root || q === root + '/') return { mode: 'path', rel: '', abs: q, mapped: true, raw: trimmed };
+      if (q.startsWith(root + '/')) {
+        const rel = q.slice(root.length + 1).replace(/^\.\//, '').replace(/\/+$/, '');
+        return { mode: 'path', rel, abs: q, mapped: true, raw: trimmed };
+      }
+      return { mode: 'outside', abs: q, base: q.split('/').filter(Boolean).pop() || '', raw: trimmed };
+    }
+    const dotSlash = q.startsWith('./');
+    q = q.replace(/^\.\//, '');
+    // 显式相对路径（./ 开头，即使只是一个目录名如 ./docs）一律按路径直达，不走模糊词匹配。
+    if (dotSlash || q.includes('/')) return { mode: 'path', rel: q.replace(/\/+$/, ''), abs: null, mapped: false, raw: trimmed };
+    return { mode: 'fuzzy', rel: q, raw: trimmed };
+  }
+  function matchPathQuery(rel, path) {
+    const q = rel.toLowerCase(), p = path.toLowerCase();
+    const range = (start, len) => { const s = new Set(); for (let i = 0; i < len; i++) s.add(start + i); return s; };
+    if (!q) return { ok: true, score: 0, fullIdx: new Set() };
+    if (p === q) return { ok: true, score: 1000, fullIdx: range(0, p.length) };
+    if (p.endsWith('/' + q)) return { ok: true, score: 900, fullIdx: range(p.length - q.length, q.length) };
+    if (p.startsWith(q + '/')) return { ok: true, score: 840, fullIdx: range(0, q.length) };
+    if (p.startsWith(q)) return { ok: true, score: 800, fullIdx: range(0, q.length) };
+    const at = p.indexOf(q);
+    if (at >= 0) return { ok: true, score: 720, fullIdx: range(at, q.length) };
+    const qSegs = q.split('/').filter(Boolean);
+    const pSegs = path.split('/');
+    const bounds = [];
+    let off = 0;
+    pSegs.forEach((seg) => { bounds.push({ seg, start: off, len: seg.length }); off += seg.length + 1; });
+    const fullIdx = new Set();
+    // 单段路径（如 ./docs、./FileTree）：只按「某一段以它开头」匹配，避免 docs 模糊穿过 SidebarWorkspaceRow 这类误命中。
+    if (qSegs.length === 1) {
+      const needle = qSegs[0];
+      const hit = bounds.find((b) => b.seg.toLowerCase().startsWith(needle));
+      if (!hit) return { ok: false };
+      for (let i = 0; i < needle.length; i++) fullIdx.add(hit.start + i);
+      const score = 760 + (hit.seg.length === needle.length ? 15 : 0) - path.length;
+      return { ok: true, score, fullIdx };
+    }
+    let qi = 0, pi = 0, score = 0;
+    while (qi < qSegs.length) {
+      let matched = false;
+      while (pi < bounds.length) {
+        const b = bounds[pi];
+        const sub = fuzzyIndices(qSegs[qi], b.seg);
+        if (sub) {
+          sub.forEach((i) => fullIdx.add(b.start + i));
+          score += 40 + (sub[0] === 0 ? 20 : 0) + (sub.length === b.seg.length ? 15 : 0);
+          pi += 1; qi += 1; matched = true;
+          break;
+        }
+        pi += 1;
+      }
+      if (!matched) return { ok: false };
+    }
+    return { ok: true, score: score - path.length, fullIdx };
+  }
+  function matchFileEntry(raw, path) {
+    const info = parseFileQuery(raw, REPO_ROOT);
+    if (info.mode === 'none') return { ok: true, info, fullIdx: new Set(), score: 0 };
+    if (info.mode === 'outside') return { ok: false, outside: true, info, fullIdx: new Set(), score: 0 };
+    if (info.mode === 'path') {
+      const m = matchPathQuery(info.rel, path);
+      return { ok: m.ok, info, fullIdx: m.fullIdx || new Set(), score: m.score || 0 };
+    }
+    const baseStart = path.lastIndexOf('/') + 1;
+    const m = matchFields(info.rel, [
+      { key: 'base', text: baseOf(path) },
+      { key: 'dir', text: dirOf(path) },
+    ]);
+    if (!m.ok) return { ok: false, info, fullIdx: new Set(), score: 0 };
+    const fullIdx = new Set();
+    const dirSet = m.indices.get('dir');
+    if (dirSet) dirSet.forEach((i) => fullIdx.add(i));
+    const baseSet = m.indices.get('base');
+    if (baseSet) baseSet.forEach((i) => fullIdx.add(baseStart + i));
+    let score = 0;
+    if (baseSet) score += baseSet.size * 3;
+    if (dirSet) score += dirSet.size;
+    return { ok: true, info, fullIdx, score };
+  }
+  function partIndices(fullIdx, start, text) {
+    const out = new Set();
+    if (!fullIdx) return out;
+    fullIdx.forEach((i) => { const local = i - start; if (local >= 0 && local < text.length) out.add(local); });
+    return out;
+  }
+  function highlightPart(text, fullIdx, start) {
+    return highlight(text, partIndices(fullIdx, start, text));
+  }
+
+  // 「全文」形态展示修改后的完整文件内容（按路径共享；原型演示用）。
+  const CONTENT = {
+    'Sources/YgbxKit/Sidebar/GitWorkspaceView.swift': [
+      'import SwiftUI',
+      '',
+      'struct GitWorkspaceView: View {',
+      '    let store: WorkspaceStore',
+      '    var treeWidth: CGFloat = 300',
+      '    @Binding var treeCollapsed: Bool',
+      '    var narrow: Bool = false',
+      '    let onClose: () -> Void',
+      '',
+      '    private var git: GitWorkspaceState { store.gitWorkspace }',
+      '',
+      '    var body: some View {',
+      '        VStack(spacing: 0) {',
+      '            branchRow',
+      '            if git.branchPickerOpen { branchPanel }',
+      '            cardsArea',
+      '        }',
+      '        .task { await git.reload() }',
+      '    }',
+      '',
+      '    @ViewBuilder',
+      '    private var cardsArea: some View {',
+      '        if narrow {',
+      '            if detailOpen { detailCard } else { leftCard }',
+      '        } else {',
+      '            HStack(alignment: .top, spacing: 12) {',
+      '                leftCard.frame(width: treeWidth)',
+      '                detailCard',
+      '            }',
+      '        }',
+      '    }',
+      '',
+      '    @ViewBuilder',
+      '    private var detailCard: some View {',
+      '        if git.leftTab == .history {',
+      '            commitDetailCard',
+      '        } else {',
+      '            diffCard',
+      '        }',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/GitHistoryModel.swift': [
+      'import Foundation',
+      '',
+      '/// One page of commit history plus its swim-lane geometry.',
+      'struct GitHistorySnapshot: Sendable {',
+      '    let commits: [GitWorkspaceModel.CommitEntry]',
+      '    let rows: [GitCommitGraph.Row]',
+      '    let laneCount: Int',
+      '}',
+      '',
+      'extension GitWorkspaceModel {',
+      '    static let historyPageSize = 30',
+      '',
+      '    static func loadHistory(repo: String, skip: Int = 0) -> [CommitEntry] {',
+      '        let out = git([',
+      '            "-C", repo, "--no-optional-locks", "log",',
+      '            "--skip=\\(skip)", "-n", "\\(historyPageSize + 1)",',
+      '            "--format=\\(logFormat)",',
+      '        ]) ?? ""',
+      '        return parseLog(out)',
+      '    }',
+      '',
+      '    static func loadCommitFiles(repo: String, sha: String) -> [CommitFile] {',
+      '        parseCommitFiles(commitPatch(repo: repo, sha: sha))',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Resources/zh-Hans.lproj/Localizable.strings': [
+      '"History" = "历史";',
+      '"Changes" = "更改";',
+      '"Select a commit" = "选择一条提交";',
+      '"Commit files" = "提交文件";',
+      '"View file changes" = "查看文件改动";',
+      '"Back to file list" = "返回文件列表";',
+      '"Copy commit SHA" = "复制提交 SHA";',
+      '"Working tree clean" = "工作区干净";',
+      '"View mode" = "展示形态";',
+      '"Diff" = "差异";',
+      '"Full file" = "全文";',
+      '"Deleted in this commit" = "此提交中已删除";',
+    ],
+    'Sources/YgbxKit/Sidebar/FileTreeView.swift': [
+      'import SwiftUI',
+      '',
+      'struct FileTreeView: View {',
+      '    @ObservedObject var model: FileTreeModel',
+      '    let folder: Folder',
+      '',
+      '    var body: some View {',
+      '        VStack(spacing: 0) {',
+      '            pageBar',
+      '            switch model.treeMode {',
+      '            case .tree:',
+      '                fileList',
+      '            case .flat:',
+      '                flatList',
+      '            }',
+      '        }',
+      '        .background(Theme.panelBackground)',
+      '    }',
+      '',
+      '    private var fileList: some View {',
+      '        ScrollView {',
+      '            LazyVStack(spacing: 0) {',
+      '                ForEach(model.rows) { row in',
+      '                    FileRow(row: row)',
+      '                }',
+      '            }',
+      '        }',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/GitChangeTree.swift': [
+      'import Foundation',
+      '',
+      'enum GitChangeTree {',
+      '    struct Row: Identifiable, Equatable {',
+      '        let id = UUID()',
+      '        let name: String',
+      '        let path: String',
+      '        let depth: Int',
+      '        let kind: Kind',
+      '        let totals: Totals',
+      '        var isExpanded: Bool = false',
+      '    }',
+      '',
+      '    static func build(_ changes: [Change]) -> [Node] {',
+      '        var root: [Node] = []',
+      '        for change in changes {',
+      '            insert(change, into: &root)',
+      '        }',
+      '        return root',
+      '    }',
+      '',
+      '    static func flatRows(_ changes: [Change]) -> [Row] {',
+      '        changes.map { Row(name: baseName($0.path), path: $0.path, depth: 0, kind: .file($0), totals: $0.totals) }',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/FileTreeModel.swift': [
+      'import Foundation',
+      '',
+      '@MainActor',
+      'final class FileTreeModel: ObservableObject {',
+      '    var treeMode: TreeMode = .tree',
+      '    var searchQuery = ""',
+      '',
+      '    var searchActive: Bool {',
+      '        !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty',
+      '    }',
+      '',
+      '    var selectedId: String?',
+      '    @Published var rows: [FileNode] = []',
+      '    private var root: URL?',
+      '',
+      '    func setRoot(_ url: URL) {',
+      '        root = url',
+      '        selectedId = nil',
+      '        reload()',
+      '    }',
+      '',
+      '    func reload() {',
+      '        guard let root else { return }',
+      '        rows = FileTreeLister.children(of: root)',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/SidebarCircuitCALayers.swift': [
+      'import QuartzCore',
+      '',
+      'final class SidebarCircuitFolderLayer: CALayer {',
+      '    let rail = CALayer()',
+      '    let folderTile = CALayer()',
+      '    var isCollapsed = false',
+      '',
+      '    override init(layer: Any) {',
+      '        super.init(layer: layer)',
+      '    }',
+      '',
+      '    private func layoutFoldRail() {',
+      '        rail.isHidden = false',
+      '        let expanded = !isCollapsed',
+      '        rail.backgroundColor = expanded',
+      '            ? Theme.wt.cgColor',
+      '            : Theme.muted.cgColor',
+      '        rail.insetY = expanded ? 9 : 17',
+      '    }',
+      '',
+      '    func apply(collapsed: Bool) {',
+      '        isCollapsed = collapsed',
+      '        layoutFoldRail()',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/SidebarWorkspaceRow.swift': [
+      'import SwiftUI',
+      '',
+      'struct SidebarWorkspaceRow: View {',
+      '    let folder: Folder',
+      '    let collapsed: Bool',
+      '    let onToggleCollapse: () -> Void',
+      '    let onOpen: () -> Void',
+      '',
+      '    var body: some View {',
+      '        HStack(spacing: 8) {',
+      '            FoldRail(expanded: !collapsed, onTap: onToggleCollapse)',
+      '            folderTile',
+      '            projectName',
+      '            Spacer(minLength: 4)',
+      '            statusBadges',
+      '        }',
+      '        .padding(.horizontal, 10)',
+      '        .frame(height: 34)',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/Sidebar/GitWorkspaceChrome.swift': [
+      'import SwiftUI',
+      '',
+      'enum GitChrome {',
+      '    static let cardCorner: CGFloat = 14',
+      '    static let lineSoft = Color.primary.opacity(0.08)',
+      '    static let hover = Color.primary.opacity(0.055)',
+      '    static let inset = Color.primary.opacity(0.04)',
+      '',
+      '    static var backButtonBackground: Color {',
+      '        hover',
+      '    }',
+      '',
+      '    static var accent: Color { Color.accentColor }',
+      '    static var accentStrong: Color { accent }',
+      '    static var accentSoft: Color { accent.opacity(0.14) }',
+      '}',
+    ],
+    'Sources/YgbxKit/App/EyeCareTheme.swift': [
+      'import SwiftUI',
+      '',
+      'enum EyeCareTheme: String, CaseIterable {',
+      '    case paperMoon',
+      '    case morningMist',
+      '    case celadon',
+      '    case pineInk',
+      '',
+      '    var displayName: String {',
+      '        switch self {',
+      '        case .paperMoon: return "纸月"',
+      '        case .morningMist: return "晨雾"',
+      '        case .celadon: return "青釉"',
+      '        case .pineInk: return "松墨"',
+      '        }',
+      '    }',
+      '',
+      '    var palette: EyeCarePalette {',
+      '        switch self {',
+      '        case .paperMoon: return .paperMoon',
+      '        case .morningMist: return .morningMist',
+      '        case .celadon: return .celadon',
+      '        case .pineInk: return .pineInk',
+      '        }',
+      '    }',
+      '}',
+    ],
+    'Sources/YgbxKit/App/EyeCarePalette.swift': [
+      'import SwiftUI',
+      '',
+      'struct EyeCarePalette {',
+      '    let canvas: String',
+      '    let ink: String',
+      '    let accent: String',
+      '',
+      '    static let paperMoon = EyeCarePalette(',
+      '        canvas: "#f7f4ec", ink: "#2a2822", accent: "#8a6f3f"',
+      '    )',
+      '    static let morningMist = EyeCarePalette(',
+      '        canvas: "#f2f5f7", ink: "#1e2830", accent: "#3f6f8f"',
+      '    )',
+      '    static let celadon = EyeCarePalette(',
+      '        canvas: "#eef2ea", ink: "#1f2a22", accent: "#3f7a5a"',
+      '    )',
+      '    static let pineInk = EyeCarePalette(',
+      '        canvas: "#171a17", ink: "#e6ebe3", accent: "#7fb08a"',
+      '    )',
+      '}',
+    ],
+    'Sources/YgbxKit/Sessions/GitStatusFetcher.swift': [
+      'import Foundation',
+      '',
+      'enum GitStatusFetcher {',
+      '    static func fetch(repo: String) -> Snapshot {',
+      '        let branch = git(["-C", repo, "rev-parse", "--abbrev-ref", "HEAD"]) ?? ""',
+      '        let counts = aheadBehind(repo: repo, branch: branch)',
+      '        let commits = GitWorkspaceModel.fetchCommitPage(',
+      '            repo: repo, skip: 0',
+      '        ).entries',
+      '        return Snapshot(',
+      '            branch: branch,',
+      '            ahead: counts.ahead,',
+      '            behind: counts.behind,',
+      '            commits: commits',
+      '        )',
+      '    }',
+      '}',
+    ],
+    'docs/prototypes/git-branch-history-flatlist-prototype.html': [
+      '<!doctype html>',
+      '<html lang="zh-CN">',
+      '<head>',
+      '  <meta charset="utf-8">',
+      '  <title>Git 分支历史 · 平铺列表原型</title>',
+      '  <style>',
+      '    .card { border-radius: 14px; background: var(--card); }',
+      '  </style>',
+      '</head>',
+      '<body>',
+      '  <div class="window">',
+      '    <aside class="side">项目列表</aside>',
+      '    <main class="stage">Git 面板</main>',
+      '  </div>',
+      '</body>',
+      '</html>',
+    ],
+    'README.md': [
+      '# YguangbxiuCli',
+      '',
+      '终端智能体工作台：多项目任务流、Git 面板、文件树与内嵌终端。',
+      '',
+      '## 快速开始',
+      '- 打开项目后，在左侧任务栏新建任务',
+      '- Git 面板查看提交历史与工作区更改',
+      '- 文件树支持右键重命名、回滚与路径直达搜索',
+    ],
+    'Package.swift': [
+      '// swift-tools-version: 5.9',
+      'import PackageDescription',
+      '',
+      'let package = Package(',
+      '    name: "Ygbx",',
+      '    platforms: [.macOS(.v14)],',
+      '    products: [.executable(name: "Ygbx", targets: ["Ygbx"])],',
+      '    targets: [.executableTarget(name: "Ygbx")]',
+      ')',
+    ],
+  };
 
   function topbarHtml() {
     const isGit = state.mode !== 'files';
-    const dirty = FILES.length;
+    const dirty = activeChanges().length;
     let html = `<div class="seg">
         <button type="button" class="${isGit ? '' : 'on'}">文件</button>
         <button type="button" class="${isGit ? 'on' : ''}">Git${isGit && dirty ? ` <span class="seg-count">${dirty}</span>` : ''}</button>
@@ -648,18 +1578,14 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
   function leftTabsHtml() {
     return `<div class="view-toggle" style="width:auto">
       <button type="button" data-lt="history" class="${state.leftTab === 'history' ? 'on' : ''}" style="width:auto;padding:0 8px;font-size:11.5px;font-weight:600">历史 ${COMMITS.length}</button>
-      <button type="button" data-lt="changes" class="${state.leftTab === 'changes' ? 'on' : ''}" style="width:auto;padding:0 8px;font-size:11.5px;font-weight:600">更改 ${FILES.length}</button>
+      <button type="button" data-lt="changes" class="${state.leftTab === 'changes' ? 'on' : ''}" style="width:auto;padding:0 8px;font-size:11.5px;font-weight:600">更改 ${activeChanges().length}</button>
     </div>`;
   }
 
-  function fileSearchMatch(f) {
-    const q = state.fileQuery.trim();
-    if (!q) return { ok: true, idx: new Map() };
-    const m = matchFields(q, [
-      { key: 'base', text: baseOf(f.path) },
-      { key: 'dir', text: dirOf(f.path) },
-    ]);
-    return { ok: m.ok, idx: m.indices };
+  function ensureActive() {
+    const act = activeChanges();
+    if (!act.length) { state.active = 0; return; }
+    if (!act.some((f) => FILES[state.active] === f)) state.active = FILES.indexOf(act[0]);
   }
 
   function buildChangeTree(entries) {
@@ -685,40 +1611,71 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     return root;
   }
 
-  function highlightTokens(text, tokens) {
-    const set = new Set();
-    tokens.forEach((t) => {
-      const idx = fuzzyIndices(t, text);
-      if (idx) idx.forEach((i) => set.add(i));
+  function dirHighlight(name, offset, idxByFile) {
+    const out = new Set();
+    idxByFile.forEach((fullIdx) => {
+      fullIdx.forEach((i) => { const local = i - offset; if (local >= 0 && local < name.length) out.add(local); });
     });
-    return highlight(text, set);
+    return highlight(name, out);
   }
 
-  function changeTreeHtml(node, depth, idxByFile, tokens) {
+  function changeRenameRowHtml(f, pad) {
+    return `<div class="crow file renaming" style="padding-left:${pad}px"><span class="caret"></span><span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span><input id="fileRenameInput" class="inline-rename" type="text" value="${esc(baseOf(f.path))}" autocomplete="off" spellcheck="false"><span class="stat">${statHtml(f.ins, f.del)}</span></div>`;
+  }
+
+  function changeTreeHtml(node, depth, idxByFile, prefix, searching) {
     const out = [];
     const pad = 10 + depth * 14;
     [...node.dirs.keys()].sort((a, b) => a.localeCompare(b)).forEach((name) => {
       const child = node.dirs.get(name);
-      out.push(`<div class="crow dir" style="padding-left:${pad}px"><span class="caret open">${ICON.chevron}</span><span class="folder">${ICON.folder}</span><span class="name">${highlightTokens(name, tokens)}</span><span class="stat">${statHtml(child.ins, child.del)}</span></div>`);
-      out.push(changeTreeHtml(child, depth + 1, idxByFile, tokens));
+      const fullPath = prefix ? prefix + '/' + name : name;
+      const offset = prefix ? prefix.length + 1 : 0;
+      const open = searching || !state.collapsedChangeDirs.has(fullPath);
+      out.push(`<div class="crow dir" data-cdir="${esc(fullPath)}" data-ctx="change-dir" data-path="${esc(fullPath)}" style="padding-left:${pad}px"><span class="caret${open ? ' open' : ''}">${ICON.chevron}</span><span class="folder">${ICON.folder}</span><span class="name">${dirHighlight(name, offset, idxByFile)}</span><span class="stat">${statHtml(child.ins, child.del)}</span></div>`);
+      if (open) out.push(changeTreeHtml(child, depth + 1, idxByFile, fullPath, searching));
     });
     node.files.slice().sort((a, b) => a.name.localeCompare(b.name)).forEach(({ f, i, name }) => {
-      const idx = idxByFile.get(i) || new Map();
-      out.push(`<div class="crow file${state.active === i ? ' active' : ''}" data-f="${i}" style="padding-left:${pad}px"><span class="caret"></span><span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span><span class="name">${highlight(name, idx.get('base'))}</span><span class="stat">${statHtml(f.ins, f.del)}</span></div>`);
+      const fullIdx = idxByFile.get(i) || new Set();
+      const baseStart = f.path.lastIndexOf('/') + 1;
+      if (state.fileRenaming && state.fileRenaming.scope === 'changes' && state.fileRenaming.path === f.path) {
+        out.push(changeRenameRowHtml(f, pad));
+        return;
+      }
+      out.push(`<div class="crow file${state.active === i ? ' active' : ''}" data-f="${i}" data-i="${i}" data-ctx="change" data-path="${esc(f.path)}" style="padding-left:${pad}px"><span class="caret"></span><span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span><span class="name">${highlightPart(name, fullIdx, baseStart)}</span><span class="stat">${statHtml(f.ins, f.del)}</span></div>`);
     });
     return out.join('');
   }
 
+  function searchMetaHtml(kind, q, matchedCount, flat) {
+    const info = parseFileQuery(q, REPO_ROOT);
+    const clear = `<button class="link" type="button" data-clear="${kind}">清除</button>`;
+    if (info.mode === 'outside') {
+      return `<div class="search-meta"><span class="path-mode">路径不在项目内</span><span>${esc(info.abs)}</span>${clear}</div>`;
+    }
+    if (info.mode === 'path') {
+      const label = info.mapped ? `绝对路径 → ${info.rel || '项目根'}` : (info.rel || '项目根');
+      return `<div class="search-meta"><span class="path-mode">路径直达</span><span>${esc(label)}</span><span>· ${matchedCount} 个文件</span>${flat ? '' : '<span>· 目录已展开</span>'}<span>· ↵ 打开首个</span>${clear}</div>`;
+    }
+    return `<div class="search-meta"><span>找到 ${matchedCount} 个文件</span>${flat ? '' : '<span>· 目录已展开</span>'}<span>· ↵ 打开首个</span>${clear}</div>`;
+  }
+
+  function outsideEmptyHtml(info, kind) {
+    return `<div class="empty-search">${ICON.search}<span>绝对路径不在当前项目内</span><span class="path-hint">${esc(info.abs)}</span><span>项目根：${esc(REPO_ROOT)}</span>${info.base ? `<button class="link-btn" type="button" data-fallback-base="${esc(info.base)}">按文件名「${esc(info.base)}」搜索</button>` : ''}<button class="link-btn" type="button" data-clear="${kind}">清除搜索</button></div>`;
+  }
+
   function changesLeftCardHtml() {
+    ensureActive();
     const flat = state.treeMode.changes === 'flat';
     const q = state.fileQuery;
     const searching = !!q.trim();
-    const tokens = tokenize(q);
+    const active = activeChanges();
+    const parsed = parseFileQuery(q, REPO_ROOT);
     const matched = [];
     const idxByFile = new Map();
-    FILES.forEach((f, i) => {
-      const m = fileSearchMatch(f);
-      if (m.ok) { matched.push({ f, i }); idxByFile.set(i, m.idx); }
+    active.forEach((f) => {
+      const i = FILES.indexOf(f);
+      const m = matchFileEntry(q, f.path);
+      if (m.ok) { matched.push({ f, i, score: m.score }); idxByFile.set(i, m.fullIdx); }
     });
     const head = `<header class="card-head">
         ${leftTabsHtml()}
@@ -726,34 +1683,43 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
         ${toggleHtml('changes')}
       </header>`;
     const searchBar = `<div class="card-search">
-        <div class="search-field">${ICON.search}<input id="fileQuery" type="text" placeholder="搜索文件 / 路径…（支持模糊匹配）" value="${esc(q)}" autocomplete="off" spellcheck="false">${q ? `<button class="search-clear" type="button" data-clear="file" title="清除搜索">✕</button>` : ''}</div>
+        <div class="search-field">${ICON.search}<input id="fileQuery" type="text" placeholder="搜索文件 / 路径（支持绝对、相对路径）" value="${esc(q)}" autocomplete="off" spellcheck="false">${q ? `<button class="search-clear" type="button" data-clear="file" title="清除搜索">✕</button>` : ''}</div>
       </div>`;
-    const meta = searching
-      ? `<div class="search-meta"><span>找到 ${matched.length} 个文件</span>${flat ? '' : '<span>· 命中目录已自动展开</span>'}<button class="link" type="button" data-clear="file">清除</button></div>`
-      : '';
+    const meta = searching ? searchMetaHtml('file', q, matched.length, flat) : '';
     let listHtml;
-    if (searching && !matched.length) {
+    if (!active.length) {
+      listHtml = `<div class="empty-search">${ICON.check}<span>工作区干净，没有未提交的更改</span></div>`;
+    } else if (searching && parsed.mode === 'outside') {
+      listHtml = outsideEmptyHtml(parsed, 'file');
+    } else if (searching && !matched.length) {
       listHtml = `<div class="empty-search">${ICON.search}<span>没有匹配的变更文件</span><button class="link-btn" type="button" data-clear="file">清除搜索</button></div>`;
     } else if (flat) {
-      listHtml = matched.slice().sort((a, b) => baseOf(a.f.path).localeCompare(baseOf(b.f.path))).map(({ f, i }) => {
-        const idx = idxByFile.get(i) || new Map();
-        return `<div class="crow file${state.active === i ? ' active' : ''}" data-f="${i}">
+      const rows = matched.slice().sort((a, b) => {
+        if (searching && a.score !== b.score) return b.score - a.score;
+        return baseOf(a.f.path).localeCompare(baseOf(b.f.path));
+      });
+      listHtml = rows.map(({ f, i }) => {
+        if (state.fileRenaming && state.fileRenaming.scope === 'changes' && state.fileRenaming.path === f.path) return changeRenameRowHtml(f, 10);
+        const fullIdx = idxByFile.get(i) || new Set();
+        const baseStart = f.path.lastIndexOf('/') + 1;
+        return `<div class="crow file${state.active === i ? ' active' : ''}" data-f="${i}" data-i="${i}" data-ctx="change" data-path="${esc(f.path)}">
           <span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
-          <span class="name">${highlight(baseOf(f.path), idx.get('base'))}</span>
-          <span class="flat-dir">${highlight(dirOf(f.path), idx.get('dir'))}</span>
+          <span class="name">${highlightPart(baseOf(f.path), fullIdx, baseStart)}</span>
+          <span class="flat-dir">${highlightPart(dirOf(f.path), fullIdx, 0)}</span>
           <span class="stat">${statHtml(f.ins, f.del)}</span></div>`;
       }).join('');
     } else {
-      listHtml = changeTreeHtml(buildChangeTree(matched), 0, idxByFile, tokens);
+      listHtml = changeTreeHtml(buildChangeTree(matched), 0, idxByFile, '', searching);
     }
     const body = `<div class="changes-list">${listHtml}</div>`;
-    const selectedCount = searching ? matched.length : FILES.length;
-    return `<div class="card changes-card">${head}${searchBar}${meta}${body}
-      <div class="commit">
+    const commit = active.length
+      ? `<div class="commit">
         <textarea class="msg-input" placeholder="提交说明…（⌘↵ 提交）"></textarea>
-        <div class="commit-row"><span class="commit-meta">${searching ? `已筛出 ${selectedCount} / ${FILES.length} 项` : `已选全部 ${FILES.length} 项`}</span><span class="grow"></span>
+        <div class="commit-row"><span class="commit-meta">${searching ? `已筛出 ${matched.length} / ${active.length} 项` : `已选全部 ${active.length} 项`}</span><span class="grow"></span>
           <button class="btn ghost" type="button">提交并推送</button><button class="btn primary" type="button">提交</button></div>
-      </div></div>`;
+      </div>`
+      : '';
+    return `<div class="card changes-card">${head}${searchBar}${meta}${body}${commit}</div>`;
   }
 
   function historySearchResults() {
@@ -844,86 +1810,545 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     </div>`;
   }
 
+  const diffStat = (f) => {
+    let ins = 0, del = 0;
+    (f.lines || []).forEach((l) => {
+      if (l[0] === '+') ins++;
+      else if (l[0] === '-') del++;
+    });
+    return { ins, del };
+  };
+
+  function diffBodyHtml(lines) {
+    let oldNo = 0, newNo = 0;
+    return lines.map((raw) => {
+      if (raw.startsWith('@@')) {
+        const m = raw.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+        if (m) { oldNo = Number(m[1]); newNo = Number(m[2]); }
+        return `<div class="dl hunk"><span class="ln"></span><span class="ln"></span><span class="sign"></span><span class="txt">${esc(raw)}</span></div>`;
+      }
+      const ch = raw[0];
+      const kind = ch === '+' ? ' add' : (ch === '-' ? ' del' : ' ctx');
+      const sign = ch === '+' ? '+' : (ch === '-' ? '−' : ' ');
+      const o = ch === '+' ? '' : oldNo;
+      const n = ch === '-' ? '' : newNo;
+      if (ch !== '+') oldNo++;
+      if (ch !== '-') newNo++;
+      return `<div class="dl${kind}"><span class="ln">${o}</span><span class="ln">${n}</span><span class="sign">${sign}</span><span class="txt">${esc(raw.slice(1))}</span></div>`;
+    }).join('');
+  }
+
+  function diffModeSegHtml() {
+    return `<div class="diff-seg" role="group" aria-label="差异展示形态">
+      <button type="button" class="${state.diffView === 'diff' ? 'on' : ''}" data-diffview="diff" title="增删差异">差异</button>
+      <button type="button" class="${state.diffView === 'full' ? 'on' : ''}" data-diffview="full" title="修改后的完整文件">全文</button>
+    </div>`;
+  }
+
+  function fileFullBodyHtml(f) {
+    if (f.code === 'D') {
+      return `<div class="empty-search" style="flex:1">${ICON.file}<span>该文件已删除，最终状态不存在</span></div>`;
+    }
+    const lines = f.content || CONTENT[f.path] || [];
+    if (!lines.length) {
+      return `<div class="empty-search" style="flex:1">${ICON.file}<span>暂无完整文件内容</span></div>`;
+    }
+    return `<div class="diff-body full-body">${lines.map((line, i) =>
+      `<div class="fl"><span class="ln">${i + 1}</span><span class="txt">${esc(line)}</span></div>`
+    ).join('')}</div>`;
+  }
+
+  function fileBodyHtml(f) {
+    return state.diffView === 'full'
+      ? fileFullBodyHtml(f)
+      : `<div class="diff-body">${diffBodyHtml(f.lines || [])}</div>`;
+  }
+
+  // ---- 统一右键菜单 / 危险确认 / 轻提示（变更树、提交文件清单、文件树共用） ----
+  function copyText(text) { try { navigator.clipboard.writeText(text); } catch (err) {} }
+  function toast(msg) {
+    const el = $('#protoToast');
+    el.textContent = msg;
+    el.hidden = false;
+    el.classList.add('show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => { if (!el.classList.contains('show')) el.hidden = true; }, 180);
+    }, 1900);
+  }
+  function placeFloating(el, x, y) {
+    el.hidden = false;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const left = Math.min(Math.max(8, x), Math.max(8, vw - r.width - 8));
+    const top = Math.min(Math.max(8, y), Math.max(8, vh - r.height - 8));
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+  }
+  function targetChange(t) { return FILES.find((f) => !f.reverted && f.path === t.path) || null; }
+  function targetCommitFile(t) {
+    const c = COMMITS.find((x) => x.sha === t.sha);
+    return c ? (c.files || [])[t.fileIndex] || null : null;
+  }
+  function isDeletedTarget(t) {
+    if (t.kind === 'change') { const f = targetChange(t); return !!f && f.code === 'D'; }
+    if (t.kind === 'commitFile') { const f = targetCommitFile(t); return (!!f && f.code === 'D') || !pathExistsInTree(t.path); }
+    return false;
+  }
+  function revealInTree(path) {
+    if (!pathExistsInTree(path)) { toast('文件已不存在'); return; }
+    state.ftQuery = '';
+    ancestorsOf(path).forEach((p) => state.expandedDirs.add(p));
+    state.fileSel = path;
+    render();
+    const el = document.querySelector('.trow.sel');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  }
+  function openDiffForTarget(t) {
+    if (t.kind === 'change') {
+      const i = FILES.findIndex((f) => !f.reverted && f.path === t.path);
+      if (i < 0) return;
+      if (state.mode === 'files') state.mode = 'git';
+      state.leftTab = 'changes';
+      state.active = i;
+    } else if (t.kind === 'treeFile') {
+      const i = FILES.findIndex((f) => !f.reverted && f.path === t.path);
+      if (i < 0) return;
+      state.mode = 'git';
+      state.leftTab = 'changes';
+      state.active = i;
+    } else if (t.kind === 'commitFile') {
+      const ci = COMMITS.findIndex((c) => c.sha === t.sha);
+      if (ci < 0) return;
+      if (state.mode === 'files') state.mode = 'git';
+      state.leftTab = 'history';
+      state.hist = ci;
+      state.histFile = t.fileIndex;
+    }
+    render();
+  }
+  function askConfirm({ title, message, confirmLabel, run }) {
+    state.ctxConfirm = { title, message, confirmLabel, run, x: state.ctxPoint.x, y: state.ctxPoint.y };
+    renderCtxConfirm();
+  }
+  function doRollbackFile(f) {
+    const idx = FILES.indexOf(f);
+    f.reverted = true;
+    if (state.active === idx) {
+      const after = FILES.findIndex((x, i) => i > idx && !x.reverted);
+      const act = activeChanges();
+      state.active = after >= 0 ? after : (act.length ? FILES.indexOf(act[0]) : 0);
+    }
+    toast(`已回滚 ${baseOf(f.path)}（原型模拟）`);
+    render();
+  }
+  function doRollbackDir(dirPath) {
+    const targets = activeChanges().filter((f) => f.path.startsWith(dirPath + '/'));
+    targets.forEach((f) => { f.reverted = true; });
+    ensureActive();
+    toast(`已回滚目录 ${baseOf(dirPath)}（${targets.length} 项，原型模拟）`);
+    render();
+  }
+  function askRollback(t) {
+    if (t.kind === 'change') {
+      const f = targetChange(t);
+      if (!f) return;
+      askConfirm({ title: `回滚「${baseOf(t.path)}」的更改？`, message: '该文件未提交的修改将被丢弃，且无法撤销。', confirmLabel: '回滚更改', run: () => doRollbackFile(f) });
+    } else if (t.kind === 'changeDir') {
+      const n = activeChanges().filter((f) => f.path.startsWith(t.path + '/')).length;
+      if (!n) { toast('该目录下没有未提交的更改'); return; }
+      askConfirm({ title: `回滚目录「${baseOf(t.path)}」的 ${n} 项更改？`, message: '目录下所有未提交的修改将被丢弃，且无法撤销。', confirmLabel: '回滚目录', run: () => doRollbackDir(t.path) });
+    }
+  }
+  function doTrashTarget(t) {
+    const path = t.path;
+    activeChanges().filter((f) => f.path === path || f.path.startsWith(path + '/')).forEach((f) => { f.reverted = true; });
+    if (!removeTreeNode(path)) { toast('项目已不存在'); render(); return; }
+    const prune = (set) => {
+      const out = new Set();
+      set.forEach((p) => { if (p !== path && !p.startsWith(path + '/')) out.add(p); });
+      return out;
+    };
+    state.expandedDirs = prune(state.expandedDirs);
+    state.collapsedChangeDirs = prune(state.collapsedChangeDirs);
+    if (state.fileSel === path || state.fileSel.startsWith(path + '/')) {
+      const files = flattenTreeFiles();
+      state.fileSel = files.length ? files[0].path : '';
+    }
+    ensureActive();
+    toast(`已移到废纸篓 ${baseOf(path)}（原型模拟）`);
+    render();
+  }
+  function askTrash(t) {
+    const isDir = t.kind === 'treeDir';
+    const count = isDir ? flattenTreeFiles().filter((f) => f.path.startsWith(t.path + '/')).length : 0;
+    askConfirm({
+      title: isDir ? `将文件夹「${baseOf(t.path)}」移到废纸篓？` : `将「${baseOf(t.path)}」移到废纸篓？`,
+      message: isDir ? `文件夹内 ${count} 个文件将一并移除（原型模拟，可从废纸篓恢复）。` : '文件将从项目中移除（原型模拟，可从废纸篓恢复）。',
+      confirmLabel: '移到废纸篓',
+      run: () => doTrashTarget(t)
+    });
+  }
+  function migrateContent(oldPath, newPath) {
+    Object.keys(CONTENT).forEach((k) => {
+      if (k === oldPath) { CONTENT[newPath] = CONTENT[k]; delete CONTENT[k]; }
+      else if (k.startsWith(oldPath + '/')) { const nk = newPath + k.slice(oldPath.length); CONTENT[nk] = CONTENT[k]; delete CONTENT[k]; }
+    });
+  }
+  function focusRenameInput() {
+    const input = $('#fileRenameInput');
+    if (!input) return;
+    input.focus();
+    const dot = input.value.lastIndexOf('.');
+    try { input.setSelectionRange(0, dot > 0 ? dot : input.value.length); } catch (err) {}
+  }
+  function commitRename(value) {
+    const r = state.fileRenaming;
+    if (!r) return;
+    state.fileRenaming = null;
+    const oldPath = r.path;
+    const oldName = baseOf(oldPath);
+    const next = String(value || '').trim();
+    if (!next || next === oldName) { render(); return; }
+    if (next.includes('/') || next.includes('\\')) { toast('名称不能包含路径分隔符'); render(); return; }
+    const dir = dirOf(oldPath);
+    const newPath = dir ? dir + '/' + next : next;
+    if (pathExistsInTree(newPath)) { toast(`已存在同名项：${next}`); render(); return; }
+    const node = findTreeNode(oldPath);
+    if (node) node.name = next;
+    migrateContent(oldPath, newPath);
+    FILES.forEach((f) => {
+      if (f.path === oldPath) f.path = newPath;
+      else if (f.path.startsWith(oldPath + '/')) f.path = newPath + f.path.slice(oldPath.length);
+    });
+    if (state.fileSel === oldPath) state.fileSel = newPath;
+    else if (state.fileSel.startsWith(oldPath + '/')) state.fileSel = newPath + state.fileSel.slice(oldPath.length);
+    const nextExpanded = new Set();
+    state.expandedDirs.forEach((p) => {
+      if (p === oldPath) nextExpanded.add(newPath);
+      else if (p.startsWith(oldPath + '/')) nextExpanded.add(newPath + p.slice(oldPath.length));
+      else nextExpanded.add(p);
+    });
+    state.expandedDirs = nextExpanded;
+    toast(`已重命名 ${oldName} → ${next}（原型模拟）`);
+    render();
+  }
+  function cancelRename() {
+    if (!state.fileRenaming) return;
+    state.fileRenaming = null;
+    render();
+  }
+  const FILE_ACTIONS = [
+    { id: 'viewDiff', label: '查看差异', icon: ICON.diff, shortcut: '↵', group: 0,
+      when: (t) => t.kind === 'change' || t.kind === 'commitFile' || (t.kind === 'treeFile' && !!changeForPath(t.path)),
+      run: openDiffForTarget },
+    { id: 'open', label: '打开文件', icon: ICON.file, group: 0,
+      when: (t) => (t.kind === 'change' || t.kind === 'treeFile' || t.kind === 'commitFile') && !isDeletedTarget(t),
+      run: (t) => { if (t.kind === 'treeFile') { state.fileSel = t.path; render(); } toast(`已打开 ${baseOf(t.path)}（原型模拟）`); } },
+    { id: 'openIDE', label: '用 IDE 打开', icon: ICON.ide, group: 0,
+      when: (t) => t.kind !== 'commitFile' && !isDeletedTarget(t),
+      run: (t) => toast(`已用 IDE 打开 ${baseOf(t.path)}（原型模拟）`) },
+    { id: 'reveal', label: '在 Finder 中显示', icon: ICON.tray, group: 0,
+      when: (t) => !isDeletedTarget(t),
+      run: (t) => toast(`已在 Finder 中显示 ${baseOf(t.path)}（原型模拟）`) },
+    { id: 'copyAbs', label: '复制路径', icon: ICON.copy, group: 1, when: () => true,
+      run: (t) => { const p = REPO_ROOT + '/' + t.path; copyText(p); toast(`已复制路径 ${p}`); } },
+    { id: 'copyRel', label: '复制相对路径', icon: ICON.copy, group: 1, when: () => true,
+      run: (t) => { copyText(t.path); toast(`已复制相对路径 ${t.path}`); } },
+    { id: 'insertPath', label: '插入路径到终端', icon: ICON.terminal, group: 1,
+      when: (t) => t.kind !== 'commitFile',
+      run: (t) => toast(`已插入路径到终端：${t.path}（原型模拟）`) },
+    { id: 'rename', label: '重命名…', icon: ICON.pencil, shortcut: 'F2', group: 2,
+      when: (t) => (t.kind === 'change' || t.kind === 'treeFile' || t.kind === 'treeDir') && !isDeletedTarget(t),
+      run: (t) => {
+        state.fileRenaming = { scope: t.kind === 'change' ? 'changes' : 'tree', path: t.path };
+        if (t.kind === 'change') {
+          ancestorsOf(t.path).forEach((p) => state.collapsedChangeDirs.delete(p));
+        } else {
+          state.ftQuery = '';
+          ancestorsOf(t.path).forEach((p) => state.expandedDirs.add(p));
+        }
+        render();
+      } },
+    { id: 'rollback', label: (t) => t.kind === 'changeDir' ? '回滚该目录更改' : '回滚更改', icon: ICON.undo, danger: true, group: 2,
+      when: (t) => t.kind === 'change' || t.kind === 'changeDir',
+      run: askRollback },
+    { id: 'trash', label: '移到废纸篓', icon: ICON.trash, danger: true, group: 2,
+      when: (t) => t.kind === 'treeFile' || t.kind === 'treeDir',
+      run: askTrash },
+  ];
+  function buildCtxItems(target) {
+    const out = [];
+    let lastGroup = null;
+    for (const action of FILE_ACTIONS) {
+      if (action.when && !action.when(target)) continue;
+      if (lastGroup !== null && action.group !== lastGroup) out.push({ divider: true });
+      lastGroup = action.group;
+      out.push({
+        id: action.id,
+        label: typeof action.label === 'function' ? action.label(target) : action.label,
+        icon: action.icon,
+        shortcut: action.shortcut,
+        danger: !!action.danger
+      });
+    }
+    return out;
+  }
+  function renderCtxMenu() {
+    const el = $('#ctxMenu');
+    if (!state.ctxMenu) { el.hidden = true; el.innerHTML = ''; return; }
+    const items = buildCtxItems(state.ctxMenu.target);
+    el.innerHTML = items.map((it) => it.divider
+      ? '<div class="ctx-sep"></div>'
+      : `<button class="ctx-item${it.danger ? ' danger' : ''}" type="button" role="menuitem" data-ctx-act="${it.id}"><span class="ctx-ico">${it.icon || ''}</span><span class="ctx-label">${esc(it.label)}</span>${it.shortcut ? `<span class="ctx-kbd">${esc(it.shortcut)}</span>` : ''}</button>`
+    ).join('');
+    el.hidden = false;
+    placeFloating(el, state.ctxMenu.x, state.ctxMenu.y);
+  }
+  function openCtxMenu(x, y, target) {
+    state.ctxMenu = { x, y, target };
+    renderCtxMenu();
+  }
+  function closeCtxMenu() {
+    if (!state.ctxMenu) return;
+    state.ctxMenu = null;
+    renderCtxMenu();
+  }
+  function runCtxAction(id) {
+    const menu = state.ctxMenu;
+    if (!menu) return;
+    const action = FILE_ACTIONS.find((a) => a.id === id);
+    closeCtxMenu();
+    if (!action || (action.when && !action.when(menu.target))) return;
+    action.run(menu.target);
+  }
+  function renderCtxConfirm() {
+    const el = $('#ctxConfirm');
+    if (!state.ctxConfirm) { el.hidden = true; el.innerHTML = ''; return; }
+    const c = state.ctxConfirm;
+    el.innerHTML = `<div class="ctx-confirm-title">${esc(c.title)}</div><div class="ctx-confirm-msg">${esc(c.message)}</div><div class="ctx-confirm-acts"><button class="ctx-confirm-btn danger" type="button" data-ctx-confirm-ok>${esc(c.confirmLabel)}</button><button class="ctx-confirm-btn" type="button" data-ctx-confirm-cancel>取消</button></div>`;
+    el.hidden = false;
+    placeFloating(el, c.x, c.y);
+  }
+  function closeCtxConfirm() {
+    if (!state.ctxConfirm) return;
+    state.ctxConfirm = null;
+    renderCtxConfirm();
+  }
+  function runCtxConfirm() {
+    const c = state.ctxConfirm;
+    if (!c) return;
+    state.ctxConfirm = null;
+    renderCtxConfirm();
+    c.run();
+  }
+  function closeFloating() { closeCtxMenu(); closeCtxConfirm(); }
+  function moveCtxActive(delta) {
+    const items = [...document.querySelectorAll('#ctxMenu .ctx-item:not(.disabled)')];
+    if (!items.length) return;
+    let idx = items.findIndex((el) => el.classList.contains('active'));
+    idx = idx < 0 ? (delta > 0 ? 0 : items.length - 1) : (idx + delta + items.length) % items.length;
+    items.forEach((el, i) => el.classList.toggle('active', i === idx));
+    if (items[idx].scrollIntoView) items[idx].scrollIntoView({ block: 'nearest' });
+  }
+
+  function commitFileListHtml(c) {
+    const files = c.files || [];
+    let ins = 0, del = 0;
+    files.forEach((f) => { const s = diffStat(f); ins += s.ins; del += s.del; });
+    const rows = files.length
+      ? files.map((f, i) => {
+          const s = diffStat(f);
+          return `<div class="crow file" data-hf="${i}" data-ctx="commit-file" data-path="${esc(f.path)}" data-sha="${esc(c.sha)}" data-hfi="${i}">
+            <span class="code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
+            <span class="name">${esc(baseOf(f.path))}</span>
+            <span class="flat-dir">${esc(dirOf(f.path))}</span>
+            <span class="stat">${statHtml(s.ins, s.del)}</span>
+            <span class="hf-go">${ICON.chevron}</span>
+          </div>`;
+        }).join('')
+      : `<div class="empty-search">${ICON.file}<span>此提交没有文件变更</span></div>`;
+    return `<div class="card preview-card commit-files-card">
+      <header class="card-head">
+        <span class="hf-sha">${esc(c.sha)}</span>
+        <span class="card-title">${esc(c.subject)}</span>
+        <span class="pv-path">${esc(c.author)} · ${esc(c.when)}</span>
+        <button class="icon-btn sm" type="button" data-copy-sha="${esc(c.sha)}" title="复制 commit SHA">${ICON.copy}</button>
+      </header>
+      <div class="hf-summary">
+        <span>${files.length} 个文件变更</span>
+        <span>· 点文件查看该文件改动 · 右键文件更多操作</span>
+        <span class="grow"></span>
+        <span class="stat">${statHtml(ins, del)}</span>
+      </div>
+      <div class="changes-list">${rows}</div>
+    </div>`;
+  }
+
+  function commitFileDiffHtml(c, f, idx) {
+    const s = diffStat(f);
+    return `<div class="card preview-card">
+      <header class="card-head hf-diff-head">
+        <button class="icon-btn sm hf-back" type="button" data-hf-back title="返回文件列表（Esc）">${ICON.back}</button>
+        <span class="hf-pos">${idx + 1}/${c.files.length}</span>
+        <span class="file-code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
+        <span class="pv-name">${esc(baseOf(f.path))}</span>
+        <span class="pv-path">${esc(dirOf(f.path))}</span>
+        <span class="stat">${statHtml(s.ins, s.del)}</span>
+        ${diffModeSegHtml()}
+        <button class="icon-btn sm" type="button" data-copy-path="${esc(f.path)}" title="复制文件路径">${ICON.copy}</button>
+      </header>
+      ${fileBodyHtml(f)}
+    </div>`;
+  }
+
+  function workingFileDiffHtml(f) {
+    return `<div class="card preview-card">
+      <header class="card-head">
+        <span class="file-code ${f.code === '?' ? 'Q' : f.code}">${f.code}</span>
+        <span class="pv-name">${esc(baseOf(f.path))}</span>
+        <span class="pv-path">${esc(dirOf(f.path))}</span>
+        <span class="stat">${statHtml(f.ins, f.del)}</span>
+        ${diffModeSegHtml()}
+        <button class="icon-btn sm" type="button" data-copy-path="${esc(f.path)}" title="复制文件路径">${ICON.copy}</button>
+      </header>
+      ${fileBodyHtml(f)}
+    </div>`;
+  }
+
   function diffCardHtml() {
-    const f = FILES[state.active];
     const isHist = state.leftTab === 'history' && state.mode !== 'files';
     if (isHist) {
       const c = COMMITS[state.hist];
-      const body = `<div class="code-body"><span class="ln">1</span><span class="kw">commit</span> ${c.sha}
-<span class="ln">2</span>Author: ${c.author} &lt;ygliu@example.com&gt;
-<span class="ln">3</span>Date:   ${c.when}
-
-<span class="ln">4</span>    ${esc(c.subject)}
-
-<span class="ln">5</span><span class="cm">diff --git a/Sources/YgbxKit/Sidebar/GitWorkspaceView.swift</span>
-<span class="ln">6</span><span class="cm">--- a/Sources/YgbxKit/Sidebar/GitWorkspaceView.swift</span>
-<span class="ln">7</span><span class="cm">+++ b/Sources/YgbxKit/Sidebar/GitWorkspaceView.swift</span>
-<span class="ln">8</span>@@ -1218,6 +1218,12 @@
-<span class="ln">9</span>+    // 分支列表只占左列宽度
-<span class="ln">10</span>+    .frame(maxWidth: treeWidth, alignment: .leading)</div>`;
-      return `<div class="card preview-card">
-        <header class="card-head"><span class="card-title">${c.sha}</span><span class="pv-path">${esc(c.author)} · ${esc(c.when)}</span>
-          <button class="icon-btn sm" type="button" title="复制 commit">${ICON.copy}</button></header>
-        ${body}</div>`;
+      const files = c.files || [];
+      if (state.histFile == null || !files.length) return commitFileListHtml(c);
+      const idx = Math.min(Math.max(state.histFile, 0), files.length - 1);
+      return commitFileDiffHtml(c, files[idx], idx);
     }
-    return `<div class="card preview-card">
-      <header class="card-head">
-        <span class="code ${f.code === '?' ? 'Q' : f.code}" style="width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font:700 10.5px/1 var(--mono);background:color-mix(in srgb,currentColor 14%,transparent)">${f.code}</span>
-        <span class="pv-name">${esc(baseOf(f.path))}</span><span class="pv-path">${esc(dirOf(f.path))}</span>
-        <span class="stat">${statHtml(f.ins, f.del)}</span>
-      </header>
-      <div class="code-body"><span class="ln">1</span><span class="kw">struct</span> GitWorkspaceView: View {
-<span class="ln">2</span>    let store: WorkspaceStore
-<span class="ln">3</span>    <span class="cm">// 顶栏收拢分支、同步动作与视图切换</span>
-<span class="ln">4</span>    var body: some View { ... }
-<span class="ln">5</span>}</div></div>`;
+    const active = activeChanges();
+    if (!active.length) {
+      return `<div class="card preview-card"><div class="empty-search" style="flex:1;justify-content:center">${ICON.check}<span>工作区干净</span></div></div>`;
+    }
+    const f = FILES[state.active] && !FILES[state.active].reverted ? FILES[state.active] : active[0];
+    return workingFileDiffHtml(f);
+  }
+
+  function fileTreeRowHtml(node, path, depth) {
+    const pad = 9 + depth * 14;
+    const renaming = state.fileRenaming && state.fileRenaming.scope === 'tree' && state.fileRenaming.path === path;
+    const nameHtml = renaming
+      ? `<input id="fileRenameInput" class="inline-rename" type="text" value="${esc(node.name)}" autocomplete="off" spellcheck="false">`
+      : `<span class="name">${esc(node.name)}</span>`;
+    if (node.kind === 'dir') {
+      const open = state.expandedDirs.has(path);
+      return `<div class="trow dir" data-ft-dir="${esc(path)}" data-ctx="tree-dir" data-path="${esc(path)}" style="padding-left:${pad}px"><span class="caret${open ? ' open' : ''}">${ICON.chevron}</span><span class="ico">${ICON.folder}</span>${nameHtml}</div>`;
+    }
+    const ch = changeForPath(path);
+    return `<div class="trow${path === state.fileSel ? ' sel' : ''}" data-ft-file="${esc(path)}" data-ctx="tree-file" data-path="${esc(path)}" style="padding-left:${pad}px"><span class="caret"></span><span class="ico">${ICON.file}</span>${nameHtml}${ch ? `<span class="code ${ch.code === '?' ? 'Q' : ch.code}">${ch.code}</span>` : ''}</div>`;
+  }
+  function fileTreeRowsHtml(nodes, prefix, depth) {
+    let out = '';
+    for (const node of nodes) {
+      const path = prefix ? prefix + '/' + node.name : node.name;
+      out += fileTreeRowHtml(node, path, depth);
+      if (node.kind === 'dir' && state.expandedDirs.has(path)) out += fileTreeRowsHtml(node.children || [], path, depth + 1);
+    }
+    return out;
+  }
+  function fileTreeSearchResultHtml(entry, m) {
+    const ch = changeForPath(entry.path);
+    const baseStart = entry.path.lastIndexOf('/') + 1;
+    return `<div class="trow ft-result${entry.path === state.fileSel ? ' sel' : ''}" data-ft-result="${esc(entry.path)}" data-ctx="tree-file" data-path="${esc(entry.path)}">
+      <span class="ico">${ICON.file}</span>
+      <span class="name">${highlightPart(entry.name, m.fullIdx, baseStart)}</span>
+      ${ch ? `<span class="code ${ch.code === '?' ? 'Q' : ch.code}">${ch.code}</span>` : ''}
+      <span class="flat-dir">${highlightPart(entry.dir, m.fullIdx, 0)}</span>
+    </div>`;
   }
 
   function filesTreeHtml() {
     const flat = state.treeMode.files === 'flat';
-    const list = flat
-      ? FILES_TREE.filter((r) => r[0] !== 'dir').slice().sort((a, b) => {
-          const na = a[0] === 'file' ? baseOf(FILES[a[2]].path) : a[2];
-          const nb = b[0] === 'file' ? baseOf(FILES[b[2]].path) : b[2];
-          return na.localeCompare(nb);
-        }).map((r) => {
-          if (r[0] === 'clean') return `<div class="trow"><span class="ico">${ICON.file}</span><span class="name">${esc(r[2])}</span></div>`;
-          const f = FILES[r[2]];
-          return `<div class="trow${r[2] === 0 ? ' sel' : ''}" data-f="${r[2]}"><span class="ico">${ICON.file}</span><span class="name">${esc(baseOf(f.path))}</span><span class="flat-dir">${esc(dirOf(f.path))}</span></div>`;
-        }).join('')
-      : FILES_TREE.filter((r) => r[1] === 0).map((r) => {
-          if (r[0] === 'dir') return `<div class="trow dir" style="padding-left:9px"><span class="caret">${ICON.chevron}</span><span class="ico">${ICON.folder}</span><span class="name">${esc(r[2])}</span></div>`;
-          if (r[0] === 'clean') return `<div class="trow" style="padding-left:9px"><span class="ico">${ICON.file}</span><span class="name">${esc(r[2])}</span></div>`;
-          const f = FILES[r[2]];
-          return `<div class="trow${r[2] === 0 ? ' sel' : ''}" data-f="${r[2]}" style="padding-left:9px"><span class="ico">${ICON.file}</span><span class="name">${esc(baseOf(f.path))}</span></div>`;
-        }).join('');
+    const q = state.ftQuery;
+    const searching = !!q.trim();
+    const parsed = parseFileQuery(q, REPO_ROOT);
+    const files = flattenTreeFiles();
+    const allDirs = allTreeDirPaths();
+    const allOpen = allDirs.length > 0 && allDirs.every((d) => state.expandedDirs.has(d));
+    let listHtml = '';
+    let meta = '';
+    if (searching) {
+      const matched = [];
+      if (parsed.mode !== 'outside') {
+        files.forEach((entry) => {
+          const m = matchFileEntry(q, entry.path);
+          if (m.ok) matched.push({ entry, m });
+        });
+        matched.sort((a, b) => (b.m.score - a.m.score) || a.entry.name.localeCompare(b.entry.name));
+      }
+      meta = searchMetaHtml('ft', q, matched.length, true);
+      if (parsed.mode === 'outside') listHtml = outsideEmptyHtml(parsed, 'ft');
+      else if (!matched.length) listHtml = `<div class="empty-search">${ICON.search}<span>没有匹配的文件</span><button class="link-btn" type="button" data-clear="ft">清除搜索</button></div>`;
+      else listHtml = matched.map(({ entry, m }) => fileTreeSearchResultHtml(entry, m)).join('');
+    } else if (flat) {
+      listHtml = files.slice().sort((a, b) => a.name.localeCompare(b.name)).map((entry) => {
+        const ch = changeForPath(entry.path);
+        return `<div class="trow${entry.path === state.fileSel ? ' sel' : ''}" data-ft-file="${esc(entry.path)}" data-ctx="tree-file" data-path="${esc(entry.path)}">
+          <span class="ico">${ICON.file}</span><span class="name">${esc(entry.name)}</span>${ch ? `<span class="code ${ch.code === '?' ? 'Q' : ch.code}">${ch.code}</span>` : ''}<span class="flat-dir">${esc(entry.dir)}</span></div>`;
+      }).join('');
+    } else {
+      listHtml = fileTreeRowsHtml(FILE_TREE, '', 0);
+    }
     return `<div class="card tree-card">
       <div class="tree-head">
         <div class="tree-title">${ICON.folder}<span>yguangbxiu-cli</span><span class="branch-mini">${ICON.branch}main</span>
-          <span class="tree-actions"><button class="tree-action" type="button" title="展开全部文件夹">${ICON.expandAll}</button><button class="tree-action" type="button" title="定位当前文件">${ICON.scope}</button><button class="tree-action" type="button" title="Finder">${ICON.tray}</button><button class="tree-action" type="button" title="IDE">${ICON.ide}</button><button class="tree-action" type="button" title="复制路径">${ICON.path}</button></span>
+          <span class="tree-actions">
+            <button class="tree-action" type="button" data-ft-act="foldAll" title="${allOpen ? '折叠全部文件夹' : '展开全部文件夹'}">${ICON.expandAll}</button>
+            <button class="tree-action" type="button" data-ft-act="locate" title="定位当前文件">${ICON.scope}</button>
+            <button class="tree-action" type="button" data-ft-act="reveal" title="在 Finder 中显示">${ICON.tray}</button>
+            <button class="tree-action" type="button" data-ft-act="openIDE" title="用 IDE 打开">${ICON.ide}</button>
+            <button class="tree-action" type="button" data-ft-act="copyPath" title="复制当前文件路径">${ICON.path}</button>
+          </span>
         </div>
         <div style="display:flex;align-items:center;gap:6px;margin-top:10px">
-          <div class="search-box" style="flex:1;margin-top:0;min-width:0">${ICON.search}<span>搜索文件…</span></div>
+          <div class="search-box" style="flex:1;margin-top:0;min-width:0">${ICON.search}<input id="ftQuery" type="text" placeholder="搜索文件 / 绝对或相对路径…" value="${esc(q)}" autocomplete="off" spellcheck="false">${q ? `<button class="search-clear" type="button" data-clear="ft" title="清除搜索">✕</button>` : ''}</div>
           ${toggleHtml('files')}
         </div>
       </div>
-      <div class="tree-list">${list}</div>
+      ${meta}
+      <div class="tree-list">${listHtml}</div>
     </div>`;
   }
 
   function previewCardHtml() {
-    const f = FILES[0];
+    let path = state.fileSel;
+    let node = path ? findTreeNode(path) : null;
+    if (!node || node.kind !== 'file') {
+      const first = flattenTreeFiles()[0];
+      path = first ? first.path : '';
+      node = path ? findTreeNode(path) : null;
+      state.fileSel = path;
+    }
+    const ch = path ? changeForPath(path) : null;
+    const lines = CONTENT[path] || (path ? [`// ${path}`, '', '（原型演示：暂无完整文件内容）'] : []);
+    const body = lines.map((line, i) => {
+      const content = line.trim().startsWith('//') ? `<span class="cm">${esc(line)}</span>` : esc(line);
+      return `<span class="ln">${i + 1}</span>${content}`;
+    }).join('\n');
+    const codeBadge = ch
+      ? `<span class="file-code ${ch.code === '?' ? 'Q' : ch.code}">${ch.code}</span>`
+      : `<span class="ico" style="color:var(--faint);display:grid;place-items:center">${ICON.file}</span>`;
+    const stats = ch ? `<span class="stat" style="display:inline-flex;gap:5px;font:10.5px/1 var(--mono);flex:none">${statHtml(ch.ins, ch.del)}</span>` : '';
     return `<div class="card preview-card">
       <header class="card-head">
-        <span class="code A" style="width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font:700 10.5px/1 var(--mono);background:color-mix(in srgb,currentColor 14%,transparent)">A</span>
-        <span class="pv-name">${esc(baseOf(f.path))}</span><span class="pv-path">${esc(dirOf(f.path))}</span>
-        <button class="icon-btn sm" type="button" title="复制源码">${ICON.copy}</button>
+        ${codeBadge}
+        <span class="pv-name">${esc(path ? baseOf(path) : '—')}</span>
+        <span class="pv-path">${esc(path ? dirOf(path) : '')}</span>
+        ${stats}
+        <button class="icon-btn sm" type="button" data-copy-source title="复制源码">${ICON.copy}</button>
       </header>
-      <div class="code-body"><span class="ln">1</span><span class="kw">struct</span> GitWorkspaceView: View {
-<span class="ln">2</span>    let store: WorkspaceStore
-<span class="ln">3</span>    <span class="cm">// 顶栏收拢分支、同步动作与视图切换</span>
-<span class="ln">4</span>    var body: some View { ... }
-<span class="ln">5</span>}</div></div>`;
+      <div class="code-body">${body}</div>
+    </div>`;
   }
 
   function render() {
@@ -939,17 +2364,22 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     if (state.mode === 'files') {
       $('#view').innerHTML = `<div class="cards">${filesTreeHtml()}${previewCardHtml()}</div>`;
     } else {
+      ensureActive();
       const left = state.leftTab === 'history' ? historyCardHtml() : changesLeftCardHtml();
       $('#view').innerHTML = `<div class="cards">${left}${diffCardHtml()}</div>`;
     }
     $('#themeBtn').textContent = document.documentElement.dataset.theme === 'light' ? '切换深色' : '切换浅色';
+    if (state.fileRenaming) focusRenameInput();
   }
 
   $('#modes').addEventListener('click', (e) => {
     const b = e.target.closest('[data-mode]');
     if (!b) return;
     state.mode = b.dataset.mode;
-    if (state.mode === 'history' || state.mode === 'git') state.leftTab = 'history';
+    if (state.mode === 'history' || state.mode === 'git') {
+      state.leftTab = 'history';
+      state.histFile = null;
+    }
     render();
   });
   $('#themeBtn').addEventListener('click', () => {
@@ -959,6 +2389,85 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     render();
   });
   document.addEventListener('click', (e) => {
+    const ctxActBtn = e.target.closest('[data-ctx-act]');
+    if (ctxActBtn) { runCtxAction(ctxActBtn.dataset.ctxAct); return; }
+    if (e.target.closest('[data-ctx-confirm-ok]')) { runCtxConfirm(); return; }
+    if (e.target.closest('[data-ctx-confirm-cancel]')) { closeCtxConfirm(); return; }
+    if (e.target.closest('#ctxMenu') || e.target.closest('#ctxConfirm')) return;
+    if (state.ctxMenu || state.ctxConfirm) closeFloating();
+    if (e.target.id === 'fileRenameInput') return;
+    const ftAct = e.target.closest('[data-ft-act]');
+    if (ftAct) {
+      const kind = ftAct.dataset.ftAct;
+      if (kind === 'foldAll') {
+        const dirs = allTreeDirPaths();
+        const allOpen = dirs.length > 0 && dirs.every((d) => state.expandedDirs.has(d));
+        state.expandedDirs = allOpen ? new Set() : new Set(dirs);
+        render();
+      } else if (kind === 'locate') {
+        revealInTree(state.fileSel);
+      } else if (kind === 'reveal') {
+        toast(`已在 Finder 中显示 ${state.fileSel}（原型模拟）`);
+      } else if (kind === 'openIDE') {
+        toast(`已用 IDE 打开 ${state.fileSel}（原型模拟）`);
+      } else if (kind === 'copyPath') {
+        const p = REPO_ROOT + '/' + state.fileSel;
+        copyText(p);
+        toast(`已复制路径 ${p}`);
+      }
+      return;
+    }
+    const copyPathBtn = e.target.closest('[data-copy-path]');
+    if (copyPathBtn) {
+      const p = REPO_ROOT + '/' + copyPathBtn.dataset.copyPath;
+      copyText(p);
+      toast(`已复制路径 ${p}`);
+      return;
+    }
+    const copyShaBtn = e.target.closest('[data-copy-sha]');
+    if (copyShaBtn) {
+      copyText(copyShaBtn.dataset.copySha);
+      toast(`已复制提交 SHA ${copyShaBtn.dataset.copySha}`);
+      return;
+    }
+    const copySourceBtn = e.target.closest('[data-copy-source]');
+    if (copySourceBtn) {
+      const path = state.fileSel;
+      copyText((CONTENT[path] || []).join('\n'));
+      toast(`已复制源码 ${baseOf(path)}`);
+      return;
+    }
+    const ftResult = e.target.closest('[data-ft-result]');
+    if (ftResult) { revealInTree(ftResult.dataset.ftResult); return; }
+    const ftDir = e.target.closest('[data-ft-dir]');
+    if (ftDir) {
+      const p = ftDir.dataset.ftDir;
+      if (state.expandedDirs.has(p)) state.expandedDirs.delete(p); else state.expandedDirs.add(p);
+      render();
+      return;
+    }
+    const ftFile = e.target.closest('[data-ft-file]');
+    if (ftFile) {
+      state.fileSel = ftFile.dataset.ftFile;
+      render();
+      return;
+    }
+    const cdir = e.target.closest('[data-cdir]');
+    if (cdir) {
+      const p = cdir.dataset.cdir;
+      if (!state.fileQuery.trim()) {
+        if (state.collapsedChangeDirs.has(p)) state.collapsedChangeDirs.delete(p); else state.collapsedChangeDirs.add(p);
+        render();
+      }
+      return;
+    }
+    const fallbackBtn = e.target.closest('[data-fallback-base]');
+    if (fallbackBtn) {
+      const base = fallbackBtn.dataset.fallbackBase;
+      if (state.mode === 'files') { state.ftQuery = base; render(); refocus('#ftQuery', base.length); }
+      else { state.fileQuery = base; render(); refocus('#fileQuery', base.length); }
+      return;
+    }
     if (e.target.closest('#branchBtn')) {
       state.branchOpen = !state.branchOpen;
       if (state.branchOpen) state.query = '';
@@ -969,6 +2478,19 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
       render();
       const input = $('#branchQuery');
       if (input) input.focus();
+      return;
+    }
+    const diffModeBtn = e.target.closest('[data-diffview]');
+    if (diffModeBtn) {
+      const next = diffModeBtn.dataset.diffview;
+      if (state.diffView !== next) {
+        const body = document.querySelector('.diff-body');
+        const scroll = body ? body.scrollTop : 0;
+        state.diffView = next;
+        render();
+        const nextBody = document.querySelector('.diff-body');
+        if (nextBody) nextBody.scrollTop = scroll;
+      }
       return;
     }
     const scopeBtn = e.target.closest('[data-scope]');
@@ -991,6 +2513,11 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
         state.fileQuery = '';
         render();
         const input = $('#fileQuery');
+        if (input) input.focus();
+      } else if (kind === 'ft') {
+        state.ftQuery = '';
+        render();
+        const input = $('#ftQuery');
         if (input) input.focus();
       }
       return;
@@ -1083,6 +2610,7 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     const lt = e.target.closest('[data-lt]');
     if (lt) {
       state.leftTab = lt.dataset.lt;
+      if (state.leftTab === 'history') state.histFile = null;
       return render();
     }
     const tm = e.target.closest('[data-tm]');
@@ -1100,10 +2628,55 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
     const h = e.target.closest('[data-h]');
     if (h) {
       state.hist = Number(h.dataset.h);
+      state.histFile = null;
       state.leftTab = 'history';
       return render();
     }
+    const hf = e.target.closest('[data-hf]');
+    if (hf) {
+      state.histFile = Number(hf.dataset.hf);
+      return render();
+    }
+    if (e.target.closest('[data-hf-back]')) {
+      state.histFile = null;
+      return render();
+    }
   });
+  document.addEventListener('contextmenu', (e) => {
+    if (e.target.id === 'fileRenameInput') return;
+    const el = e.target.closest('[data-ctx]');
+    if (!el) { closeFloating(); return; }
+    e.preventDefault();
+    closeFloating();
+    const kind = el.dataset.ctx;
+    let target = null;
+    if (kind === 'change') {
+      const i = Number(el.dataset.i);
+      state.active = i;
+      state.leftTab = 'changes';
+      if (state.mode === 'files') state.mode = 'git';
+      render();
+      target = { kind: 'change', path: el.dataset.path, index: i };
+    } else if (kind === 'change-dir') {
+      target = { kind: 'changeDir', path: el.dataset.path };
+    } else if (kind === 'commit-file') {
+      target = { kind: 'commitFile', path: el.dataset.path, sha: el.dataset.sha, fileIndex: Number(el.dataset.hfi) };
+    } else if (kind === 'tree-file') {
+      state.fileSel = el.dataset.path;
+      render();
+      target = { kind: 'treeFile', path: el.dataset.path };
+    } else if (kind === 'tree-dir') {
+      target = { kind: 'treeDir', path: el.dataset.path };
+    }
+    if (!target) return;
+    state.ctxPoint = { x: e.clientX, y: e.clientY };
+    openCtxMenu(e.clientX, e.clientY, target);
+  });
+  document.addEventListener('focusout', (e) => {
+    if (e.target.id === 'fileRenameInput' && state.fileRenaming) commitRename(e.target.value);
+  });
+  window.addEventListener('scroll', () => { if (state.ctxMenu || state.ctxConfirm) closeFloating(); }, true);
+  window.addEventListener('resize', () => { if (state.ctxMenu || state.ctxConfirm) closeFloating(); });
   function refocus(id, pos) {
     const next = $(id);
     if (!next) return;
@@ -1130,11 +2703,37 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
       const pos = e.target.selectionStart;
       render();
       refocus('#fileQuery', pos);
+      return;
+    }
+    if (e.target.id === 'ftQuery') {
+      state.ftQuery = e.target.value;
+      const pos = e.target.selectionStart;
+      render();
+      refocus('#ftQuery', pos);
     }
   });
   document.addEventListener('keydown', (e) => {
-    if (e.metaKey && e.key.toLowerCase() === 'f' && state.mode !== 'files') {
-      const id = state.leftTab === 'history' ? '#histQuery' : '#fileQuery';
+    if (state.ctxMenu) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCtxMenu(); return; }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); moveCtxActive(e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (e.key === 'Enter') {
+        e.preventDefault(); e.stopPropagation();
+        const active = document.querySelector('#ctxMenu .ctx-item.active');
+        if (active) active.click();
+        return;
+      }
+    }
+    if (state.ctxConfirm) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeCtxConfirm(); return; }
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); runCtxConfirm(); return; }
+    }
+    if (e.target.id === 'fileRenameInput') {
+      if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitRename(e.target.value); return; }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelRename(); return; }
+      return;
+    }
+    if (e.metaKey && e.key.toLowerCase() === 'f') {
+      const id = state.mode === 'files' ? '#ftQuery' : (state.leftTab === 'history' ? '#histQuery' : '#fileQuery');
       const input = $(id);
       if (input) {
         e.preventDefault();
@@ -1143,7 +2742,35 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
         return;
       }
     }
-    if ((e.target.id === 'histQuery' || e.target.id === 'fileQuery') && e.key === 'Escape') {
+    if (e.key === 'Enter' && e.target.id === 'fileQuery') {
+      e.preventDefault();
+      const q = state.fileQuery;
+      let best = null;
+      activeChanges().forEach((f) => {
+        const m = matchFileEntry(q, f.path);
+        if (m.ok && (!best || m.score > best.score)) best = { f, score: m.score };
+      });
+      if (best) {
+        state.active = FILES.indexOf(best.f);
+        render();
+        refocus('#fileQuery', q.length);
+      }
+      return;
+    }
+    if (e.key === 'Enter' && e.target.id === 'ftQuery') {
+      e.preventDefault();
+      const q = state.ftQuery;
+      const parsed = parseFileQuery(q, REPO_ROOT);
+      if (parsed.mode === 'outside') { toast('路径不在当前项目内'); return; }
+      let best = null;
+      flattenTreeFiles().forEach((entry) => {
+        const m = matchFileEntry(q, entry.path);
+        if (m.ok && (!best || m.score > best.score)) best = { entry, score: m.score };
+      });
+      if (best) revealInTree(best.entry.path); else toast('没有匹配的文件');
+      return;
+    }
+    if ((e.target.id === 'histQuery' || e.target.id === 'fileQuery' || e.target.id === 'ftQuery') && e.key === 'Escape') {
       if (e.target.id === 'histQuery') {
         if (state.histQuery) {
           state.histQuery = '';
@@ -1156,11 +2783,19 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
         } else {
           e.target.blur();
         }
-      } else {
+      } else if (e.target.id === 'fileQuery') {
         if (state.fileQuery) {
           state.fileQuery = '';
           render();
           refocus('#fileQuery', 0);
+        } else {
+          e.target.blur();
+        }
+      } else {
+        if (state.ftQuery) {
+          state.ftQuery = '';
+          render();
+          refocus('#ftQuery', 0);
         } else {
           e.target.blur();
         }
@@ -1178,6 +2813,11 @@ mark.hit { background: color-mix(in srgb, var(--accent) 28%, transparent); color
       if (state.menuFor || state.pendingDelete) { state.menuFor = null; state.pendingDelete = null; $('#branchPanel').innerHTML = branchPanelHtml(); return; }
       if (state.query) { state.query = ''; $('#branchPanel').innerHTML = branchPanelHtml(); const i = $('#branchQuery'); if (i) i.focus(); return; }
       state.branchOpen = false;
+      render();
+      return;
+    }
+    if (e.key === 'Escape' && state.leftTab === 'history' && state.mode !== 'files' && state.histFile != null) {
+      state.histFile = null;
       render();
     }
   });

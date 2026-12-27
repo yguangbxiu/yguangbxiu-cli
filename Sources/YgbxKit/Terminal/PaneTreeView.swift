@@ -28,14 +28,23 @@ struct WorkspaceSplitRoot: View {
     @Bindable var workspace: Workspace
     let store: WorkspaceStore
 
+    /// Pages that have been revealed at least once. Unvisited pages are not
+    /// mounted at all — a restored folder with dozens of tasks used to build
+    /// every page's SwiftUI tree (plus a hidden host NSView per page) before
+    /// its first frame, even though only one page can show. Once visited, a
+    /// page stays in this set and stays mounted: that is the C2 contract
+    /// (surfaces are never torn down on a switch).
+    @State private var visitedPageIds: Set<UUID> = []
+
     var body: some View {
         // One page at a time — the prototype's `.pane-grid` shows the selected
-        // task's page, not every task in the workspace. Pages stay MOUNTED and
-        // are hidden by opacity: ygbx's C2 contract is that surfaces are never
-        // torn down on a switch, and a page switch is a switch. Detaching and
-        // reattaching a Metal-backed GhosttySurfaceView costs a visible
-        // several-hundred-ms pause, so the terminal host views stay in the
-        // window hierarchy and only flip `isHidden`.
+        // task's page, not every task in the workspace. Visited pages stay
+        // MOUNTED and are hidden by opacity: ygbx's C2 contract is that
+        // surfaces are never torn down on a switch, and a page switch is a
+        // switch. Detaching and reattaching a Metal-backed GhosttySurfaceView
+        // costs a visible several-hundred-ms pause, so the terminal host views
+        // of visited pages stay in the window hierarchy and only flip
+        // `isHidden`. Never-visited pages are built on their first reveal.
         //
         // `pageIsActive` carries the real on-screen signal so the terminal
         // views hide/release their renderer while off screen (and per-frame
@@ -44,8 +53,11 @@ struct WorkspaceSplitRoot: View {
         // each workspace's tree in sync on switches and orderOut.
         let workspaceOnScreen = store.isOnScreen && store.activeWorkspaceId == workspace.id
         let activePageId = workspace.activePageId
+        let mountedPages = workspace.pageIds
+            .filter { $0 == activePageId || visitedPageIds.contains($0) }
+            .compactMap { workspace.pageTree(for: $0) }
         ZStack {
-            ForEach(workspace.pages, id: \.id) { page in
+            ForEach(mountedPages, id: \.id) { page in
                 let pageIsActive = workspaceOnScreen && page.id == activePageId
                 PaneTreeView(node: page.root, workspace: workspace, store: store)
                     .environment(\.pageIsActive, pageIsActive)
@@ -68,6 +80,17 @@ struct WorkspaceSplitRoot: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: store.centerFilesFolderId)
+        .onAppear {
+            rememberPage(activePageId)
+        }
+        .onChange(of: activePageId) { _, pageId in
+            rememberPage(pageId)
+        }
+    }
+
+    private func rememberPage(_ id: UUID?) {
+        guard let id else { return }
+        visitedPageIds.insert(id)
     }
 }
 

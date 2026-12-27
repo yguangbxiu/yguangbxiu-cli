@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 extension Array {
     /// Step `direction` from `current`, wrapping at both ends. Used by tab
@@ -146,10 +147,9 @@ final class WorkspaceStore {
     /// to hidden since it's opt-in.
     var rightSidebarMode: SidebarMode = .hidden
     /// Sidebar dimension — the prototype's 项目 / 会话 segmented control.
-    /// Runtime-only like the prototype's own state: a relaunch returns to the
-    /// project tree with manual order.
+    /// Persisted per window, so a relaunch comes back in the same view.
     var sidebarViewDimension: SidebarViewDimension = .project
-    /// Active status chip. Runtime-only.
+    /// Active status chip. Persisted per window.
     var sidebarFilter: SidebarTaskFilter = .all
     /// Search needle. Runtime-only, but owned by the store so hiding the
     /// sidebar or switching to the file tree does not wipe what was typed.
@@ -183,6 +183,12 @@ final class WorkspaceStore {
         .project: SidebarSort(key: .updated, ascending: false),
         .conversation: SidebarSort(key: .updated, ascending: false),
     ]
+    /// Folded folders in the sidebar (the disclosure next to each project
+    /// row). Persisted so a relaunch keeps the same folders closed. When a
+    /// state file has no saved set yet, restore folds every folder except the
+    /// active one — a cold start only opens the folder whose content is on
+    /// screen.
+    var sidebarCollapsedFolderIds: Set<UUID> = []
 
     var sidebarSort: SidebarSort {
         SidebarSort(key: sidebarSortKey, ascending: sidebarSortAscending)
@@ -678,12 +684,45 @@ final class WorkspaceStore {
         // Same contract as `setSidebarSort`: a user-driven view change lands
         // immediately, it is not the state churn the stabilizer defers.
         SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
     }
 
     /// Pick a chip. `all` restores the full list; the other three filter it.
     func setSidebarFilter(_ filter: SidebarTaskFilter) {
         guard sidebarFilter != filter else { return }
         sidebarFilter = filter
+        scheduleSave()
+    }
+
+    /// Fold / unfold a folder's task tree in the sidebar. Persisted so the
+    /// collapsed set survives a relaunch.
+    func toggleSidebarFolderCollapsed(_ id: UUID) {
+        if sidebarCollapsedFolderIds.contains(id) {
+            sidebarCollapsedFolderIds.remove(id)
+        } else {
+            sidebarCollapsedFolderIds.insert(id)
+        }
+        scheduleSave()
+    }
+
+    /// Expand a folder without collapsing it (回到当前任务 / reveal flows).
+    func expandSidebarFolder(_ id: UUID) {
+        guard sidebarCollapsedFolderIds.remove(id) != nil else { return }
+        scheduleSave()
+    }
+
+    /// Expand `workspace` and every worktree ancestor it is nested under.
+    /// Callers that already `scheduleSave()` need no extra write.
+    private func unfoldSidebarFolders(revealing workspace: Workspace) {
+        var cursor: Workspace? = workspace
+        var steps = 0
+        while let current = cursor, steps <= workspaces.count {
+            sidebarCollapsedFolderIds.remove(current.id)
+            cursor = current.worktreeParentId.flatMap { parentId in
+                workspaces.first { $0.id == parentId }
+            }
+            steps += 1
+        }
     }
 
     // MARK: - 搜索（范围 / 焦点）
@@ -846,6 +885,7 @@ final class WorkspaceStore {
         // The user just asked for a different order — show it on the spot,
         // don't make the explicit choice wait behind the churn stabilizer.
         SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
     }
 
     /// Open the rename popover on the active tab (⌘R). Sets a runtime flag the
@@ -1100,7 +1140,11 @@ final class WorkspaceStore {
             // Everything git-related was skipped while hidden — prompts,
             // GitWatcher events, and edits from outside that touch neither
             // HEAD nor index. One fetch per session catches all of it up.
-            for session in sessions { refreshGitStatus(for: session) }
+            // Dormant (never-revealed) sessions are left alone: their first
+            // surface creation runs the initial fetch themselves.
+            for session in sessions where session.pendingActivation == nil {
+                refreshGitStatus(for: session)
+            }
         } else {
             fileTree.suspend()
         }
@@ -1504,9 +1548,10 @@ final class WorkspaceStore {
         focusedFolderId = pending.workspace.id
         // Watchers were stopped while the engines stayed alive. Re-arm them so
         // the row's git pill, usage gauge and conversation tracking resume
-        // instead of quietly staying cold until the next prompt.
+        // instead of quietly staying cold until the next prompt. A restored
+        // tab that was never revealed stays dormant; its activation re-arms.
         for pane in pending.workspace.root.allPanes {
-            for tab in pane.tabs {
+            for tab in pane.tabs where tab.pendingActivation == nil {
                 updateGitWatch(for: tab)
                 startCodexUsageIfNeeded(for: tab)
                 startKiroConversationIfNeeded(for: tab)
@@ -1785,6 +1830,9 @@ final class WorkspaceStore {
             }
         }
         workspaces.remove(at: idx)
+        // A closed folder can't stay folded: drop its id so reopening it
+        // later starts expanded and the saved set doesn't grow forever.
+        sidebarCollapsedFolderIds.remove(workspace.id)
         // 文件面板不能再指着已经不在列表里的文件夹：`selectedFolderId` 会退回到
         // 当前任务所属的文件夹，侧栏因此始终有一行是选中态。留着旧 id 只会让
         // 侧栏关掉一个文件夹后整列都没有高亮。
@@ -1829,6 +1877,10 @@ final class WorkspaceStore {
         }
         fileTreeRootOverride = nil
         activeWorkspaceId = workspace.id
+        // A folder switch lands the user on that folder's content: make sure
+        // its tree is open instead of leaving it folded from the cold-start
+        // default (or a previous collapse).
+        unfoldSidebarFolders(revealing: workspace)
         // Switching folders is also pointing at one: the files panel follows.
         focusFilesPanel(on: workspace.id)
         // A plain folder switch does put that folder's active task on screen,
@@ -1842,6 +1894,9 @@ final class WorkspaceStore {
         // slot above the task the user actually came from, so ⌥⌘` would jump
         // to that leftover instead of back.
         if markingActiveSeen, let session = workspace.activeSession {
+            // A restored folder's active task may still be dormant; a folder
+            // switch is a reveal of that task (sidebar badge + status bar).
+            activateSessionIfNeeded(session)
             markUnreadSeen(for: session)
             TaskMRU.shared.touch(session.id)
         }
@@ -2456,6 +2511,9 @@ final class WorkspaceStore {
         // the task points at the folder it lives in.
         focusFilesPanel(on: workspace.id)
         activate(workspace, markingActiveSeen: false)
+        // `activate` no-ops when the folder is already active; a shortcut can
+        // still land on a task in a folded folder, so unfold here too.
+        unfoldSidebarFolders(revealing: workspace)
         session.lastActivityAt = Date()
         // Default is immediate read (⌘L, switcher, external callers); the sidebar
         // row click passes `markingUnreadSeen: false` so its 2s dwell timer can
@@ -2704,6 +2762,7 @@ final class WorkspaceStore {
         if pane.activeTabId == session.id {
             let next = pane.tabs[min(idx, pane.tabs.count - 1)]
             pane.activeTabId = next.id
+            activateSessionIfNeeded(next)
             if workspace.activePane?.id == pane.id, workspace.workingDirectory != next.currentDirectory {
                 workspace.workingDirectory = next.currentDirectory
             }
@@ -2719,6 +2778,7 @@ final class WorkspaceStore {
         destPane.tabs.insert(session, at: insertIndex)
         destPane.activeTabId = session.id
         workspace.activePaneId = destPane.id
+        activateSessionIfNeeded(session)
         // Promoting to active mirrors `activateTab` so the sidebar title and
         // the next tab's spawn cwd follow the new focus without waiting for
         // the next OSC 7.
@@ -3099,6 +3159,9 @@ final class WorkspaceStore {
         // flag is lifelong; PaneView's active-tab exclusion is the one
         // consumer gate, so the structure closes the race with no timing.
         guard let pane = pane(containing: session, in: workspace) else { return }
+        // Activating a tab is the user revealing that task: run its deferred
+        // probes now instead of waiting for the next frame's surface callback.
+        activateSessionIfNeeded(session)
         var changed = false
         if pane.activeTabId != session.id {
             pane.activeTabId = session.id
@@ -3287,6 +3350,7 @@ final class WorkspaceStore {
             changed = true
         }
         if let session = pane.activeTab {
+            activateSessionIfNeeded(session)
             TaskMRU.shared.touch(session.id)
         }
         invalidateStaleFileTreeRootOverride()
@@ -3680,7 +3744,19 @@ final class WorkspaceStore {
         restoreClosedArchives(state.closedArchives)
         for ws in state.workspaces {
             let sshHost = Self.normalizedSSHHost(ws.sshRemoteHost)
-            guard let root = restorePane(ws.root, fm: fm, sshRemoteHost: sshHost) else { continue }
+            let trace = PerfTrace.signposter?.beginInterval("restore")
+            let perfSpan = PerfTracer.begin("restore")
+            defer { PerfTracer.end(perfSpan) }
+            guard let root = restorePane(ws.root, fm: fm, sshRemoteHost: sshHost) else {
+                if let trace { PerfTrace.signposter?.endInterval("restore", trace, "skipped") }
+                continue
+            }
+            defer {
+                let tabs = root.allPanes.reduce(0) { $0 + $1.tabs.count }
+                if let trace {
+                    PerfTrace.signposter?.endInterval("restore", trace, "tabs=\(tabs)")
+                }
+            }
             let workspace = Workspace(
                 id: ws.id,
                 workingDirectory: URL(fileURLWithPath: ws.workingDirectoryPath),
@@ -3718,10 +3794,18 @@ final class WorkspaceStore {
                 workspace.tag = WorkspaceTag(color: .custom(hex: hex), name: ws.tagName)
             }
             // Wire engines now that workspace is constructed (engines need
-            // the workspace ref for cwd-sync callbacks).
+            // the workspace ref for cwd-sync callbacks). Probes and monitors
+            // stay deferred until the tab is first revealed — see the wake-up
+            // loop after the restore completes.
             for pane in workspace.root.allPanes {
                 for session in pane.tabs {
-                    wireSessionCallbacks(engine: session.engine, session: session, workspace: workspace, codexRolloutId: session.resumedConversationId)
+                    wireSessionCallbacks(
+                        engine: session.engine,
+                        session: session,
+                        workspace: workspace,
+                        codexRolloutId: session.resumedConversationId,
+                        activatesImmediately: false
+                    )
                 }
             }
             if let id = ws.activePaneId, workspace.root.allPanes.contains(where: { $0.id == id }) {
@@ -3765,6 +3849,84 @@ final class WorkspaceStore {
             .map { AgentOverviewSidebar.clampWidth(CGFloat($0)) }
             ?? AgentOverviewSidebar.fullWidth
         collapsedInfoSections = Set(state.collapsedInfoSections ?? [])
+        // Sidebar view state (sort / dimension / filter / folded folders).
+        // Unknown raw values from a newer build fall back to the defaults.
+        if let saved = state.sidebarSortByDimension {
+            for (rawDimension, sort) in saved {
+                guard let dimension = SidebarViewDimension(rawValue: rawDimension),
+                      let key = SidebarSortKey(rawValue: sort.key)
+                else { continue }
+                sidebarSortMemory[dimension] = SidebarSort(key: key, ascending: sort.ascending)
+            }
+        }
+        if let raw = state.sidebarViewDimension,
+           let dimension = SidebarViewDimension(rawValue: raw) {
+            sidebarViewDimension = dimension
+        }
+        if let raw = state.sidebarFilter,
+           let filter = SidebarTaskFilter(rawValue: raw) {
+            sidebarFilter = filter
+        }
+        if let raw = state.sidebarSortKey,
+           let key = SidebarSortKey(rawValue: raw) {
+            sidebarSortKey = key
+            sidebarSortAscending = state.sidebarSortAscending ?? key.defaultAscending
+        } else if let remembered = sidebarSortMemory[sidebarViewDimension] {
+            sidebarSortKey = remembered.key
+            sidebarSortAscending = remembered.ascending
+        }
+        sidebarSortMemory[sidebarViewDimension] = sidebarSort
+        if let collapsed = state.sidebarCollapsedFolderIds {
+            let alive = Set(workspaces.map(\.id))
+            sidebarCollapsedFolderIds = Set(collapsed).intersection(alive)
+        } else {
+            // No explicit fold state in this state file: a cold start opens
+            // only the active folder. Other folders still get their rows in
+            // the sidebar, but folded — their task trees (and the circuit
+            // read work that goes with them) are not built at all.
+            sidebarCollapsedFolderIds = Self.defaultCollapsedSidebarFolders(
+                workspaces: workspaces,
+                activeId: activeWorkspaceId
+            )
+        }
+        // Wake each folder's active task now. The sidebar folder header paints
+        // its branch / dirty badge from `activeSession?.gitStatus`, so that one
+        // tab per folder cannot wait. Everything else (the other tabs in the
+        // active folder included) wakes lazily: visible panes through the
+        // engine's first-surface callback, hidden tabs when first activated.
+        for workspace in workspaces {
+            if let session = workspace.activeSession {
+                activateSessionIfNeeded(session)
+            }
+        }
+    }
+
+    /// Cold-start fold set: every top-level folder except the one whose
+    /// content is restored on screen (plus the worktree ancestors it hangs
+    /// under). Kept as a pure helper so the default is testable.
+    static func defaultCollapsedSidebarFolders(
+        workspaces: [Workspace],
+        activeId: UUID?
+    ) -> Set<UUID> {
+        let alive = Set(workspaces.map(\.id))
+        let topLevel = workspaces.filter { workspace in
+            guard let parent = workspace.worktreeParentId else { return true }
+            return !alive.contains(parent)
+        }
+        guard !topLevel.isEmpty else { return [] }
+        var open: Set<UUID> = []
+        var cursor = activeId ?? topLevel.first?.id
+        var steps = 0
+        while let id = cursor, steps <= workspaces.count,
+              let workspace = workspaces.first(where: { $0.id == id }),
+              open.insert(id).inserted {
+            cursor = workspace.worktreeParentId
+            steps += 1
+        }
+        if open.isEmpty, let first = topLevel.first?.id {
+            open.insert(first)
+        }
+        return Set(topLevel.map(\.id)).subtracting(open)
     }
 
     private func restorePane(_ persisted: PersistedPaneNode, fm: FileManager, sshRemoteHost: String? = nil) -> PaneNode? {
@@ -4056,28 +4218,23 @@ final class WorkspaceStore {
     /// otherwise be excluded as another session's file (the id is reliable
     /// there: the monitor it had before the move backfilled it while the tab
     /// ran).
-    private func wireSessionCallbacks(engine: any TerminalEngine, session: Session, workspace: Workspace, codexRolloutId: String?) {
-        // Started once per live session here rather than at spawn time: this is
-        // the single point every topology funnels through (fresh tab, restore,
-        // rewire between workspaces), and the probe is idempotent. It only
-        // matters for shell tabs whose program posts no hooks (dsh-tui) — see
-        // `Session.displayActivityState`.
-        session.startForegroundActivityProbe()
+    /// `activatesImmediately` is false only on the restore path: callbacks are
+    /// wired now, but the per-session probes (foreground activity, git
+    /// watch/status, environment, Codex/Kiro monitors) wait until the task is
+    /// actually revealed (`activateSessionIfNeeded`). A session that is
+    /// already dormant stays dormant across a rewire (e.g. the duplicate-merge
+    /// pass during restore), so nothing wakes a task the user never opened.
+    private func wireSessionCallbacks(engine: any TerminalEngine, session: Session, workspace: Workspace, codexRolloutId: String?, activatesImmediately: Bool = true) {
         // The probe can identify an agent from the foreground process (alias /
         // symlink / absolute path — names a wrapper can't cover). That is a
         // persisted field, so the store has to hear about it.
         session.onPersistableChange = { [weak self] in self?.scheduleSave() }
-        // Initial refresh — without these, the status bar stays empty until
-        // the user `cd`s or runs a command. Both fetchers silently hide
-        // results for non-applicable cwds, so the calls are harmless.
-        updateGitWatch(for: session)
-        refreshGitStatus(for: session)
-        refreshEnvironment(for: session)
-        startCodexUsageIfNeeded(
-            for: session,
-            resumingConversationId: codexRolloutId
-        )
-        startKiroConversationIfNeeded(for: session)
+        // The precise "this task is now on screen" edge for restored tabs:
+        // `createSurfaceIfReady` has just spawned the shell / Metal surface.
+        engine.onSurfaceCreated = { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.activateSessionIfNeeded(session)
+        }
         // Paste-time upload routing. Deliberately `sshWorkspaceHost` (spawn
         // pinned), NOT `remoteHost`: the latter is the status-bar display
         // signal with a marker→command-finished lifecycle that a remote
@@ -4438,6 +4595,52 @@ final class WorkspaceStore {
             guard let session, session.searchSelected != selected else { return }
             session.searchSelected = selected
         }
+        if !activatesImmediately || session.pendingActivation != nil {
+            // Restored (or still-dormant) session: remember the rollout id the
+            // monitors need and wake on first reveal.
+            session.pendingActivation = Session.PendingActivation(codexRolloutId: codexRolloutId)
+            return
+        }
+        session.pendingActivation = nil
+        activateSession(session, codexRolloutId: codexRolloutId)
+    }
+
+    /// Runs the deferred per-session setup the first time a restored task is
+    /// revealed (surface created, tab activated, folder switched to, …).
+    /// Idempotent: an already-activated session carries no pending marker.
+    private func activateSessionIfNeeded(_ session: Session) {
+        guard let pending = session.pendingActivation else { return }
+        session.pendingActivation = nil
+        activateSession(session, codexRolloutId: pending.codexRolloutId)
+    }
+
+    /// The per-session probes that used to run for every restored tab inside
+    /// `wireSessionCallbacks`. Split out so restore can defer them until the
+    /// task is actually on screen.
+    private func activateSession(_ session: Session, codexRolloutId: String?) {
+        let trace = PerfTrace.signposter?.beginInterval("activate")
+        let perfSpan = PerfTracer.begin("activate")
+        defer {
+            PerfTracer.end(perfSpan)
+            if let trace { PerfTrace.signposter?.endInterval("activate", trace) }
+        }
+        // Started once per live session rather than at spawn time: this is the
+        // single point every topology funnels through (fresh tab, restore,
+        // rewire between workspaces), and the probe is idempotent. It only
+        // matters for shell tabs whose program posts no hooks (dsh-tui) — see
+        // `Session.displayActivityState`.
+        session.startForegroundActivityProbe()
+        // Initial refresh — without these, the status bar stays empty until
+        // the user `cd`s or runs a command. Both fetchers silently hide
+        // results for non-applicable cwds, so the calls are harmless.
+        updateGitWatch(for: session)
+        refreshGitStatus(for: session)
+        refreshEnvironment(for: session)
+        startCodexUsageIfNeeded(
+            for: session,
+            resumingConversationId: codexRolloutId
+        )
+        startKiroConversationIfNeeded(for: session)
     }
 
     private func applyAgentStatusMarker(agent: AgentTemplate, event: HookEvent, session: Session) {
@@ -4814,7 +5017,18 @@ final class WorkspaceStore {
     }
 
     private func snapshot() -> PersistedState {
-        PersistedState(
+        let defaultSort = SidebarSort(key: .updated, ascending: false)
+        let isDefaultSort = sidebarSort == defaultSort
+        let rememberedSorts = sidebarSortMemory.filter { $0.value != defaultSort }
+        let sortByDimension: [String: PersistedSidebarSort]? = rememberedSorts.isEmpty
+            ? nil
+            : Dictionary(uniqueKeysWithValues: rememberedSorts.map { dimension, sort in
+                (
+                    dimension.rawValue,
+                    PersistedSidebarSort(key: sort.key.rawValue, ascending: sort.ascending)
+                )
+            })
+        return PersistedState(
             workspaces: workspaces.map(PersistedWorkspace.init),
             activeWorkspaceId: activeWorkspaceId,
             sidebarMode: sidebarMode,
@@ -4825,6 +5039,16 @@ final class WorkspaceStore {
             collapsedInfoSections: collapsedInfoSections.isEmpty
                 ? nil
                 : collapsedInfoSections.sorted(),
+            sidebarSortKey: isDefaultSort ? nil : sidebarSortKey.rawValue,
+            sidebarSortAscending: isDefaultSort ? nil : sidebarSortAscending,
+            sidebarSortByDimension: sortByDimension,
+            sidebarViewDimension: sidebarViewDimension == .project
+                ? nil
+                : sidebarViewDimension.rawValue,
+            sidebarFilter: sidebarFilter == .all ? nil : sidebarFilter.rawValue,
+            sidebarCollapsedFolderIds: sidebarCollapsedFolderIds.isEmpty
+                ? nil
+                : sidebarCollapsedFolderIds.sorted { $0.uuidString < $1.uuidString },
             closedArchives: closedWorkspaceArchives.isEmpty
                 ? nil
                 : closedWorkspaceArchives

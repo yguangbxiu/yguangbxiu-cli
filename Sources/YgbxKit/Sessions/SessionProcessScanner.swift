@@ -77,7 +77,7 @@ enum SessionProcessScanner {
         let elapsedNs = previousCPU.flatMap { nowNs > $0.atNs ? nowNs - $0.atNs : nil }
         for i in raw.indices {
             raw[i].ports = listeningPorts(of: raw[i].pid)
-            guard let usage = usage(of: raw[i].pid) else { continue }
+            guard let usage = rusage(of: raw[i].pid) else { continue }
             samples[raw[i].pid] = usage.cpuNs
             raw[i].residentMB = Int(usage.residentBytes / (1024 * 1024))
             if let elapsedNs, let prev = previousCPU?.cpuNs[raw[i].pid] {
@@ -107,11 +107,21 @@ enum SessionProcessScanner {
         return Int((Double(currentNs - previousNs) / Double(elapsedNs) * 100).rounded())
     }
 
-    /// Cumulative CPU (as ns of CPU time) + resident set, or nil for pids we
-    /// can't inspect (other-uid — the row just shows no usage). `ri_user_time`
-    /// / `ri_system_time` are Mach time units, which on Apple Silicon are NOT
+    /// Cumulative CPU (as ns of CPU time), resident set, physical footprint
+    /// and lifetime peak footprint, or nil for pids we can't inspect
+    /// (other-uid — the row just shows no usage). `ri_user_time` /
+    /// `ri_system_time` are Mach time units, which on Apple Silicon are NOT
     /// nanoseconds (timebase 125/3) — the conversion is mandatory.
-    private static func usage(of pid: pid_t) -> (cpuNs: UInt64, residentBytes: UInt64)? {
+    ///
+    /// Internal so the continuous performance monitor (`PerfSampler`) shares
+    /// the one Mach-timebase-correct implementation instead of duplicating it.
+    static func rusage(of pid: pid_t) -> (
+        cpuNs: UInt64,
+        residentBytes: UInt64,
+        footprintBytes: UInt64,
+        peakFootprintBytes: UInt64
+    )? {
+        guard pid > 0 else { return nil }
         var info = rusage_info_current()
         let ok = withUnsafeMutablePointer(to: &info) { ptr in
             ptr.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -121,7 +131,12 @@ enum SessionProcessScanner {
         guard ok else { return nil }
         let machTicks = info.ri_user_time &+ info.ri_system_time
         let ns = machTicks &* UInt64(machTimebase.numer) / UInt64(machTimebase.denom)
-        return (ns, info.ri_resident_size)
+        return (
+            cpuNs: ns,
+            residentBytes: info.ri_resident_size,
+            footprintBytes: info.ri_phys_footprint,
+            peakFootprintBytes: info.ri_lifetime_max_phys_footprint
+        )
     }
 
     private static let machTimebase: mach_timebase_info_data_t = {

@@ -76,6 +76,9 @@ let package = Package(
                 .linkedFramework("CoreVideo"),
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("IOSurface"),
+                // GPU utilisation / memory for the continuous performance monitor
+                // (IOAccelerator PerformanceStatistics).
+                .linkedFramework("IOKit"),
                 // Text Input Services — libghostty uses TIS to read the active
                 // keyboard layout. Pulled in implicitly by SwiftTerm before;
                 // now declared directly.

@@ -40,6 +40,11 @@ struct FileTreeView: View {
     @State private var outlineHidden = false
     @State private var locateRequest: LocateRequest?
     @State private var locateToken = 0
+    /// Inline rename state shared by tree rows (path = absolute file URL).
+    @State private var renamingPath: String?
+    @State private var renameText = ""
+    /// Pending inline danger confirmation (Move to Trash from the file tree).
+    @State private var pendingDanger: FileInlineConfirmation?
 
     private struct PendingPreviewTarget: Equatable {
         let url: URL?
@@ -74,6 +79,17 @@ struct FileTreeView: View {
             }
         }
         .background(presentation == .full ? GitChrome.canvas : Theme.chromeBackground)
+        .overlay(alignment: .top) {
+            if let pending = pendingDanger {
+                FileInlineConfirmCard(
+                    confirmation: pending,
+                    onConfirm: confirmDanger,
+                    onCancel: { pendingDanger = nil }
+                )
+                .padding(.top, 64)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+        }
         .onAppear {
             activationToken = model.activate(root: store.fileTreeRoot)
             selectDefaultFileIfNeeded()
@@ -93,6 +109,8 @@ struct FileTreeView: View {
             model.setRoot(newPath.map { URL(fileURLWithPath: $0) })
             // A query aimed at the previous project must not haunt the next.
             query = ""
+            renamingPath = nil
+            pendingDanger = nil
             activeOutlineId = nil
             outlineScrollTarget = nil
             htmlScrollRequest = nil
@@ -618,13 +636,7 @@ struct FileTreeView: View {
     /// Opens the repo with the user's editor of record: last "Open in" pick
     /// when it is still installed, else the first installed editor.
     private func openInPreferredIDE(_ root: URL) {
-        let model = YgbxSettingsModel.shared
-        let editors = OpenInResolver.installedFileLinkApps()
-        guard let app = OpenInApp.effectiveDefault(lastUsedId: model.lastOpenInAppId, visible: editors) else {
-            NSWorkspace.shared.open(root)
-            return
-        }
-        OpenInResolver.open(directory: root, with: app)
+        FileOperations.openInPreferredIDE(root)
     }
 
     // MARK: - Search + docs filter
@@ -655,11 +667,12 @@ struct FileTreeView: View {
                 .foregroundStyle(searchFocused ? accent : faint)
                 .padding(.leading, full ? 10 : 8)
 
-            TextField(String(localized: "Search files / content…", bundle: .ygbxResources), text: $query)
+            TextField(String(localized: "Search files / content / paths…", bundle: .ygbxResources), text: $query)
                 .textFieldStyle(.plain)
                 .font(Theme.display(full ? 12.5 : 11.5))
                 .foregroundStyle(ink)
                 .focused($searchFocused)
+                .onSubmit { submitTreeSearch() }
                 .onExitCommand { query = "" }
                 .padding(.leading, 6)
                 .padding(.trailing, 4)
@@ -939,7 +952,12 @@ struct FileTreeView: View {
                             model: model,
                             store: store,
                             dirtyFileURL: preview.isDirty ? preview.url : nil,
-                            flatDir: flatDirectory(for: row)
+                            flatDir: flatDirectory(for: row),
+                            isRenaming: renamingPath == row.id,
+                            renameText: $renameText,
+                            onRenameSubmit: commitTreeRename,
+                            onRenameCancel: cancelTreeRename,
+                            contextHandler: treeContextHandler()
                         )
                             .id(row.id)
                     }
@@ -1011,33 +1029,76 @@ struct FileTreeView: View {
         model.reveal(url)
     }
 
-    /// Flat fuzzy results: name hits first, then content hits with line number
-    /// + highlighted snippet. A click reveals the hit in the tree and selects
-    /// it for preview.
+    /// Search results: path-direct matches (with path meta strip), fuzzy name
+    /// / content hits, and the outside-project fallback state.
+    @ViewBuilder
     private var searchResults: some View {
-        Group {
-            if model.isSearching && model.searchHits.isEmpty {
-                loadingState
-            } else if model.searchHits.isEmpty {
-                emptyState(
-                    "magnifyingglass",
-                    model.docsOnly
-                        ? String(localized: "No matching documents", bundle: .ygbxResources)
-                        : String(localized: "No matching files", bundle: .ygbxResources)
-                )
-            } else {
+        let info = model.searchPathInfo
+        if info.mode == .outside {
+            FilePathOutsideState(
+                info: info,
+                projectRoot: model.rootURL?.path ?? store.fileTreeRoot?.path ?? "",
+                onSearchBase: { base in
+                    query = base
+                    searchFocused = true
+                },
+                onClear: {
+                    query = ""
+                    searchFocused = true
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.isSearching && model.searchHits.isEmpty {
+            loadingState
+        } else if model.searchHits.isEmpty {
+            emptyState(
+                "magnifyingglass",
+                model.docsOnly
+                    ? String(localized: "No matching documents", bundle: .ygbxResources)
+                    : String(localized: "No matching files", bundle: .ygbxResources)
+            )
+        } else {
+            let handler = treeContextHandler()
+            let root = model.rootURL ?? store.fileTreeRoot
+            let changeByPath = Dictionary(
+                store.gitWorkspace.changes.map { ($0.path, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            VStack(spacing: 0) {
+                if info.mode == .path {
+                    FilePathSearchMeta(
+                        info: info,
+                        matchedCount: model.searchHits.count,
+                        showsExpandedNote: false,
+                        onClear: {
+                            query = ""
+                            searchFocused = true
+                        }
+                    )
+                }
                 ScrollView(showsIndicators: false) {
                     LazyVStack(spacing: 0) {
                         ForEach(model.searchHits) { hit in
-                            FileSearchHitRow(hit: hit, query: query) {
-                                locateToken += 1
-                                locateRequest = LocateRequest(
-                                    id: hit.node.url.standardizedFileURL.path,
-                                    token: locateToken
-                                )
-                                model.reveal(hit.node.url)
-                                query = ""
-                            }
+                            let target = treeContextTarget(
+                                for: hit.node,
+                                root: root,
+                                changeByPath: changeByPath
+                            )
+                            FileSearchHitRow(
+                                hit: hit,
+                                query: query,
+                                contextTarget: target,
+                                contextHandler: handler,
+                                onPick: {
+                                    locateToken += 1
+                                    locateRequest = LocateRequest(
+                                        id: hit.node.url.standardizedFileURL.path,
+                                        token: locateToken
+                                    )
+                                    model.reveal(hit.node.url)
+                                    query = ""
+                                }
+                            )
                         }
                     }
                     .padding(.horizontal, Theme.space2)
@@ -1045,6 +1106,28 @@ struct FileTreeView: View {
                 }
             }
         }
+    }
+
+    /// Return opens / reveals the top match; Esc still clears via the field.
+    private func submitTreeSearch() {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let root = model.rootURL?.path ?? store.fileTreeRoot?.path ?? ""
+        let info = FilePathQuery.parse(trimmed, repoRoot: root)
+        if info.mode == .outside { return }
+        guard let hit = model.searchHits.first else {
+            if !model.isSearching {
+                ReplayNotice.show(
+                    String(localized: "No matching files", bundle: .ygbxResources),
+                    systemName: "magnifyingglass"
+                )
+            }
+            return
+        }
+        locateToken += 1
+        locateRequest = LocateRequest(id: hit.node.url.standardizedFileURL.path, token: locateToken)
+        model.reveal(hit.node.url)
+        query = ""
     }
 
     private var loadingState: some View {
@@ -1339,6 +1422,153 @@ struct FileTreeView: View {
         }
     }
 
+    // MARK: - Unified file context menu (tree)
+
+    /// Build the shared menu target for a Files-panel node, resolving the
+    /// working-tree change (if any) so "View Diff" appears only for changed
+    /// files and routes to the Git changes card. Search results pass a
+    /// precomputed change map so N hits don't each scan every change.
+    private func treeContextTarget(
+        for node: FileNode,
+        root: URL?,
+        changeByPath: [String: GitChangeTree.Change]
+    ) -> FileContextTarget {
+        let fallbackRoot = root ?? node.url.deletingLastPathComponent()
+        var change: GitChangeTree.Change?
+        if !node.isDirectory {
+            let rootPath = fallbackRoot.standardizedFileURL.path
+            let path = node.url.standardizedFileURL.path
+            if path.hasPrefix(rootPath + "/") {
+                change = changeByPath[String(path.dropFirst(rootPath.count + 1))]
+            }
+        }
+        return FileContextTarget.treeEntry(
+            node,
+            root: fallbackRoot,
+            workingChange: change
+        )
+    }
+
+    private func treeContextHandler() -> FileContextHandler {
+        FileContextHandler(
+            canInsertPath: store.active?.activeSession != nil,
+            onViewDiff: { target in openDiffInGit(target) },
+            onRename: { target in beginTreeRename(target) },
+            onRollback: { _ in },
+            onTrash: { target in pendingDanger = .trash(target: target) },
+            onNotice: { message in
+                ReplayNotice.show(message, systemName: "checkmark")
+            },
+            insertPath: { path in
+                store.active?.activeSession?.engine.paste(
+                    YgbxShellIntegration.backslashEscape(path)
+                )
+            }
+        )
+    }
+
+    /// "View Diff" from a Files-tree row jumps to the Git changes card with
+    /// that file selected (clearing a stale changes filter if needed).
+    private func openDiffInGit(_ target: FileContextTarget) {
+        guard target.kind == .treeFile else { return }
+        let git = store.gitWorkspace
+        // A stale Changes search/filter from an earlier visit could hide the
+        // selected change in the list we are about to reveal.
+        if git.fileSearchActive,
+           !git.filteredChanges.contains(where: { $0.path == target.relativePath }) {
+            git.fileQuery = ""
+        }
+        git.leftTab = .changes
+        git.activePath = target.relativePath
+        store.revealGitView()
+    }
+
+    private func beginTreeRename(_ target: FileContextTarget) {
+        // Moving the file (or a folder containing it) that the preview has
+        // unsaved edits for would leave the editor pointing at a stale path.
+        if preview.isDirty, let dirtyPath = preview.url?.standardizedFileURL.path {
+            let targetPath = target.url.standardizedFileURL.path
+            if dirtyPath == targetPath
+                || (target.isDirectory && dirtyPath.hasPrefix(targetPath + "/")) {
+                ReplayNotice.show(
+                    FileRenameError.previewDirty.localizedMessage,
+                    systemName: "exclamationmark.triangle"
+                )
+                return
+            }
+        }
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            query = ""
+            model.reveal(target.url)
+        }
+        renameText = target.name
+        renamingPath = target.url.standardizedFileURL.path
+    }
+
+    private func cancelTreeRename() {
+        renamingPath = nil
+        renameText = ""
+    }
+
+    private func commitTreeRename() {
+        guard let path = renamingPath else { return }
+        let name = renameText
+        renamingPath = nil
+        renameText = ""
+        let url = URL(fileURLWithPath: path)
+        guard name != url.lastPathComponent else { return }
+        do {
+            let newURL = try FileOperations.rename(url, to: name)
+            model.noteRenamed(from: url, to: newURL)
+            store.refreshGitView()
+            ReplayNotice.show(
+                String(
+                    format: String(localized: "Renamed %@ to %@", bundle: .ygbxResources),
+                    url.lastPathComponent, newURL.lastPathComponent
+                ),
+                systemName: "pencil"
+            )
+        } catch let error as FileRenameError {
+            if error != .unchanged {
+                ReplayNotice.show(error.localizedMessage, systemName: "exclamationmark.triangle")
+            }
+        } catch {
+            ReplayNotice.show(
+                String(
+                    format: String(localized: "Rename failed: %@", bundle: .ygbxResources),
+                    error.localizedDescription
+                ),
+                systemName: "exclamationmark.triangle"
+            )
+        }
+    }
+
+    private func confirmDanger() {
+        guard let pending = pendingDanger else { return }
+        pendingDanger = nil
+        guard case .trash(let target) = pending else { return }
+        do {
+            try FileOperations.trash(target.url)
+            model.noteDeleted(target.url)
+            store.refreshGitView()
+            ReplayNotice.show(
+                String(
+                    format: String(localized: "Moved %@ to the Trash", bundle: .ygbxResources),
+                    target.name
+                ),
+                systemName: "trash"
+            )
+        } catch {
+            ReplayNotice.show(
+                String(
+                    format: String(localized: "Move to Trash failed: %@", bundle: .ygbxResources),
+                    error.localizedDescription
+                ),
+                systemName: "exclamationmark.triangle"
+            )
+        }
+    }
+
     // MARK: - Selection sync
 
     /// Load the preview for the current selection (full presentation only).
@@ -1419,6 +1649,8 @@ struct FileTreeView: View {
 private struct FileSearchHitRow: View {
     let hit: FileTreeSearch.Hit
     let query: String
+    let contextTarget: FileContextTarget
+    let contextHandler: FileContextHandler
     let onPick: () -> Void
 
     @State private var isHovered = false
@@ -1452,6 +1684,9 @@ private struct FileSearchHitRow: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: onPick)
         .onHover { isHovered = $0 }
+        .contextMenu {
+            FileContextMenuContent(target: contextTarget, handler: contextHandler)
+        }
         .help(hit.node.url.path)
     }
 
@@ -1468,19 +1703,44 @@ private struct FileSearchHitRow: View {
                 .lineLimit(1)
                 .padding(.leading, 4)
             Spacer(minLength: 10)
-            Text(hit.relDir.isEmpty ? "/" : hit.relDir)
+            dirLabel
                 .font(Theme.mono(10))
-                .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
                 .truncationMode(.head)
         }
+    }
+
+    /// Path-direct hits carry offsets into the full relative path; fuzzy name
+    /// hits leave `pathIndices` nil and highlight via the greedy subsequence.
+    private var dirLabel: Text {
+        guard let pathIndices = hit.pathIndices, !hit.relDir.isEmpty else {
+            return Text(hit.relDir.isEmpty ? "/" : hit.relDir)
+                .foregroundStyle(Theme.chromeFaint)
+        }
+        var out = Text("")
+        for (index, character) in hit.relDir.enumerated() {
+            let piece = Text(String(character))
+            out = out + (pathIndices.contains(index)
+                ? piece.foregroundStyle(Color(nsColor: CircuitPalette.wt)).fontWeight(.bold)
+                : piece.foregroundStyle(Theme.chromeFaint))
+        }
+        return out
     }
 
     /// Per-character assembly of the greedy match (`FileTreeSearch` walks the
     /// same subsequence for score and indices, so this always highlights a
     /// valid match of the query).
     private var highlightedName: Text {
-        let matched = FileTreeSearch.matchedIndices(query: query, text: hit.node.name)
+        let matched: Set<Int>
+        if let pathIndices = hit.pathIndices {
+            let nameStart = hit.relDir.isEmpty ? 0 : hit.relDir.count + 1
+            matched = Set(pathIndices.compactMap { index -> Int? in
+                let local = index - nameStart
+                return (local >= 0 && local < hit.node.name.count) ? local : nil
+            })
+        } else {
+            matched = FileTreeSearch.matchedIndices(query: query, text: hit.node.name)
+        }
         var out = Text("")
         for (i, ch) in hit.node.name.enumerated() {
             let piece = Text(String(ch))
@@ -1520,9 +1780,15 @@ private struct FileTreeRowView: View {
     let dirtyFileURL: URL?
     /// Relative directory shown beside the name in flat-list mode.
     var flatDir: String? = nil
+    /// Inline rename state (owned by `FileTreeView`, keyed by absolute path).
+    var isRenaming: Bool = false
+    var renameText: Binding<String> = .constant("")
+    var onRenameSubmit: () -> Void = {}
+    var onRenameCancel: () -> Void = {}
+    /// Shared context-menu handler built by `FileTreeView`.
+    var contextHandler: FileContextHandler? = nil
 
     @State private var isHovered = false
-    @State private var isContextMenuOpen = false
     @State private var lastDirectoryToggle: Date = .distantPast
 
     /// Per-level indent, and the two fixed lanes every row reserves before its
@@ -1610,19 +1876,30 @@ private struct FileTreeRowView: View {
             // negotiating Texts re-split compression per frame, which visibly
             // judders the right-pinned badge.
             HStack(spacing: 0) {
-                Text(node.name)
-                    .font(Theme.display(12))
-                    .foregroundStyle(nameColor(selected: isSelected, ignored: isIgnored))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.leading, 4)
+                if isRenaming {
+                    InlineRenameField(
+                        text: renameText,
+                        font: Theme.display(12),
+                        onSubmit: onRenameSubmit,
+                        onCancel: onRenameCancel
+                    )
+                    .padding(.leading, 2)
                     .layoutPriority(1)
-                if dirtyFileURL?.standardizedFileURL.path == node.url.standardizedFileURL.path {
-                    Text("*")
-                        .font(Theme.display(12, weight: .bold))
-                        .foregroundStyle(Color(nsColor: CircuitPalette.amber))
-                        .padding(.leading, 2)
-                        .fixedSize()
+                } else {
+                    Text(node.name)
+                        .font(Theme.display(12))
+                        .foregroundStyle(nameColor(selected: isSelected, ignored: isIgnored))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 4)
+                        .layoutPriority(1)
+                    if dirtyFileURL?.standardizedFileURL.path == node.url.standardizedFileURL.path {
+                        Text("*")
+                            .font(Theme.display(12, weight: .bold))
+                            .foregroundStyle(Color(nsColor: CircuitPalette.amber))
+                            .padding(.leading, 2)
+                            .fixedSize()
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1675,9 +1952,13 @@ private struct FileTreeRowView: View {
             }
         }
         .onHover { isHovered = $0 }
-        .overlay(RightClickCatcher { _ in isContextMenuOpen = true })
-        .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
-            contextMenu(node)
+        .contextMenu {
+            if let contextHandler {
+                FileContextMenuContent(
+                    target: contextTarget(node),
+                    handler: contextHandler
+                )
+            }
         }
         .help(node.url.path)
     }
@@ -1744,34 +2025,15 @@ private struct FileTreeRowView: View {
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.chromeHairline, lineWidth: 1))
     }
 
-    private func contextMenu(_ node: FileNode) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !node.isDirectory {
-                YgbxMenuRow(title: "Open") {
-                    isContextMenuOpen = false
-                    NSWorkspace.shared.open(node.url)
-                }
-            }
-            RevealInFinderMenuRow(url: node.url) { isContextMenuOpen = false }
-            YgbxMenuDivider()
-            YgbxMenuRow(title: "Copy Path") {
-                isContextMenuOpen = false
-                writeToGeneralPasteboard(node.url.path)
-            }
-            // Same escape + paste path as dropping a file from Finder onto a
-            // pane, so the two can't drift.
-            YgbxMenuRow(
-                title: "Insert Path into Terminal",
-                isDisabled: store.active?.activeSession == nil
-            ) {
-                isContextMenuOpen = false
-                store.active?.activeSession?.engine
-                    .paste(YgbxShellIntegration.backslashEscape(node.url.path))
-            }
-        }
-        .padding(Theme.space1)
-        .frame(minWidth: 220)
-        .background(Theme.chromeBackground)
+    /// Target handed to the shared menu: a Files-tree node plus its working
+    /// change (when the Git state already knows one) so View Diff can appear.
+    private func contextTarget(_ node: FileNode) -> FileContextTarget {
+        let root = model.rootURL ?? store.fileTreeRoot ?? node.url.deletingLastPathComponent()
+        return FileContextTarget.treeEntry(
+            node,
+            root: root,
+            changes: store.gitWorkspace.changes
+        )
     }
 
     /// Muted, non-interactive note under an expanded-but-unlistable

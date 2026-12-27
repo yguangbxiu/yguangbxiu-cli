@@ -204,6 +204,19 @@ final class Session: Identifiable {
     /// saved options; nil means the sidebar keeps showing the agent name.
     var modelReadout: SidebarModelReadout?
 
+    /// Work `WorkspaceStore.wireSessionCallbacks` deliberately deferred until
+    /// this session is actually revealed (its surface is created, its tab is
+    /// activated, or its folder is switched to). Restored tabs arrive with one
+    /// of these set so a cold start does not run git / environment / probe /
+    /// agent-monitor setup for tasks the user never opens; fresh tabs start
+    /// already activated (`nil`). See `WorkspaceStore.activateSessionIfNeeded`.
+    struct PendingActivation {
+        /// Codex rollout id captured at wire time (nil when the tab has none).
+        var codexRolloutId: String?
+    }
+
+    @ObservationIgnored var pendingActivation: PendingActivation?
+
     /// (Re-)derive `modelReadout` for the agent currently backing this tab.
     /// One rule shared by `spawnSession` and every later shell→agent upgrade
     /// (hook event, OSC marker, foreground sniffer): explicit launch flags win;
@@ -555,6 +568,8 @@ final class Session: Identifiable {
     /// Called by the shared `ForegroundActivityMonitor` instead of one sleep
     /// loop per session, so idle sessions back off to 6s and cost no sleepers.
     func probeForegroundActivity(now: Date = Date()) -> TimeInterval {
+        let perfSpan = PerfTracer.begin("probe")
+        defer { PerfTracer.end(perfSpan) }
         // Re-read the agent each tick: a hook can promote a Terminal tab
         // mid-flight (user typed `claude`), and from that moment the probe must
         // hand the state back to the hooks.

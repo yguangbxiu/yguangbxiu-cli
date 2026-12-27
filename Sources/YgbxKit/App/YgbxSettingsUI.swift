@@ -126,6 +126,8 @@ final class YgbxSettingsModel {
     /// launch, so persistence never reaches through global NSApp.delegate.
     @ObservationIgnored var onAgentTemplatesChanged: () -> Void = {}
     @ObservationIgnored var onThemeAppearanceChanged: () -> Void = {}
+    /// AppDelegate start/stops the continuous performance monitor from this.
+    @ObservationIgnored var onPerfMonitoringChanged: () -> Void = {}
 
     /// Stored by macOS in the app preference domain, not settings.json.
     /// `launchedAppLanguage` stays pinned for this process so Settings can
@@ -316,6 +318,18 @@ final class YgbxSettingsModel {
     /// Persisted under `notifications.attention` / `.failure` (non-default only).
     var notifyOnAttention: Bool = true
     var notifyOnFailure: Bool = true
+    /// Continuous performance monitor (samples memory / CPU / GPU every 2 s
+    /// and keeps a 5 MB rolling log). On by default. Persisted under
+    /// `performance.monitoring` (only when off, so a default file stays lean).
+    var perfMonitoringEnabled: Bool = true
+    /// Whether the top-strip performance readout (CPU / memory / GPU chips) is
+    /// visible. Independent of `perfMonitoringEnabled`: sampling and the log
+    /// keep running while the readout is hidden. Persisted under
+    /// `performance.hud` (only when off). Toggled by the panel switch and ⌘⇧M.
+    var perfHudEnabled: Bool = true
+    /// Metrics pinned to the title-bar readout (1…5, default CPU / memory /
+    /// GPU). Persisted under `performance.pinned` (only when non-default).
+    var perfPinnedMetrics: [PerfMetricKind] = PerfMetricKind.defaultPinned
     /// "Open in" picker (top-chrome split button): user-customised order of
     /// `OpenInApp` ids; installed apps absent from this list follow in catalog
     /// order. Persisted under `openin.order`.
@@ -416,6 +430,31 @@ final class YgbxSettingsModel {
         return min(max(value, sidebarFontSizeRange.lowerBound), sidebarFontSizeRange.upperBound)
     }
 
+    /// Pinned readout metrics: unknown ids dropped, duplicates collapsed,
+    /// capped at `PerfMetricKind.maxPinned`, never empty (falls back to the
+    /// default CPU / memory / GPU trio).
+    static func normalizedPerfPinned(_ metrics: [PerfMetricKind]) -> [PerfMetricKind] {
+        var seen = Set<PerfMetricKind>()
+        var out: [PerfMetricKind] = []
+        for metric in metrics where seen.insert(metric).inserted {
+            out.append(metric)
+            if out.count >= PerfMetricKind.maxPinned { break }
+        }
+        return out.isEmpty ? PerfMetricKind.defaultPinned : out
+    }
+
+    static func resolvedPerfPinned(_ raw: Any?) -> [PerfMetricKind] {
+        guard let raws = raw as? [String] else { return PerfMetricKind.defaultPinned }
+        return normalizedPerfPinned(raws.compactMap(PerfMetricKind.init(rawValue:)))
+    }
+
+    /// Defaults are omitted from settings.json so future default changes reach
+    /// users who never explicitly customised the readout.
+    static func storedPerfPinned(_ metrics: [PerfMetricKind]) -> [String]? {
+        let normalized = normalizedPerfPinned(metrics)
+        return normalized == PerfMetricKind.defaultPinned ? nil : normalized.map(\.rawValue)
+    }
+
     init() {
         let language = YgbxAppLanguage.current()
         launchedAppLanguage = language
@@ -497,6 +536,11 @@ final class YgbxSettingsModel {
         notificationsEnabled = (notifications["enabled"] as? Bool) ?? true
         notifyOnAttention = (notifications["attention"] as? Bool) ?? true
         notifyOnFailure = (notifications["failure"] as? Bool) ?? true
+
+        let performance = parsed["performance"] as? [String: Any] ?? [:]
+        perfMonitoringEnabled = (performance["monitoring"] as? Bool) ?? true
+        perfHudEnabled = (performance["hud"] as? Bool) ?? true
+        perfPinnedMetrics = Self.resolvedPerfPinned(performance["pinned"])
 
         let openin = parsed["openin"] as? [String: Any] ?? [:]
         openInAppOrder = (openin["order"] as? [String]) ?? []
@@ -657,6 +701,30 @@ final class YgbxSettingsModel {
         applyShortcutTable(ShortcutTable())
     }
 
+    // MARK: - Performance readout (panel switch + ⌘⇧M)
+
+    /// Shows / hides the title-bar readout and saves immediately: the panel
+    /// switch and ⌘⇧M fire while the Settings window (whose onChange chain
+    /// drives the usual debounce) is closed.
+    func setPerfHudEnabled(_ enabled: Bool) {
+        guard perfHudEnabled != enabled else { return }
+        perfHudEnabled = enabled
+        scheduleSave()
+    }
+
+    func togglePerfReadout() {
+        setPerfHudEnabled(!perfHudEnabled)
+    }
+
+    /// Replaces the pinned readout metrics (normalised to 1…5 valid ids) and
+    /// persists. Used by the panel's "Customize readout" page.
+    func setPerfPinnedMetrics(_ metrics: [PerfMetricKind]) {
+        let normalized = Self.normalizedPerfPinned(metrics)
+        guard normalized != perfPinnedMetrics else { return }
+        perfPinnedMetrics = normalized
+        scheduleSave()
+    }
+
     private func applyShortcutTable(_ updated: ShortcutTable) {
         guard updated != shortcuts else { return }
         shortcuts = updated
@@ -815,6 +883,16 @@ final class YgbxSettingsModel {
             parsed["notifications"] = notifications
         }
 
+        var performance = parsed["performance"] as? [String: Any] ?? [:]
+        performance["monitoring"] = perfMonitoringEnabled ? nil : false
+        performance["hud"] = perfHudEnabled ? nil : false
+        performance["pinned"] = Self.storedPerfPinned(perfPinnedMetrics)
+        if performance.isEmpty {
+            parsed.removeValue(forKey: "performance")
+        } else {
+            parsed["performance"] = performance
+        }
+
         var openin = parsed["openin"] as? [String: Any] ?? [:]
         openin["order"] = openInAppOrder.isEmpty ? nil : openInAppOrder
         openin["hidden"] = hiddenOpenInApps.isEmpty ? nil : Array(hiddenOpenInApps).sorted()
@@ -867,6 +945,7 @@ final class YgbxSettingsModel {
         // tabs opened afterwards. Unconditional: the store gates on an actual
         // template change, and this already runs behind the save debounce.
         onAgentTemplatesChanged()
+        onPerfMonitoringChanged()
         YgbxShellIntegration.refreshSshRemoteAgentDetection(enabled: sshRemoteAgentDetection)
         // Theme, appearance mode, or glass (blur / opacity) diff triggers the chrome /
         // window-appearance refresh — font and cursor changes also flow
@@ -1203,7 +1282,7 @@ final class YgbxSettingsModel {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, appearance, shortcuts, codingAgents, terminalPresets, commands, openIn, statusBar, notifications, advanced
+    case general, appearance, shortcuts, codingAgents, terminalPresets, commands, openIn, statusBar, notifications, performance, advanced
 
     var id: String { rawValue }
 
@@ -1219,6 +1298,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .openIn: return String(localized: "Open in", bundle: .ygbxResources)
         case .statusBar: return String(localized: "Status Bar", bundle: .ygbxResources)
         case .notifications: return String(localized: "Notifications", bundle: .ygbxResources)
+        case .performance: return String(localized: "Performance", bundle: .ygbxResources)
         case .advanced: return String(localized: "Advanced", bundle: .ygbxResources)
         }
     }
@@ -1290,6 +1370,7 @@ struct YgbxSettingsView: View {
             .onChange(of: model.scanStyle) { _, _ in model.scheduleSave() }
             .onChange(of: model.flowSpeed) { _, _ in model.scheduleSave() }
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
+            .onChange(of: model.perfMonitoringEnabled) { _, _ in model.scheduleSave() }
         let routed = withSidebarFont
             .onAppear { applyRequestedCategory() }
             .onChange(of: navigation.requestedCategory) { _, _ in applyRequestedCategory() }
@@ -1399,6 +1480,7 @@ struct YgbxSettingsView: View {
             case .openIn: openInDetail
             case .statusBar: statusBarDetail
             case .notifications: notificationsDetail
+            case .performance: PerfMonitorSettingsView(model: model)
             case .advanced: advancedDetail
             }
             Spacer(minLength: 28)
@@ -1997,7 +2079,7 @@ struct SidebarMotionSettings: View {
     }
 }
 
-private struct SettingsRow<Trailing: View>: View {
+struct SettingsRow<Trailing: View>: View {
     let label: String
     let localizesLabel: Bool
     @ViewBuilder var trailing: () -> Trailing
@@ -2031,7 +2113,7 @@ private struct SettingsRow<Trailing: View>: View {
     }
 }
 
-private struct SettingsHairline: View {
+struct SettingsHairline: View {
     var body: some View {
         Rectangle()
             .fill(Theme.chromeHairline.opacity(0.55))
@@ -2043,7 +2125,7 @@ private struct SettingsHairline: View {
 /// Muted footer note under a section's rows. This is the row-inset caption
 /// variant only — the file's other muted texts use different paddings on
 /// purpose (Advanced's JSON note, inline button labels).
-private struct SettingsCaption: View {
+struct SettingsCaption: View {
     let text: String
 
     init(_ text: String) { self.text = text }
@@ -2077,7 +2159,7 @@ private struct SettingsSectionHeader: View {
     }
 }
 
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: String
     let localizesTitle: Bool
     let content: Content

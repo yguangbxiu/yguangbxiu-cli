@@ -23,6 +23,7 @@ final class TestEngine: TerminalEngine {
     var onPTYOutput: (() -> Void)?
     var onUserInput: (() -> Void)?
     var onProcessExitedCleanly: (() -> Void)?
+    var onSurfaceCreated: (() -> Void)?
     var onDesktopNotification: ((String, String) -> Void)?
     var needsConfirmQuit = false
     var onLinkHover: ((String?) -> Void)?

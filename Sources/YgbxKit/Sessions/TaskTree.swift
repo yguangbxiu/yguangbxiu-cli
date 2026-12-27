@@ -380,24 +380,35 @@ extension Workspace {
         return taskRows.first { !$0.isSide }?.id
     }
 
-    /// Every live page in row order, each with its pruned tree. A page with a
-    /// single pane yields that pane node itself (identical to `root`'s leaf),
-    /// so a one-pane page renders exactly as before.
-    ///
-    /// Keyed on `pageMainId`, not on "rows that look like main tasks": side
-    /// tasks whose parent was closed are promoted to top-level ROWS (the
-    /// sidebar must still show them) but must not become pages of their own.
-    var pages: [(id: UUID, root: PaneNode)] {
+    /// Every live page id in row order. Keyed on `pageMainId`, not on "rows
+    /// that look like main tasks": side tasks whose parent was closed are
+    /// promoted to top-level ROWS (the sidebar must still show them) but must
+    /// not become pages of their own. Cheap enough to read per render; the
+    /// pruned trees are built separately so a lazy host can ask only for the
+    /// pages it actually mounts.
+    var pageIds: [UUID] {
         var order: [UUID] = []
         var seen: Set<UUID> = []
         for row in taskRows {
             let pageId = pageMainId(for: row.session)
             if seen.insert(pageId).inserted { order.append(pageId) }
         }
-        return order.compactMap { pageId in
-            guard let pruned = root.pruned(to: pagePaneIds(pageId)) else { return nil }
-            return (pageId, pruned)
-        }
+        return order
+    }
+
+    /// One page's pruned split tree, or nil when its panes are gone. A page
+    /// with a single pane yields that pane node itself (identical to `root`'s
+    /// leaf), so a one-pane page renders exactly as before.
+    func pageTree(for pageId: UUID) -> (id: UUID, root: PaneNode)? {
+        guard let pruned = root.pruned(to: pagePaneIds(pageId)) else { return nil }
+        return (pageId, pruned)
+    }
+
+    /// Every live page in row order, each with its pruned tree. Kept for
+    /// callers that need the whole list (tests, page lookups); the workspace
+    /// view builds only the pages that have been visited.
+    var pages: [(id: UUID, root: PaneNode)] {
+        pageIds.compactMap { pageTree(for: $0) }
     }
 }
 

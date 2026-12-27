@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>右上角性能监测 · 简略原型图</title>
+<script>try{var t=localStorage.getItem("ygbx-proto-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: var(--lt-0d1118, #0d1118);
+  --card: var(--lt-151b25, #151b25);
+  --side: var(--lt-11161f, #11161f);
+  --inset: var(--lt-1a212d, #1a212d);
+  --track: var(--lt-1e2634, #1e2634);
+  --track-on: var(--lt-2b3648, #2b3648);
+  --ink: var(--lt-e9edf4, #e9edf4);
+  --dim: var(--lt-9aa4b6, #9aa4b6);
+  --faint: var(--lt-6b768a, #6b768a);
+  --accent: var(--lt-82aad2, #82aad2);
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --amber: var(--lt-eab35c, #eab35c);
+  --mint: var(--lt-4fd1a5, #4fd1a5);
+  --violet: var(--lt-b197fc, #b197fc);
+  --red: var(--lt-f07a7a, #f07a7a);
+  --line: var(--ltw-.075, rgba(255,255,255,.075));
+  --line-soft: var(--ltw-.05, rgba(255,255,255,.05));
+  --hover: var(--ltw-.05, rgba(255,255,255,.05));
+  --shadow: 0 18px 46px rgba(0,0,0,.34), 0 3px 10px rgba(0,0,0,.18);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas); color: var(--ink);
+  font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.page { max-width: 1080px; margin: 0 auto; padding: 26px 24px 40px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.page-head h1 { margin: 0 0 4px; font-size: 21px; font-weight: 700; }
+.page-head p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.tools { display: flex; gap: 8px; flex-wrap: wrap; }
+.tool-btn {
+  height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--card); color: var(--dim); font-size: 12.5px;
+}
+.tool-btn:hover { color: var(--ink); border-color: var(--accent); }
+.tool-btn.on { color: var(--ink); background: var(--accent-soft); border-color: var(--accent); }
+
+/* ---------- 窗口与标题栏 ---------- */
+.window {
+  position: relative; max-width: 1024px; margin: 0 auto; overflow: visible;
+  border: 1px solid var(--line); border-radius: 15px; background: var(--canvas);
+  box-shadow: var(--shadow);
+}
+.titlebar {
+  height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 14px; background: var(--side); border-bottom: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+}
+.tb-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tb-right { display: flex; align-items: center; gap: 6px; flex: none; }
+.lights { display: flex; gap: 7px; margin-right: 4px; }
+.lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+.lights i:nth-child(1) { background: var(--lt-ff5f57, #ff5f57); }
+.lights i:nth-child(2) { background: var(--lt-febc2e, #febc2e); }
+.lights i:nth-child(3) { background: var(--lt-28c840, #28c840); }
+.tb-title { color: var(--dim); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.tb-title .caret { color: var(--accent); font: 600 12px var(--mono); margin-right: 5px; }
+
+/* 标题栏右上角直接常驻的性能读数 */
+.tb-readout {
+  display: flex; align-items: center; gap: 2px; margin-right: 4px; padding: 2px;
+  border-radius: 9px; background: var(--hover); border: 1px solid var(--line-soft);
+}
+.tb-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px;
+  border-radius: 6px; font: 600 11px/1 var(--mono); color: var(--ink);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.tb-chip:hover { background: var(--hover); }
+.tb-chip i { width: 5px; height: 5px; border-radius: 1.5px; background: var(--c); flex: none; }
+.tb-chip .k { font: 500 10.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; color: var(--faint); }
+.tb-chip.hot { color: var(--red); }
+.tb-chip.hot i { background: var(--red); }
+
+.icon-btn {
+  position: relative; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--faint); display: inline-flex; align-items: center; justify-content: center;
+}
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+.icon-btn .moon, .icon-btn .sun { display: none; }
+[data-theme="dark"] .icon-btn .sun { display: block; }
+[data-theme="light"] .icon-btn .moon { display: block; }
+.gauge-dot {
+  position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%;
+  background: var(--mint); box-shadow: 0 0 0 1.5px var(--side);
+}
+.wbody { display: flex; height: 470px; min-width: 0; border-radius: 0 0 14px 14px; overflow: hidden; }
+.side {
+  width: 218px; flex: none; padding: 14px 10px; background: var(--side); border-right: 1px solid var(--line);
+}
+.side-label { padding: 0 8px 8px; color: var(--faint); font-size: 10.5px; letter-spacing: .08em; }
+.proj-row {
+  display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 9px; border-radius: 9px;
+  color: var(--dim); font-size: 12.5px; margin-bottom: 3px;
+}
+.proj-row.active { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line-soft); }
+.proj-row .p-dot { width: 7px; height: 7px; border-radius: 2px; background: var(--accent); flex: none; }
+.proj-row .p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage { flex: 1; min-width: 0; padding: 16px 20px; font: 12.5px/1.85 var(--mono); color: var(--dim); }
+.stage .cmd { color: var(--ink); }
+.stage .cmd::before { content: "> "; color: var(--mint); }
+.stage .ok { color: var(--mint); }
+.stage .warn { color: var(--amber); }
+.stage .muted { color: var(--faint); }
+.stage .cursor { display: inline-block; width: 7px; height: 14px; vertical-align: -2px; background: var(--accent); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.files { width: 210px; flex: none; border-left: 1px solid var(--line); padding: 14px 12px; color: var(--faint); font-size: 12px; }
+.files .fh { color: var(--dim); font-weight: 600; margin-bottom: 10px; }
+.files .frow { padding: 3px 0; }
+
+/* ---------- 点击仪表盘图标展开的监测面板 ---------- */
+.panel-wrap { position: absolute; top: 54px; right: 14px; z-index: 10; width: 262px; }
+.panel {
+  padding: 11px 12px 10px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+  animation: enter .16s ease-out;
+}
+@keyframes enter { from { opacity: 0; transform: translateY(-4px); } }
+.panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; }
+.pulse {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--mint); flex: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mint) 18%, transparent);
+}
+.panel-title { font-size: 12px; font-weight: 600; color: var(--ink); }
+.panel-title small { color: var(--faint); font-weight: 400; margin-left: 3px; }
+.panel-head .grow { flex: 1; }
+.mini-btn {
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px;
+  background: transparent; color: var(--faint); display: inline-flex; align-items: center; justify-content: center;
+}
+.mini-btn:hover { background: var(--hover); color: var(--ink); }
+.mini-btn.on { color: var(--accent); background: var(--accent-soft); }
+.mini-btn svg { width: 13px; height: 13px; }
+.switch {
+  width: 30px; height: 17px; padding: 0; border: 0; border-radius: 9px; flex: none;
+  background: var(--track); position: relative; transition: background .15s;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px;
+  border-radius: 50%; background: var(--faint); transition: transform .15s, background .15s;
+}
+.switch[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 34%, var(--track)); }
+.switch[aria-checked="true"]::after { transform: translateX(13px); background: var(--accent); }
+.pinned-note {
+  font-size: 10.5px; color: var(--faint); padding: 5px 7px; margin-bottom: 9px;
+  border-radius: 7px; background: var(--inset); border: 1px solid var(--line-soft);
+}
+.pinned-note b { color: var(--dim); font-weight: 550; }
+.sec-label { font-size: 10px; color: var(--faint); letter-spacing: .04em; margin-bottom: 7px; }
+.metric + .metric { margin-top: 8px; }
+.metric-top { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 4px; }
+.metric-name { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--dim); }
+.metric-name i { width: 5px; height: 5px; border-radius: 1.5px; background: var(--c); display: block; }
+.metric-name small { color: var(--faint); font-size: 10px; }
+.metric-val { font: 600 11.5px/1 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.metric-val span { color: var(--faint); font-weight: 400; margin-left: 4px; font-size: 10px; }
+.bar { height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.bar-fill { height: 100%; width: 0; border-radius: 2px; background: var(--c); transition: width .7s ease, background .3s; }
+.metric.hot .metric-val b { color: var(--red); }
+.metric.hot .bar-fill { background: var(--red); }
+.panel-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft);
+  color: var(--faint); font-size: 10.5px;
+}
+.link-btn {
+  border: 0; background: transparent; padding: 0; color: var(--accent);
+  font-size: 10.5px; font-weight: 550; display: inline-flex; align-items: center; gap: 3px;
+}
+.link-btn:hover { text-decoration: underline; }
+.link-btn svg { width: 11px; height: 11px; }
+
+/* ---------- 常驻项配置视图 ---------- */
+.cfg-view { padding: 11px 12px 10px; }
+.cfg-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+.cfg-head b { font-size: 12px; }
+.cfg-head .grow { flex: 1; }
+.opt-desc { color: var(--faint); font-size: 10.5px; margin: 0 0 9px; }
+.opt-list { display: flex; flex-direction: column; gap: 2px; }
+.opt {
+  display: flex; align-items: center; gap: 8px; padding: 5px 7px; border-radius: 7px;
+  cursor: pointer; font-size: 11.5px; color: var(--dim);
+}
+.opt:hover { background: var(--hover); color: var(--ink); }
+.opt input { width: 14px; height: 14px; accent-color: var(--accent); margin: 0; cursor: pointer; }
+.opt i { width: 5px; height: 5px; border-radius: 1.5px; background: var(--c); }
+.opt .grow { flex: 1; }
+.opt em { font-style: normal; color: var(--faint); font-size: 10px; }
+.pop-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.pop-foot span { color: var(--faint); font-size: 10px; }
+.pop-foot button { border: 0; background: transparent; color: var(--accent); font-size: 10.5px; padding: 2px 4px; }
+
+/* ---------- 性能详情：连续时间趋势 ---------- */
+.mask {
+  position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.46);
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.detail {
+  width: 100%; max-width: 800px; max-height: 88vh; overflow: auto;
+  border-radius: 15px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+  animation: enter .16s ease-out;
+}
+.d-head {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 15px 18px 12px; border-bottom: 1px solid var(--line);
+}
+.d-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.d-head .sub { color: var(--faint); font-size: 11.5px; }
+.d-head .grow { flex: 1; }
+.ranges { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: var(--track); }
+.ranges button {
+  height: 25px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--dim); font-size: 11px; white-space: nowrap;
+}
+.ranges button.on { background: var(--track-on); color: var(--ink); font-weight: 600; }
+.d-body { padding: 14px 18px 18px; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; margin-bottom: 15px; }
+.stat { padding: 9px 11px; border-radius: 10px; background: var(--inset); border: 1px solid var(--line-soft); }
+.stat .k { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: 10.5px; }
+.stat .k i { width: 5px; height: 5px; border-radius: 1.5px; background: var(--c); }
+.stat .v { font: 650 17px/1.35 var(--mono); color: var(--ink); font-variant-numeric: tabular-nums; }
+.stat .m { color: var(--faint); font-size: 10px; }
+.chart-card { padding: 12px 13px 9px; border-radius: 11px; background: var(--inset); border: 1px solid var(--line-soft); }
+.chart-card + .chart-card { margin-top: 11px; }
+.chart-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.chart-head b { font-size: 12px; font-weight: 600; }
+.legend { display: inline-flex; gap: 12px; }
+.legend button {
+  border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; gap: 5px;
+  color: var(--dim); font-size: 10.5px;
+}
+.legend button.off { opacity: .35; }
+.legend i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: var(--line-soft); stroke-width: 1; }
+.chart .axis { fill: var(--faint); font: 9.5px var(--mono); }
+.chart .thresh { stroke: var(--red); stroke-width: 1; stroke-dasharray: 3 4; opacity: .5; }
+.chart .cross { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 2 3; opacity: .7; }
+.tip {
+  position: absolute; top: 6px; pointer-events: none; z-index: 2;
+  padding: 7px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 6px 18px rgba(0,0,0,.22); font: 10.5px/1.6 var(--mono); color: var(--dim); white-space: nowrap;
+}
+.tip b { color: var(--ink); font-weight: 600; }
+.tip .t { color: var(--faint); margin-bottom: 3px; }
+.d-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-top: 13px; color: var(--faint); font-size: 10.5px;
+}
+.d-foot kbd, .note kbd { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); background: var(--inset); font: 10px var(--mono); }
+.note { max-width: 1024px; margin: 14px auto 0; color: var(--faint); font-size: 12px; line-height: 1.7; }
+.note b { color: var(--dim); font-weight: 600; }
+@media (max-width: 760px) {
+  .tb-chip .k { display: none; }
+  .tb-readout { gap: 0; }
+  .tb-chip { padding: 0 6px; }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lt-0d1118: #edf0f5;
+  --lt-151b25: #ffffff;
+  --lt-11161f: #f6f8fb;
+  --lt-1a212d: #f4f6fa;
+  --lt-1e2634: #e7ebf2;
+  --lt-2b3648: #ffffff;
+  --lt-e9edf4: #121826;
+  --lt-9aa4b6: #5c677b;
+  --lt-6b768a: #8c96a8;
+  --lt-82aad2: #3f74ab;
+  --lt-eab35c: #b36f00;
+  --lt-4fd1a5: #0e8f65;
+  --lt-b197fc: #6d4bd8;
+  --lt-f07a7a: #d13b3b;
+  --lt-ff5f57: #ff5f57;
+  --lt-febc2e: #febc2e;
+  --lt-28c840: #28c840;
+  --ltw-.05: rgba(15,23,42,.045);
+  --ltw-.075: rgba(15,23,42,.08);
+  --shadow: 0 14px 36px rgba(15,23,42,.14), 0 2px 8px rgba(15,23,42,.07);
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>右上角性能监测 · 简略原型图</h1>
+      <p>CPU / 内存 / GPU 实时常驻在标题栏右上角；点仪表盘图标查看其余指标、自定义常驻项与连续趋势</p>
+    </div>
+    <div class="tools">
+      <button class="tool-btn" id="demoToggle">开关常驻读数</button>
+      <button class="tool-btn" id="demoPanel">展开监测面板</button>
+      <button class="tool-btn" id="demoLoad">高负载演示</button>
+      <button class="tool-btn" id="demoDetail">性能详情</button>
+      <button class="tool-btn" id="themeToggle">☀ / 🌙 主题</button>
+    </div>
+  </div>
+
+  <div class="window" id="window">
+    <div class="titlebar">
+      <div class="tb-left">
+        <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+        <button class="icon-btn" title="显示/隐藏侧栏（⌘B）" aria-label="显示/隐藏侧栏">
+          <svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"></rect><path d="M6 2.5v11"></path></svg>
+        </button>
+        <div class="tb-title"><span class="caret">&gt;_</span> yguangbxiu</div>
+      </div>
+      <div class="tb-right">
+        <!-- 直接常驻在右上角的性能读数（可自定义哪几项） -->
+        <div class="tb-readout" id="tbReadout" aria-label="标题栏常驻性能读数"></div>
+        <!-- 点击仪表盘图标：展开其余指标 / 配置 / 详情 -->
+        <button class="icon-btn active" id="perfBtn" title="完整性能监测" aria-label="展开性能监测面板" aria-expanded="false">
+          <svg viewBox="0 0 16 16"><path d="M2.2 10.5a6 6 0 1111.6 0"></path><path d="M8 10.5l2.8-3"></path><circle cx="8" cy="10.5" r=".9" fill="currentColor" stroke="none"></circle><path d="M3.4 13h9.2"></path></svg>
+          <i class="gauge-dot" id="gaugeDot"></i>
+        </button>
+        <button class="icon-btn" title="命令面板（⌘K）" aria-label="命令面板">
+          <svg viewBox="0 0 16 16"><path d="M2.6 4.6l3 3-3 3"></path><path d="M8 10.6h5.2"></path></svg>
+        </button>
+        <button class="icon-btn" title="通知中心" aria-label="通知中心">
+          <svg viewBox="0 0 16 16"><path d="M4.2 6.8a3.8 3.8 0 117.6 0c0 3 1.1 4 1.1 4H3.1s1.1-1 1.1-4"></path><path d="M6.6 13a1.6 1.6 0 002.8 0"></path></svg>
+        </button>
+        <button class="icon-btn" id="themeBtn" title="切换深浅色主题" aria-label="切换深浅色主题">
+          <svg class="sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.1"></circle><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l1.1 1.1"></path></svg>
+          <svg class="moon" viewBox="0 0 16 16"><path d="M13.2 9.8A5.9 5.9 0 116.2 2.8a4.7 4.7 0 007 7z"></path></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="wbody">
+      <aside class="side">
+        <div class="side-label">WORKSPACES</div>
+        <div class="proj-row active"><i class="p-dot"></i><span class="p-name">yguangbxiu-cli</span></div>
+        <div class="proj-row"><i class="p-dot" style="background:var(--violet)"></i><span class="p-name">ghostty</span></div>
+        <div class="proj-row"><i class="p-dot" style="background:var(--mint)"></i><span class="p-name">dotfiles</span></div>
+      </aside>
+      <main class="stage">
+        <div class="cmd">swift test --disable-sandbox</div>
+        <div class="muted">Testing YgbxKit...</div>
+        <div class="ok">✔ Test suite passed (1971 tests, 3 skipped)</div>
+        <div>&nbsp;</div>
+        <div class="cmd">./scripts/build-app.sh --no-install</div>
+        <div class="muted">Building YguangbxiuCli ... 68%</div>
+        <div class="warn">note: linking libghostty (cached)</div>
+        <div class="cursor"></div>
+      </main>
+      <aside class="files">
+        <div class="fh">文件</div>
+        <div class="frow">▸ Sources/YgbxKit/</div>
+        <div class="frow">▸ Tests/</div>
+        <div class="frow">  Package.swift</div>
+        <div class="frow">  CHANGELOG.md</div>
+      </aside>
+    </div>
+
+    <!-- 点击仪表盘图标展开：其余指标 + 配置 + 开关 + 详情 -->
+    <div class="panel-wrap" id="panelWrap" hidden>
+      <section class="panel" id="panelMain" aria-label="更多性能指标">
+        <div class="panel-head">
+          <i class="pulse"></i>
+          <div class="panel-title">性能监测 <small>实时</small></div>
+          <div class="grow"></div>
+          <button class="mini-btn" id="cfgBtn" title="自定义标题栏常驻指标" aria-label="自定义常驻指标">
+            <svg viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"></path><circle cx="5.5" cy="4.5" r="1.3" fill="var(--card)"></circle><circle cx="10.5" cy="8" r="1.3" fill="var(--card)"></circle><circle cx="7" cy="11.5" r="1.3" fill="var(--card)"></circle></svg>
+          </button>
+          <button class="mini-btn" id="detailBtn" title="性能详情（连续趋势）" aria-label="性能详情">
+            <svg viewBox="0 0 16 16"><path d="M2 12.5h12"></path><path d="M2.8 9.6l3-3.2 2.6 2.2 4.4-4.6"></path></svg>
+          </button>
+          <button class="switch" id="hudSwitch" role="switch" aria-checked="true" aria-label="开启或关闭标题栏性能读数"></button>
+          <button class="mini-btn" id="panelClose" title="收起面板" aria-label="收起面板">
+            <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+          </button>
+        </div>
+        <div class="pinned-note" id="pinnedNote"></div>
+        <div class="sec-label">其他指标</div>
+        <div id="otherMetrics"></div>
+        <div class="panel-foot">
+          <span>2s 采样 · 仅本机</span>
+          <button class="link-btn" id="cfgLink"><span>自定义常驻项</span><svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"></path></svg></button>
+        </div>
+      </section>
+
+      <section class="panel cfg-view" id="panelCfg" hidden>
+        <div class="cfg-head">
+          <button class="mini-btn" id="cfgBack" title="返回" aria-label="返回">
+            <svg viewBox="0 0 16 16"><path d="M10 4l-4 4 4 4"></path></svg>
+          </button>
+          <b>标题栏常驻指标</b>
+          <div class="grow"></div>
+          <span style="color:var(--faint);font-size:10px">最多 5 项</span>
+        </div>
+        <p class="opt-desc">勾选 = 直接常驻在右上角标题栏，取消 = 收到本面板的「其他指标」</p>
+        <div class="opt-list" id="optList"></div>
+        <div class="pop-foot"><span id="cfgHint">已选 3 / 5</span><button id="cfgReset">恢复默认</button></div>
+      </section>
+    </div>
+  </div>
+
+  <p class="note">
+    <b>交互说明：</b>右上角标题栏直接常驻 <kbd>CPU</kbd> <kbd>内存</kbd> <kbd>GPU</kbd> 等读数（默认 3 项，可在面板 ⚙ 中自选 1–5 项）；
+    点击仪表盘图标展开其余指标与详情入口；面板内拨动开关或按 <kbd>⌘⇧M</kbd> 可一键隐藏/恢复标题栏读数，后台采样与日志仍由 <code>performance.monitoring</code> 控制。
+  </p>
+</div>
+
+<!-- 性能详情：连续时间趋势 -->
+<div class="mask" id="detailMask" hidden>
+  <section class="detail" role="dialog" aria-label="性能详情">
+    <div class="d-head">
+      <div>
+        <h2>性能详情</h2>
+        <div class="sub">连续采样趋势 · 2s 间隔</div>
+      </div>
+      <div class="grow"></div>
+      <div class="ranges" id="ranges">
+        <button data-min="1">近 1 分钟</button>
+        <button data-min="5" class="on">近 5 分钟</button>
+        <button data-min="15">近 15 分钟</button>
+        <button data-min="60">近 1 小时</button>
+      </div>
+      <button class="mini-btn" id="detailClose" aria-label="关闭详情">
+        <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
+      </button>
+    </div>
+    <div class="d-body">
+      <div class="stats" id="stats"></div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <b>CPU / GPU 利用率</b>
+          <div class="legend" id="legendPct"></div>
+        </div>
+        <div class="chart" id="chartPct"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-head">
+          <b>内存占用（应用 footprint）</b>
+          <div class="legend" id="legendMem"></div>
+        </div>
+        <div class="chart" id="chartMem"></div>
+      </div>
+      <div class="d-foot">
+        <span id="footInfo">虚线为 80% 告警阈值 · 悬停查看各时刻读数</span>
+        <span><kbd>Esc</kbd> 关闭 · <kbd>⌘⇧M</kbd> 切换常驻读数</span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* 指标定义对齐 PerfSample 字段；默认常驻 CPU / 内存 / GPU */
+const METRICS = [
+  { id:'appCPU',   label:'CPU',      sub:'应用',      color:'--accent', base:24,  span:17, max:100,  format:v=>Math.round(v)+' %' },
+  { id:'appMem',   label:'内存',     sub:'footprint', color:'--mint',   base:386, span:55, max:1024, format:v=>Math.round(v)+' MB' },
+  { id:'gpuUtil',  label:'GPU',      sub:'利用率',    color:'--violet', base:11,  span:10, max:100,  format:v=>Math.round(v)+' %' },
+  { id:'sysMem',   label:'系统内存', sub:'整机',      color:'--amber',  base:64,  span:4,  max:100,  format:v=>Math.round(v)+' %' },
+  { id:'sysCPU',   label:'整机 CPU', sub:'所有核',    color:'--red',    base:19,  span:7,  max:100,  format:v=>Math.round(v)+' %' },
+  { id:'gpuMem',   label:'显存',     sub:'GPU',       color:'--violet', base:412, span:30, max:2048, format:v=>Math.round(v)+' MB' },
+  { id:'swap',     label:'Swap',     sub:'已用',      color:'--amber',  base:128, span:14, max:2048, format:v=>Math.round(v)+' MB' },
+  { id:'children', label:'子进程',   sub:'活跃',      color:'--accent', base:6,   span:2,  max:40,   format:v=>Math.round(v)+' 个' }
+];
+const DEFAULT_PINNED = ['appCPU','appMem','gpuUtil'];
+const MAX_PINNED = 5;
+let pinned = loadPinned(), enabled = true, highLoad = false, panelOpen = false, cfgMode = false;
+let rangeMin = 5, history = [], visible = { appCPU:true, gpuUtil:true, sysCPU:false, appMem:true, sysMem:false };
+
+function loadPinned() {
+  try {
+    const v = JSON.parse(localStorage.getItem('ygbx-proto-pinned'));
+    if (Array.isArray(v) && v.length && v.length <= MAX_PINNED) {
+      const valid = v.filter(id => METRICS.some(m => m.id === id));
+      if (valid.length) return valid;
+    }
+  } catch (e) {}
+  return [...DEFAULT_PINNED];
+}
+function savePinned() { try { localStorage.setItem('ygbx-proto-pinned', JSON.stringify(pinned)); } catch (e) {} }
+function byId(id) { return METRICS.find(m => m.id === id); }
+function valOf(m) {
+  const target = highLoad ? m.max * (m.id === 'appMem' ? .78 : .86) : m.base;
+  return Math.max(0, Math.min(m.max, target + (Math.random() - .5) * 2 * m.span));
+}
+function sampleNow() {
+  const o = { t: Date.now() };
+  METRICS.forEach(m => { o[m.id] = valOf(m); });
+  return o;
+}
+function partsOf(m, v) { return m.format(v).match(/^(\d+)\s*(.*)$/); }
+
+function renderReadout() {
+  const cur = history.length ? history[history.length - 1] : sampleNow();
+  const box = document.getElementById('tbReadout');
+  const sig = pinned.join(',');
+  if (box.dataset.sig !== sig) {
+    box.innerHTML = pinned.map(id => {
+      const m = byId(id);
+      return `<span class="tb-chip" style="--c:var(${m.color})"><i></i><span class="k">${m.label}</span><span class="n"></span></span>`;
+    }).join('');
+    box.dataset.sig = sig;
+  }
+  pinned.forEach((id, i) => {
+    const m = byId(id), v = cur[id] ?? m.base, parts = partsOf(m, v);
+    const el = box.children[i];
+    el.classList.toggle('hot', v / m.max > .8);
+    el.querySelector('.n').textContent = parts[1] + parts[2];
+  });
+  document.getElementById('pinnedNote').innerHTML =
+    `标题栏常驻：<b>${pinned.map(id => byId(id).label).join(' · ')}</b>`;
+}
+
+function metricHTML(m, v) {
+  const pct = Math.min(100, v / m.max * 100), parts = partsOf(m, v);
+  return `<div class="metric ${pct > 80 ? 'hot' : ''}" style="--c:var(${m.color})">
+    <div class="metric-top"><span class="metric-name"><i></i>${m.label} <small>${m.sub}</small></span>
+    <span class="metric-val"><b>${parts[1]}</b><span>${parts[2]}</span></span></div>
+    <div class="bar"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div>
+  </div>`;
+}
+function renderOther() {
+  const cur = history.length ? history[history.length - 1] : sampleNow();
+  const rest = METRICS.filter(m => !pinned.includes(m.id));
+  const box = document.getElementById('otherMetrics');
+  const sig = rest.map(m => m.id).join(',');
+  if (box.dataset.sig !== sig) {
+    box.innerHTML = rest.map(m => metricHTML(m, cur[m.id] ?? m.base)).join('');
+    box.dataset.sig = sig;
+  }
+  rest.forEach((m, i) => {
+    const v = cur[m.id] ?? m.base, pct = Math.min(100, v / m.max * 100), parts = partsOf(m, v);
+    const el = box.children[i];
+    el.classList.toggle('hot', pct > 80);
+    el.querySelector('.metric-val b').textContent = parts[1];
+    el.querySelector('.metric-val span').textContent = parts[2];
+    el.querySelector('.bar-fill').style.width = pct.toFixed(1) + '%';
+  });
+}
+function renderConfig() {
+  document.getElementById('optList').innerHTML = METRICS.map(m =>
+    `<label class="opt" style="--c:var(${m.color})"><input type="checkbox" data-id="${m.id}" ${pinned.includes(m.id) ? 'checked' : ''}>
+      <i></i><span class="grow">${m.label}</span><em>${m.sub}</em></label>`).join('');
+  document.getElementById('cfgHint').textContent = `已选 ${pinned.length} / ${MAX_PINNED}`;
+}
+document.getElementById('optList').addEventListener('change', e => {
+  const id = e.target.dataset.id;
+  if (e.target.checked) {
+    if (pinned.length >= MAX_PINNED) { e.target.checked = false; return; }
+    pinned.push(id);
+  } else {
+    if (pinned.length <= 1) { e.target.checked = true; return; }
+    pinned = pinned.filter(x => x !== id);
+  }
+  savePinned(); renderConfig(); renderReadout(); renderOther();
+});
+document.getElementById('cfgReset').onclick = () => {
+  pinned = [...DEFAULT_PINNED]; savePinned(); renderConfig(); renderReadout(); renderOther();
+};
+
+function setPanel(open, config = false) {
+  panelOpen = open; cfgMode = open && config;
+  document.getElementById('panelWrap').hidden = !open;
+  document.getElementById('panelMain').hidden = cfgMode;
+  document.getElementById('panelCfg').hidden = !cfgMode;
+  document.getElementById('perfBtn').setAttribute('aria-expanded', String(open));
+  document.getElementById('perfBtn').classList.toggle('active', open || enabled);
+  document.getElementById('demoPanel').classList.toggle('on', open);
+  if (cfgMode) renderConfig(); else renderOther();
+}
+function setEnabled(v) {
+  enabled = v;
+  document.getElementById('tbReadout').hidden = !v;
+  document.getElementById('gaugeDot').hidden = !v;
+  document.getElementById('hudSwitch').setAttribute('aria-checked', String(v));
+  document.getElementById('perfBtn').classList.toggle('active', panelOpen || v);
+  document.getElementById('demoToggle').classList.toggle('on', !v);
+}
+document.getElementById('perfBtn').onclick = () => setPanel(!panelOpen);
+document.getElementById('demoPanel').onclick = () => setPanel(!panelOpen);
+document.getElementById('panelClose').onclick = () => setPanel(false);
+document.getElementById('cfgBtn').onclick = () => setPanel(true, !cfgMode);
+document.getElementById('cfgLink').onclick = () => setPanel(true, true);
+document.getElementById('cfgBack').onclick = () => setPanel(true, false);
+document.getElementById('hudSwitch').onclick = () => setEnabled(!enabled);
+document.getElementById('demoToggle').onclick = () => setEnabled(!enabled);
+document.getElementById('demoLoad').onclick = e => {
+  highLoad = !highLoad; e.target.classList.toggle('on', highLoad);
+  history = buildHistory(rangeMin);
+  renderReadout(); renderOther();
+  if (!document.getElementById('detailMask').hidden) renderDetail();
+};
+document.getElementById('themeToggle').onclick = document.getElementById('themeBtn').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('ygbx-proto-theme', next); } catch (e) {}
+};
+document.addEventListener('click', e => {
+  if (panelOpen && !document.getElementById('panelWrap').contains(e.target) &&
+      !document.getElementById('perfBtn').contains(e.target) &&
+      !document.getElementById('demoPanel').contains(e.target)) setPanel(false);
+});
+
+/* ---------- 连续时间序列与详情图表 ---------- */
+function buildHistory(minutes) {
+  // 2s 采样；长时间窗按等距抽样到 ~150 点以保持原型轻量
+  const total = Math.round(minutes * 30);
+  const step = Math.max(1, Math.ceil(total / 150));
+  const count = Math.ceil(total / step);
+  const arr = [], now = Date.now();
+  for (let i = count - 1; i >= 0; i--) {
+    const p = sampleNow();
+    p.t = now - i * step * 2000;
+    arr.push(p);
+  }
+  return arr;
+}
+function linePath(data, key, max, W, H, pad) {
+  return data.map((p, i) => {
+    const x = pad.l + (W - pad.l - pad.r) * (i / Math.max(1, data.length - 1));
+    const y = H - pad.b - (H - pad.t - pad.b) * Math.min(1, p[key] / max);
+    return (i ? 'L' : 'M') + x.toFixed(1) + ' ' + y.toFixed(1);
+  }).join(' ');
+}
+function areaPath(data, key, max, W, H, pad) {
+  return linePath(data, key, max, W, H, pad) +
+    ` L${(W - pad.r).toFixed(1)} ${(H - pad.b)} L${pad.l} ${(H - pad.b)} Z`;
+}
+function timeLabel(ts) {
+  const d = new Date(ts);
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0') + ':' + String(d.getSeconds()).padStart(2,'0');
+}
+function renderDetail() {
+  const data = history;
+  const statDefs = [
+    { key:'appCPU', color:'--accent', name:'CPU 峰值', mode:'avg' },
+    { key:'gpuUtil', color:'--violet', name:'GPU 峰值', mode:'avg' },
+    { key:'appMem', color:'--mint', name:'内存峰值', mode:'cur' },
+    { key:'sysMem', color:'--amber', name:'系统内存', mode:'cur' }
+  ];
+  document.getElementById('stats').innerHTML = statDefs.map(s => {
+    const vals = data.map(p => p[s.key]);
+    const peak = Math.max(...vals), cur = vals[vals.length - 1];
+    const avg = vals.reduce((a,b) => a+b, 0) / vals.length;
+    const unit = s.key === 'appMem' ? ' MB' : ' %';
+    return `<div class="stat" style="--c:var(${s.color})"><div class="k"><i></i>${s.name}</div>
+      <div class="v">${Math.round(peak)}${unit}</div><div class="m">${s.mode === 'avg' ? '均值' : '当前'} ${Math.round(s.mode === 'avg' ? avg : cur)}${unit}</div></div>`;
+  }).join('');
+
+  const W = 740, H = 162, pad = { l: 34, r: 12, t: 10, b: 24 };
+  const pctSeries = [
+    { key:'appCPU', name:'CPU', color:'--accent' },
+    { key:'gpuUtil', name:'GPU', color:'--violet' },
+    { key:'sysCPU', name:'整机 CPU', color:'--red' }
+  ];
+  document.getElementById('legendPct').innerHTML = pctSeries.map(s =>
+    `<button data-key="${s.key}" class="${visible[s.key] ? '' : 'off'}" style="--c:var(${s.color})"><i></i>${s.name}</button>`).join('');
+  const gridPct = [0,25,50,75,100].map(v => {
+    const y = H - pad.b - (H - pad.t - pad.b) * v / 100;
+    return `<line class="grid" x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}"/><text class="axis" x="${pad.l-6}" y="${y+3}" text-anchor="end">${v}</text>`;
+  }).join('');
+  const xTicks = [0, .25, .5, .75, 1].map(f => {
+    const idx = Math.min(data.length - 1, Math.round(f * (data.length - 1)));
+    const x = pad.l + (W - pad.l - pad.r) * f;
+    return `<text class="axis" x="${x}" y="${H-6}" text-anchor="${f===0?'start':f===1?'end':'middle'}">${timeLabel(data[idx].t)}</text>`;
+  }).join('');
+  const threshY = H - pad.b - (H - pad.t - pad.b) * .8;
+  document.getElementById('chartPct').innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}">${gridPct}
+      <line class="thresh" x1="${pad.l}" y1="${threshY}" x2="${W-pad.r}" y2="${threshY}"/>
+      ${pctSeries.filter(s => visible[s.key]).map(s =>
+        `<path d="${linePath(data, s.key, 100, W, H, pad)}" fill="none" stroke="var(${s.color})" stroke-width="1.7" stroke-linejoin="round"/>`).join('')}
+      ${xTicks}<line class="cross" id="crossPct" y1="${pad.t}" y2="${H-pad.b}" hidden/></svg><div class="tip" hidden></div>`;
+
+  const memMax = 1024;
+  document.getElementById('legendMem').innerHTML =
+    `<button data-key="appMem" class="${visible.appMem ? '' : 'off'}" style="--c:var(--mint)"><i></i>应用 footprint</button>
+     <button data-key="sysMem" class="${visible.sysMem ? '' : 'off'}" style="--c:var(--amber)"><i></i>系统内存占比（右轴 %）</button>`;
+  const gridMem = [0,.25,.5,.75,1].map(f => {
+    const v = Math.round(memMax * f), y = H - pad.b - (H - pad.t - pad.b) * f;
+    return `<line class="grid" x1="${pad.l}" y1="${y}" x2="${W-pad.r}" y2="${y}"/><text class="axis" x="${pad.l-6}" y="${y+3}" text-anchor="end">${v}</text>`;
+  }).join('');
+  const sysPath = linePath(data.map(p => ({ sysScaled: p.sysMem / 100 * memMax })), 'sysScaled', memMax, W, H, pad);
+  document.getElementById('chartMem').innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}">${gridMem}
+      ${visible.appMem ? `<path d="${areaPath(data, 'appMem', memMax, W, H, pad)}" fill="var(--mint)" opacity=".12"/>
+      <path d="${linePath(data, 'appMem', memMax, W, H, pad)}" fill="none" stroke="var(--mint)" stroke-width="1.8" stroke-linejoin="round"/>` : ''}
+      ${visible.sysMem ? `<path d="${sysPath}" fill="none" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="4 3" stroke-linejoin="round"/>` : ''}
+      ${xTicks}<line class="cross" id="crossMem" y1="${pad.t}" y2="${H-pad.b}" hidden/></svg><div class="tip" hidden></div>`;
+
+  bindHover(document.getElementById('chartPct'), pad, W);
+  bindHover(document.getElementById('chartMem'), pad, W);
+  const stepSec = rangeMin === 1 ? 2 : Math.round((rangeMin * 60) / Math.max(1, data.length - 1));
+  document.getElementById('footInfo').textContent =
+    `共 ${data.length} 个采样点（约 ${stepSec}s 间隔）· 80% 告警阈值虚线 · 悬停查看读数`;
+}
+function bindHover(box, pad, W) {
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip');
+  svg.addEventListener('mousemove', e => {
+    const r = svg.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientX - r.left - pad.l * r.width / W) / ((W - pad.l - pad.r) * r.width / W)));
+    const i = Math.round(f * (history.length - 1)), p = history[i];
+    const x = pad.l + (W - pad.l - pad.r) * f;
+    [document.getElementById('crossPct'), document.getElementById('crossMem')].forEach(c => {
+      if (!c) return;
+      c.hidden = false; c.setAttribute('x1', x.toFixed(1)); c.setAttribute('x2', x.toFixed(1));
+    });
+    tip.hidden = false;
+    tip.style.left = Math.min(r.width - 170, Math.max(6, e.clientX - r.left + 10)) + 'px';
+    tip.innerHTML = `<div class="t">${timeLabel(p.t)}</div>
+      CPU <b>${Math.round(p.appCPU)}%</b> · GPU <b>${Math.round(p.gpuUtil)}%</b><br>
+      内存 <b>${Math.round(p.appMem)} MB</b> · 系统 <b>${Math.round(p.sysMem)}%</b>`;
+  });
+  svg.addEventListener('mouseleave', () => {
+    tip.hidden = true;
+    const a = document.getElementById('crossPct'), b = document.getElementById('crossMem');
+    if (a) a.hidden = true; if (b) b.hidden = true;
+  });
+}
+document.getElementById('legendPct').addEventListener('click', e => {
+  const key = e.target.closest('button')?.dataset.key;
+  if (key) { visible[key] = !visible[key]; renderDetail(); }
+});
+document.getElementById('legendMem').addEventListener('click', e => {
+  const key = e.target.closest('button')?.dataset.key;
+  if (key) { visible[key] = !visible[key]; renderDetail(); }
+});
+function openDetail() {
+  history = buildHistory(rangeMin);
+  document.getElementById('detailMask').hidden = false;
+  renderDetail();
+}
+document.getElementById('detailBtn').onclick = openDetail;
+document.getElementById('demoDetail').onclick = openDetail;
+document.getElementById('detailClose').onclick = () => { document.getElementById('detailMask').hidden = true; };
+document.getElementById('detailMask').addEventListener('click', e => {
+  if (e.target.id === 'detailMask') e.currentTarget.hidden = true;
+});
+document.querySelectorAll('#ranges button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#ranges button').forEach(x => x.classList.remove('on'));
+  b.classList.add('on'); rangeMin = +b.dataset.min;
+  history = buildHistory(rangeMin); renderDetail();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.getElementById('detailMask').hidden = true;
+    if (cfgMode) setPanel(true, false); else if (panelOpen) setPanel(false);
+  }
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+    e.preventDefault(); setEnabled(!enabled);
+  }
+});
+
+history = buildHistory(rangeMin);
+renderConfig(); renderReadout(); renderOther();
+setInterval(() => {
+  history.push(sampleNow());
+  if (history.length > 1800) history.shift();
+  if (enabled) renderReadout();
+  if (panelOpen && !cfgMode) renderOther();
+  if (!document.getElementById('detailMask').hidden) renderDetail();
+}, 2000);
+</script>
+</body>
+</html>

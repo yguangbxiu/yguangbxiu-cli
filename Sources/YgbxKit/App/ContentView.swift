@@ -3,6 +3,9 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var store: WorkspaceStore
+    /// Measured width of the top strip; lets the performance readout drop
+    /// chips before they crowd the toolbar in narrow windows.
+    @State private var topStripWidth: CGFloat = 0
     /// The window's persistent AppKit pane-tree host, owned by
     /// `YgbxWindowController`. Passing the instance (instead of building it
     /// here) is what guarantees SwiftUI structure changes can never tear the
@@ -149,6 +152,8 @@ struct ContentView: View {
                     }
                 }
             HStack(spacing: Theme.chromeControlSpacing) {
+                PerfTitlebarReadout(containerWidth: topStripWidth)
+                PerfGaugeButton()
                 OpenInButton(store: store)
                 // The project's files, in the right panel. One glyph owns
                 // both directions (see `WorkspaceStore.toggleFilesPanel`), and
@@ -184,6 +189,14 @@ struct ContentView: View {
             .padding(.trailing, Theme.chromeBarEdgeInset)
         }
         .frame(height: 32)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: TopStripWidthKey.self, value: proxy.size.width)
+            }
+        )
+        .onPreferenceChange(TopStripWidthKey.self) { width in
+            topStripWidth = width
+        }
     }
 
     private var mainPane: some View {
@@ -355,5 +368,14 @@ private struct RightPanelResizer: View {
         }
         store.endSidebarResize()
         store.flushPersistence()
+    }
+}
+
+/// Reports the top strip's rendered width so the performance readout can drop
+/// chips before they crowd the toolbar buttons on narrow windows.
+private struct TopStripWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

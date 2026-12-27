@@ -24,6 +24,13 @@ enum GitLeftTab: Equatable, Sendable {
     case changes
 }
 
+/// How a file's detail card renders its content: unified diff (default) or
+/// the complete final file.
+enum GitDiffViewMode: Equatable, Sendable, CaseIterable {
+    case diff
+    case full
+}
+
 /// Scope of the History search: every field or committer only.
 enum GitHistorySearchScope: Equatable, Sendable {
     case all
@@ -171,6 +178,12 @@ final class GitWorkspaceState {
     var activePath: String?
     var diffLines: [GitDiffParser.Line] = []
     var diffRaw = ""
+    /// Diff card display mode — diff (default) or the full final file.
+    var diffViewMode: GitDiffViewMode = .diff
+    var fullFileContent: GitWorkspaceModel.FileContent?
+    var isLoadingFullFile = false
+    private var fullFileToken = 0
+    private var fullFileLoadedKey: String?
     var message = ""
     var messageInvalid = false
     var notice: GitNotice?
@@ -219,23 +232,127 @@ final class GitWorkspaceState {
     var fileSearchActive: Bool {
         !fileQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
+    /// Parsed query for the Changes search — shared `FilePathQuery` parser so
+    /// absolute / relative paths work exactly like in the Files panel.
+    /// Cached because the view asks once per change row (and per tree row) on
+    /// every body pass; re-parsing the query for each would be O(rows).
+    @ObservationIgnored private var cachedFileSearchPathInfo: (query: String, root: String, info: FilePathQuery)?
+    var fileSearchPathInfo: FilePathQuery {
+        guard fileSearchActive else { return .none }
+        let root = snapshot?.repoPath ?? repoDir.path
+        if let cached = cachedFileSearchPathInfo,
+           cached.query == fileQuery, cached.root == root {
+            return cached.info
+        }
+        let info = FilePathQuery.parse(fileQuery, repoRoot: root)
+        cachedFileSearchPathInfo = (fileQuery, root, info)
+        return info
+    }
+    var fileSearchOutside: Bool { fileSearchPathInfo.mode == .outside }
+    private static func splitPathIndices(
+        _ indices: Set<Int>,
+        for path: String
+    ) -> [String: Set<Int>] {
+        let chars = Array(path)
+        let baseStart = chars.lastIndex(of: "/").map { $0 + 1 } ?? 0
+        var base = Set<Int>()
+        var dir = Set<Int>()
+        for index in indices {
+            if index >= baseStart {
+                base.insert(index - baseStart)
+            } else if index < baseStart - 1 {
+                dir.insert(index)
+            }
+        }
+        return ["base": base, "dir": dir]
+    }
     func fileSearchIndices(for path: String) -> [String: Set<Int>]? {
         guard fileSearchActive else { return [:] }
-        let base = URL(fileURLWithPath: path).lastPathComponent
-        let dir = (path as NSString).deletingLastPathComponent
-        return GitTextSearch.match(query: fileQuery, fields: [
-            ("base", base),
-            ("dir", dir),
-        ])
+        let info = fileSearchPathInfo
+        switch info.mode {
+        case .none:
+            return [:]
+        case .outside:
+            return nil
+        case .path:
+            guard let match = FilePathQuery.matchPath(relativeQuery: info.relative, path: path) else {
+                return nil
+            }
+            return Self.splitPathIndices(match.indices, for: path)
+        case .fuzzy:
+            let base = URL(fileURLWithPath: path).lastPathComponent
+            let dir = (path as NSString).deletingLastPathComponent
+            return GitTextSearch.match(query: info.relative, fields: [
+                ("base", base),
+                ("dir", dir),
+            ])
+        }
+    }
+    func fileSearchScore(for path: String) -> Int? {
+        guard fileSearchActive else { return 0 }
+        let info = fileSearchPathInfo
+        switch info.mode {
+        case .none:
+            return 0
+        case .outside:
+            return nil
+        case .path:
+            return FilePathQuery.matchPath(relativeQuery: info.relative, path: path)?.score
+        case .fuzzy:
+            return fileSearchIndices(for: path) != nil ? 0 : nil
+        }
     }
     var filteredChanges: [GitChangeTree.Change] {
         guard fileSearchActive else { return changes }
         return changes.filter { fileSearchIndices(for: $0.path) != nil }
     }
+    /// First match for ↵ in the Changes search: best path score in path mode,
+    /// first listed change in fuzzy mode.
+    var fileSearchTopChange: GitChangeTree.Change? {
+        guard fileSearchActive, !fileSearchOutside else { return nil }
+        let info = fileSearchPathInfo
+        guard info.mode == .path else { return filteredChanges.first }
+        var best: (change: GitChangeTree.Change, score: Int)?
+        for change in changes {
+            guard let match = FilePathQuery.matchPath(relativeQuery: info.relative, path: change.path) else {
+                continue
+            }
+            if best == nil || match.score > best!.score {
+                best = (change, match.score)
+            }
+        }
+        return best?.change
+    }
+    /// Rewrite change paths after an in-app rename so selection / active diff
+    /// follow immediately; the reload that follows is still authoritative.
+    func applyLocalRename(from oldPath: String, to newPath: String) {
+        func remap(_ path: String) -> String {
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPath + "/") {
+                return newPath + String(path.dropFirst(oldPath.count))
+            }
+            return path
+        }
+        if var state = viewState {
+            for index in state.changes.indices {
+                state.changes[index].path = remap(state.changes[index].path)
+            }
+            viewState = state
+        }
+        if let active = activePath { activePath = remap(active) }
+        selectedPaths = Set(selectedPaths.map(remap))
+        expandedDirs = Set(expandedDirs.map(remap))
+        if let renamed = activeCommitFilePath, commitFiles.contains(where: { $0.path == oldPath }) {
+            activeCommitFilePath = remap(renamed)
+        }
+    }
     /// Commit whose detail card is showing (first commit on load).
     var activeCommitSHA: String?
-    var commitDiffLines: [GitDiffParser.Line] = []
-    var commitDiffRaw = ""
+    /// Files touched by the active commit, shown as the detail card's list.
+    var commitFiles: [GitWorkspaceModel.CommitFile] = []
+    /// File selected inside the active commit; nil shows the commit's file list.
+    var activeCommitFilePath: String?
+    var commitFileDiffLines: [GitDiffParser.Line] = []
     var isLoadingCommit = false
     private var commitToken = 0
     private var commitLoadedSHA: String?
@@ -318,6 +435,14 @@ final class GitWorkspaceState {
     var worktrees: [GitWorkspaceModel.WorktreeEntry] { viewState?.snapshot.worktrees ?? [] }
     var activeCommit: GitWorkspaceModel.CommitEntry? {
         commits.first(where: { $0.sha == activeCommitSHA })
+    }
+    var activeCommitFile: GitWorkspaceModel.CommitFile? {
+        guard let path = activeCommitFilePath else { return nil }
+        return commitFiles.first(where: { $0.path == path })
+    }
+    var activeCommitFileIndex: Int? {
+        guard let path = activeCommitFilePath else { return nil }
+        return commitFiles.firstIndex(where: { $0.path == path })
     }
     var allFiles: [String] { GitChangeTree.allFilePaths(in: nodes) }
     var allDirs: Set<String> { GitChangeTree.allDirPaths(in: nodes) }
@@ -432,6 +557,7 @@ final class GitWorkspaceState {
         diffRaw = ""
         diffLoadedPath = nil
         isLoadingDiff = false
+        resetFullFileCache()
         notice = nil
         pending = nil
         branchPickerOpen = false
@@ -449,8 +575,9 @@ final class GitWorkspaceState {
         messageInvalid = false
         selectionInitialized = false
         activeCommitSHA = nil
-        commitDiffLines = []
-        commitDiffRaw = ""
+        commitFiles = []
+        activeCommitFilePath = nil
+        commitFileDiffLines = []
         commitLoadedSHA = nil
         isLoadingCommit = false
         commitToken += 1
@@ -562,6 +689,9 @@ final class GitWorkspaceState {
             historyQuery = ""
             historyScope = .all
             fileQuery = ""
+            commitLoadedSHA = nil
+            commitFiles = []
+            closeCommitFile()
         }
         rememberSync()
         if !selectionInitialized {
@@ -575,22 +705,29 @@ final class GitWorkspaceState {
         if activeCommitSHA == nil || !state.snapshot.commits.contains(where: { $0.sha == activeCommitSHA }) {
             activeCommitSHA = state.snapshot.commits.first?.sha
             commitLoadedSHA = nil
+            commitFiles = []
+            closeCommitFile()
         }
-        if leftTab == .history { await loadCommit() }
+        if leftTab == .history { await loadCommit(force: true) }
+        resetFullFileCache()
+        if diffViewMode == .full { await loadFullFile() }
     }
 
     func selectLeftTab(_ tab: GitLeftTab) {
         leftTab = tab
         if tab == .history {
+            closeCommitFile()
             if activeCommitSHA == nil { activeCommitSHA = commits.first?.sha }
             Task { await loadCommit() }
         } else {
             Task { await loadDiff() }
+            if diffViewMode == .full { Task { await loadFullFile() } }
         }
     }
 
     func selectCommit(_ sha: String) {
         activeCommitSHA = sha
+        closeCommitFile()
         Task { await loadCommit() }
     }
 
@@ -617,19 +754,20 @@ final class GitWorkspaceState {
         }
     }
 
-    func loadCommit() async {
+    func loadCommit(force: Bool = false) async {
         commitToken += 1
         let token = commitToken
         guard let snap = snapshot, snap.error == nil, let sha = activeCommitSHA else {
             isLoadingCommit = false
             commitLoadedSHA = nil
-            commitDiffLines = []
-            commitDiffRaw = ""
+            commitFiles = []
             return
         }
+        if !force && commitLoadedSHA == sha { return }
         if commitLoadedSHA != sha {
-            commitDiffLines = []
-            commitDiffRaw = ""
+            commitLoadedSHA = nil
+            commitFiles = []
+            closeCommitFile()
         }
         isLoadingCommit = true
         let repo = snap.repoPath
@@ -639,8 +777,115 @@ final class GitWorkspaceState {
         guard token == commitToken, activeCommitSHA == sha, snapshot?.repoPath == repo else { return }
         isLoadingCommit = false
         commitLoadedSHA = sha
-        commitDiffRaw = raw
-        commitDiffLines = GitDiffParser.parse(raw)
+        commitFiles = GitWorkspaceModel.parseCommitFiles(raw)
+    }
+
+    func selectCommitFile(_ path: String) {
+        guard let file = commitFiles.first(where: { $0.path == path }) else { return }
+        activeCommitFilePath = path
+        commitFileDiffLines = file.lines
+        resetFullFileCache()
+        if diffViewMode == .full {
+            isLoadingFullFile = true
+            Task { await loadFullFile() }
+        }
+    }
+
+    func closeCommitFile() {
+        activeCommitFilePath = nil
+        commitFileDiffLines = []
+        resetFullFileCache()
+    }
+
+    func setDiffViewMode(_ mode: GitDiffViewMode) {
+        guard diffViewMode != mode else { return }
+        diffViewMode = mode
+        if mode == .full {
+            isLoadingFullFile = true
+            Task { await loadFullFile() }
+        } else {
+            fullFileToken += 1
+            isLoadingFullFile = false
+        }
+    }
+
+    private struct FullFileTarget: Sendable {
+        let key: String
+        let repo: String
+        let path: String
+        let sha: String?
+        let deleted: Bool
+        let binary: Bool
+    }
+
+    private func fullFileTarget() -> FullFileTarget? {
+        guard let snap = snapshot, snap.error == nil else { return nil }
+        if leftTab == .history {
+            guard let sha = activeCommitSHA,
+                  let file = activeCommitFile,
+                  let path = activeCommitFilePath else { return nil }
+            return FullFileTarget(
+                key: "commit:\(sha):\(path)",
+                repo: snap.repoPath,
+                path: path,
+                sha: sha,
+                deleted: file.code == "D",
+                binary: file.isBinary
+            )
+        }
+        guard let path = activePath,
+              let change = changes.first(where: { $0.path == path }) else { return nil }
+        return FullFileTarget(
+            key: "work:\(path)",
+            repo: snap.repoPath,
+            path: path,
+            sha: nil,
+            deleted: change.code == "D",
+            binary: false
+        )
+    }
+
+    private func resetFullFileCache() {
+        fullFileToken += 1
+        isLoadingFullFile = false
+        fullFileContent = nil
+        fullFileLoadedKey = nil
+    }
+
+    func loadFullFile() async {
+        guard diffViewMode == .full, let target = fullFileTarget() else {
+            resetFullFileCache()
+            return
+        }
+        if fullFileLoadedKey == target.key, fullFileContent != nil {
+            isLoadingFullFile = false
+            return
+        }
+        resetFullFileCache()
+        if target.deleted {
+            fullFileLoadedKey = target.key
+            fullFileContent = .missing
+            return
+        }
+        if target.binary {
+            fullFileLoadedKey = target.key
+            fullFileContent = .binary
+            return
+        }
+        let token = fullFileToken
+        isLoadingFullFile = true
+        let content = await Task.detached(priority: .userInitiated) {
+            if let sha = target.sha {
+                GitWorkspaceModel.commitFileContent(repo: target.repo, sha: sha, path: target.path)
+            } else {
+                GitWorkspaceModel.worktreeFileContent(repo: target.repo, path: target.path)
+            }
+        }.value
+        guard token == fullFileToken, diffViewMode == .full,
+              let current = fullFileTarget(), current.key == target.key else { return }
+        isLoadingFullFile = false
+        fullFileLoadedKey = target.key
+        fullFileContent = content
     }
 
     func loadDiff() async {
@@ -701,6 +946,7 @@ struct GitWorkspaceView: View {
     }
     @State private var hoveredBranch: String?
     @State private var hoveredRemoteBranch: String?
+    @State private var hoveredCommitFile: String?
     @State private var detailOpen = false
     @FocusState private var branchFilterFocused: Bool
     @FocusState private var newBranchFocused: Bool
@@ -708,6 +954,11 @@ struct GitWorkspaceView: View {
     @FocusState private var historySearchFocused: Bool
     @FocusState private var fileSearchFocused: Bool
     @FocusState private var commitMessageFocused: Bool
+    /// Inline rename for a working-tree change row (repo-relative path).
+    @State private var renamingChangePath: String?
+    @State private var renameChangeText = ""
+    /// Pending inline danger confirmation (rollback / trash).
+    @State private var pendingDanger: FileInlineConfirmation?
 
     private var branch: String { git.snapshot?.branch ?? "" }
     private var dirty: Int { git.changes.count }
@@ -733,10 +984,13 @@ struct GitWorkspaceView: View {
             Task { await git.reload() }
         }
         .onChange(of: store.fileTreeRoot?.path) { _, _ in
+            renamingChangePath = nil
+            pendingDanger = nil
             Task { await git.reload() }
         }
         .onChange(of: git.activePath) { _, newPath in
             Task { await git.loadDiff() }
+            if git.diffViewMode == .full { Task { await git.loadFullFile() } }
             if newPath == nil { detailOpen = false }
         }
         .onChange(of: git.branchPickerOpen) { _, open in
@@ -747,6 +1001,17 @@ struct GitWorkspaceView: View {
         }
         .task(id: git.notice) { await autoDismissNotice() }
         .overlay(alignment: .bottom) { noticeToast }
+        .overlay(alignment: .top) {
+            if let pending = pendingDanger {
+                FileInlineConfirmCard(
+                    confirmation: pending,
+                    onConfirm: confirmFileDanger,
+                    onCancel: { pendingDanger = nil }
+                )
+                .padding(.top, 72)
+                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            }
+        }
         .background {
             Button(action: focusActiveSearch) { EmptyView() }
                 .keyboardShortcut("f", modifiers: .command)
@@ -830,6 +1095,10 @@ struct GitWorkspaceView: View {
         }
         if git.leftTab == .changes, git.fileSearchActive {
             git.fileQuery = ""
+            return .handled
+        }
+        if git.leftTab == .history, git.activeCommitFilePath != nil {
+            git.closeCommitFile()
             return .handled
         }
         if narrow && detailOpen {
@@ -1500,7 +1769,8 @@ struct GitWorkspaceView: View {
         placeholder: String,
         text: Binding<String>,
         focused: FocusState<Bool>.Binding,
-        escape: @escaping () -> Void
+        escape: @escaping () -> Void,
+        submit: (() -> Void)? = nil
     ) -> some View {
         let isFocused = focused.wrappedValue
         return HStack(spacing: 6) {
@@ -1512,6 +1782,7 @@ struct GitWorkspaceView: View {
                 .font(Theme.display(12))
                 .foregroundStyle(GitChrome.ink)
                 .focused(focused)
+                .onSubmit { submit?() }
                 .onKeyPress(.escape, phases: .down) { _ in
                     escape()
                     return .handled
@@ -1702,25 +1973,154 @@ struct GitWorkspaceView: View {
     // MARK: Commit detail card
 
     private var commitDetailCard: some View {
+        Group {
+            if let file = git.activeCommitFile {
+                commitFileDiffCard(file)
+            } else {
+                commitFilesCard
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .gitCard()
+    }
+
+    private var commitFilesCard: some View {
         VStack(spacing: 0) {
             commitDetailHeader
-            if git.isLoadingCommit && git.commitDiffLines.isEmpty {
+            if git.isLoadingCommit && git.commitFiles.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if git.activeCommit == nil {
                 Text(GitCopy.localized("Select a commit"))
                     .font(Theme.display(12))
                     .foregroundStyle(GitChrome.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if git.commitDiffLines.isEmpty {
+            } else if git.commitFiles.isEmpty {
                 Text(GitCopy.localized("No changes in this commit"))
+                    .font(Theme.display(12))
+                    .foregroundStyle(GitChrome.faint)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                commitFilesSummary
+                ScrollView(showsIndicators: true) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(git.commitFiles) { file in
+                            commitFileRow(file)
+                        }
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private var commitFilesSummary: some View {
+        let totals = git.commitFiles.reduce(GitChangeTree.Totals()) { partial, file in
+            GitChangeTree.Totals(
+                insertions: partial.insertions + file.insertions,
+                deletions: partial.deletions + file.deletions
+            )
+        }
+        return HStack(spacing: 5) {
+            Text(verbatim: String(format: GitCopy.localized("%d files changed"), git.commitFiles.count))
+                .font(Theme.mono(10.5))
+                .foregroundStyle(GitChrome.faint)
+                .fixedSize()
+            Text(verbatim: "· " + GitCopy.localized("Click a file to view its changes"))
+                .font(Theme.mono(10.5))
+                .foregroundStyle(GitChrome.faint)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            diffTotals(totals)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(GitChrome.lineSoft).frame(height: 1)
+        }
+    }
+
+    private func commitFileRow(_ file: GitWorkspaceModel.CommitFile) -> some View {
+        let name = URL(fileURLWithPath: file.path).lastPathComponent
+        let dir = (file.path as NSString).deletingLastPathComponent
+        let hovered = hoveredCommitFile == file.path
+        return HStack(spacing: 7) {
+            Text(verbatim: String(file.code))
+                .font(Theme.mono(10.5, weight: .semibold))
+                .foregroundStyle(codeColor(file.code))
+                .frame(width: 12)
+            Text(verbatim: name)
+                .font(Theme.mono(12))
+                .foregroundStyle(GitChrome.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if !dir.isEmpty {
+                Text(verbatim: dir)
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(GitChrome.faint)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .frame(maxWidth: 190, alignment: .trailing)
+                    .help(file.path)
+            }
+            diffTotals(file.totals)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(GitChrome.faint.opacity(hovered ? 1 : 0.55))
+                .frame(width: 10)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 31)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(hovered ? GitChrome.hover : Color.clear)
+        )
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside {
+                hoveredCommitFile = file.path
+            } else if hoveredCommitFile == file.path {
+                hoveredCommitFile = nil
+            }
+        }
+        .onTapGesture {
+            git.selectCommitFile(file.path)
+        }
+        .contextMenu {
+            if let repoPath = git.snapshot?.repoPath {
+                FileContextMenuContent(
+                    target: FileContextTarget.commitFile(
+                        file,
+                        sha: git.activeCommitSHA ?? "",
+                        repoRoot: URL(fileURLWithPath: repoPath)
+                    ),
+                    handler: gitFileContextHandler()
+                )
+            }
+        }
+        .hoverCursor(.pointingHand)
+        .help(file.path)
+    }
+
+    private func commitFileDiffCard(_ file: GitWorkspaceModel.CommitFile) -> some View {
+        let index = git.activeCommitFileIndex ?? 0
+        return VStack(spacing: 0) {
+            commitFileDiffHeader(file, index: index, count: git.commitFiles.count)
+            if git.diffViewMode == .full {
+                fullFileBody
+            } else if git.commitFileDiffLines.isEmpty {
+                Text(GitCopy.localized("No diff available for this file"))
                     .font(Theme.display(12))
                     .foregroundStyle(GitChrome.faint)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(showsIndicators: true) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(git.commitDiffLines.enumerated()), id: \.offset) { _, line in
-                            diffLine(line)
+                        ForEach(Array(git.commitFileDiffLines.enumerated()), id: \.offset) { _, line in
+                            diffLine(line, dualLineNumbers: true)
                         }
                     }
                     .padding(.vertical, 6)
@@ -1728,8 +2128,67 @@ struct GitWorkspaceView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .gitCard()
+    }
+
+    private func commitFileDiffHeader(
+        _ file: GitWorkspaceModel.CommitFile,
+        index: Int,
+        count: Int
+    ) -> some View {
+        let name = URL(fileURLWithPath: file.path).lastPathComponent
+        let dir = (file.path as NSString).deletingLastPathComponent
+        return HStack(spacing: 7) {
+            Button {
+                git.closeCommitFile()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GitChrome.dim)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.hover))
+            }
+            .buttonStyle(.plain)
+            .help(GitCopy.localized("Back to file list"))
+            Text(verbatim: "\(index + 1)/\(count)")
+                .font(Theme.mono(10.5))
+                .foregroundStyle(GitChrome.faint)
+                .fixedSize()
+            Text(verbatim: String(file.code))
+                .font(Theme.mono(10.5, weight: .semibold))
+                .foregroundStyle(codeColor(file.code))
+                .frame(width: 20, height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(codeColor(file.code).opacity(0.14))
+                )
+            Text(verbatim: name)
+                .font(Theme.display(13, weight: .semibold))
+                .foregroundStyle(GitChrome.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !dir.isEmpty {
+                Text(verbatim: dir)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(GitChrome.faint)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .help(file.path)
+            }
+            Spacer(minLength: 4)
+            diffTotals(file.totals)
+            diffViewModeControl
+            GitInlineIconButton(
+                systemName: "doc.on.doc",
+                help: GitCopy.localized("Copy file path")
+            ) {
+                copyToPasteboard(file.path, label: name)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 42)
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(GitChrome.lineSoft).frame(height: 1)
+        }
     }
 
     private var commitDetailHeader: some View {
@@ -1746,7 +2205,7 @@ struct GitWorkspaceView: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.hover))
                 }
                 .buttonStyle(.plain)
-                .help(GitCopy.localized("Back to changes"))
+                .help(GitCopy.localized("Back to history"))
             }
             if let commit {
                 Text(verbatim: commit.shortSHA)
@@ -1795,7 +2254,7 @@ struct GitWorkspaceView: View {
                 cleanContent
             } else {
                 changesSearchBar
-                if git.fileSearchActive {
+                if git.fileSearchActive && !git.fileSearchOutside {
                     changesSearchMeta
                 }
                 changesList
@@ -1812,7 +2271,8 @@ struct GitWorkspaceView: View {
                 placeholder: GitCopy.localized("Search files / paths… (fuzzy)"),
                 text: gitBinding(\.fileQuery),
                 focused: $fileSearchFocused,
-                escape: escapeFileSearch
+                escape: escapeFileSearch,
+                submit: submitChangeSearch
             )
         }
         .padding(.horizontal, 10)
@@ -1822,31 +2282,57 @@ struct GitWorkspaceView: View {
         }
     }
 
+    @ViewBuilder
     private var changesSearchMeta: some View {
-        HStack(spacing: 6) {
-            Text(verbatim: String(format: GitCopy.localized("Found %d files"), git.filteredChanges.count))
-                .font(Theme.mono(10.5))
-                .foregroundStyle(GitChrome.faint)
-            if !git.changesFlat {
-                Text(verbatim: "· " + GitCopy.localized("Matching folders expanded"))
+        let info = git.fileSearchPathInfo
+        if info.mode == .path {
+            FilePathSearchMeta(
+                info: info,
+                matchedCount: git.filteredChanges.count,
+                showsExpandedNote: !git.changesFlat,
+                onClear: {
+                    git.fileQuery = ""
+                    fileSearchFocused = true
+                }
+            )
+        } else {
+            HStack(spacing: 6) {
+                Text(verbatim: String(format: GitCopy.localized("Found %d files"), git.filteredChanges.count))
                     .font(Theme.mono(10.5))
                     .foregroundStyle(GitChrome.faint)
+                if !git.changesFlat {
+                    Text(verbatim: "· " + GitCopy.localized("Matching folders expanded"))
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(GitChrome.faint)
+                }
+                Text(verbatim: "· " + GitCopy.localized("↵ opens the first match"))
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(GitChrome.faint)
+                Spacer(minLength: 4)
+                Button {
+                    git.fileQuery = ""
+                    fileSearchFocused = true
+                } label: {
+                    Text(GitCopy.localized("Clear"))
+                        .font(Theme.display(11, weight: .semibold))
+                        .foregroundStyle(GitChrome.accentStrong)
+                }
+                .buttonStyle(.plain)
+                .help(GitCopy.localized("Clear search"))
             }
-            Spacer(minLength: 4)
-            Button {
-                git.fileQuery = ""
-                fileSearchFocused = true
-            } label: {
-                Text(GitCopy.localized("Clear"))
-                    .font(Theme.display(11, weight: .semibold))
-                    .foregroundStyle(GitChrome.accentStrong)
-            }
-            .buttonStyle(.plain)
-            .help(GitCopy.localized("Clear search"))
+            .padding(.horizontal, 12)
+            .padding(.top, 5)
+            .padding(.bottom, 3)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 5)
-        .padding(.bottom, 3)
+    }
+
+    /// Return in the Changes search opens the best matching change.
+    private func submitChangeSearch() {
+        guard let top = git.fileSearchTopChange else { return }
+        git.leftTab = .changes
+        git.activePath = top.path
+        if narrow { detailOpen = true }
+        git.selectLeftTab(.changes)
     }
 
     /// One section of the changes card: tracked changes and untracked files
@@ -1864,7 +2350,19 @@ struct GitWorkspaceView: View {
         let split = GitWorkspaceModel.splitChanges(source)
         func rows(_ changes: [GitChangeTree.Change]) -> [GitChangeTree.Row] {
             guard !changes.isEmpty else { return [] }
-            if git.changesFlat { return GitChangeTree.flatRows(changes) }
+            if git.changesFlat {
+                if git.fileSearchActive, git.fileSearchPathInfo.mode == .path {
+                    let sorted = changes.sorted { lhs, rhs in
+                        let ls = git.fileSearchScore(for: lhs.path) ?? 0
+                        let rs = git.fileSearchScore(for: rhs.path) ?? 0
+                        if ls != rs { return ls > rs }
+                        return URL(fileURLWithPath: lhs.path).lastPathComponent
+                            .localizedStandardCompare(URL(fileURLWithPath: rhs.path).lastPathComponent) == .orderedAscending
+                    }
+                    return GitChangeTree.flatRows(sorted)
+                }
+                return GitChangeTree.flatRows(changes)
+            }
             let nodes = GitChangeTree.build(changes)
             let dirs = git.fileSearchActive
                 ? GitChangeTree.allDirPaths(in: nodes)
@@ -1983,7 +2481,21 @@ struct GitWorkspaceView: View {
     private var changesList: some View {
         let sections = displayedChangeSections
         return Group {
-            if git.fileSearchActive && sections.isEmpty {
+            if git.fileSearchActive && git.fileSearchOutside {
+                FilePathOutsideState(
+                    info: git.fileSearchPathInfo,
+                    projectRoot: git.snapshot?.repoPath ?? git.repoDir.path,
+                    onSearchBase: { base in
+                        git.fileQuery = base
+                        fileSearchFocused = true
+                    },
+                    onClear: {
+                        git.fileQuery = ""
+                        fileSearchFocused = true
+                    }
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if git.fileSearchActive && sections.isEmpty {
                 searchEmptyState(title: GitCopy.localized("No matching changed files")) {
                     git.fileQuery = ""
                     fileSearchFocused = true
@@ -2097,12 +2609,21 @@ struct GitWorkspaceView: View {
                     .font(Theme.mono(10.5, weight: .semibold))
                     .foregroundStyle(codeColor(change.code))
                     .frame(width: 11)
-                Text(highlightAttr(URL(fileURLWithPath: change.path).lastPathComponent, indices: match?["base"]))
-                    .font(Theme.display(12.5))
-                    .foregroundStyle(isActive ? GitChrome.ink : GitChrome.ink.opacity(0.86))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(change.path)
+                if renamingChangePath == change.path {
+                    InlineRenameField(
+                        text: $renameChangeText,
+                        onSubmit: commitChangeRename,
+                        onCancel: cancelChangeRename
+                    )
+                    .layoutPriority(1)
+                } else {
+                    Text(highlightAttr(URL(fileURLWithPath: change.path).lastPathComponent, indices: match?["base"]))
+                        .font(Theme.display(12.5))
+                        .foregroundStyle(isActive ? GitChrome.ink : GitChrome.ink.opacity(0.86))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(change.path)
+                }
                 if git.changesFlat {
                     let dir = (change.path as NSString).deletingLastPathComponent
                     if !dir.isEmpty {
@@ -2139,6 +2660,7 @@ struct GitWorkspaceView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
+            if let renaming = renamingChangePath, row.idPath == renaming { return }
             switch row.kind {
             case .dir(let node):
                 if !git.fileSearchActive { git.toggleDir(node.path) }
@@ -2147,6 +2669,7 @@ struct GitWorkspaceView: View {
                 if narrow { detailOpen = true }
             }
         }
+        .contextMenu { changeContextMenu(row) }
     }
 
     private func diffTotals(_ totals: GitChangeTree.Totals) -> some View {
@@ -2281,10 +2804,12 @@ struct GitWorkspaceView: View {
     private var diffCard: some View {
         VStack(spacing: 0) {
             diffHeader
-            if (git.isLoading || git.isLoadingDiff) && git.diffLines.isEmpty {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if git.activePath == nil {
+            if git.activePath == nil {
                 diffEmptyState
+            } else if git.diffViewMode == .full {
+                fullFileBody
+            } else if (git.isLoading || git.isLoadingDiff) && git.diffLines.isEmpty {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if git.diffLines.isEmpty && git.diffRaw.isEmpty {
                 diffEmptyText
             } else {
@@ -2356,6 +2881,7 @@ struct GitWorkspaceView: View {
                 diffTotals(GitChangeTree.Totals(
                     insertions: change.insertions, deletions: change.deletions
                 ))
+                diffViewModeControl
             } else {
                 Text(GitCopy.localized("Diff"))
                     .font(Theme.display(13, weight: .semibold))
@@ -2365,6 +2891,105 @@ struct GitWorkspaceView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 42)
+    }
+
+    private var diffViewModeControl: some View {
+        HStack(spacing: 1) {
+            ForEach(GitDiffViewMode.allCases, id: \.self) { mode in
+                let selected = git.diffViewMode == mode
+                Button {
+                    git.setDiffViewMode(mode)
+                } label: {
+                    Text(GitCopy.localized(mode == .diff ? "Diff" : "Full file"))
+                        .font(Theme.display(11, weight: .semibold))
+                        .foregroundStyle(selected ? GitChrome.ink : GitChrome.dim)
+                        .padding(.horizontal, 7)
+                        .frame(height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(selected ? GitChrome.trackOn : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+                .help(GitCopy.localized(mode == .diff ? "Show changes" : "Show full file"))
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(GitChrome.track)
+        )
+        .fixedSize()
+    }
+
+    private var activeFileIsDeleted: Bool {
+        if git.leftTab == .history {
+            return git.activeCommitFile?.code == "D"
+        }
+        guard let path = git.activePath else { return false }
+        return git.changes.first(where: { $0.path == path })?.code == "D"
+    }
+
+    @ViewBuilder
+    private var fullFileBody: some View {
+        if let content = git.fullFileContent {
+            switch content {
+            case .text(let lines):
+                if lines.isEmpty {
+                    fullFileEmpty(GitCopy.localized("No file content available"))
+                } else {
+                    ScrollView(showsIndicators: true) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                fullFileLine(number: index + 1, text: line)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case .binary:
+                fullFileEmpty(GitCopy.localized("Binary file — cannot show as text"))
+            case .missing:
+                fullFileEmpty(GitCopy.localized(
+                    activeFileIsDeleted ? "File deleted — no final content" : "No file content available"
+                ))
+            }
+        } else if git.isLoadingFullFile {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            // No target (stale selection after the change list moved on) or the
+            // load finished without content — never spin forever.
+            fullFileEmpty(GitCopy.localized(
+                activeFileIsDeleted ? "File deleted — no final content" : "No file content available"
+            ))
+        }
+    }
+
+    private func fullFileEmpty(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.display(12))
+            .foregroundStyle(GitChrome.faint)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func fullFileLine(number: Int, text: String) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text(verbatim: String(number))
+                .font(Theme.mono(11))
+                .foregroundStyle(GitChrome.faint)
+                .frame(width: 42, alignment: .trailing)
+                .padding(.trailing, 12)
+            Text(verbatim: text)
+                .font(Theme.mono(12))
+                .foregroundStyle(GitChrome.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding(.trailing, 10)
+        }
+        .frame(minHeight: 21)
     }
 
     private var diffEmptyState: some View {
@@ -2395,17 +3020,22 @@ struct GitWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func diffLine(_ line: GitDiffParser.Line) -> some View {
+    private func diffLine(_ line: GitDiffParser.Line, dualLineNumbers: Bool = false) -> some View {
         switch line.kind {
         case .meta:
             if line.text.hasPrefix("@@") {
                 Text(verbatim: line.text)
                     .font(Theme.mono(11))
-                    .foregroundStyle(GitChrome.faint)
+                    .foregroundStyle(dualLineNumbers ? GitChrome.accentStrong : GitChrome.faint)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
+                    .padding(.leading, dualLineNumbers ? 92 : 12)
+                    .padding(.trailing, 12)
                     .frame(height: 26)
-                    .background(GitChrome.inset.opacity(0.72))
+                    .background(
+                        dualLineNumbers
+                            ? GitChrome.accent.opacity(0.07)
+                            : GitChrome.inset.opacity(0.72)
+                    )
             } else if !isNoiseMeta(line.text) {
                 Text(verbatim: line.text)
                     .font(Theme.mono(11))
@@ -2422,14 +3052,30 @@ struct GitWorkspaceView: View {
             let sign = line.kind == .add ? "+" : (line.kind == .del ? "−" : " ")
             let number = line.newNumber ?? line.oldNumber
             HStack(spacing: 0) {
-                Text(verbatim: number.map(String.init) ?? "")
-                    .font(Theme.mono(11))
-                    .foregroundStyle(GitChrome.faint)
-                    .frame(width: 42, alignment: .trailing)
-                Text(verbatim: sign)
-                    .font(Theme.mono(12, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 20)
+                if dualLineNumbers {
+                    Text(verbatim: line.oldNumber.map(String.init) ?? "")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(GitChrome.faint)
+                        .frame(width: 34, alignment: .trailing)
+                    Text(verbatim: line.newNumber.map(String.init) ?? "")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(GitChrome.faint)
+                        .frame(width: 34, alignment: .trailing)
+                        .padding(.trailing, 4)
+                    Text(verbatim: sign)
+                        .font(Theme.mono(12, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 20)
+                } else {
+                    Text(verbatim: number.map(String.init) ?? "")
+                        .font(Theme.mono(11))
+                        .foregroundStyle(GitChrome.faint)
+                        .frame(width: 42, alignment: .trailing)
+                    Text(verbatim: sign)
+                        .font(Theme.mono(12, weight: .semibold))
+                        .foregroundStyle(tint)
+                        .frame(width: 20)
+                }
                 Text(verbatim: line.text)
                     .font(Theme.mono(12))
                     .foregroundStyle(GitChrome.ink)
@@ -3208,6 +3854,198 @@ struct GitWorkspaceView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         git.notice = GitNotice(tone: .success, text: GitCopy.localized("Copied to the clipboard."))
+    }
+
+    // MARK: - Unified file context menu (changes tree + commit file list)
+
+    private func gitFileContextHandler() -> FileContextHandler {
+        FileContextHandler(
+            canInsertPath: store.active?.activeSession != nil,
+            onViewDiff: { target in
+                switch target.kind {
+                case .commitFile:
+                    git.selectCommitFile(target.relativePath)
+                case .workingChange, .treeFile:
+                    git.leftTab = .changes
+                    git.activePath = target.relativePath
+                    if narrow { detailOpen = true }
+                default:
+                    break
+                }
+            },
+            onRename: { target in beginChangeRename(target) },
+            onRollback: { target in
+                switch target.kind {
+                case .workingChangeDir:
+                    let count = git.changes.filter { $0.path.hasPrefix(target.relativePath + "/") }.count
+                    guard count > 0 else { return }
+                    pendingDanger = .rollbackFolder(target: target, count: count)
+                case .workingChange:
+                    pendingDanger = .rollbackFile(target: target)
+                default:
+                    break
+                }
+            },
+            onTrash: { _ in },
+            onNotice: { message in
+                git.notice = GitNotice(tone: .success, text: message)
+            },
+            insertPath: { path in
+                store.active?.activeSession?.engine.paste(
+                    YgbxShellIntegration.backslashEscape(path)
+                )
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func changeContextMenu(_ row: GitChangeTree.Row) -> some View {
+        if let repoPath = git.snapshot?.repoPath {
+            let root = URL(fileURLWithPath: repoPath)
+            switch row.kind {
+            case .dir(let node):
+                FileContextMenuContent(
+                    target: FileContextTarget.workingChangeDir(path: node.path, repoRoot: root),
+                    handler: gitFileContextHandler()
+                )
+            case .file(let change):
+                FileContextMenuContent(
+                    target: FileContextTarget.workingChange(change, repoRoot: root),
+                    handler: gitFileContextHandler()
+                )
+            }
+        }
+    }
+
+    private func beginChangeRename(_ target: FileContextTarget) {
+        guard target.kind == .workingChange else { return }
+        renamingChangePath = target.relativePath
+        renameChangeText = target.name
+    }
+
+    private func cancelChangeRename() {
+        renamingChangePath = nil
+        renameChangeText = ""
+    }
+
+    private func commitChangeRename() {
+        guard let path = renamingChangePath else { return }
+        let name = renameChangeText
+        renamingChangePath = nil
+        renameChangeText = ""
+        guard let repoPath = git.snapshot?.repoPath else { return }
+        let url = URL(fileURLWithPath: repoPath).appendingPathComponent(path)
+        guard name != url.lastPathComponent else { return }
+        do {
+            let newURL = try FileOperations.rename(url, to: name)
+            let repoPrefix = URL(fileURLWithPath: repoPath).standardizedFileURL.path + "/"
+            let newStandard = newURL.standardizedFileURL.path
+            let newRelative = newStandard.hasPrefix(repoPrefix)
+                ? String(newStandard.dropFirst(repoPrefix.count))
+                : newURL.lastPathComponent
+            git.applyLocalRename(from: path, to: newRelative)
+            store.fileTree.noteRenamed(from: url, to: newURL)
+            store.refreshGitView()
+            git.notice = GitNotice(
+                tone: .success,
+                text: String(
+                    format: String(localized: "Renamed %@ to %@", bundle: .ygbxResources),
+                    url.lastPathComponent, newURL.lastPathComponent
+                )
+            )
+        } catch let error as FileRenameError {
+            if error != .unchanged {
+                git.notice = GitNotice(tone: .error, text: error.localizedMessage)
+            }
+        } catch {
+            git.notice = GitNotice(
+                tone: .error,
+                text: String(
+                    format: String(localized: "Rename failed: %@", bundle: .ygbxResources),
+                    error.localizedDescription
+                )
+            )
+        }
+    }
+
+    private func confirmFileDanger() {
+        guard let pending = pendingDanger else { return }
+        pendingDanger = nil
+        switch pending {
+        case .trash(let target):
+            do {
+                try FileOperations.trash(target.url)
+                store.fileTree.noteDeleted(target.url)
+                store.refreshGitView()
+                git.notice = GitNotice(
+                    tone: .success,
+                    text: String(
+                        format: String(localized: "Moved %@ to the Trash", bundle: .ygbxResources),
+                        target.name
+                    )
+                )
+            } catch {
+                git.notice = GitNotice(
+                    tone: .error,
+                    text: String(
+                        format: String(localized: "Move to Trash failed: %@", bundle: .ygbxResources),
+                        error.localizedDescription
+                    )
+                )
+            }
+        case .rollbackFile(let target):
+            let items = git.changes
+                .filter { $0.path == target.relativePath }
+                .map {
+                    GitWorkspaceModel.RollbackItem(
+                        path: $0.path, code: $0.code, oldPath: $0.oldPath
+                    )
+                }
+            runRollback(items: items, target: target, isFolder: false)
+        case .rollbackFolder(let target, _):
+            let prefix = target.relativePath + "/"
+            let items = git.changes
+                .filter { $0.path.hasPrefix(prefix) }
+                .map {
+                    GitWorkspaceModel.RollbackItem(
+                        path: $0.path, code: $0.code, oldPath: $0.oldPath
+                    )
+                }
+            runRollback(items: items, target: target, isFolder: true)
+        }
+    }
+
+    private func runRollback(
+        items: [GitWorkspaceModel.RollbackItem],
+        target: FileContextTarget,
+        isFolder: Bool
+    ) {
+        guard !items.isEmpty, let repoPath = git.snapshot?.repoPath else { return }
+        Task {
+            let outcome = await Task.detached(priority: .userInitiated) {
+                GitWorkspaceModel.rollbackChanges(repo: repoPath, items: items)
+            }.value
+            if outcome.ok {
+                let text = isFolder
+                    ? String(
+                        format: String(
+                            localized: "Rolled back %d changes in %@",
+                            bundle: .ygbxResources
+                        ),
+                        items.count, target.name
+                    )
+                    : String(
+                        format: String(localized: "Rolled back %@", bundle: .ygbxResources),
+                        target.name
+                    )
+                git.notice = GitNotice(tone: .success, text: text)
+            } else {
+                git.notice = GitNotice(tone: .error, text: outcome.message)
+            }
+            store.fileTree.refreshNow()
+            store.refreshGitView()
+            await git.reload()
+        }
     }
 
     // MARK: Inline confirm + feedback

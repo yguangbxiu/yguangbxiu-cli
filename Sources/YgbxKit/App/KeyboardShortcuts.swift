@@ -199,6 +199,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case searchInContext
     case searchAllFolders
     case notifications
+    /// Shows / hides the title-bar performance readout without touching the
+    /// background sampling (`performance.monitoring`). Mirrors the prototype's
+    /// ⌘⇧M HUD switch.
+    case togglePerfReadout
     /// ⌘W puts the focused TASK away (archives it after confirming), never
     /// the window. The stored id stays `closeTab` so a settings.json written
     /// before the remaps still applies to this command. The window keeps its
@@ -227,6 +231,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .searchInContext: return "Find…"
         case .searchAllFolders: return "Search All Folders"
         case .notifications: return "Notifications"
+        case .togglePerfReadout: return "Toggle Performance Readout"
         case .closeTask: return "Close Task"
         case .splitRight: return "Split Right"
         case .splitDown: return "Split Down"
@@ -274,6 +279,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
             return ShortcutBinding(key: "f", modifiers: [.command, .shift])!
         case .notifications:
             return ShortcutBinding(key: "i", modifiers: [.command, .shift])!
+        case .togglePerfReadout:
+            return ShortcutBinding(key: "m", modifiers: [.command, .shift])!
         case .closeTask:
             return ShortcutBinding(key: "w", modifiers: [.command])!
         case .splitRight:

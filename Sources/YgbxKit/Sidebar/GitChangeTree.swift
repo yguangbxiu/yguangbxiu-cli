@@ -16,6 +16,8 @@ enum GitChangeTree {
         var path: String
         var insertions: Int
         var deletions: Int
+        /// Original path for a rename/copy (nil otherwise).
+        var oldPath: String? = nil
         var isBinary: Bool { insertions == 0 && deletions == 0 && code != "?" }
     }
 

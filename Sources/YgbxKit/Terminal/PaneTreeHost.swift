@@ -1,4 +1,5 @@
 import AppKit
+import os
 import SwiftUI
 
 /// AppKit workspace-persistence shell — the C2 hybrid boundary.
@@ -52,6 +53,11 @@ final class PaneTreeHostView: FlippedLayoutView {
         var tabId: UUID?
     }
     private var lastFocusKey: FocusKey?
+    /// Bounded next-turn retries when the active tab's view has not been
+    /// mounted yet (a task page built lazily on its first reveal mounts on a
+    /// later SwiftUI commit).
+    private var focusRetryAttempts = 0
+    private static let maxFocusRetryAttempts = 6
 
     init(store: WorkspaceStore) {
         self.store = store
@@ -113,13 +119,29 @@ final class PaneTreeHostView: FlippedLayoutView {
         var seen = Set<UUID>()
         for workspace in workspaces {
             seen.insert(workspace.id)
+            let isActive = workspace.id == activeId
+            // A folder builds its SwiftUI split tree on first activation, not
+            // at launch. Background folders also spawn nothing until revealed
+            // (`GhosttySurfaceView` gates on visibility), but building their
+            // view trees eagerly still walks every page of every folder on
+            // the first paint. Once built, a container is kept for the
+            // workspace's lifetime exactly as before.
+            guard isActive || workspaceViews[workspace.id] != nil else { continue }
             let view: WorkspaceRootView
             if let existing = workspaceViews[workspace.id] {
                 view = existing
             } else {
+                let trace = PerfTrace.signposter?.beginInterval("view.build")
+                let perfSpan = PerfTracer.begin("view.build")
                 view = WorkspaceRootView(workspace: workspace, store: store)
                 workspaceViews[workspace.id] = view
                 addSubview(view)
+                PerfTracer.end(perfSpan)
+                if let trace {
+                    PerfTrace.signposter?.endInterval(
+                        "view.build", trace, "pages=\(workspace.pageIds.count)"
+                    )
+                }
                 // A workspace created while the app runs (⌘N / sidebar +) is
                 // born ACTIVE, so its container never passes the hidden-flip
                 // branch below — and in a real display cycle `addSubview`
@@ -131,7 +153,6 @@ final class PaneTreeHostView: FlippedLayoutView {
                 // container tests stayed green while the app was broken.
                 needsLayout = true
             }
-            let isActive = workspace.id == activeId
             if view.isHidden == isActive {
                 view.isHidden = !isActive
                 if isActive {
@@ -165,7 +186,6 @@ final class PaneTreeHostView: FlippedLayoutView {
             tabId: pane?.activeTab?.id
         )
         let changed = key != lastFocusKey
-        lastFocusKey = key
         guard changed || force else { return }
         guard let window, let workspace, let session = pane?.activeTab else { return }
         // An open composer / search bar owns the keyboard in its pane. In C2
@@ -174,12 +194,30 @@ final class PaneTreeHostView: FlippedLayoutView {
         // `PaneSearchBar` observe the workspace becoming visible) — stealing
         // for the terminal here would put the caret in the shell UNDER a
         // visible editor, where Return executes a command (Codex P1).
-        if session.composerActive || session.searchActive { return }
+        if session.composerActive || session.searchActive {
+            lastFocusKey = key
+            return
+        }
         let target = session.engine.view
-        // The freshly-activated tab's view may not be mounted yet (SwiftUI
-        // applies the swap on its own schedule) — its mount-time grab owns
-        // that case.
-        guard target.window === window else { return }
+        // A freshly-activated tab's view may not be mounted yet: a tab swap
+        // inside a mounted page grabs on its own mount, but a lazily-built
+        // task page mounts on a later SwiftUI commit, after this turn. Retry
+        // on the next turn without consuming the key, so the first mount
+        // still receives the keyboard.
+        guard target.window === window else {
+            guard focusRetryAttempts < Self.maxFocusRetryAttempts else {
+                lastFocusKey = key
+                focusRetryAttempts = 0
+                return
+            }
+            focusRetryAttempts += 1
+            DispatchQueue.main.async { [weak self] in
+                self?.syncFocus(force: false)
+            }
+            return
+        }
+        focusRetryAttempts = 0
+        lastFocusKey = key
         // Never steal the caret from a text control living in the ACTIVE
         // workspace's own chrome (composer, search field): switching into
         // that state must keep the user typing. Text controls elsewhere are

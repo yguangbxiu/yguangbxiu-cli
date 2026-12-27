@@ -57,11 +57,8 @@ struct SidebarView: View, @MainActor Equatable {
     /// below it so the drop indicator can flip edges.
     @State private var draggingWorkspaceId: UUID?
     @State private var dropHover = SidebarDropHover()
-    /// Source workspace ids whose worktree subtree the user collapsed.
-    /// Default behaviour is expanded — only ids the user explicitly closed
-    /// land here. Ephemeral by design: a ygbx relaunch always shows every
-    /// worktree on first paint so nothing is hidden by stale state.
-    @State private var collapsedParents: Set<UUID> = []
+    /// Folded folders come from the store (`sidebarCollapsedFolderIds`) so the
+    /// set persists across relaunch; default is everything expanded.
     /// Task row currently doing the prototype's `.task-flash` pulse — set by
     /// 回到当前任务, cleared by its own timer.
     @State private var flashTaskId: UUID?
@@ -676,7 +673,7 @@ struct SidebarView: View, @MainActor Equatable {
         store.pendingLocateRequest = nil
         guard let workspace = store.active, let session = workspace.activeSession else { return }
 
-        collapsedParents.remove(workspace.id)
+        store.expandSidebarFolder(workspace.id)
         // A narrowed list hides the selection cue and can filter out the
         // target entirely; locate means "show me where I am", so clear it.
         if store.isSidebarNarrowing {
@@ -714,7 +711,7 @@ struct SidebarView: View, @MainActor Equatable {
         // Search / filter force the project open (`openByQuery`), and the
         // worktree rows step aside: the prototype has no worktree rows, and a
         // filtered tree must not show nested projects that matched nothing.
-        let isCollapsed = collapsedParents.contains(parent.id) && !isNarrowing
+        let isCollapsed = store.sidebarCollapsedFolderIds.contains(parent.id) && !isNarrowing
         // Tasks are the project's primary children now, so the disclosure has
         // to exist for them too — a project with one task and no worktree used
         // to show no chevron at all, which made its task row look like part of
@@ -813,11 +810,7 @@ struct SidebarView: View, @MainActor Equatable {
 
     private func toggleCollapsed(_ id: UUID) {
         withAnimation(.easeOut(duration: 0.12)) {
-            if collapsedParents.contains(id) {
-                collapsedParents.remove(id)
-            } else {
-                collapsedParents.insert(id)
-            }
+            store.toggleSidebarFolderCollapsed(id)
         }
     }
 
@@ -853,8 +846,8 @@ struct SidebarView: View, @MainActor Equatable {
     /// A nil anchor scrolls the minimum needed, so a row that's already fully
     /// visible doesn't move the list.
     private func reveal(_ workspace: Workspace, anchor: UnitPoint? = nil, using proxy: ScrollViewProxy) {
-        if let parentId = workspace.worktreeParentId, collapsedParents.contains(parentId) {
-            collapsedParents.remove(parentId)
+        if let parentId = workspace.worktreeParentId {
+            store.expandSidebarFolder(parentId)
         }
         // Defer so a just-expanded subtree is laid out before scrolling to a
         // row that may have only now been inserted.

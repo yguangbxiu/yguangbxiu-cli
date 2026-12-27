@@ -1,5 +1,183 @@
 import Foundation
 
+
+/// Path-direct query parsing + matching shared by the Git changes search
+/// and the Files panel search: absolute paths (also `~/…`), explicit
+/// relative paths (`./…`, any `a/b` path) and plain fuzzy names.
+///
+/// Pure `Sendable` value: the views parse once per keystroke and the model
+/// reuses the same matcher in the background scan.
+struct FilePathQuery: Equatable, Sendable {
+    enum Mode: Equatable, Sendable {
+        case none
+        case path
+        case outside
+        case fuzzy
+    }
+
+    /// Trimmed query as typed (shown in search meta / empty states).
+    var raw: String = ""
+    var mode: Mode = .none
+    /// Repo-relative path for `.path` (no `./`, no trailing slash) or the
+    /// processed fuzzy token for `.fuzzy`.
+    var relative: String = ""
+    /// Absolute form for `.path` (mapped) or `.outside`.
+    var absolute: String?
+    /// True when an absolute path was mapped into the project root.
+    var mapped: Bool = false
+    /// Last path component of an outside absolute path — the fallback
+    /// "search by file name" term.
+    var base: String?
+
+    static let none = FilePathQuery()
+
+    init(
+        raw: String = "",
+        mode: Mode = .none,
+        relative: String = "",
+        absolute: String? = nil,
+        mapped: Bool = false,
+        base: String? = nil
+    ) {
+        self.raw = raw
+        self.mode = mode
+        self.relative = relative
+        self.absolute = absolute
+        self.mapped = mapped
+        self.base = base
+    }
+
+    static func parse(
+        _ rawQuery: String,
+        repoRoot: String,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> FilePathQuery {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .none }
+        var q = trimmed.replacingOccurrences(of: "\\", with: "/")
+        while q.contains("//") { q = q.replacingOccurrences(of: "//", with: "/") }
+        if q == "~" || q.hasPrefix("~/") {
+            q = homeDirectory + String(q.dropFirst())
+        }
+        if q.hasPrefix("/") {
+            let root = repoRoot.hasSuffix("/") ? String(repoRoot.dropLast()) : repoRoot
+            if q == root || q == root + "/" {
+                return FilePathQuery(raw: trimmed, mode: .path, relative: "", absolute: q, mapped: true)
+            }
+            if q.hasPrefix(root + "/") {
+                var rel = String(q.dropFirst(root.count + 1))
+                if rel.hasPrefix("./") { rel = String(rel.dropFirst(2)) }
+                while rel.hasSuffix("/") { rel.removeLast() }
+                return FilePathQuery(raw: trimmed, mode: .path, relative: rel, absolute: q, mapped: true)
+            }
+            let base = q.split(separator: "/").last.map(String.init) ?? ""
+            return FilePathQuery(raw: trimmed, mode: .outside, relative: "", absolute: q, base: base)
+        }
+        var body = q
+        let dotSlash = body.hasPrefix("./")
+        if dotSlash { body = String(body.dropFirst(2)) }
+        // Slash presence is checked before trimming a trailing slash so
+        // `docs/` is still a path query.
+        let hadSlash = dotSlash || body.contains("/")
+        while body.hasSuffix("/") { body.removeLast() }
+        // `./name` (even a bare directory like `./docs`) is an explicit path.
+        if hadSlash {
+            return FilePathQuery(raw: trimmed, mode: .path, relative: body)
+        }
+        return FilePathQuery(raw: trimmed, mode: .fuzzy, relative: body)
+    }
+
+    struct PathMatch: Equatable, Sendable {
+        var score: Int
+        /// Matched character offsets in the full repo-relative path.
+        var indices: Set<Int>
+    }
+
+    /// Port of the prototype `matchPathQuery`: exact / directory-prefix /
+    /// suffix / substring hits first, then segment matching. A single-segment
+    /// query only matches a segment that *starts with* it (so `./docs` never
+    /// fuzzily matches `SidebarWorkspaceRow.swift`); multi-segment queries
+    /// allow a greedy subsequence inside each segment.
+    static func matchPath(relativeQuery: String, path: String) -> PathMatch? {
+        let q = relativeQuery.lowercased()
+        let p = path.lowercased()
+        if q.isEmpty { return PathMatch(score: 0, indices: []) }
+        let pChars = Array(p)
+        let qChars = Array(q)
+        let pLen = pChars.count
+        let qLen = qChars.count
+        func range(_ start: Int, _ len: Int) -> Set<Int> {
+            guard len > 0 else { return [] }
+            return Set(start..<(start + len))
+        }
+        if p == q { return PathMatch(score: 1000, indices: range(0, pLen)) }
+        if p.hasSuffix("/" + q) { return PathMatch(score: 900, indices: range(pLen - qLen, qLen)) }
+        if p.hasPrefix(q + "/") { return PathMatch(score: 840, indices: range(0, qLen)) }
+        if p.hasPrefix(q) { return PathMatch(score: 800, indices: range(0, qLen)) }
+        if let r = p.range(of: q) {
+            let start = p.distance(from: p.startIndex, to: r.lowerBound)
+            return PathMatch(score: 720, indices: range(start, qLen))
+        }
+        let segments = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+        var bounds: [(seg: String, start: Int)] = []
+        var offset = 0
+        for seg in segments {
+            bounds.append((seg, offset))
+            offset += seg.count + 1
+        }
+        let qSegs = q.split(separator: "/").map(String.init)
+        if qSegs.count == 1 {
+            let needle = qSegs[0]
+            guard let hit = bounds.first(where: { $0.seg.lowercased().hasPrefix(needle) }) else { return nil }
+            let score = 760 + (hit.seg.count == needle.count ? 15 : 0) - path.count
+            return PathMatch(score: score, indices: range(hit.start, needle.count))
+        }
+        var indices = Set<Int>()
+        var qi = 0
+        var pi = 0
+        var score = 0
+        while qi < qSegs.count {
+            var matched = false
+            while pi < bounds.count {
+                let bound = bounds[pi]
+                if let sub = fuzzySubsequence(qSegs[qi], in: bound.seg) {
+                    for i in sub { indices.insert(bound.start + i) }
+                    score += 40 + (sub.first == 0 ? 20 : 0) + (sub.count == bound.seg.count ? 15 : 0)
+                    pi += 1
+                    qi += 1
+                    matched = true
+                    break
+                }
+                pi += 1
+            }
+            if !matched { return nil }
+        }
+        return PathMatch(score: score - path.count, indices: indices)
+    }
+
+    /// Greedy left-to-right subsequence offsets in `text` (prefers a
+    /// contiguous substring when present), case-insensitive.
+    private static func fuzzySubsequence(_ needle: String, in text: String) -> [Int]? {
+        let q = Array(needle.lowercased())
+        let hay = Array(text.lowercased())
+        guard !q.isEmpty else { return [] }
+        if q.count <= hay.count {
+            for start in 0...(hay.count - q.count) where Array(hay[start..<(start + q.count)]) == q {
+                return Array(start..<(start + q.count))
+            }
+        }
+        var indices: [Int] = []
+        var qi = 0
+        for (i, ch) in hay.enumerated() where qi < q.count {
+            if ch == q[qi] {
+                indices.append(i)
+                qi += 1
+            }
+        }
+        return qi == q.count ? indices : nil
+    }
+}
+
 /// Fuzzy file search backing the files panel — the native port of the
 /// prototype's `ftFuzzyScore` / `ftSearchHtml` / `ftContentHit`. Two match
 /// kinds share one result list:
@@ -29,6 +207,9 @@ enum FileTreeSearch {
         let contentLine: Int?
         /// Cropped matching line (with `…` ellipses) for a content hit.
         let snippet: String?
+        /// Character offsets into the full repo-relative path for a
+        /// path-direct hit (`nil` for fuzzy name / content hits).
+        let pathIndices: Set<Int>?
         var id: String { node.url.path }
         var isContentMatch: Bool { contentLine != nil }
 
@@ -37,13 +218,15 @@ enum FileTreeSearch {
             relDir: String,
             score: Int,
             contentLine: Int? = nil,
-            snippet: String? = nil
+            snippet: String? = nil,
+            pathIndices: Set<Int>? = nil
         ) {
             self.node = node
             self.relDir = relDir
             self.score = score
             self.contentLine = contentLine
             self.snippet = snippet
+            self.pathIndices = pathIndices
         }
     }
 
@@ -145,6 +328,17 @@ enum FileTreeSearch {
     ) -> [Hit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
+        let pathInfo = FilePathQuery.parse(q, repoRoot: root.standardizedFileURL.path)
+        if pathInfo.mode == .outside { return [] }
+        if pathInfo.mode == .path {
+            return scanPath(
+                root: root,
+                relativeQuery: pathInfo.relative,
+                docsOnly: docsOnly,
+                isHidden: isHidden,
+                isCancelled: isCancelled
+            )
+        }
         var nameHits: [Hit] = []
         var contentCandidates: [(node: FileNode, relDir: String)] = []
         var visited = 0
@@ -206,6 +400,49 @@ enum FileTreeSearch {
             contentCount += 1
         }
         return hits
+    }
+
+    /// Bounded tree walk for a path-direct query: matches each file's full
+    /// repo-relative path through `FilePathQuery.matchPath` (name, directory
+    /// prefix, `./…`, absolute-mapped paths). Content is never scanned.
+    static func scanPath(
+        root: URL,
+        relativeQuery: String,
+        docsOnly: Bool = false,
+        isHidden: (FileNode) -> Bool = { _ in false },
+        isCancelled: () -> Bool = { false }
+    ) -> [Hit] {
+        var collected: [Hit] = []
+        var visited = 0
+        var stack: [(URL, String, Int)] = [(root, "", 0)]
+        while let (dir, rel, depth) = stack.popLast() {
+            if isCancelled() { return [] }
+            guard depth < maxDepth, visited < maxEntries else { continue }
+            guard let children = try? FileTreeLister.children(of: dir) else { continue }
+            visited += children.count
+            for child in children {
+                if isHidden(child) { continue }
+                if docsOnly && child.name.hasPrefix(".") { continue }
+                let childRel = rel.isEmpty ? child.name : rel + "/" + child.name
+                if child.isDirectory {
+                    stack.append((child.url, childRel, depth + 1))
+                    continue
+                }
+                if docsOnly && !isDocName(child.name) { continue }
+                guard let match = FilePathQuery.matchPath(relativeQuery: relativeQuery, path: childRel) else { continue }
+                collected.append(Hit(
+                    node: child,
+                    relDir: rel,
+                    score: match.score,
+                    pathIndices: match.indices
+                ))
+            }
+        }
+        collected.sort { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.node.name.localizedStandardCompare(rhs.node.name) == .orderedAscending
+        }
+        return Array(collected.prefix(maxHits))
     }
 
     /// Pure-ish content probe for one file (still reads disk; exposed for

@@ -36,7 +36,10 @@ final class GitWorkspaceModelTests: XCTestCase {
         """
         let files = GitWorkspaceModel.parsePorcelain(output)
         XCTAssertEqual(files.count, 3)
-        XCTAssertEqual(files[0], GitWorkspaceModel.ChangedFile(code: "R", path: "new/name.txt"))
+        XCTAssertEqual(
+            files[0],
+            GitWorkspaceModel.ChangedFile(code: "R", path: "new/name.txt", oldPath: "old/name.txt")
+        )
         XCTAssertEqual(files[1], GitWorkspaceModel.ChangedFile(code: "U", path: "conflicted.txt"))
         XCTAssertEqual(files[2], GitWorkspaceModel.ChangedFile(code: "M", path: "my file with spaces.txt"))
     }
@@ -59,6 +62,7 @@ final class GitWorkspaceModelTests: XCTestCase {
             "new/名.txt",
             "conflict.txt",
         ])
+        XCTAssertEqual(files[2].oldPath, "old/名.txt")
     }
 
     func testSplitChangesSeparatesTrackedFromUntracked() {

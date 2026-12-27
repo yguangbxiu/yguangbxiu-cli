@@ -1,4 +1,5 @@
 import Foundation
+import os
 import YgbxHookKit
 
 /// On-disk shape of `WorkspaceStore`. Just the metadata — engine state
@@ -26,11 +27,32 @@ struct PersistedState: Codable, Equatable {
     /// written before the inspector existed decode (nil → nothing collapsed);
     /// stored sorted so the saved file is byte-stable across saves.
     var collapsedInfoSections: [String]?
+    /// Sidebar view state — sort, dimension, filter and folded folders. Raw
+    /// strings (not typed enums) so a value written by a newer build degrades
+    /// to the default instead of failing the whole state decode. Omitted while
+    /// at the default so a state file untouched by these controls keeps the
+    /// exact bytes older builds wrote.
+    var sidebarSortKey: String?
+    var sidebarSortAscending: Bool?
+    /// Each sidebar dimension (项目 / 会话) remembers its own sort pair;
+    /// only entries differing from the default 最近结束 ↓ are written.
+    var sidebarSortByDimension: [String: PersistedSidebarSort]?
+    var sidebarViewDimension: String?
+    var sidebarFilter: String?
+    /// Folded project rows in the sidebar, sorted by uuid string for a
+    /// byte-stable file; ids of folders that no longer exist are dropped on
+    /// restore.
+    var sidebarCollapsedFolderIds: [UUID]?
     /// Archived tasks whose folder was closed. They stay in the window's
     /// global 已归档 fold and can reopen the folder on restore; without this
     /// the archive vanished with the workspace. Optional so pre-fold state
     /// files decode.
     var closedArchives: [ClosedWorkspaceArchive]? = nil
+}
+
+struct PersistedSidebarSort: Codable, Equatable {
+    var key: String
+    var ascending: Bool
 }
 
 /// One closed folder's archived tasks, kept after the workspace row is gone.
@@ -517,8 +539,14 @@ final class AppPersistence {
     private var windows: [PersistedWindow]
 
     init(fileURL: URL = AppPersistence.defaultFileURL) {
+        let trace = PerfTrace.signposter?.beginInterval("decode")
+        let perfSpan = PerfTracer.begin("decode")
+        defer { PerfTracer.end(perfSpan) }
         self.fileURL = fileURL
         windows = Self.loadFromDisk(from: fileURL)
+        if let trace {
+            PerfTrace.signposter?.endInterval("decode", trace, "windows=\(self.windows.count)")
+        }
     }
 
     /// Window ids in restore order — `AppDelegate` rebuilds one window each.
@@ -568,6 +596,8 @@ final class AppPersistence {
     /// Merging keeps this process authoritative for its own slots while
     /// preserving the ones it never knew about.
     private func writeToDisk() {
+        let perfSpan = PerfTracer.begin("state.save")
+        defer { PerfTracer.end(perfSpan) }
         var merged = windows
         let mine = Set(merged.map(\.id))
         // Read + decode the file ONCE: the same snapshot feeds both the

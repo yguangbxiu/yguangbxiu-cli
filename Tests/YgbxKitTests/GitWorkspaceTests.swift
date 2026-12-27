@@ -154,6 +154,144 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertEqual(stats["img/icon.png"]?.deletions, 0)
     }
 
+    func testParseCommitFilesSplitsStatusesStatsAndRenames() {
+        let patch = [
+            "diff --git a/Sources/A.swift b/Sources/A.swift",
+            "index 111..222 100644",
+            "--- a/Sources/A.swift",
+            "+++ b/Sources/A.swift",
+            "@@ -1,3 +1,4 @@",
+            " first",
+            "-old",
+            "+new",
+            "+extra",
+            " last",
+            "diff --git a/Sources/New.swift b/Sources/New.swift",
+            "new file mode 100644",
+            "index 0000000..333",
+            "--- /dev/null",
+            "+++ b/Sources/New.swift",
+            "@@ -0,0 +1,2 @@",
+            "+a",
+            "+b",
+            "diff --git a/old name.txt b/new name.txt",
+            "similarity index 100%",
+            "rename from old name.txt",
+            "rename to new name.txt",
+        ].joined(separator: "\n")
+        let files = GitWorkspaceModel.parseCommitFiles(patch)
+        XCTAssertEqual(files.map(\.code), ["M", "A", "R"])
+        XCTAssertEqual(files.map(\.path), ["Sources/A.swift", "Sources/New.swift", "new name.txt"])
+        XCTAssertEqual(files.map(\.insertions), [2, 2, 0])
+        XCTAssertEqual(files.map(\.deletions), [1, 0, 0])
+        XCTAssertNil(files[0].oldPath)
+        XCTAssertEqual(files[2].oldPath, "old name.txt")
+        XCTAssertFalse(files[0].lines.isEmpty)
+        XCTAssertTrue(files[1].lines.contains { $0.kind == .add && $0.text == "a" })
+    }
+
+    func testParseCommitFilesHandlesBinaryModeOnlyDeletedAndQuotedPaths() {
+        let patch = [
+            "diff --git a/img/new.png b/img/new.png",
+            "new file mode 100644",
+            "index 0000000..abc",
+            "Binary files /dev/null and b/img/new.png differ",
+            "diff --git a/run.sh b/run.sh",
+            "old mode 100644",
+            "new mode 100755",
+            "diff --git \"a/docs/\\345\\217\\215\\346\\226\\271.md\" \"b/docs/\\345\\217\\215\\346\\226\\271.md\"",
+            "new file mode 100644",
+            "index 0000000..def",
+            "--- /dev/null",
+            "+++ \"b/docs/\\345\\217\\215\\346\\226\\271.md\"",
+            "@@ -0,0 +1,2 @@",
+            "+one",
+            "+two",
+            "diff --git a/old.txt b/old.txt",
+            "deleted file mode 100644",
+            "index 123..000",
+            "--- a/old.txt",
+            "+++ /dev/null",
+            "@@ -1,2 +0,0 @@",
+            "-gone",
+            "-bye",
+        ].joined(separator: "\n")
+        let files = GitWorkspaceModel.parseCommitFiles(patch)
+        XCTAssertEqual(files.map(\.code), ["A", "M", "A", "D"])
+        XCTAssertEqual(files.map(\.path), ["img/new.png", "run.sh", "docs/反方.md", "old.txt"])
+        XCTAssertEqual(files.map(\.insertions), [0, 0, 2, 0])
+        XCTAssertEqual(files.map(\.deletions), [0, 0, 0, 2])
+        XCTAssertEqual(files[3].oldPath, "old.txt")
+        XCTAssertEqual(files[0].totals, GitChangeTree.Totals(insertions: 0, deletions: 0))
+        XCTAssertTrue(files[0].isBinary)
+        XCTAssertFalse(files[1].isBinary)
+        XCTAssertFalse(files[2].isBinary)
+    }
+
+    func testParseFileContentPreservesLinesAndDetectsBinary() {
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent("first\nsecond\n"), .text(["first", "second"]))
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent("first\r\nsecond\r\n"), .text(["first", "second"]))
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent(""), .text([]))
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent("a\n\nb\n"), .text(["a", "", "b"]))
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent("a\u{0}b"), .binary)
+        XCTAssertEqual(GitWorkspaceModel.parseFileContent(Data([0xFF, 0xFE])), .binary)
+    }
+
+    @MainActor
+    func testCommitFileDrilldownResetsWhenSwitchingCommitOrClosing() {
+        let state = GitWorkspaceState()
+        let file = GitWorkspaceModel.CommitFile(
+            code: "M",
+            path: "Sources/A.swift",
+            oldPath: nil,
+            insertions: 1,
+            deletions: 0,
+            lines: [GitDiffParser.Line(kind: .add, oldNumber: nil, newNumber: 1, text: "x")]
+        )
+        state.activeCommitSHA = "aaa"
+        state.commitFiles = [file]
+        state.selectCommitFile("Sources/A.swift")
+        XCTAssertEqual(state.activeCommitFile, file)
+        XCTAssertEqual(state.activeCommitFileIndex, 0)
+        XCTAssertEqual(state.commitFileDiffLines.count, 1)
+
+        // Re-clicking a commit always returns to its file list.
+        state.selectCommit("aaa")
+        XCTAssertEqual(state.activeCommitSHA, "aaa")
+        XCTAssertNil(state.activeCommitFilePath)
+        XCTAssertTrue(state.commitFileDiffLines.isEmpty)
+
+        state.selectCommitFile("Sources/A.swift")
+        state.closeCommitFile()
+        XCTAssertNil(state.activeCommitFilePath)
+        XCTAssertTrue(state.commitFileDiffLines.isEmpty)
+    }
+
+    @MainActor
+    func testDiffViewModeDefaultsToDiffAndPersistsAcrossSelection() {
+        let state = GitWorkspaceState()
+        XCTAssertEqual(state.diffViewMode, .diff)
+        state.setDiffViewMode(.full)
+        XCTAssertEqual(state.diffViewMode, .full)
+        let file = GitWorkspaceModel.CommitFile(
+            code: "M",
+            path: "Sources/A.swift",
+            oldPath: nil,
+            insertions: 1,
+            deletions: 0,
+            lines: [GitDiffParser.Line(kind: .add, oldNumber: nil, newNumber: 1, text: "x")]
+        )
+        state.activeCommitSHA = "aaa"
+        state.commitFiles = [file]
+        state.selectCommitFile("Sources/A.swift")
+        XCTAssertEqual(state.diffViewMode, .full)
+        state.closeCommitFile()
+        XCTAssertNil(state.fullFileContent)
+        XCTAssertFalse(state.isLoadingFullFile)
+        state.setDiffViewMode(.diff)
+        XCTAssertEqual(state.diffViewMode, .diff)
+    }
+
     func testPendingMessagesCarryLocatingParameters() {
         let push = GitCopy.pendingMessage(.pullThenPush(branch: "main", behind: 3, ahead: 2))
         XCTAssertTrue(push.contains("main"))
@@ -335,6 +473,18 @@ final class GitWorkspaceTests: XCTestCase {
         git.activePath = sampleChanges()[0].path
         git.selectedPaths = Set(git.allFiles)
         git.expandedDirs = git.allDirs
+        git.activeCommitSHA = "aaa"
+        git.commitFiles = [
+            GitWorkspaceModel.CommitFile(
+                code: "M", path: "Sources/A.swift", oldPath: nil,
+                insertions: 1, deletions: 0,
+                lines: [GitDiffParser.Line(kind: .add, oldNumber: nil, newNumber: 1, text: "x")]
+            )
+        ]
+        git.activeCommitFilePath = "Sources/A.swift"
+        git.commitFileDiffLines = git.commitFiles[0].lines
+        git.fullFileContent = .text(["x"])
+        git.isLoadingFullFile = true
         git.message = "draft"
         git.selectionInitialized = true
 
@@ -354,6 +504,12 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertTrue(git.expandedDirs.isEmpty)
         XCTAssertTrue(git.diffLines.isEmpty)
         XCTAssertTrue(git.diffRaw.isEmpty)
+        XCTAssertNil(git.activeCommitSHA)
+        XCTAssertTrue(git.commitFiles.isEmpty)
+        XCTAssertNil(git.activeCommitFilePath)
+        XCTAssertTrue(git.commitFileDiffLines.isEmpty)
+        XCTAssertNil(git.fullFileContent)
+        XCTAssertFalse(git.isLoadingFullFile)
         XCTAssertTrue(git.message.isEmpty)
         XCTAssertFalse(git.selectionInitialized)
         XCTAssertTrue(git.isGitUnavailableForCurrentFolder)

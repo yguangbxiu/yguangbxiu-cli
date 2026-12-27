@@ -199,6 +199,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         settings.onThemeAppearanceChanged = { [weak self] in
             self?.refreshThemeAppearances()
         }
+        settings.onPerfMonitoringChanged = { [weak self] in
+            self?.syncPerfMonitor()
+        }
         systemAppearanceObservation = NSApp.observe(
             \.effectiveAppearance,
             options: [.new]
@@ -218,6 +221,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         AgentIconStore.prune(keeping: settings.customAgents)
 
         restoreWindows()
+        syncPerfMonitor()
         installTerminationSignalHandlers()
         // The ⌘-hold sidebar hints listen from here: the monitor needs the app
         // running, and the chips only make sense once a window exists.
@@ -323,6 +327,46 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         guard settings.appearanceMode == .system else { return }
         LibghosttyApp.shared.reloadConfig()
         refreshThemeAppearances()
+    }
+
+    /// Starts or stops the continuous performance monitor to match
+    /// `performance.monitoring` in settings. Idempotent: safe to call at launch
+    /// and from the settings save hook.
+    private func syncPerfMonitor() {
+        if YgbxSettingsModel.shared.perfMonitoringEnabled {
+            PerfMonitor.shared.start { [weak self] in
+                self?.perfWorkloadContext() ?? PerfWorkloadContext()
+            }
+        } else {
+            PerfMonitor.shared.stop()
+        }
+    }
+
+    /// Counts + live terminal pids for one sampling tick, read on the main
+    /// actor right before the sample runs off-main.
+    private func perfWorkloadContext() -> PerfWorkloadContext {
+        var context = PerfWorkloadContext()
+        context.windows = windowControllers.count
+        for controller in windowControllers {
+            for workspace in controller.store.workspaces {
+                context.folders += 1
+                let titles = workspace.taskTitles
+                for row in workspace.taskRows {
+                    let session = row.session
+                    context.tasks += 1
+                    if session.activityState == .running { context.runningTasks += 1 }
+                    if let pid = session.engine.foregroundPid, pid > 0 {
+                        context.liveTerminals += 1
+                        context.sessions.append(PerfSessionRef(
+                            title: titles[session.id] ?? session.title,
+                            agentId: session.agent.id,
+                            foregroundPid: pid
+                        ))
+                    }
+                }
+            }
+        }
+        return context
     }
 
     /// Rebuilds every window persisted in `state.json`, or opens one default
@@ -1385,6 +1429,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // button calls the same `toggleFilesPanel`, so the two agree on
             // direction and on which folder is rooted.
             selfRow("Toggle Project Files", #selector(handleToggleProjectFiles), action: .toggleProjectFiles),
+            // Shows / hides the title-bar performance readout (⌘⇧M). The
+            // sampling switch lives in Settings → Performance.
+            selfRow("Toggle Performance Readout", #selector(handleTogglePerfReadout), action: .togglePerfReadout),
             // Prototype's 回到当前任务（⌘L）. Compose Prompt moved to ⌘⇧L so
             // the two do not fight over the same key.
             selfRow("Locate Current Task", #selector(handleLocateCurrentTask), action: .locateCurrentTask),
@@ -2256,6 +2303,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         withAnimation(Theme.chromeTransition) {
             store.toggleFilesPanel()
         }
+    }
+
+    /// ⌘⇧M — shows / hides the title-bar performance readout. Sampling and
+    /// the perf log keep running; only the readout visibility changes.
+    @objc private func handleTogglePerfReadout() {
+        YgbxSettingsModel.shared.togglePerfReadout()
+    }
+
+    /// Top-strip gauge button: opens / closes the performance panel anchored
+    /// to the active window's top-right corner.
+    @objc func handleShowPerfPanel() {
+        revealHiddenWindow()
+        PerfPanelWindowController.shared.toggle(anchor: activeController?.window)
     }
 
     /// Settings wrote a new binding. The menu bar is the only place a key

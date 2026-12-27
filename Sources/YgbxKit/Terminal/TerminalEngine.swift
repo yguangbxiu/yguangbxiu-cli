@@ -123,6 +123,12 @@ protocol TerminalEngine: AnyObject {
     /// don't fire this — libghostty's "press any key to close" message
     /// stays so the user can read crash output before dismissing.
     var onProcessExitedCleanly: (() -> Void)? { get set }
+    /// Fires once the engine's surface actually exists (the PTY child was
+    /// spawned). Restored tabs keep their terminal hidden until first reveal,
+    /// so this is the precise "this task is now on screen" edge that wakes
+    /// deferred per-session work (git / env probes, activity probe, agent
+    /// monitors). Default no-op for engines without a deferred surface.
+    var onSurfaceCreated: (() -> Void)? { get set }
     /// A program in the terminal posted a desktop notification (OSC 9 /
     /// OSC 777) — (title, body). The store routes it to the app-level
     /// notification pipeline (visibility suppression + UN banner).
@@ -217,6 +223,12 @@ extension TerminalEngine {
     func setOnScreen(_ onScreen: Bool) {}
     func readRecentOutput(maxRows: Int) -> String? { nil }
     func clearSelection() {}
+    /// Engines / doubles without a lazily-created surface (and any future
+    /// implementation that doesn't care) ignore the callback.
+    var onSurfaceCreated: (() -> Void)? {
+        get { nil }
+        set {}
+    }
     /// Non-ghostty engines (and test doubles) fall back to the key's ANSI
     /// bytes. Keeps the protocol additive: existing conformers compile and
     /// saved-command keys still work, just without mode-aware encoding.

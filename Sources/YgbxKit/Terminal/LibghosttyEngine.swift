@@ -1,5 +1,6 @@
 import AppKit
 import GhosttyKit
+import os
 
 
 // MARK: - LibghosttyApp
@@ -712,6 +713,10 @@ final class LibghosttyEngine: TerminalEngine {
         get { surfaceView.onProcessExitedCleanly }
         set { surfaceView.onProcessExitedCleanly = newValue }
     }
+    var onSurfaceCreated: (() -> Void)? {
+        get { surfaceView.onSurfaceCreated }
+        set { surfaceView.onSurfaceCreated = newValue }
+    }
     var onSearchStart: ((String) -> Void)? {
         get { surfaceView.onSearchStart }
         set { surfaceView.onSearchStart = newValue }
@@ -889,6 +894,10 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
     /// callback's `takeUnretainedValue` stays valid; released with the surface.
     private var tabStatusTee: PTYTabStatusTee?
     var onProcessExitedCleanly: (() -> Void)?
+    /// Fires once `createSurfaceIfReady` has actually created the surface —
+    /// i.e. the tab was revealed for the first time (or respawned after a
+    /// teardown). Drives deferred per-session setup in `WorkspaceStore`.
+    var onSurfaceCreated: (() -> Void)?
     var onDesktopNotification: ((String, String) -> Void)?
     var onLinkHover: ((String?) -> Void)?
     /// Unit point of the mouse-up that finished a selection; nil clears.
@@ -1367,6 +1376,12 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
               let config = pendingConfig,
               let app = LibghosttyApp.shared.app
         else { return }
+        let trace = PerfTrace.signposter?.beginInterval("spawn")
+        let perfSpan = PerfTracer.begin("spawn")
+        defer {
+            PerfTracer.end(perfSpan)
+            if let trace { PerfTrace.signposter?.endInterval("spawn", trace) }
+        }
 
         let scale = Double(window.backingScaleFactor)
         // Pin contentsScale so Core Animation doesn't double-scale ghostty's
@@ -1463,6 +1478,9 @@ final class GhosttySurfaceView: NSView, NSMenuItemValidation {
         GhosttySurfaceRegistry.add(self)
         ghostty_surface_set_color_scheme(new, LibghosttyApp.currentColorScheme)
         ghostty_surface_refresh(new)
+        // Last: the surface is live and configured, so a store listener can
+        // safely ask about foreground pid / env / git state for this cwd.
+        onSurfaceCreated?()
     }
 
     private func startRenderLink() {

@@ -89,6 +89,33 @@ final class PaneTreeHostTests: XCTestCase {
         XCTAssertEqual(firstView.frame, host.bounds)
     }
 
+    func testInactiveFolderBuildsContainerOnlyWhenFirstActivated() throws {
+        let store = makeStore()
+        let first = try XCTUnwrap(store.active)
+        let second = store.addWorkspace(activate: false)
+        let host = makeHost(store)
+
+        // Cold start: only the active folder's split tree exists.
+        XCTAssertNotNil(host.workspaceRootView(for: first.id))
+        XCTAssertNil(
+            host.workspaceRootView(for: second.id),
+            "a folder never shown must not build its view tree at launch"
+        )
+
+        // First activation builds its container; the old one is kept hidden.
+        store.activateWorkspace(second)
+        sync(host)
+        let secondView = try XCTUnwrap(host.workspaceRootView(for: second.id))
+        XCTAssertFalse(secondView.isHidden)
+        XCTAssertTrue(try XCTUnwrap(host.workspaceRootView(for: first.id)).isHidden)
+
+        // Switching back reuses both containers.
+        store.activateWorkspace(first)
+        sync(host)
+        XCTAssertTrue(host.workspaceRootView(for: second.id) === secondView)
+        XCTAssertTrue(secondView.isHidden)
+    }
+
     func testClosingWorkspaceRemovesItsContainer() throws {
         let store = makeStore()
         let first = try XCTUnwrap(store.active)
@@ -410,11 +437,11 @@ final class PaneTreeHostTests: XCTestCase {
 
     // MARK: - Page visibility (hidden pages must not create surfaces)
 
-    /// Inactive task pages stay mounted for instant switching, but their
-    /// terminal NSViews must be actually hidden: SwiftUI `.opacity(0)` leaves
-    /// them visible to AppKit, so every page in a workspace eagerly created a
-    /// libghostty surface (renderer + IO threads, Metal swapchain) and kept a
-    /// render link alive. Hiding the NSView is what makes
+    /// Unvisited task pages are not mounted at launch; once a page has been
+    /// revealed it stays mounted for instant switching, and its terminal
+    /// NSView is actually hidden while another page is on screen: SwiftUI
+    /// `.opacity(0)` leaves it visible to AppKit, so every page would eagerly
+    /// create a libghostty surface. Hiding the NSView is what makes
     /// `isHiddenOrHasHiddenAncestor` true and keeps surfaces lazy.
     func testInactivePagesHideTerminalViewsUntilRevealed() throws {
         let store = makeStore()
@@ -431,10 +458,11 @@ final class PaneTreeHostTests: XCTestCase {
         defer { window.close() }
         settle(host)
 
-        XCTAssertNotNil(first.engine.view.superview, "the inactive page stays mounted")
-        XCTAssertTrue(
-            first.engine.view.isHiddenOrHasHiddenAncestor,
-            "a hidden page must hide its terminal NSView so no surface/render link is created"
+        // Cold start mounts only the active page; the never-visited page has
+        // no page tree and therefore no host NSView for its terminal.
+        XCTAssertNil(
+            first.engine.view.superview,
+            "an unvisited page must not be mounted at launch"
         )
         XCTAssertFalse(
             second.engine.view.isHiddenOrHasHiddenAncestor,
@@ -445,9 +473,10 @@ final class PaneTreeHostTests: XCTestCase {
         settle(host)
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
 
+        XCTAssertNotNil(first.engine.view.superview, "the first reveal mounts the page")
         XCTAssertFalse(
             first.engine.view.isHiddenOrHasHiddenAncestor,
-            "revealing the page unhides its terminal view"
+            "revealing the page shows its terminal view"
         )
         XCTAssertTrue(
             second.engine.view.isHiddenOrHasHiddenAncestor,
@@ -456,6 +485,21 @@ final class PaneTreeHostTests: XCTestCase {
         XCTAssertTrue(
             window.firstResponder === first.engine.view,
             "the revealed page's terminal takes the keyboard"
+        )
+
+        // Back to the second page: the visited first page stays mounted (C2),
+        // hidden rather than torn down.
+        store.focusTask(second, in: workspace)
+        settle(host)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertNotNil(first.engine.view.superview, "a visited page stays mounted on a switch away")
+        XCTAssertTrue(
+            first.engine.view.isHiddenOrHasHiddenAncestor,
+            "the visited page's terminal hides while off screen"
+        )
+        XCTAssertFalse(
+            second.engine.view.isHiddenOrHasHiddenAncestor,
+            "the returning page's terminal is visible again"
         )
     }
 

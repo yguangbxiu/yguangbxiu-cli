@@ -924,6 +924,10 @@ final class FileTreeModel {
     /// Best matches for the last `runSearch` query (empty when no query or a
     /// scan is still in flight for the first time).
     private(set) var searchHits: [FileTreeSearch.Hit] = []
+    /// Parsed form of the active search query (path-direct vs fuzzy). The
+    /// view uses it to render the path-mode meta strip / outside-project
+    /// fallback without re-parsing on every body pass.
+    private(set) var searchPathInfo: FilePathQuery = .none
     /// A scan is queued/running for the current query.
     private(set) var isSearching = false
     private var searchVersion = 0
@@ -1023,7 +1027,14 @@ final class FileTreeModel {
         liveSearchVersion.withLock { $0 = version }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         currentSearchQuery = trimmed
+        let repoRoot = rootURL?.standardizedFileURL.path ?? ""
+        searchPathInfo = trimmed.isEmpty ? .none : FilePathQuery.parse(trimmed, repoRoot: repoRoot)
         guard !trimmed.isEmpty, let root = rootURL, !rootError else {
+            searchHits = []
+            isSearching = false
+            return
+        }
+        if searchPathInfo.mode == .outside {
             searchHits = []
             isSearching = false
             return
@@ -1043,6 +1054,8 @@ final class FileTreeModel {
                     || liveSearch.withLock({ $0 }) != version
             }
             guard !cancelled() else { return [] }
+            let perfSpan = PerfTracer.begin("filetree.search")
+            defer { PerfTracer.end(perfSpan) }
             return FileTreeSearch.scan(
                 root: root,
                 query: trimmed,
@@ -1234,6 +1247,66 @@ final class FileTreeModel {
         scheduleListing(start: URL(fileURLWithPath: dirPath))
     }
 
+    /// Force an immediate re-list of the visible tree + derived scans after a
+    /// local mutation (rename / move to trash) instead of waiting for kqueue.
+    func refreshNow() {
+        guard isActive else { return }
+        scheduleListing(start: rootURL)
+        scheduleIgnoreScan()
+        if isFlatList { scheduleFlatScan() }
+        if docsOnly || hasDocScan || isScanningDocs { scheduleDocScan() }
+    }
+
+    /// Keep selection / expansion / cached listings aligned after an in-app
+    /// rename (file or folder) before the fresh listing lands.
+    func noteRenamed(from oldURL: URL, to newURL: URL) {
+        guard let rootPath = rootURL?.standardizedFileURL.path else { return }
+        let oldPath = oldURL.standardizedFileURL.path
+        let newPath = newURL.standardizedFileURL.path
+        guard oldPath.hasPrefix(rootPath + "/"), newPath.hasPrefix(rootPath + "/") else { return }
+        func remap(_ path: String) -> String? {
+            if path == oldPath { return newPath }
+            if path.hasPrefix(oldPath + "/") { return newPath + String(path.dropFirst(oldPath.count)) }
+            return nil
+        }
+        if let selected = selectedId, let mapped = remap(selected) { selectedId = mapped }
+        if let pending = pendingRevealSelection, let mapped = remap(pending) { pendingRevealSelection = mapped }
+        expandedDirs = Set(expandedDirs.map { remap($0) ?? $0 })
+        expansionOrder = expansionOrder.map { remap($0) ?? $0 }
+        docExpandedDirs = Set(docExpandedDirs.map { remap($0) ?? $0 })
+        childrenByDir = childrenByDir.filter { key, _ in
+            !(key == oldPath || key.hasPrefix(oldPath + "/"))
+        }
+        failedDirs = failedDirs.filter { !($0 == oldPath || $0.hasPrefix(oldPath + "/")) }
+        childrenByDir.removeValue(forKey: (oldPath as NSString).deletingLastPathComponent)
+        refreshNow()
+        rebuildRows()
+    }
+
+    /// Drop selection / expansion / cache for a path removed locally (moved to
+    /// the Trash) before the watcher-driven refresh arrives.
+    func noteDeleted(_ url: URL) {
+        guard let rootPath = rootURL?.standardizedFileURL.path else { return }
+        let path = url.standardizedFileURL.path
+        guard path.hasPrefix(rootPath + "/") else { return }
+        if let selected = selectedId, selected == path || selected.hasPrefix(path + "/") {
+            selectedId = nil
+        }
+        if let pending = pendingRevealSelection, pending == path || pending.hasPrefix(path + "/") {
+            pendingRevealSelection = nil
+        }
+        expandedDirs = expandedDirs.filter { !($0 == path || $0.hasPrefix(path + "/")) }
+        expansionOrder = expansionOrder.filter { expandedDirs.contains($0) }
+        docExpandedDirs = docExpandedDirs.filter { !($0 == path || $0.hasPrefix(path + "/")) }
+        childrenByDir = childrenByDir.filter { key, _ in
+            !(key == path || key.hasPrefix(path + "/"))
+        }
+        failedDirs = failedDirs.filter { !($0 == path || $0.hasPrefix(path + "/")) }
+        childrenByDir.removeValue(forKey: (path as NSString).deletingLastPathComponent)
+        refreshNow()
+        rebuildRows()
+    }
+
     // MARK: Internals
 
     private func resetState(to url: URL?) {
@@ -1261,6 +1334,7 @@ final class FileTreeModel {
         searchHits = []
         isSearching = false
         currentSearchQuery = ""
+        searchPathInfo = .none
         searchVersion += 1
         let searchV = searchVersion
         liveSearchVersion.withLock { $0 = searchV }
@@ -1360,6 +1434,8 @@ final class FileTreeModel {
                     || liveVersions.withLock({ $0[startPath] }) != version
             }
             guard !cancelled() else { return FileTreeLister.SubtreeListing() }
+            let perfSpan = PerfTracer.begin("filetree.list")
+            defer { PerfTracer.end(perfSpan) }
             return FileTreeLister.listSubtree(
                 start: start,
                 expanded: expandedSnapshot,

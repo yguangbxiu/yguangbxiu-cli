@@ -152,6 +152,8 @@ enum WorktreeManager {
     /// Internal (not private) purely as the test seam for the pipe-drain
     /// and timeout-escalation behavior; production callers stay in this file.
     static func runGit(_ args: [String], timeout: TimeInterval) -> Result<String, GitError> {
+        let perfSpan = PerfTracer.begin("git")
+        defer { PerfTracer.end(perfSpan) }
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         task.arguments = ["git"] + args

@@ -20,6 +20,7 @@
 - [项目介绍页](intro/yguangbxiu-cli-intro.html) — 面向介绍场景的自包含 HTML
 - [图标方案 10 款](design/branding-icons-10.html) — `YgbxMenuBarIcon.swift` 的视觉来源；现行应用图标采用火花提示符「比例再平衡」主推档（理念：终端智能体 + 灵感创造），矢量源 `branding/AppIcon.svg`，生成脚本 `scripts/render-app-icon.swift`
 - [侧栏电路视觉调整 · 实现规格](design/2026-12-24-侧栏电路视觉调整实现规格.md) — 基准原型 `prototypes/sidebar-circuit-prototype.html` 的层次/配色/走线改动与 Swift 落点清单
+- [启动 / 恢复加载链路分析与优化](design/2026-12-27-启动恢复加载链路分析与优化.md) — 冷启动时序、文件夹顺序与展开规则、加载粒度、性能/内存问题分级，延迟激活 / dsh 索引缓存 / 视图状态持久化落地方案，以及持续性能监测（内存/CPU/GPU + 节点归因 + 5 MB 上限日志，标题栏常驻读数 / 浮层面板 / 1h 详情趋势）
 
 ## 归档约定
 
