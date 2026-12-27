@@ -618,3 +618,38 @@ final class PerfMonitorHistoryTests: XCTestCase {
         XCTAssertEqual(fiveMinutes.last?.gpuMemMB, 128)
     }
 }
+
+@MainActor
+final class PerfWorkloadContextTests: XCTestCase {
+    func testStoreContextCountsLiveTasksAndAttributesTerminals() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-perf-context-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+
+        let store = makeTestStore()
+        let base = store.perfWorkloadContext()
+        let workspace = store.addWorkspace(workingDirectory: dir)
+        let active = try XCTUnwrap(workspace.activeSession)
+        let second = store.addTab(in: workspace, activate: false)
+        _ = store.addTab(in: workspace, activate: false)
+
+        active.activityState = .running
+        second.customTitle = "Build task"
+        let activeEngine = try XCTUnwrap(active.engine as? TestEngine)
+        let secondEngine = try XCTUnwrap(second.engine as? TestEngine)
+        activeEngine.foregroundPid = 111
+        secondEngine.foregroundPid = 222
+
+        let context = store.perfWorkloadContext()
+        XCTAssertEqual(context.folders - base.folders, 1)
+        XCTAssertEqual(context.tasks - base.tasks, 3)
+        XCTAssertEqual(context.runningTasks - base.runningTasks, 1)
+        XCTAssertEqual(context.liveTerminals - base.liveTerminals, 2)
+        let captured = context.sessions.filter { $0.foregroundPid == 111 || $0.foregroundPid == 222 }
+        XCTAssertEqual(captured.map(\.foregroundPid), [111, 222])
+        XCTAssertEqual(captured.first?.title, TaskTitles.displayName(for: active))
+        XCTAssertEqual(captured.first?.agentId, active.agent.id)
+        XCTAssertEqual(captured.last?.title, "Build task")
+    }
+}

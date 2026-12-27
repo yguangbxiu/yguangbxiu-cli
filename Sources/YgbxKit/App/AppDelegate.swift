@@ -343,28 +343,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     }
 
     /// Counts + live terminal pids for one sampling tick, read on the main
-    /// actor right before the sample runs off-main.
+    /// actor right before the sample runs off-main. Per-store work lives on
+    /// `WorkspaceStore.perfWorkloadContext()`; this only sums the windows.
     private func perfWorkloadContext() -> PerfWorkloadContext {
         var context = PerfWorkloadContext()
         context.windows = windowControllers.count
         for controller in windowControllers {
-            for workspace in controller.store.workspaces {
-                context.folders += 1
-                let titles = workspace.taskTitles
-                for row in workspace.taskRows {
-                    let session = row.session
-                    context.tasks += 1
-                    if session.activityState == .running { context.runningTasks += 1 }
-                    if let pid = session.engine.foregroundPid, pid > 0 {
-                        context.liveTerminals += 1
-                        context.sessions.append(PerfSessionRef(
-                            title: titles[session.id] ?? session.title,
-                            agentId: session.agent.id,
-                            foregroundPid: pid
-                        ))
-                    }
-                }
-            }
+            let part = controller.store.perfWorkloadContext()
+            context.folders += part.folders
+            context.tasks += part.tasks
+            context.runningTasks += part.runningTasks
+            context.liveTerminals += part.liveTerminals
+            context.sessions.append(contentsOf: part.sessions)
         }
         return context
     }

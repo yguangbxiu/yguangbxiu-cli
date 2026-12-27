@@ -5055,6 +5055,31 @@ final class WorkspaceStore {
         )
     }
 
+    /// Counts + live terminal pids for one performance-monitor sampling tick.
+    /// Runs on the main actor every 2 s, so it walks `liveTaskRows` directly:
+    /// no pinned re-ordering / filter passes of `taskRows` and no title
+    /// dictionary — attribution labels are resolved only for terminals that
+    /// actually have a live pid.
+    func perfWorkloadContext() -> PerfWorkloadContext {
+        var context = PerfWorkloadContext()
+        for workspace in workspaces {
+            context.folders += 1
+            for row in workspace.liveTaskRows {
+                let session = row.session
+                context.tasks += 1
+                if session.activityState == .running { context.runningTasks += 1 }
+                guard let pid = session.engine.foregroundPid, pid > 0 else { continue }
+                context.liveTerminals += 1
+                context.sessions.append(PerfSessionRef(
+                    title: TaskTitles.displayName(for: session),
+                    agentId: session.agent.id,
+                    foregroundPid: pid
+                ))
+            }
+        }
+        return context
+    }
+
     private func startKiroConversationIfNeeded(for session: Session) {
         let key = session.displayAgent.rosterId
         guard key == AgentTemplate.kiro.id else { return }

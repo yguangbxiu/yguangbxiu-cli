@@ -208,7 +208,7 @@ struct FileContextTarget: Equatable, Sendable {
     }
 
     static func commitFile(
-        _ file: GitWorkspaceModel.CommitFile,
+        _ file: GitPatchParser.CommitFile,
         sha: String,
         repoRoot: URL,
         fileManager: FileManager = .default

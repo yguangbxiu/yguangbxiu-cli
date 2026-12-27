@@ -179,7 +179,7 @@ final class GitWorkspaceTests: XCTestCase {
             "rename from old name.txt",
             "rename to new name.txt",
         ].joined(separator: "\n")
-        let files = GitWorkspaceModel.parseCommitFiles(patch)
+        let files = GitPatchParser.parseCommitFiles(patch)
         XCTAssertEqual(files.map(\.code), ["M", "A", "R"])
         XCTAssertEqual(files.map(\.path), ["Sources/A.swift", "Sources/New.swift", "new name.txt"])
         XCTAssertEqual(files.map(\.insertions), [2, 2, 0])
@@ -216,7 +216,7 @@ final class GitWorkspaceTests: XCTestCase {
             "-gone",
             "-bye",
         ].joined(separator: "\n")
-        let files = GitWorkspaceModel.parseCommitFiles(patch)
+        let files = GitPatchParser.parseCommitFiles(patch)
         XCTAssertEqual(files.map(\.code), ["A", "M", "A", "D"])
         XCTAssertEqual(files.map(\.path), ["img/new.png", "run.sh", "docs/反方.md", "old.txt"])
         XCTAssertEqual(files.map(\.insertions), [0, 0, 2, 0])
@@ -229,18 +229,18 @@ final class GitWorkspaceTests: XCTestCase {
     }
 
     func testParseFileContentPreservesLinesAndDetectsBinary() {
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent("first\nsecond\n"), .text(["first", "second"]))
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent("first\r\nsecond\r\n"), .text(["first", "second"]))
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent(""), .text([]))
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent("a\n\nb\n"), .text(["a", "", "b"]))
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent("a\u{0}b"), .binary)
-        XCTAssertEqual(GitWorkspaceModel.parseFileContent(Data([0xFF, 0xFE])), .binary)
+        XCTAssertEqual(GitPatchParser.parseFileContent("first\nsecond\n"), .text(["first", "second"]))
+        XCTAssertEqual(GitPatchParser.parseFileContent("first\r\nsecond\r\n"), .text(["first", "second"]))
+        XCTAssertEqual(GitPatchParser.parseFileContent(""), .text([]))
+        XCTAssertEqual(GitPatchParser.parseFileContent("a\n\nb\n"), .text(["a", "", "b"]))
+        XCTAssertEqual(GitPatchParser.parseFileContent("a\u{0}b"), .binary)
+        XCTAssertEqual(GitPatchParser.parseFileContent(Data([0xFF, 0xFE])), .binary)
     }
 
     @MainActor
     func testCommitFileDrilldownResetsWhenSwitchingCommitOrClosing() {
         let state = GitWorkspaceState()
-        let file = GitWorkspaceModel.CommitFile(
+        let file = GitPatchParser.CommitFile(
             code: "M",
             path: "Sources/A.swift",
             oldPath: nil,
@@ -273,7 +273,7 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertEqual(state.diffViewMode, .diff)
         state.setDiffViewMode(.full)
         XCTAssertEqual(state.diffViewMode, .full)
-        let file = GitWorkspaceModel.CommitFile(
+        let file = GitPatchParser.CommitFile(
             code: "M",
             path: "Sources/A.swift",
             oldPath: nil,
@@ -475,7 +475,7 @@ final class GitWorkspaceTests: XCTestCase {
         git.expandedDirs = git.allDirs
         git.activeCommitSHA = "aaa"
         git.commitFiles = [
-            GitWorkspaceModel.CommitFile(
+            GitPatchParser.CommitFile(
                 code: "M", path: "Sources/A.swift", oldPath: nil,
                 insertions: 1, deletions: 0,
                 lines: [GitDiffParser.Line(kind: .add, oldNumber: nil, newNumber: 1, text: "x")]

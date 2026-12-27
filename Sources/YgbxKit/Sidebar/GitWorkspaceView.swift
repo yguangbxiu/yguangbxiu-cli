@@ -180,7 +180,7 @@ final class GitWorkspaceState {
     var diffRaw = ""
     /// Diff card display mode — diff (default) or the full final file.
     var diffViewMode: GitDiffViewMode = .diff
-    var fullFileContent: GitWorkspaceModel.FileContent?
+    var fullFileContent: GitPatchParser.FileContent?
     var isLoadingFullFile = false
     private var fullFileToken = 0
     private var fullFileLoadedKey: String?
@@ -349,7 +349,7 @@ final class GitWorkspaceState {
     /// Commit whose detail card is showing (first commit on load).
     var activeCommitSHA: String?
     /// Files touched by the active commit, shown as the detail card's list.
-    var commitFiles: [GitWorkspaceModel.CommitFile] = []
+    var commitFiles: [GitPatchParser.CommitFile] = []
     /// File selected inside the active commit; nil shows the commit's file list.
     var activeCommitFilePath: String?
     var commitFileDiffLines: [GitDiffParser.Line] = []
@@ -436,7 +436,7 @@ final class GitWorkspaceState {
     var activeCommit: GitWorkspaceModel.CommitEntry? {
         commits.first(where: { $0.sha == activeCommitSHA })
     }
-    var activeCommitFile: GitWorkspaceModel.CommitFile? {
+    var activeCommitFile: GitPatchParser.CommitFile? {
         guard let path = activeCommitFilePath else { return nil }
         return commitFiles.first(where: { $0.path == path })
     }
@@ -772,12 +772,12 @@ final class GitWorkspaceState {
         isLoadingCommit = true
         let repo = snap.repoPath
         let raw = await Task.detached(priority: .userInitiated) {
-            GitWorkspaceModel.commitPatch(repo: repo, sha: sha)
+            GitPatchParser.commitPatch(repo: repo, sha: sha)
         }.value
         guard token == commitToken, activeCommitSHA == sha, snapshot?.repoPath == repo else { return }
         isLoadingCommit = false
         commitLoadedSHA = sha
-        commitFiles = GitWorkspaceModel.parseCommitFiles(raw)
+        commitFiles = GitPatchParser.parseCommitFiles(raw)
     }
 
     func selectCommitFile(_ path: String) {
@@ -876,9 +876,9 @@ final class GitWorkspaceState {
         isLoadingFullFile = true
         let content = await Task.detached(priority: .userInitiated) {
             if let sha = target.sha {
-                GitWorkspaceModel.commitFileContent(repo: target.repo, sha: sha, path: target.path)
+                GitPatchParser.commitFileContent(repo: target.repo, sha: sha, path: target.path)
             } else {
-                GitWorkspaceModel.worktreeFileContent(repo: target.repo, path: target.path)
+                GitPatchParser.worktreeFileContent(repo: target.repo, path: target.path)
             }
         }.value
         guard token == fullFileToken, diffViewMode == .full,
@@ -2042,7 +2042,7 @@ struct GitWorkspaceView: View {
         }
     }
 
-    private func commitFileRow(_ file: GitWorkspaceModel.CommitFile) -> some View {
+    private func commitFileRow(_ file: GitPatchParser.CommitFile) -> some View {
         let name = URL(fileURLWithPath: file.path).lastPathComponent
         let dir = (file.path as NSString).deletingLastPathComponent
         let hovered = hoveredCommitFile == file.path
@@ -2105,7 +2105,7 @@ struct GitWorkspaceView: View {
         .help(file.path)
     }
 
-    private func commitFileDiffCard(_ file: GitWorkspaceModel.CommitFile) -> some View {
+    private func commitFileDiffCard(_ file: GitPatchParser.CommitFile) -> some View {
         let index = git.activeCommitFileIndex ?? 0
         return VStack(spacing: 0) {
             commitFileDiffHeader(file, index: index, count: git.commitFiles.count)
@@ -2131,7 +2131,7 @@ struct GitWorkspaceView: View {
     }
 
     private func commitFileDiffHeader(
-        _ file: GitWorkspaceModel.CommitFile,
+        _ file: GitPatchParser.CommitFile,
         index: Int,
         count: Int
     ) -> some View {
@@ -3997,7 +3997,7 @@ struct GitWorkspaceView: View {
             let items = git.changes
                 .filter { $0.path == target.relativePath }
                 .map {
-                    GitWorkspaceModel.RollbackItem(
+                    GitRollback.RollbackItem(
                         path: $0.path, code: $0.code, oldPath: $0.oldPath
                     )
                 }
@@ -4007,7 +4007,7 @@ struct GitWorkspaceView: View {
             let items = git.changes
                 .filter { $0.path.hasPrefix(prefix) }
                 .map {
-                    GitWorkspaceModel.RollbackItem(
+                    GitRollback.RollbackItem(
                         path: $0.path, code: $0.code, oldPath: $0.oldPath
                     )
                 }
@@ -4016,14 +4016,14 @@ struct GitWorkspaceView: View {
     }
 
     private func runRollback(
-        items: [GitWorkspaceModel.RollbackItem],
+        items: [GitRollback.RollbackItem],
         target: FileContextTarget,
         isFolder: Bool
     ) {
         guard !items.isEmpty, let repoPath = git.snapshot?.repoPath else { return }
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
-                GitWorkspaceModel.rollbackChanges(repo: repoPath, items: items)
+                GitRollback.rollbackChanges(repo: repoPath, items: items)
             }.value
             if outcome.ok {
                 let text = isFolder

@@ -282,7 +282,7 @@ final class FileContextActionsTests: XCTestCase {
     // MARK: - Rollback plan
 
     func testRollbackPlanSplitsTrackedNewAndUntracked() {
-        let plan = GitWorkspaceModel.rollbackPlan(items: [
+        let plan = GitRollback.rollbackPlan(items: [
             .init(path: "Sources/A.swift", code: "M"),
             .init(path: "Sources/B.swift", code: "A"),
             .init(path: "notes/new.md", code: "?"),
@@ -293,7 +293,7 @@ final class FileContextActionsTests: XCTestCase {
         XCTAssertEqual(plan.unstageNew, ["Sources/B.swift"])
         XCTAssertEqual(plan.trashUntracked, ["notes/new.md"])
 
-        let renamed = GitWorkspaceModel.rollbackPlan(items: [
+        let renamed = GitRollback.rollbackPlan(items: [
             .init(path: "Sources/New.swift", code: "R", oldPath: "Sources/Old.swift"),
         ])
         XCTAssertEqual(renamed.restoreTracked, ["Sources/Old.swift"])
@@ -301,7 +301,7 @@ final class FileContextActionsTests: XCTestCase {
     }
 
     func testRollbackRejectsEscapingPathsWithoutRunningGit() {
-        let outcome = GitWorkspaceModel.rollbackChanges(
+        let outcome = GitRollback.rollbackChanges(
             repo: "/nonexistent-repo",
             items: [
                 .init(path: "../escape.txt", code: "M"),
