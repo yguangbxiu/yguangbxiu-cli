@@ -54,7 +54,18 @@ final class Session: Identifiable {
     /// remote side can emit an OSC title marker that ygbx sees locally,
     /// while the persisted launch template remains `terminal`.
     var transientAgent: AgentTemplate?
-    var displayAgent: AgentTemplate { transientAgent ?? agent }
+    /// The agent identity restored from persistence so the row keeps its icon
+    /// and name after a relaunch. Display-only: nothing is running behind it,
+    /// so it must not make the tab count as a live agent (see `isAgentLive`).
+    var restoredDisplayAgent: AgentTemplate?
+    var displayAgent: AgentTemplate { transientAgent ?? restoredDisplayAgent ?? agent }
+
+    /// True when this tab actually hosts an agent right now. The menu-bar
+    /// counter and the agents panel read this instead of
+    /// `displayAgent.isShell`: `displayAgent` also carries remembered /
+    /// restored identities of agents that already exited.
+    var isAgentLive: Bool { !agent.isShell || transientAgent != nil }
+
     /// The last agent this tab ever identified as — including one that has
     /// since exited. `transientAgent` is cleared the moment the agent ends, so
     /// a Claude conversation typed into a plain terminal turned back into an
@@ -501,6 +512,71 @@ final class Session: Identifiable {
     /// the shell so a same-pid `exec` into an agent is still detected.
     @ObservationIgnored private var lastSniffedForegroundPid: pid_t?
 
+    /// True while `agent` was promoted from a plain shell at runtime (hook
+    /// upgrade or foreground sniff) rather than spawned from an agent
+    /// template. Such a promotion is undone when the shell command finishes:
+    /// a missing `ended` event (killed agent, alias-shadowed wrapper,
+    /// hook-less TUI) must not leave the tab a live agent forever — that is
+    /// what made the menu-bar count only ever grow.
+    @ObservationIgnored private(set) var promotedFromShell = false
+
+    /// Foreground pid the sniffer promoted this tab to (nil for hook
+    /// promotions). Lets the probe notice the sniffed agent leaving the
+    /// foreground without depending on OSC 133.
+    @ObservationIgnored private var sniffPromotedPid: pid_t?
+
+    /// Record that a runtime event promoted a plain-shell tab to `agent`.
+    func notePromotedFromShell() {
+        promotedFromShell = true
+        sniffPromotedPid = nil
+    }
+
+    /// Forget runtime-promotion bookkeeping (an agent ended or was reverted).
+    func clearPromotionTracking() {
+        promotedFromShell = false
+        sniffPromotedPid = nil
+    }
+
+    /// Promote a plain-shell tab to the agent process the foreground sniffer
+    /// identified. Same effect as a hook upgrade; kept as a method so the
+    /// probe path and tests drive one implementation.
+    func adoptSniffedAgent(_ detected: AgentTemplate, pid: pid_t) {
+        guard agent.isShell else { return }
+        agent = detected
+        transientAgent = detected
+        restoredDisplayAgent = nil
+        lastAgentId = detected.id
+        promotedFromShell = true
+        sniffPromotedPid = pid
+        refreshModelReadout()
+        onPersistableChange?()
+    }
+
+    /// Undo a runtime promotion once the promoted agent is gone (command
+    /// finished / foreground returned to the shell). `lastAgentId` keeps the
+    /// display memory; `agent` goes back to `.terminal` so the tab stops
+    /// counting as a live agent.
+    @discardableResult
+    func revertPromotedAgentToShell() -> Bool {
+        guard promotedFromShell else { return false }
+        clearPromotionTracking()
+        guard !agent.isShell else { return true }
+        agent = .terminal
+        transientAgent = nil
+        restoredDisplayAgent = nil
+        // A hook-less TUI can die mid-turn without sending its CLEAR: drop the
+        // live declarations with the agent or the shell tab keeps reading
+        // 运行中 / 等待中 forever after the safety-net revert.
+        programStatusPhase = nil
+        programStatusMessage = nil
+        tabStatusPhase = nil
+        activityState = .idle
+        syncRunningStamp()
+        refreshModelReadout()
+        onPersistableChange?()
+        return true
+    }
+
     /// Cached `ForegroundActivityProbe.read` result + the probe tick it was
     /// sampled on. `KERN_PROC_PID` name lookups are skipped while the
     /// foreground pid stays the same (re-checked every 4 ticks to notice a
@@ -582,8 +658,19 @@ final class Session: Identifiable {
         // the foreground (cached until the pid changes).
         foregroundProbeTick &+= 1
         let tick = foregroundProbeTick
+        let rawForegroundPid = engine.foregroundPid
+        // A sniff-promoted agent whose foreground is back on the shell has
+        // exited: drop the promotion so the tab stops counting as live even
+        // when the shell emits no command-finished event (bash). Checked
+        // against the raw pid BEFORE `probeApplies`: a sniffed hook-backed
+        // agent (claude) turns `probeApplies` off, and gating on that left the
+        // revert dead for exactly the bash case this safety net exists for.
+        if !agent.isShell, promotedFromShell, sniffPromotedPid != nil,
+           let shellPid = shellControlPID, rawForegroundPid == shellPid {
+            revertPromotedAgentToShell()
+        }
         let probeApplies = agent.isShell || !usesHookLifecycle
-        let foregroundPid = probeApplies ? engine.foregroundPid : nil
+        let foregroundPid = probeApplies ? rawForegroundPid : nil
         let foregroundReading: ForegroundActivityProbe.Reading?
         if probeApplies {
             if let pid = foregroundPid, pid > 0 {
@@ -616,14 +703,7 @@ final class Session: Identifiable {
                         // thing a hook-backed agent's `running` does. Without the
                         // promotion `agentId` stays `terminal` and the next launch
                         // spawns a bare shell instead of resuming the agent.
-                        agent = detected
-                        transientAgent = detected
-                        lastAgentId = detected.id
-                        // The tab became an agent task outside `spawnSession` —
-                        // derive the model readout here or the row stays on the
-                        // agent-name fallback (e.g. "DSH TUI" with no model).
-                        refreshModelReadout()
-                        onPersistableChange?()
+                        adoptSniffedAgent(detected, pid: pid)
                     }
                 }
             } else {
@@ -853,9 +933,22 @@ final class Session: Identifiable {
     /// reaches disk (`PersistedTab.lastCommandText`) is byte-identical — it is
     /// what makes 「填入」 work after a relaunch, so nothing rewrites it.
     var lastCommandText: String?
+    /// The most recently EXECUTED command line, booked the moment the shell's
+    /// preexec reports it (`ygbx-command:`). Unlike `lastCommandText` (cleared
+    /// on the next keystroke to pair with the next result) and
+    /// `lastCompletedCommand` (only written when `OSC 133;D` reports an exit),
+    /// this survives input races and commands that never send a usable `D` —
+    /// so 「重放上一条命令」 always offers the newest command that actually
+    /// ran, whether it finished normally, was interrupted with Ctrl-C, or is
+    /// still in flight. Runtime-only, like the snapshot it backs.
+    var lastExecutedCommand: String?
 
     var shellControlPID: pid_t?
     private var shellCommandRunning = false
+    /// True while the replay widget is fetching / evaluating a command — lets
+    /// the command-marker handler tell the widget's own `ygbx-command:` apart
+    /// from a user-typed preexec.
+    var isReplayWidgetRunning: Bool { shellCommandRunning }
     /// True while a shell-control replay (`eval` inside the zle widget) is
     /// running. That path bypasses zsh's preexec, so no `ygbx-command:` title
     /// or OSC 133 boundary reaches us; this flag pairs with
@@ -863,6 +956,11 @@ final class Session: Identifiable {
     /// `takeShellCommand` and closes it again on the widget's `finished`
     /// marker instead of letting a quiet long-running process settle to idle.
     @ObservationIgnored private var replayedCommandActive = false
+    /// True while the command boundary belongs to a replay widget whose shell
+    /// emits `ygbx-command:` but no `133;D` (bash / fish `eval`): the widget's
+    /// own `finished` marker must close it. A typed line's preexec clears it
+    /// so a stale `finished` can never close the next real command's boundary.
+    @ObservationIgnored private var replayWidgetOwnsBoundary = false
     @ObservationIgnored private var pendingShellCommand: (command: String, deadline: ContinuousClock.Instant)?
     /// True while the shell's line editor is actually reading keys. zsh
     /// announces that from a `zle-line-init` widget (the `zle` marker). The
@@ -1073,6 +1171,14 @@ final class Session: Identifiable {
         return true
     }
 
+    /// A real `133;D` result closed the command boundary; forget any
+    /// replay-widget ownership so the widget's trailing `finished` stays a
+    /// no-op.
+    func clearReplayBoundaryOwnership() {
+        replayedCommandActive = false
+        replayWidgetOwnsBoundary = false
+    }
+
     /// What the sidebar's 「重新执行上一条命令」 would fill in, or nil when that
     /// row must not be drawn at all. One value carries both the gate and the
     /// text, so the UI cannot offer the action and then have nothing to hand
@@ -1098,9 +1204,15 @@ final class Session: Identifiable {
     }
 
     /// The text the sidebar「重放」row runs and 「保存为常用命令」shelves.
-    /// Same first source as `rerunnableShellCommand` but WITHOUT the
-    /// shell-at-prompt gate: replay can queue while an agent owns the
-    /// foreground, and saving never needs a prompt at all.
+    /// WITHOUT the shell-at-prompt gate: replay can queue while an agent owns
+    /// the foreground, and saving never needs a prompt at all.
+    ///
+    /// Primary source is `lastExecutedCommand`, booked at the shell's preexec
+    /// — i.e. the moment the command was accepted and started — so a command
+    /// that finishes normally, gets Ctrl-C'd, or is still running all become
+    /// the newest replay command immediately. `lastCompletedCommand` stays as
+    /// the fallback (fixtures and completion-only paths), followed by the
+    /// relaunch `restoredCommand`.
     ///
     /// The relaunch fallback deliberately does NOT go through
     /// `restoredRerunCommand`. A relaunch drops the live snapshot, so the
@@ -1111,9 +1223,10 @@ final class Session: Identifiable {
     /// is about retiring the terminal's 「上次」 bar (it would otherwise read as
     /// current state), not about forgetting which command actually ran last.
     var saveableCommand: String? {
-        if let text = lastCompletedCommand?.text,
-           let command = YgbxHookKit.normalizedShellCommand(text) {
-            return command
+        for text in [lastExecutedCommand, lastCompletedCommand?.text] {
+            if let text, let command = YgbxHookKit.normalizedShellCommand(text) {
+                return command
+            }
         }
         guard let restored = restoredCommand else { return nil }
         return YgbxHookKit.normalizedShellCommand(restored.command)
@@ -1127,15 +1240,16 @@ final class Session: Identifiable {
         guard let pending, now < pending.deadline else { return nil }
         shellCommandRunning = true
         shellCommandFetchCount += 1
-        // A replay runs through the widget's `eval`, which bypasses zsh's
-        // preexec hook — no `ygbx-command:` title and no OSC 133 boundary
-        // will arrive. Open the command boundary here so the foreground
-        // probe keeps treating the process as in flight (常驻运行 once
-        // quiet) instead of dropping the row back to idle after
-        // `outputWorkingHold`. `.finished` closes it again.
+        // The widget's `eval` bypasses zsh's preexec hook, so the widget now
+        // emits `133;C` + `ygbx-command:` itself before eval. Open a provisional
+        // command boundary here for the gap between the click and that marker;
+        // `noteShellCommandStarted` hands ownership over to the real preexec
+        // boundary when the marker arrives, and `.finished` closes the
+        // provisional one if the widget never got that far.
         if displayAgent.isShell, effectiveRemoteHost == nil, !shellCommandActive {
             noteShellCommandStarted()
             replayedCommandActive = true
+            replayWidgetOwnsBoundary = true
             shellCommandActive = true
             resetForegroundServing()
             if !foregroundBusy {
@@ -1174,8 +1288,16 @@ final class Session: Identifiable {
                 shellCommandRunning = false
                 // The widget returned to ZLE, which resumes reading keys.
                 shellZleReady = true
-                if replayedCommandActive {
+                // `ygbx-command:` hands the boundary to the preexec path
+                // (`replayedCommandActive` clears there), and zsh closes it
+                // with its own `133;D`. Bash/fish emit the marker but no
+                // `133;D` — without closing `shellCommandActive` here their
+                // replay would leave the row running forever. A typed line's
+                // preexec clears `replayWidgetOwnsBoundary`, so a stale
+                // `finished` from an interrupted widget stays a no-op.
+                if replayedCommandActive || (replayWidgetOwnsBoundary && shellCommandActive) {
                     replayedCommandActive = false
+                    replayWidgetOwnsBoundary = false
                     shellCommandActive = false
                     resetForegroundServing()
                     if foregroundBusy {
@@ -1183,6 +1305,9 @@ final class Session: Identifiable {
                         syncRunningStamp()
                     }
                 }
+                // The widget's command has returned: same safety net as
+                // `onCommandFinished` for shells that emit no `133;D`.
+                revertPromotedAgentToShell()
             }
         }
         return true
@@ -1192,11 +1317,17 @@ final class Session: Identifiable {
     /// `ygbx-command:` title). ZLE has stopped reading keys, so the trigger
     /// must wait for the next `zle` marker instead of landing in the window
     /// between Enter and the child taking the foreground.
-    func noteShellCommandStarted() {
+    ///
+    /// `fromReplayWidget` is true when the marker came from the replay
+    /// widget's own `eval` (it ran while the widget was fetching, i.e.
+    /// `shellCommandRunning`): that boundary still needs `finished` to close
+    /// it on shells without `133;D`.
+    func noteShellCommandStarted(fromReplayWidget: Bool = false) {
         shellZleReady = false
         // A submitted line means the previous replay boundary is no longer
         // ours to close; the preexec path owns `shellCommandActive` now.
         replayedCommandActive = false
+        replayWidgetOwnsBoundary = fromReplayWidget
         lastPTYOutputAt = nil
         clearDoneCelebration()
     }

@@ -392,8 +392,9 @@ struct PersistedTab: Codable, Equatable {
     /// it differs from `agentId`. A hand-typed `claude` in a plain terminal
     /// lives in `transientAgent`, which is deliberately runtime-only — so a
     /// relaunch turned that task back into an anonymous "Terminal N" with no
-    /// icon. Restoring it as the transient agent keeps the identity without
-    /// changing how the tab spawns (still a shell, not an auto-resumed agent).
+    /// icon. Restoring it as `restoredDisplayAgent` (display-only) keeps the
+    /// identity without changing how the tab spawns, and without counting the
+    /// idle shell as a live agent.
     var displayAgentId: String?
     /// The OSC title the running program set (Claude names the tab after the
     /// conversation). Runtime-only until now, which is why the conversation's

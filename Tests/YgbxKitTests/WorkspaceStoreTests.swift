@@ -1686,6 +1686,28 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNil(store.filesPanelActiveFolderId)
     }
 
+    /// Clicking a task while the center Files / Git overlay is up must land
+    /// on the task terminal — including the single-tab pane and the already
+    /// active task, neither of which goes through `activateTab`.
+    func testFocusTaskDismissesCenterFilesAndGitOverlay() throws {
+        let store = makeStore()
+        let workspace = try XCTUnwrap(store.active)
+        let session = try XCTUnwrap(workspace.activeSession)
+
+        // Files page overlay.
+        store.toggleFilesPanel(on: workspace.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        store.focusTask(session, in: workspace)
+        XCTAssertNil(store.filesPanelActiveFolderId)
+
+        // Git page overlay (opened via the branch chip path).
+        store.revealGitView(on: workspace.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+        store.focusTask(session, in: workspace)
+        XCTAssertNil(store.filesPanelActiveFolderId)
+    }
+
     func testApplyDiffSnapshotFoldsTotalsBehindCwdAndRepoGuards() throws {
         // Diff pill click refresh: totals fold into the pill only when the
         // session is still at the cwd the snapshot was fetched for AND the
@@ -1991,6 +2013,124 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(tab.lastCompletedCommand?.exit, 0)
     }
 
+    /// 「重放上一条命令」 books the command at preexec: once the shell has
+    /// accepted the line it is the newest replay candidate even before OSC
+    /// 133;D arrives (and even if D never arrives at all).
+    func testPreexecBooksReplayCommandWithoutWaitingForCompletion() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "npm test")
+        XCTAssertEqual(tab.lastExecutedCommand, "npm test")
+        XCTAssertEqual(tab.saveableCommand, "npm test")
+
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.4)
+        XCTAssertEqual(tab.saveableCommand, "npm test")
+
+        engine(tab).emitUserInput()
+        XCTAssertNil(tab.lastCommandText, "precondition: the live pair cleared")
+        XCTAssertEqual(tab.saveableCommand, "npm test", "typing must not erase the replay candidate")
+    }
+
+    /// Ctrl-C (exit 130) is just another completion — it must not be the ONLY
+    /// path that records a command for replay.
+    func testCtrlCCommandIsRecordedLikeNormalCompletion() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "npm run dev:first -- --env test")
+        engine(tab).emitCommandFinished(exit: 130, duration: 4.2)
+        XCTAssertEqual(tab.saveableCommand, "npm run dev:first -- --env test")
+        XCTAssertEqual(tab.lastCompletedCommand?.exit, 130)
+    }
+
+    /// A fast command's async OSC 133;D can land after the next keystroke has
+    /// cleared `lastCommandText`; the replay/preexec booking keeps the text.
+    func testUserInputRacingAheadOfCommandFinishedKeepsTheCommandText() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "make lint")
+        engine(tab).emitUserInput()
+        engine(tab).emitCommandFinished(exit: 0, duration: 0.1)
+
+        XCTAssertEqual(tab.saveableCommand, "make lint")
+        XCTAssertEqual(tab.lastCompletedCommand?.text, "make lint")
+    }
+
+    /// A new command becomes the replay candidate the moment it starts, even
+    /// if the previous one is still running and never sent 133;D.
+    func testNewestExecutedCommandWinsBeforePreviousFinishes() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "sleep 60")
+        engine(tab).emitUserInput()
+        engine(tab).emitTitle(CommandMarker.titlePrefix + "echo done")
+        XCTAssertEqual(tab.saveableCommand, "echo done")
+    }
+
+    /// End-to-end replay flow: the widget emits 133;C + `ygbx-command:` before
+    /// eval and 133;D after. The replayed command must become the newest replay
+    /// candidate and get its own completion result (not stale exit/boundary).
+    func testReplayedCommandGetsRecordedAndClosedByItsOwnMarkers() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+        let eng = engine(tab)
+        eng.foregroundPid = 123
+        tab.shellWakeSender = { _ in false }
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:available:123")
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:zle:123")
+
+        XCTAssertEqual(tab.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(tab.takeShellCommand(shellPID: 123), "npm test")
+        XCTAssertTrue(tab.shellCommandActive)
+
+        eng.emitTitle(CommandMarker.titlePrefix + "npm test")
+        XCTAssertEqual(tab.lastExecutedCommand, "npm test")
+        XCTAssertEqual(tab.saveableCommand, "npm test")
+        eng.emitCommandFinished(exit: 0, duration: 1.2)
+        XCTAssertEqual(tab.lastCompletedCommand?.text, "npm test")
+        XCTAssertEqual(tab.lastCompletedCommand?.exit, 0)
+
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:finished:123")
+        XCTAssertFalse(tab.shellCommandActive)
+        XCTAssertFalse(tab.foregroundBusy)
+        XCTAssertEqual(tab.displayActivityState, .idle)
+    }
+
+    /// Bash/fish replay widgets emit `ygbx-command:` (booking the replay
+    /// candidate) but no `133;D`: the widget's `finished` marker must still
+    /// close the provisional boundary instead of leaving the row running.
+    func testReplayWithoutOSC133ClosesBoundaryOnFinished() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let tab = store.addTab(in: ws, template: .terminal)
+        let eng = engine(tab)
+        eng.foregroundPid = 123
+        tab.shellWakeSender = { _ in false }
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:available:123")
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:zle:123")
+
+        XCTAssertEqual(tab.requestReplay("npm test"), .executedNow)
+        XCTAssertEqual(tab.takeShellCommand(shellPID: 123), "npm test")
+        XCTAssertTrue(tab.shellCommandActive)
+
+        eng.emitTitle(CommandMarker.titlePrefix + "npm test")
+        XCTAssertEqual(tab.lastExecutedCommand, "npm test")
+        XCTAssertTrue(tab.shellCommandActive, "preexec marker keeps the boundary open")
+
+        _ = tab.consumeShellControlTitle("ygbx-shell-control:finished:123")
+        XCTAssertFalse(tab.shellCommandActive)
+        XCTAssertFalse(tab.foregroundBusy)
+        XCTAssertEqual(tab.displayActivityState, .idle)
+    }
+
     /// A shell that omits the 133;D exit field never showed a Last-command
     /// row before the snapshot existed; keep that gate.
     func testExitlessCommandResultDoesNotSnapshot() {
@@ -2016,6 +2156,7 @@ final class WorkspaceStoreTests: XCTestCase {
             tab.lastCommandText,
             "OSC 133 results after this marker belong to remote commands, not `ssh build-box`"
         )
+        XCTAssertNil(tab.lastExecutedCommand)
     }
 
     func testConversationIdSurvivesPersistenceRoundTrip() throws {

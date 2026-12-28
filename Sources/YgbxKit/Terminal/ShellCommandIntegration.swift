@@ -69,7 +69,7 @@ enum ShellCommandIntegration {
     _ygbx_shell_control_available() { printf '\e]2;ygbx-shell-control:available:%s\a' "$$"; }
     _ygbx_shell_control_status() { return "$1"; }
     _ygbx_shell_control() {
-        local _ygbx_control_text _ygbx_control_hook _ygbx_control_status
+        local _ygbx_control_text _ygbx_control_hook _ygbx_control_status _ygbx_replay_cmd
         local _ygbx_control_buffer=$BUFFER _ygbx_control_cursor=$CURSOR
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
             zle -I
@@ -78,8 +78,21 @@ enum ShellCommandIntegration {
             # first — a bare command row, not a fake prompt, so it reads as a
             # replay rather than a typed submission.
             printf '\n%s\n' "$_ygbx_control_text"
+            # `eval` also bypasses zsh's preexec hook. Emit the same OSC 133;C
+            # and `ygbx-command:` title a typed command would so the app books
+            # this replay as the newest executed command immediately, AND
+            # libghostty's command_timer has a start for the `133;D` that
+            # precmd emits when the replayed command ends (without C, D fires
+            # no command_finished action, so exit/duration stay stale).
+            printf '\e]133;C\a'
+            _ygbx_replay_cmd=${_ygbx_control_text//[[:cntrl:]]/ }
+            printf '\e]2;\#(CommandMarker.titlePrefix)%s\a' "${_ygbx_replay_cmd:0:\#(CommandMarker.maxLength)}"
             eval "$_ygbx_control_text"
             _ygbx_control_status=$?
+            # `zle reset-prompt` below does not run precmd_functions, so close
+            # the 133;C boundary ourselves with the replayed command's status
+            # (the hook loop intentionally skips __ygbx_133_precmd).
+            printf '\e]133;D;%s\a' "$_ygbx_control_status"
             # Rebuild cached prompts (vcs_info / Starship / p10k) before
             # repainting. Skip our own prompt/command markers: the draft
             # was not submitted and this is not a new command boundary.
@@ -146,6 +159,10 @@ enum ShellCommandIntegration {
         local _ygbx_control_text
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
             printf '\n%s\n' "$_ygbx_control_text"
+            # No PS0 / OSC 133 in the bash bridge, but the command marker is
+            # what books a replayed command as the newest executed one.
+            local _ygbx_replay_cmd=${_ygbx_control_text//[[:cntrl:]]/ }
+            printf '\e]2;\#(CommandMarker.titlePrefix)%s\a' "${_ygbx_replay_cmd:0:\#(CommandMarker.maxLength)}"
             eval "$_ygbx_control_text"
             _ygbx_env_status
             _ygbx_osc7_pwd
@@ -176,6 +193,8 @@ enum ShellCommandIntegration {
         set -l _ygbx_control_text ("$YGBX_CLI_HOOK_BIN" shell-command $fish_pid </dev/null)
         if test -n "$_ygbx_control_text"
             printf '\n%s\n' "$_ygbx_control_text"
+            set -l _ygbx_replay_cmd (string join ' ' -- $_ygbx_control_text | string replace -ra '[[:cntrl:]]' ' ' | string trim | string sub -l \#(CommandMarker.maxLength))
+            printf '\e]2;\#(CommandMarker.titlePrefix)%s\a' $_ygbx_replay_cmd
             eval $_ygbx_control_text
             __ygbx_env_status
             __ygbx_prompt

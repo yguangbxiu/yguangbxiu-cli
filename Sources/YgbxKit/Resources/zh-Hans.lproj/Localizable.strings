@@ -195,11 +195,19 @@
 
 /* Menu bar agent overview */
 "No agents running" = "没有正在运行的智能体";
-"Recent Agents" = "最近的智能体";
+"No unread results" = "没有未读结果";
+"All caught up" = "都看完了";
+"Search tasks…" = "搜索任务…";
+"Try a different keyword" = "换个关键词试试";
+"%d matches in All" = "「全部」中有 %d 个匹配";
+"%d matches in Unread" = "「未读」中有 %d 个匹配";
+"%d agents running · View all" = "%d 个智能体运行中 · 查看全部";
+"%d running · %d unread" = "%d 个运行中 · %d 待读";
+"More (%d)" = "更多（%d）";
 "Open YguangbxiuCli" = "打开 YguangbxiuCli";
+"Open app" = "打开应用";
+"Quit" = "退出";
 "Keep Awake" = "保持唤醒";
-"%d agent active" = "%d 个智能体正在运行";
-"%d agents active" = "%d 个智能体正在运行";
 
 /* Common surfaces */
 "No matches." = "没有匹配项。";

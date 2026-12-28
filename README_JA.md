@@ -140,7 +140,7 @@ AI コーディングのために作られた、ミニマルでモダンな macO
 
 **セッション情報。** Agent パネルの 3 ページ目 (下部の ⓘ アイコン) はアクティブな tab のインスペクタです: workspace・ディレクトリ・リモートホスト・git branch / リポジトリ / diff・Python venv・Node バージョン・proxy に加え、CPU・メモリ・listen 中のポートを示すライブなプロセスツリー、直前に完了したコマンドとその終了コード・所要時間 (zsh/fish)、ターミナルタイトルまで確認できます。見るだけではありません: フィールドにホバーして完全な値をワンクリックでコピー、ポートをクリックしてブラウザで開く、プロセスを右クリックして PID のコピーや終了ができ、ローカルセッションで失敗したコマンドには **Ask AI** ボタンが現れて、コマンド・終了コード・ディレクトリをそのまま agent の新しい tab に渡します。折りたたみ状態は再起動後も保持され、作業に合わせてリアルタイムに更新されます。コマンドラインはメモリ内にのみ保持され、ディスクには書き込まれません。
 
-**メニューバーの Agent 一覧。** macOS のメニューバーに任意で YguangbxiuCli アイテムを表示でき、agent が存在するときだけリアルタイムの件数が付きます。開くと、すべてのアクティブな agent tab のタイトルとプロジェクトパスを確認して直接ジャンプできるほか、Open YguangbxiuCli、Settings、Keep Awake の 3 段階切り替え、Quit も利用できます。Settings → General → `show-in-menu-bar` で表示を切り替えられます。
+**メニューバーの Agent 一覧。** macOS のメニューバーに任意で YguangbxiuCli アイテムを表示でき、未読の結果があるときだけその件数が付きます。開くとワンクリックですべて既読にでき、「未読」「すべて」の 2 つのタブを並列で切り替えられ（各既定 5 件、残りは「その他」へ）、プロジェクトパスを確認して直接ジャンプできるほか、Open YguangbxiuCli、Settings、Keep Awake の 3 段階切り替え、Quit も利用できます。Settings → General → `show-in-menu-bar` で表示を切り替えられます。
 
 **エディタやターミナルで開く。** 上部 chrome の分割ボタンが、現在の tab のディレクトリを別のアプリに渡します。アイコンをクリックすると直前に使ったアプリで再度開き、シェブロンをクリックすると Mac にインストール済みの対応アプリから選べます: VS Code · Cursor · Windsurf · Zed · Sublime Text · Antigravity · Trae · Kiro · Xcode · IntelliJ IDEA · PyCharm · WebStorm · Terminal · iTerm · Ghostty · Warp · Finder。Settings → Open in で並べ替えや非表示ができます。
 

@@ -54,17 +54,10 @@ final class SidebarCircuitReadCoordinator {
     init(observeLifecycle: Bool = true) {
         guard observeLifecycle else { return }
         let center = NotificationCenter.default
-        let resumeNames: [Notification.Name] = [
-            NSApplication.didBecomeActiveNotification,
-            NSApplication.didUnhideNotification,
-        ]
-        for name in resumeNames {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.resetReadTimer()
-                }
-            })
-        }
+        // Only *pause* on blur/hide. Re-arming the dwell timer on activation
+        // would clear the active task's unread results 2s after the user merely
+        // clicked the menu-bar status item to inspect them. `selectTask` and
+        // `externalActiveChange` arm the timer when the visible task really changes.
         let pauseNames: [Notification.Name] = [
             NSApplication.didResignActiveNotification,
             NSApplication.didHideNotification,

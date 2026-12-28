@@ -755,12 +755,18 @@ final class ShellIntegrationTests: XCTestCase {
 
     /// bash gets no OSC 133 from ygbx, so there is no result for command text
     /// to label. Reporting it would cost a subshell + a hook spawn per prompt
-    /// to feed a row that can never render.
+    /// to feed a row that can never render. The only command marker in the
+    /// bash bridge belongs to the explicit replay widget (no per-prompt cost).
     func testBashDoesNotPayForCommandReportingItCannotDisplay() throws {
         _ = try XCTUnwrap(YgbxShellIntegration.bashLauncherPath)
         let rcfile = NSTemporaryDirectory().appending("ygbx-bashrc-\(getpid())")
         let s = try String(contentsOfFile: rcfile, encoding: .utf8)
-        XCTAssertFalse(s.contains(CommandMarker.titlePrefix))
+        XCTAssertFalse(s.contains("133;"), "bash bridge must not emit OSC 133 markers")
+        XCTAssertEqual(
+            s.components(separatedBy: CommandMarker.titlePrefix).count - 1,
+            1,
+            "only the replay widget may report a command"
+        )
         XCTAssertTrue(s.contains(#"PROMPT_COMMAND="_ygbx_title_pwd;"#))
     }
 

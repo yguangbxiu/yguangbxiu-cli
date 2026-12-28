@@ -140,7 +140,7 @@
 
 **会话信息。** 把 agent 面板翻到第三页（底部的 ⓘ 图标），当前 tab 的一切都在这里：workspace、目录、远程主机、git 分支 / 仓库 / diff、Python venv、Node 版本、代理，一棵实时进程树带着 CPU、内存和监听端口，还有上一条完成的命令连同退出码和耗时（zsh / fish），以及终端标题。而且不只是看：悬停字段一键复制完整值，点端口直接在浏览器打开，右键进程可以复制 PID 或结束它，本地会话里失败的命令还会冒出 **Ask AI** 按钮——命令、退出码、目录原样递给你的 agent 新开一个 tab。折叠状态重启也记得，内容随操作实时更新；命令行只存在内存里，绝不写盘。
 
-**菜单栏 Agent 概览。** macOS 菜单栏里可以显示一个 YguangbxiuCli 图标，只有存在 agent 时才带上实时数量。点开即可查看所有活跃 agent 的 tab 标题和项目路径，并直接跳转；菜单还提供 Open YguangbxiuCli、Settings、Keep Awake 三档切换和 Quit。可在 Settings → General → `show-in-menu-bar` 中开关。
+**菜单栏 Agent 概览。** macOS 菜单栏里可以显示一个 YguangbxiuCli 图标，只有存在未读结果时才带上数量。点开可一键全部标为已读，面板顶部并列「未读」「全部」两个 tab（各自默认 5 条，其余收进「更多」），带项目路径并可直接跳转；菜单还提供 Open YguangbxiuCli、Settings、Keep Awake 三档切换和 Quit。可在 Settings → General → `show-in-menu-bar` 中开关。
 
 **在编辑器或终端里打开。** 顶栏一个分体按钮，把当前 tab 所在目录交给别的 app 打开。点图标用上次的 app 重新打开，点小箭头从你 Mac 上装了的所有支持 app 里选：VS Code · Cursor · Windsurf · Zed · Sublime Text · Antigravity · Trae · Kiro · Xcode · IntelliJ IDEA · PyCharm · WebStorm · Terminal · iTerm · Ghostty · Warp · Finder。可在 Settings → Open in 里排序或隐藏。
 

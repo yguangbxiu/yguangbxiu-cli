@@ -63,7 +63,24 @@ struct FileTreeView: View {
     }
 
     private static let treePaneMinWidth: CGFloat = 320
-    private static let treePaneMaxWidth: CGFloat = 420
+    /// Absolute ceiling for the draggable left column. The live ceiling is
+    /// smaller when the window cannot spare this much: `maxTreePaneWidth`
+    /// always leaves `companionPaneMinWidth` for the preview / diff card.
+    private static let treePaneMaxWidth: CGFloat = 720
+    private static let companionPaneMinWidth: CGFloat = 320
+    /// Room the right-hand card must keep when the left column is dragged.
+    static func maxTreePaneWidth(for totalWidth: CGFloat) -> CGFloat {
+        let usable = totalWidth - stagePadding * 2
+        let dynamic = usable - cardGap - companionPaneMinWidth
+        return min(treePaneMaxWidth, max(treePaneMinWidth, dynamic))
+    }
+
+    /// Single clamp for dragging and restoring: floor `treePaneMinWidth`,
+    /// ceiling `maxTreePaneWidth(for:)`, whole points so mono badges do not
+    /// shimmer on sub-pixel boundaries during a drag.
+    static func clampTreePaneWidth(_ width: CGFloat, maxWidth: CGFloat) -> CGFloat {
+        min(max(width, treePaneMinWidth), max(treePaneMinWidth, maxWidth)).rounded()
+    }
     private static let outlinePaneWidth: CGFloat = 156
     /// Cards-on-canvas geometry shared with the prototypes.
     private static let cardGap: CGFloat = 12
@@ -219,27 +236,29 @@ struct FileTreeView: View {
             // flow; every two-pane / clean state keeps it pinned to the seam
             // so it never jumps between states.
             let inlineToggle = narrow
+            let maxTreeWidth = Self.maxTreePaneWidth(for: geo.size.width)
+            let treeWidth = Self.clampTreePaneWidth(CGFloat(treePaneWidth), maxWidth: maxTreeWidth)
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
-                    pageBar(narrow: narrow, inlineToggle: inlineToggle)
+                    pageBar(narrow: narrow, inlineToggle: inlineToggle, treeWidth: treeWidth)
                     if isGit {
                         GitWorkspaceView(
                             store: store,
-                            treeWidth: effectiveTreeWidth,
+                            treeWidth: treeWidthBinding(maxWidth: maxTreeWidth),
                             treeCollapsed: $treeCollapsed,
                             narrow: narrow
                         ) {
                             store.setFileTreePage(.files)
                         }
                     } else {
-                        filesBody
+                        filesBody(treeWidth: treeWidth, maxTreeWidth: maxTreeWidth)
                     }
                 }
                 if !inlineToggle {
                     // Sidebar toggle sits centered on the seam between the two
                     // card columns (left card width + half the 12pt gap).
                     sidebarToggleButton
-                        .offset(x: effectiveTreeWidth + 3, y: 11)
+                        .offset(x: treeWidth + 3, y: 11)
                 }
             }
         }
@@ -249,10 +268,10 @@ struct FileTreeView: View {
     /// the left column, with the sidebar toggle pinned over the column seam.
     /// Project actions live as inline icons in the Files tree header beside
     /// the project name instead of the bar.
-    private func pageBar(narrow: Bool, inlineToggle: Bool) -> some View {
+    private func pageBar(narrow: Bool, inlineToggle: Bool, treeWidth: CGFloat) -> some View {
         let gitState = store.gitWorkspace
         let stretch = !inlineToggle
-        let clusterWidth = max(effectiveTreeWidth - 17, 0)
+        let clusterWidth = max(treeWidth - 17, 0)
         return HStack(spacing: 6) {
             HStack(spacing: 6) {
                 pageSwitcher(stretch: stretch)
@@ -297,14 +316,14 @@ struct FileTreeView: View {
     /// Project actions trigger (`⋯`) at the trailing edge of the Files tree
     /// header, beside the folder name. Quiet in-card chrome (matches the
     /// branch chip height) instead of the top bar's 34pt card button.
-    private var filesBody: some View {
+    private func filesBody(treeWidth: CGFloat, maxTreeWidth: CGFloat) -> some View {
         HStack(alignment: .top, spacing: 0) {
             if !treeCollapsed {
                 treePane
-                    .frame(width: effectiveTreeWidth)
+                    .frame(width: treeWidth)
                     .frame(maxHeight: .infinity)
                     .gitCard()
-                treeResizer
+                treeResizer(treeWidth: treeWidth, maxTreeWidth: maxTreeWidth)
             }
             previewCard
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -341,16 +360,21 @@ struct FileTreeView: View {
         treePane
     }
 
-    /// Clamped stored width so a stale/oversized UserDefaults value can never
-    /// squeeze the preview out of the window.
-    private var effectiveTreeWidth: CGFloat {
-        min(max(CGFloat(treePaneWidth), Self.treePaneMinWidth), Self.treePaneMaxWidth)
+    /// Read/write view of the shared left-column width: the Git tab drags the
+    /// same persisted width as the Files tree resizer.
+    private func treeWidthBinding(maxWidth: CGFloat) -> Binding<CGFloat> {
+        Binding(
+            get: { Self.clampTreePaneWidth(CGFloat(treePaneWidth), maxWidth: maxWidth) },
+            set: { proposed in
+                treePaneWidth = Double(Self.clampTreePaneWidth(proposed, maxWidth: maxWidth))
+            }
+        )
     }
 
     /// Draggable splitter between the tree card and the preview card: an
     /// invisible hit lane in the card gap, wt accent on hover / drag,
     /// persisted width.
-    private var treeResizer: some View {
+    private func treeResizer(treeWidth: CGFloat, maxTreeWidth: CGFloat) -> some View {
         ZStack {
             if isTreeResizeHovering || treeDragStartWidth != nil {
                 Capsule()
@@ -364,17 +388,17 @@ struct FileTreeView: View {
         .frame(width: Self.cardGap)
         .hoverCursor(.resizeLeftRight)
         .onHover { isTreeResizeHovering = $0 }
-        .gesture(treeResizeGesture)
+        .gesture(treeResizeGesture(treeWidth: treeWidth, maxTreeWidth: maxTreeWidth))
     }
 
-    private var treeResizeGesture: some Gesture {
+    private func treeResizeGesture(treeWidth: CGFloat, maxTreeWidth: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
                 if treeDragStartWidth == nil {
-                    treeDragStartWidth = effectiveTreeWidth
+                    treeDragStartWidth = treeWidth
                 }
-                let proposed = (treeDragStartWidth ?? effectiveTreeWidth) + value.translation.width
-                let clamped = min(max(proposed, Self.treePaneMinWidth), Self.treePaneMaxWidth)
+                let proposed = (treeDragStartWidth ?? treeWidth) + value.translation.width
+                let clamped = Self.clampTreePaneWidth(proposed, maxWidth: maxTreeWidth)
                 treePaneWidth = Double(clamped)
             }
             .onEnded { _ in

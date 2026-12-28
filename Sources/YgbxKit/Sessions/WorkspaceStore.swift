@@ -2097,6 +2097,19 @@ final class WorkspaceStore {
         scheduleSave()
     }
 
+    /// Mark every task in this window as read — backs the menu-bar item's
+    /// one-click clear. Reuses `markUnreadSeen` so each cleared task follows
+    /// the same persisted path as a single read.
+    func markAllUnreadSeen() {
+        for workspace in workspaces {
+            for pane in workspace.root.allPanes {
+                for session in pane.tabs where session.unseenResultCount > 0 {
+                    markUnreadSeen(for: session)
+                }
+            }
+        }
+    }
+
     /// Foreground return: if the window already had a task on screen when the
     /// user stepped away, the results that piled up behind that task are now
     /// read by definition. Called from `didBecomeActive`.
@@ -2505,6 +2518,12 @@ final class WorkspaceStore {
     /// writes (through `activateTab`), so both directions agree by
     /// construction.
     func focusTask(_ session: Session, in workspace: Workspace, markingUnreadSeen: Bool = true) {
+        // Clicking a task row means "take me back to the terminal": retire the
+        // center files / Git overlay here too, not only inside `activateTab`.
+        // A single-tab pane (and a click on the already-active task) never
+        // reaches `activateTab`, so the overlay used to stay up over the page
+        // the click was asking to reveal.
+        if centerFilesFolderId != nil { centerFilesFolderId = nil }
         // The clicked row is the one going on screen, not the row this folder
         // left active — see `activate(_:markingActiveSeen:)`. The files panel
         // follows the click too: a task belongs to its folder, so pointing at
@@ -3425,12 +3444,25 @@ final class WorkspaceStore {
                 session.agent = .terminal
                 session.refreshModelReadout()
             }
+            // A liveness marker (OSC status / sniffer) can still be live on
+            // the tab — the same dual state `applyAgentStatusMarker` clears.
+            // Leaving it behind kept `displayAgent` on the agent, so the tab
+            // stayed in the menu-bar count forever.
+            if session.transientAgent?.id == agent.id
+                || session.transientAgent?.baseAgentId == agent.id {
+                session.transientAgent = nil
+                session.refreshModelReadout()
+            }
+            session.restoredDisplayAgent = nil
+            session.clearPromotionTracking()
         } else if session.agent.isShell {
             // Includes the default Terminal *and* any TerminalPreset — a
             // user starting Claude inside a preset terminal should get
             // the same icon-upgrade the default Terminal does.
             session.agent = agent
             session.lastAgentId = agent.id
+            session.restoredDisplayAgent = nil
+            session.notePromotedFromShell()
             // Upgraded outside `spawnSession`, so the model readout (e.g. a
             // dsh-tui started by hand in a shell tab) has to be derived here.
             session.refreshModelReadout()
@@ -3985,11 +4017,14 @@ final class WorkspaceStore {
                 // The agent the row was showing when it was saved. A hand-typed
                 // `claude` only ever lived in `transientAgent`, so without this
                 // the task came back as an anonymous "Terminal N" with no icon
-                // even though the tab itself survived. Transient on purpose:
-                // the tab still spawns as the shell `agentId` says.
+                // even though the tab itself survived. Display-only identity:
+                // the shell tab is not running that agent, so it goes into
+                // `restoredDisplayAgent` (not `transientAgent`, which marks a
+                // live agent and inflated the menu-bar count after relaunch).
+                // The tab still spawns as the shell `agentId` says.
                 if let displayId = tab.displayAgentId,
                    let shown = AgentTemplate.all.first(where: { $0.id == displayId }) {
-                    session.transientAgent = shown
+                    session.restoredDisplayAgent = shown
                     session.lastAgentId = shown.id
                     // The saved row displayed a model-backed agent (e.g. a
                     // shell tab that had upgraded to dsh-tui); re-derive the
@@ -4297,9 +4332,18 @@ final class WorkspaceStore {
             // labels — see `CommandMarker`.
             if let command = CommandMarker.parseTitle(title) {
                 session.lastCommandText = command
+                // Book the replay candidate at preexec, not at OSC 133;D:
+                // the command HAS run by now, whether it finishes normally,
+                // gets Ctrl-C'd, or keeps running. Waiting for `D` lost fast
+                // commands whenever `onUserInput` cleared `lastCommandText`
+                // first, and lost replayed commands whose `eval` skipped C/D.
+                session.lastExecutedCommand = command
                 // ZLE stopped reading keys the moment the line was submitted;
                 // a replay triggered now would land in the cooked tty window.
-                session.noteShellCommandStarted()
+                // `shellCommandRunning` tells the replay widget's own marker
+                // apart from a user-typed preexec (bash/fish have no `133;D`
+                // to close a replay boundary).
+                session.noteShellCommandStarted(fromReplayWidget: session.isReplayWidgetRunning)
                 // The shell's preexec fired: a command just started. Light the
                 // row on this keystroke instead of waiting up to 1.5s for the
                 // CPU probe's next tick. The probe still owns the "working vs
@@ -4329,6 +4373,7 @@ final class WorkspaceStore {
                 // remote shell. Drop the local command label rather than pair
                 // it with an unrelated remote exit code.
                 session.lastCommandText = nil
+                session.lastExecutedCommand = nil
                 return
             }
             if RemoteLoginMarker.isLogoutTitle(title) {
@@ -4380,11 +4425,18 @@ final class WorkspaceStore {
             // beat of stale state. Safe on remote tabs: they don't read this
             // flag, and a remote shell's own D must not clear a local agent.
             session.shellCommandActive = false
+            session.clearReplayBoundaryOwnership()
             session.resetForegroundServing()
             if session.foregroundBusy {
                 session.foregroundBusy = false
                 session.syncRunningStamp()
             }
+            // An agent promoted out of a plain shell (hook upgrade or
+            // foreground sniff) that returned to the prompt without an
+            // `ended` event — killed, alias-shadowed wrapper, hook-less TUI —
+            // must fall back to `.terminal`. Leaving `agent` non-shell kept
+            // the tab in the menu-bar count (and the agents panel) forever.
+            session.revertPromotedAgentToShell()
             // A remote agent surfaced via an OSC marker (transientAgent) emits
             // no `ended` marker when the ssh drops abnormally (network loss,
             // killed connection), so command-finished stays its safety net.
@@ -4396,8 +4448,11 @@ final class WorkspaceStore {
             // logout marker in onTitleChange, NOT here.
             if session.transientAgent != nil {
                 session.transientAgent = nil
+                session.restoredDisplayAgent = nil
                 session.activityState = .idle
                 session.syncRunningStamp()
+            } else if session.restoredDisplayAgent != nil {
+                session.restoredDisplayAgent = nil
             }
             // Codex blocks the shell while it runs, so this firing means Codex
             // exited (or any other command finished) — drop the usage gauge and
@@ -4419,8 +4474,12 @@ final class WorkspaceStore {
             // omits the 133;D field) are skipped, matching the old
             // `lastCommandExit != nil` display gate.
             if let exit {
+                // `lastCommandText` is cleared on the next keystroke, which
+                // can race ahead of this async libghostty callback for a fast
+                // command; fall back to the preexec-booked line so the
+                // inspector / persisted 「上次」 never loses its text.
                 session.lastCompletedCommand = .init(
-                    text: session.lastCommandText,
+                    text: session.lastCommandText ?? session.lastExecutedCommand,
                     exit: exit,
                     duration: duration,
                     finishedAt: Date()
@@ -4663,9 +4722,12 @@ final class WorkspaceStore {
                 session.agent = .terminal
                 session.refreshModelReadout()
             }
+            session.restoredDisplayAgent = nil
+            session.clearPromotionTracking()
         } else if session.agent.isShell {
             session.transientAgent = agent
             session.lastAgentId = agent.id
+            session.restoredDisplayAgent = nil
             // Marker-driven upgrade outside `spawnSession` — same readout
             // derivation the hook path gets.
             session.refreshModelReadout()

@@ -40,6 +40,46 @@ enum GitChangeTree {
         var totals: Totals = Totals()
     }
 
+    /// The two change-tree sections. Both are built from the same repo-relative
+    /// paths, so a directory such as `docs/` can appear in both.
+    enum Section: String, CaseIterable, Sendable {
+        case tracked
+        case untracked
+    }
+
+    /// Expansion keys are scoped per section (`tracked:docs`, `untracked:docs`):
+    /// tracked and untracked trees share directory paths, and a bare `docs`
+    /// key would make clicking one section's folder expand the other's too.
+    static func expansionKey(_ path: String, section: Section) -> String {
+        "\(section.rawValue):\(path)"
+    }
+
+    /// Directory paths expanded inside one section, stripped of the section
+    /// prefix so they can be handed to `flatten`.
+    static func expandedPaths(in keys: Set<String>, section: Section) -> Set<String> {
+        let prefix = "\(section.rawValue):"
+        return Set(keys.lazy.compactMap { key in
+            guard key.hasPrefix(prefix) else { return nil }
+            return String(key.dropFirst(prefix.count))
+        })
+    }
+
+    /// Rewrites the path portion of every expansion key (section prefix kept).
+    static func remappingExpansionKeys(
+        _ keys: Set<String>,
+        _ remap: (String) -> String
+    ) -> Set<String> {
+        Set(keys.map { key in
+            for section in Section.allCases {
+                let prefix = "\(section.rawValue):"
+                if key.hasPrefix(prefix) {
+                    return prefix + remap(String(key.dropFirst(prefix.count)))
+                }
+            }
+            return remap(key)
+        })
+    }
+
     struct Row: Identifiable, Equatable, Sendable {
         enum Kind: Equatable, Sendable {
             case dir(Node)
@@ -51,6 +91,21 @@ enum GitChangeTree {
         let isExpanded: Bool
         let kind: Kind
         let totals: Totals
+    }
+
+    /// A row tagged with the section (tracked / untracked) that produced it.
+    /// Both sections build their trees from the same repo-relative paths, so
+    /// a directory such as `docs/` can appear in both and produce the same
+    /// raw `Row.id`. One LazyVStack holding duplicate identities makes
+    /// SwiftUI collapse/reuse rows and leaves phantom gaps in the list, so the
+    /// id is prefixed with the section id.
+    struct ScopedRow: Identifiable, Equatable, Sendable {
+        let id: String
+        let row: Row
+    }
+
+    static func scopedRows(_ rows: [Row], sectionId: String) -> [ScopedRow] {
+        rows.map { ScopedRow(id: "\(sectionId):\($0.id)", row: $0) }
     }
 
     /// Builds a directory-first, naturally sorted tree from flat changes.

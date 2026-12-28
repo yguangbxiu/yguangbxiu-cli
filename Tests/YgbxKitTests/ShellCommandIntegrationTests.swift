@@ -218,4 +218,36 @@ final class ShellCommandIntegrationTests: XCTestCase {
         session.lastCompletedCommand = .init(text: "\n\n", exit: 0, duration: 1)
         XCTAssertNil(session.rerunnableShellCommand)
     }
+
+    // MARK: - Replay widget emits the command boundary
+
+    /// `eval` bypasses preexec and `zle reset-prompt` skips precmd_functions,
+    /// so the zsh widget must emit `133;C`, the `ygbx-command:` title, AND the
+    /// matching `133;D` itself: no C means libghostty's D fires no
+    /// command_finished action, and no title means no replay candidate.
+    func testZshReplayWidgetEmitsCommandBoundaryBeforeEval() {
+        let s = ShellCommandIntegration.zsh
+        let marker = #"printf '\e]133;C\a'"#
+        let title = #"printf '\e]2;\#(CommandMarker.titlePrefix)%s\a'"#
+        let evalLine = #"eval "$_ygbx_control_text""#
+        let done = #"printf '\e]133;D;%s\a' "$_ygbx_control_status""#
+        guard let markerRange = s.range(of: marker),
+              let titleRange = s.range(of: title),
+              let evalRange = s.range(of: evalLine),
+              let doneRange = s.range(of: done)
+        else {
+            XCTFail("zsh replay widget is missing its command boundary or eval")
+            return
+        }
+        XCTAssertLessThan(markerRange.lowerBound, evalRange.lowerBound)
+        XCTAssertLessThan(titleRange.lowerBound, evalRange.lowerBound)
+        XCTAssertLessThan(evalRange.upperBound, doneRange.lowerBound)
+        XCTAssertTrue(s.contains("${_ygbx_control_text//[[:cntrl:]]/ }"))
+        XCTAssertTrue(s.contains(":0:\(CommandMarker.maxLength)}"))
+    }
+
+    func testBashAndFishReplayWidgetsEmitCommandMarker() {
+        XCTAssertTrue(ShellCommandIntegration.bash.contains(CommandMarker.titlePrefix))
+        XCTAssertTrue(ShellCommandIntegration.fish.contains(CommandMarker.titlePrefix))
+    }
 }

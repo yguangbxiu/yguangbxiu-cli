@@ -88,6 +88,13 @@ final class AgentMonitor {
         /// project's colour. That's what turns the stripe into project grouping
         /// for a list whose order is purely by state.
         let tag: WorkspaceTag?
+        /// Unread results waiting on this task (0 = read). The menu bar splits
+        /// its list on this: the 「Unread」 tab keeps only rows with a waiting
+        /// result, the 「All」 tab lists every live agent tab.
+        var unreadCount: Int = 0
+        /// Last activity of the underlying session, for the menu-bar row's
+        /// fixed-width relative time column (`SidebarListRules.shortTime`).
+        var lastActivityAt: Date = Date()
 
         /// Short, stable location text for surfaces that need the actual
         /// project path (the row's tooltip). Remote sessions name the host
@@ -123,13 +130,15 @@ final class AgentMonitor {
         }
     }
 
-    /// Every non-shell agent session across all windows, neediest first. A
+    /// Every live agent session across all windows, neediest first. A
     /// `Session` reverts to `.terminal` (a shell) when its agent ends, so an
     /// ended agent naturally drops off — this is "agents alive right now".
+    /// `isAgentLive` rather than `displayAgent.isShell`: a tab restored with a
+    /// remembered `displayAgentId` shows that icon but is not a live agent.
     var entries: [Entry] {
         sessionsWithWorkspace.compactMap { item -> Entry? in
+            guard item.session.isAgentLive else { return nil }
             let agent = item.session.displayAgent
-            guard !agent.isShell else { return nil }
             return Entry(
                 id: item.session.id,
                 agent: agent,
@@ -137,7 +146,32 @@ final class AgentMonitor {
                 tabTitle: item.session.title,
                 directory: item.workspace.diskPath,
                 remoteHost: item.session.effectiveRemoteHost,
-                tag: item.workspace.tag
+                tag: item.workspace.tag,
+                unreadCount: item.session.unseenResultCount,
+                lastActivityAt: item.session.lastActivityAt
+            )
+        }
+        .sorted { $0.state < $1.state }
+    }
+
+    /// Every task with unread results, whether or not its agent is still
+    /// live: an agent that finished and exited still leaves a result waiting
+    /// to be read, and the menu-bar counter counts it. Backs the menu's
+    /// unread page so the icon number and the listed rows can't disagree.
+    var unreadEntries: [Entry] {
+        sessionsWithWorkspace.compactMap { item -> Entry? in
+            let unread = item.session.unseenResultCount
+            guard unread > 0 else { return nil }
+            return Entry(
+                id: item.session.id,
+                agent: item.session.displayAgent,
+                state: Self.state(of: item.session),
+                tabTitle: item.session.title,
+                directory: item.workspace.diskPath,
+                remoteHost: item.session.effectiveRemoteHost,
+                tag: item.workspace.tag,
+                unreadCount: unread,
+                lastActivityAt: item.session.lastActivityAt
             )
         }
         .sorted { $0.state < $1.state }
@@ -181,11 +215,29 @@ final class AgentMonitor {
     }
 
     /// Count-only companion to `entries` for the menu bar. Reads ONLY the
-    /// membership field (`displayAgent`), so a title / cwd / state change on
-    /// a session doesn't re-fire the menu bar's observation the way the full
-    /// `entries` read would (same reasoning as `hasActiveWork`).
+    /// membership fields (`isAgentLive`: `agent` / `transientAgent`), so a
+    /// title / cwd / state change on a session doesn't re-fire the menu bar's
+    /// observation the way the full `entries` read would (same reasoning as
+    /// `hasActiveWork`).
     var activeAgentCount: Int {
-        sessionsWithWorkspace.count { !$0.session.displayAgent.isShell }
+        sessionsWithWorkspace.count { $0.session.isAgentLive }
+    }
+
+    /// Total unread results waiting across every task in every window. The
+    /// menu-bar counter reads this instead of the live agent count: what a
+    /// glance at the menu bar should tell you is how much finished work is
+    /// waiting for the user, not how many agent tabs happen to be open.
+    var unreadResultCount: Int {
+        sessionsWithWorkspace.reduce(0) { $0 + $1.session.unseenResultCount }
+    }
+
+    /// Mark every task's unread results as seen — the menu-bar item's
+    /// one-click clear. Goes through each store so the clears are persisted
+    /// exactly like a task the user opened and read.
+    func markAllResultsSeen() {
+        for store in storesProvider() {
+            store.markAllUnreadSeen()
+        }
     }
 
     /// True when any session is actively working — an agent running, or a
@@ -198,7 +250,7 @@ final class AgentMonitor {
     var hasActiveWork: Bool {
         return sessionsWithWorkspace.contains { item in
             item.session.remoteHost != nil
-                || (!item.session.displayAgent.isShell && item.session.activityState == .running)
+                || (item.session.isAgentLive && item.session.activityState == .running)
         }
     }
 }

@@ -982,3 +982,30 @@ final class FileTreeSearchModelTests: XCTestCase {
         XCTAssertFalse(model.rows.contains { $0.id == sub.path })
     }
 }
+
+/// Shared left-column width policy for the Files tree and Git history /
+/// changes column (drag + persisted restore).
+final class FileTreeColumnWidthTests: XCTestCase {
+    @MainActor
+    func testTreeColumnMaxGrowsWithWindowWhileLeavingRoomForTheOtherCard() {
+        // Near the narrow breakpoint the floor wins: no room to grow.
+        XCTAssertEqual(FileTreeView.maxTreePaneWidth(for: 680), 320)
+        // A normal window allows well past the old 420pt ceiling:
+        // 1000 - 2*14 padding - 12 gap - 320 companion card = 640.
+        let medium = FileTreeView.maxTreePaneWidth(for: 1000)
+        XCTAssertEqual(medium, 640)
+        XCTAssertGreaterThan(medium, 420)
+        // Very wide windows stop at the absolute ceiling.
+        XCTAssertEqual(FileTreeView.maxTreePaneWidth(for: 2000), 720)
+
+        // Clamping respects both bounds and rounds to whole points.
+        XCTAssertEqual(FileTreeView.clampTreePaneWidth(900, maxWidth: medium), 640)
+        XCTAssertEqual(FileTreeView.clampTreePaneWidth(100, maxWidth: medium), 320)
+        XCTAssertEqual(FileTreeView.clampTreePaneWidth(412.6, maxWidth: medium), 413)
+        // A persisted width from a wider window is clamped to the live cap.
+        XCTAssertEqual(
+            FileTreeView.clampTreePaneWidth(800, maxWidth: FileTreeView.maxTreePaneWidth(for: 900)),
+            540
+        )
+    }
+}

@@ -163,16 +163,24 @@ final class GitWorkspaceState {
             // in every computed-property read repeated the O(n log n) build
             // for each `rows` / `allFiles` / `allDirs` access per body pass.
             cachedNodes = viewState.map { GitChangeTree.build($0.changes) } ?? []
+            let split = GitWorkspaceModel.splitChanges(viewState?.changes ?? [])
+            cachedTrackedNodes = GitChangeTree.build(split.tracked)
+            cachedUntrackedNodes = GitChangeTree.build(split.untracked)
             rebuildHistory()
         }
     }
     @ObservationIgnored private var cachedNodes: [GitChangeTree.Node] = []
+    @ObservationIgnored private var cachedTrackedNodes: [GitChangeTree.Node] = []
+    @ObservationIgnored private var cachedUntrackedNodes: [GitChangeTree.Node] = []
     var isLoading = false
     var isBusy = false
     var isRefreshing = false
     /// A diff read is in flight for `diffLoadedPath` / the upcoming path.
     var isLoadingDiff = false
     /// Empty by default: the Git change tree starts folded to directory totals.
+    /// Keys are section-scoped (`tracked:docs` / `untracked:docs`), see
+    /// `GitChangeTree.expansionKey` — tracked and untracked folders expand
+    /// and collapse independently.
     var expandedDirs: Set<String> = []
     var selectedPaths: Set<String> = []
     var activePath: String?
@@ -341,7 +349,7 @@ final class GitWorkspaceState {
         }
         if let active = activePath { activePath = remap(active) }
         selectedPaths = Set(selectedPaths.map(remap))
-        expandedDirs = Set(expandedDirs.map(remap))
+        expandedDirs = GitChangeTree.remappingExpansionKeys(expandedDirs, remap)
         if let renamed = activeCommitFilePath, commitFiles.contains(where: { $0.path == oldPath }) {
             activeCommitFilePath = remap(renamed)
         }
@@ -415,9 +423,14 @@ final class GitWorkspaceState {
     var changes: [GitChangeTree.Change] { viewState?.changes ?? [] }
     var nodes: [GitChangeTree.Node] { cachedNodes }
     var rows: [GitChangeTree.Row] {
-        changesFlat
-            ? GitChangeTree.flatRows(changes)
-            : GitChangeTree.flatten(nodes: nodes, expandedDirs: expandedDirs)
+        guard !changesFlat else { return GitChangeTree.flatRows(changes) }
+        return GitChangeTree.flatten(
+            nodes: cachedTrackedNodes,
+            expandedDirs: GitChangeTree.expandedPaths(in: expandedDirs, section: .tracked)
+        ) + GitChangeTree.flatten(
+            nodes: cachedUntrackedNodes,
+            expandedDirs: GitChangeTree.expandedPaths(in: expandedDirs, section: .untracked)
+        )
     }
     var commits: [GitWorkspaceModel.CommitEntry] {
         (viewState?.snapshot.commits ?? []) + moreCommits
@@ -445,7 +458,17 @@ final class GitWorkspaceState {
         return commitFiles.firstIndex(where: { $0.path == path })
     }
     var allFiles: [String] { GitChangeTree.allFilePaths(in: nodes) }
-    var allDirs: Set<String> { GitChangeTree.allDirPaths(in: nodes) }
+    /// Every section-scoped directory expansion key — target of "expand all".
+    var allDirs: Set<String> {
+        var keys: Set<String> = []
+        for path in GitChangeTree.allDirPaths(in: cachedTrackedNodes) {
+            keys.insert(GitChangeTree.expansionKey(path, section: .tracked))
+        }
+        for path in GitChangeTree.allDirPaths(in: cachedUntrackedNodes) {
+            keys.insert(GitChangeTree.expansionKey(path, section: .untracked))
+        }
+        return keys
+    }
     var allExpanded: Bool { !allDirs.isEmpty && allDirs.isSubset(of: expandedDirs) }
 
     func toggleExpandAll() {
@@ -456,9 +479,10 @@ final class GitWorkspaceState {
         }
     }
 
-    func toggleDir(_ path: String) {
-        if expandedDirs.contains(path) { expandedDirs.remove(path) }
-        else { expandedDirs.insert(path) }
+    func toggleDir(_ path: String, section: GitChangeTree.Section) {
+        let key = GitChangeTree.expansionKey(path, section: section)
+        if expandedDirs.contains(key) { expandedDirs.remove(key) }
+        else { expandedDirs.insert(key) }
     }
 
     func pruneSelection() {
@@ -930,7 +954,7 @@ final class GitWorkspaceState {
 /// the sidebar toggle and view switcher live in the shared top bar.
 struct GitWorkspaceView: View {
     let store: WorkspaceStore
-    var treeWidth: CGFloat = 300
+    @Binding var treeWidth: CGFloat
     @Binding var treeCollapsed: Bool
     var narrow: Bool = false
     let onClose: () -> Void
@@ -948,6 +972,8 @@ struct GitWorkspaceView: View {
     @State private var hoveredRemoteBranch: String?
     @State private var hoveredCommitFile: String?
     @State private var detailOpen = false
+    @State private var gitTreeDragStartWidth: CGFloat?
+    @State private var isGitTreeResizeHovering = false
     @FocusState private var branchFilterFocused: Bool
     @FocusState private var newBranchFocused: Bool
     @FocusState private var renameBranchFocused: Bool
@@ -1326,9 +1352,10 @@ struct GitWorkspaceView: View {
             } else if treeCollapsed {
                 detailCard
             } else {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: 0) {
                     leftCard
                         .frame(width: treeWidth)
+                    leftColumnResizer
                     detailCard
                 }
             }
@@ -1336,6 +1363,40 @@ struct GitWorkspaceView: View {
         .padding(.horizontal, narrow ? 10 : 14)
         .padding(.bottom, narrow ? 10 : 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Draggable splitter between the Git left card (history / changes) and
+    /// the detail card — same 12pt hit lane and accent hairline as the Files
+    /// tree resizer, sharing its persisted width through the binding.
+    private var leftColumnResizer: some View {
+        ZStack {
+            if isGitTreeResizeHovering || gitTreeDragStartWidth != nil {
+                Capsule()
+                    .fill(Color(nsColor: CircuitPalette.wt).opacity(0.85))
+                    .frame(width: 2)
+                    .frame(maxHeight: .infinity)
+            }
+            Color.clear
+                .contentShape(Rectangle())
+        }
+        .frame(width: 12)
+        .hoverCursor(.resizeLeftRight)
+        .onHover { isGitTreeResizeHovering = $0 }
+        .gesture(leftColumnResizeGesture)
+    }
+
+    private var leftColumnResizeGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                if gitTreeDragStartWidth == nil {
+                    gitTreeDragStartWidth = treeWidth
+                }
+                let proposed = (gitTreeDragStartWidth ?? treeWidth) + value.translation.width
+                treeWidth = proposed
+            }
+            .onEnded { _ in
+                gitTreeDragStartWidth = nil
+            }
     }
 
     @ViewBuilder
@@ -2338,18 +2399,23 @@ struct GitWorkspaceView: View {
     /// One section of the changes card: tracked changes and untracked files
     /// are rendered under their own header instead of one mixed list.
     private struct ChangeSection: Identifiable {
-        let id: String
+        let section: GitChangeTree.Section
         let title: String
         let note: String?
         let count: Int
-        let rows: [GitChangeTree.Row]
+        let rows: [GitChangeTree.ScopedRow]
+        var id: String { section.rawValue }
     }
 
     private var displayedChangeSections: [ChangeSection] {
         let source = git.fileSearchActive ? git.filteredChanges : git.changes
         let split = GitWorkspaceModel.splitChanges(source)
-        func rows(_ changes: [GitChangeTree.Change]) -> [GitChangeTree.Row] {
+        func rows(
+            _ changes: [GitChangeTree.Change],
+            section: GitChangeTree.Section
+        ) -> [GitChangeTree.ScopedRow] {
             guard !changes.isEmpty else { return [] }
+            let built: [GitChangeTree.Row]
             if git.changesFlat {
                 if git.fileSearchActive, git.fileSearchPathInfo.mode == .path {
                     let sorted = changes.sorted { lhs, rhs in
@@ -2359,33 +2425,36 @@ struct GitWorkspaceView: View {
                         return URL(fileURLWithPath: lhs.path).lastPathComponent
                             .localizedStandardCompare(URL(fileURLWithPath: rhs.path).lastPathComponent) == .orderedAscending
                     }
-                    return GitChangeTree.flatRows(sorted)
+                    built = GitChangeTree.flatRows(sorted)
+                } else {
+                    built = GitChangeTree.flatRows(changes)
                 }
-                return GitChangeTree.flatRows(changes)
+            } else {
+                let nodes = GitChangeTree.build(changes)
+                let dirs = git.fileSearchActive
+                    ? GitChangeTree.allDirPaths(in: nodes)
+                    : GitChangeTree.expandedPaths(in: git.expandedDirs, section: section)
+                built = GitChangeTree.flatten(nodes: nodes, expandedDirs: dirs)
             }
-            let nodes = GitChangeTree.build(changes)
-            let dirs = git.fileSearchActive
-                ? GitChangeTree.allDirPaths(in: nodes)
-                : git.expandedDirs
-            return GitChangeTree.flatten(nodes: nodes, expandedDirs: dirs)
+            return GitChangeTree.scopedRows(built, sectionId: section.rawValue)
         }
         var sections: [ChangeSection] = []
         if !split.tracked.isEmpty {
             sections.append(ChangeSection(
-                id: "tracked",
+                section: .tracked,
                 title: GitCopy.localized("Tracked"),
                 note: nil,
                 count: split.tracked.count,
-                rows: rows(split.tracked)
+                rows: rows(split.tracked, section: .tracked)
             ))
         }
         if !split.untracked.isEmpty {
             sections.append(ChangeSection(
-                id: "untracked",
+                section: .untracked,
                 title: GitCopy.localized("Untracked"),
                 note: GitCopy.localized("Staged automatically on commit"),
                 count: split.untracked.count,
-                rows: rows(split.untracked)
+                rows: rows(split.untracked, section: .untracked)
             ))
         }
         return sections
@@ -2512,8 +2581,8 @@ struct GitWorkspaceView: View {
                                     .padding(.vertical, 4)
                             }
                             changeSectionHeader(section)
-                            ForEach(section.rows) { row in
-                                changeRow(row)
+                            ForEach(section.rows) { scoped in
+                                changeRow(scoped.row, section: section.section)
                             }
                         }
                         if dirty > 0 && !git.allExpanded && !git.changesFlat && !git.fileSearchActive {
@@ -2545,7 +2614,7 @@ struct GitWorkspaceView: View {
     private func changeSectionHeader(_ section: ChangeSection) -> some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(section.id == "untracked" ? GitChrome.accent : GitChrome.amber)
+                .fill(section.section == .untracked ? GitChrome.accent : GitChrome.amber)
                 .frame(width: 6, height: 6)
             Text(section.title)
                 .font(Theme.display(11, weight: .semibold))
@@ -2566,7 +2635,7 @@ struct GitWorkspaceView: View {
     }
 
     @ViewBuilder
-    private func changeRow(_ row: GitChangeTree.Row) -> some View {
+    private func changeRow(_ row: GitChangeTree.Row, section: GitChangeTree.Section) -> some View {
         let indent = CGFloat(row.depth) * 12
         let isActive = row.idPath == git.activePath
         HStack(spacing: 6) {
@@ -2663,7 +2732,7 @@ struct GitWorkspaceView: View {
             if let renaming = renamingChangePath, row.idPath == renaming { return }
             switch row.kind {
             case .dir(let node):
-                if !git.fileSearchActive { git.toggleDir(node.path) }
+                if !git.fileSearchActive { git.toggleDir(node.path, section: section) }
             case .file(let change):
                 git.activePath = change.path
                 if narrow { detailOpen = true }

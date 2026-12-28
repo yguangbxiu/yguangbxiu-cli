@@ -14,6 +14,37 @@ final class GitWorkspaceTests: XCTestCase {
         ]
     }
 
+    /// The same directory can sit in both the tracked and untracked change
+    /// trees (`docs/` with one modified and one new file). Both trees emit
+    /// `dir:docs`; scoping by section keeps the ids unique for the LazyVStack.
+    func testScopedRowsKeepTrackedAndUntrackedIdentitiesUnique() {
+        let tracked = [
+            GitChangeTree.Change(code: "M", path: "docs/index.md", insertions: 2, deletions: 1),
+        ]
+        let untracked = [
+            GitChangeTree.Change(code: "?", path: "docs/new.md", insertions: 3, deletions: 0),
+        ]
+        let trackedRows = GitChangeTree.flatten(
+            nodes: GitChangeTree.build(tracked),
+            expandedDirs: ["docs"]
+        )
+        let untrackedRows = GitChangeTree.flatten(
+            nodes: GitChangeTree.build(untracked),
+            expandedDirs: ["docs"]
+        )
+        // Raw ids collide on the shared directory row.
+        XCTAssertEqual(
+            Set(trackedRows.map(\.id)).intersection(untrackedRows.map(\.id)),
+            ["dir:docs"]
+        )
+
+        let scoped = GitChangeTree.scopedRows(trackedRows, sectionId: "tracked")
+            + GitChangeTree.scopedRows(untrackedRows, sectionId: "untracked")
+        XCTAssertEqual(Set(scoped.map(\.id)).count, scoped.count)
+        XCTAssertEqual(scoped.map(\.row), trackedRows + untrackedRows)
+        XCTAssertTrue(scoped.allSatisfy { $0.id.hasPrefix("tracked:") || $0.id.hasPrefix("untracked:") })
+    }
+
     func testChangeTreeIsCollapsedByDefaultWithDirectoryTotals() {
         let nodes = GitChangeTree.build(sampleChanges())
         let rows = GitChangeTree.flatten(nodes: nodes, expandedDirs: [])
@@ -371,6 +402,62 @@ final class GitWorkspaceTests: XCTestCase {
         state.historyScope = .all
         state.historyQuery = "zzz"
         XCTAssertTrue(state.historySearchHits.isEmpty)
+    }
+
+    @MainActor
+    func testTrackedAndUntrackedFolderExpansionAreIndependent() {
+        let state = GitWorkspaceState()
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main"),
+            changes: [
+                GitChangeTree.Change(code: "M", path: "docs/index.md", insertions: 2, deletions: 1),
+                GitChangeTree.Change(code: "?", path: "docs/new.md", insertions: 3, deletions: 0),
+            ]
+        )
+        XCTAssertEqual(state.rows.count, 2)
+
+        state.toggleDir("docs", section: .tracked)
+        XCTAssertEqual(
+            GitChangeTree.expandedPaths(in: state.expandedDirs, section: .tracked),
+            ["docs"]
+        )
+        XCTAssertTrue(
+            GitChangeTree.expandedPaths(in: state.expandedDirs, section: .untracked).isEmpty
+        )
+        // Only the tracked `docs` shows its child; untracked `docs` stays folded.
+        XCTAssertEqual(state.rows.map(\.depth), [0, 1, 0])
+
+        state.toggleDir("docs", section: .untracked)
+        XCTAssertEqual(state.rows.map(\.depth), [0, 1, 0, 1])
+
+        state.toggleDir("docs", section: .tracked)
+        XCTAssertEqual(state.rows.map(\.depth), [0, 0, 1])
+        XCTAssertFalse(state.allExpanded)
+
+        state.toggleExpandAll()
+        XCTAssertTrue(state.allExpanded)
+        XCTAssertEqual(state.rows.count, 4)
+    }
+
+    func testExpansionKeysAreSectionScopedAndRemapKeepsPrefix() {
+        let keys: Set<String> = ["tracked:docs", "untracked:docs", "tracked:docs/sub"]
+        XCTAssertEqual(
+            GitChangeTree.expandedPaths(in: keys, section: .tracked),
+            ["docs", "docs/sub"]
+        )
+        XCTAssertEqual(
+            GitChangeTree.expandedPaths(in: keys, section: .untracked),
+            ["docs"]
+        )
+        let remapped = GitChangeTree.remappingExpansionKeys(keys) { path in
+            path.hasPrefix("docs")
+                ? "documents" + String(path.dropFirst("docs".count))
+                : path
+        }
+        XCTAssertEqual(
+            remapped,
+            ["tracked:documents", "untracked:documents", "tracked:documents/sub"]
+        )
     }
 
     @MainActor

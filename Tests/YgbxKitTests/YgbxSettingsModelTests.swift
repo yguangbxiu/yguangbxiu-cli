@@ -246,92 +246,17 @@ final class YgbxSettingsModelTests: XCTestCase {
         )
     }
 
-    func testAgentMenuBarTextIsCappedAtThirtyCharacters() {
-        let exact = String(repeating: "a", count: 30)
-        XCTAssertEqual(AgentMenuBarController.shortMenuText(exact), exact)
-
-        let long = String(repeating: "b", count: 40)
-        let shortened = AgentMenuBarController.shortMenuText(long)
-        XCTAssertEqual(shortened.count, 30)
-        XCTAssertTrue(shortened.hasSuffix("…"))
-        XCTAssertEqual(AgentMenuBarController.shortMenuText("first\nsecond"), "first second")
-    }
-
-    func testAgentMenuBarItemShowsPathOnASecondSecondaryLine() throws {
-        let attributed = AgentMenuBarController.menuItemAttributedTitle(
-            tabTitle: "Fixing scroll",
-            path: "~/Github/ygbxcode"
-        )
-        XCTAssertEqual(attributed.string, "Fixing scroll\n~/Github/ygbxcode")
-
-        let subtitleStart = attributed.string.distance(
-            from: attributed.string.startIndex,
-            to: attributed.string.firstIndex(of: "~")!
-        )
-        XCTAssertEqual(
-            attributed.attribute(.foregroundColor, at: subtitleStart, effectiveRange: nil) as? NSColor,
-            .secondaryLabelColor
-        )
-
-        let longLabel = AgentMenuBarController.menuItemAttributedTitle(
-            tabTitle: String(repeating: "title", count: 8),
-            path: "/Users/corey/Github/a-very-long-parent-directory/with-another-level/ygbxcode"
-        ).string
-        let parts = longLabel.components(separatedBy: "\n")
-        XCTAssertEqual(parts.count, 2)
-        XCTAssertEqual(parts[0].count, 34)
-        XCTAssertTrue(parts[0].hasSuffix("…"))
-        XCTAssertEqual(parts[1].count, 44)
-        XCTAssertTrue(parts[1].hasPrefix("…"))
-        XCTAssertTrue(parts[1].hasSuffix("/ygbxcode"))
-    }
-
-    func testAgentMenuBarItemOmitsEmptyPathLine() {
-        XCTAssertEqual(
-            AgentMenuBarController.menuItemAttributedTitle(
-                tabTitle: "Fixing scroll",
-                path: ""
-            ).string,
-            "Fixing scroll"
-        )
-    }
-
     func testAgentMenuBarCountIsHiddenWhenNoAgentIsRunning() {
         XCTAssertEqual(AgentMenuBarController.countTitle(0), "")
         XCTAssertEqual(AgentMenuBarController.countTitle(1), "1")
         XCTAssertEqual(AgentMenuBarController.countTitle(12), "12")
     }
 
-    func testAgentMenuBarAppActionsAndAwakeModesFollowAgentList() throws {
-        let monitor = AgentMonitor()
-        let model = YgbxSettingsModel()
-        model.awakeMode = .auto
-        let controller = AgentMenuBarController(
-            monitor: monitor,
-            settings: model,
-            onOpenYgbx: {},
-            onOpenSettings: {}
+    func testAgentMenuBarAwakeModeTitles() {
+        XCTAssertEqual(
+            AwakeMode.allCases.map { AgentMenuBarController.awakeModeTitle($0) },
+            ["Off", "Auto", "Always"].map(YgbxTestCopy.localized)
         )
-        let menu = NSMenu()
-
-        controller.menuNeedsUpdate(menu)
-
-        XCTAssertEqual(menu.items.count, 6)
-        XCTAssertFalse(menu.items.contains(where: \.isSectionHeader))
-        XCTAssertEqual(menu.items[0].title, YgbxTestCopy.localized("No agents running"))
-        XCTAssertTrue(menu.items[1].isSeparatorItem)
-        XCTAssertEqual(menu.items[2].title, YgbxTestCopy.localized("Open %@", YgbxApp.name))
-        XCTAssertEqual(menu.items[3].title, YgbxTestCopy.localized("Settings…"))
-        XCTAssertEqual(menu.items[4].title, YgbxTestCopy.localized("Keep Awake"))
-        XCTAssertEqual(menu.items[5].title, YgbxTestCopy.localized("Quit %@", YgbxApp.name))
-        for item in menu.items where !item.isSeparatorItem {
-            XCTAssertNil(item.image, "\(item.title) must remain text-only")
-        }
-
-        let awakeItems = try XCTUnwrap(menu.items[4].submenu).items
-        XCTAssertEqual(awakeItems.map(\.title), ["Off", "Auto", "Always"].map(YgbxTestCopy.localized))
-        XCTAssertEqual(awakeItems.map(\.state), [.off, .on, .off])
-        XCTAssertTrue(awakeItems.allSatisfy { $0.image == nil })
     }
 
     func testYgbxMenuBarIconIsATemplateWithNativeOneXAndTwoXReps() {

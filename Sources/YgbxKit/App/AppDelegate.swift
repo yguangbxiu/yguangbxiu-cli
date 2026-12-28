@@ -585,7 +585,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // The app may already be active (last window closed, ygbx still
         // frontmost), so `applicationDidBecomeActive` won't fire — clear the
         // active tab's unread here, it is on screen now.
-        markVisibleSessionRead()
+        markVisibleSessionRead(clearsUnreadResults: true)
     }
 
     // MARK: - Deep links
@@ -1019,21 +1019,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return true
     }
 
-    /// Mark the currently-visible tab's notifications read — called when ygbx
-    /// returns to the foreground. `activateTab` only fires on a tab *change*, so
-    /// a notification that arrived while the (unchanged) active tab was hidden
-    /// would otherwise keep the bell lit after the user is plainly looking at it.
-    private func markVisibleSessionRead() {
+    /// Mark the currently-visible tab's notifications read. `activateTab` only
+    /// fires on a tab *change*, so a notification that arrived while the
+    /// (unchanged) active tab was hidden would otherwise keep the bell lit.
+    /// `clearsUnreadResults` is true only for `front(_:)` — actually bringing a
+    /// window forward. `applicationDidBecomeActive` passes false: activation
+    /// can come from clicking the menu-bar status item to *inspect* unread
+    /// results, which must not read the tab sitting behind the popover.
+    private func markVisibleSessionRead(clearsUnreadResults: Bool) {
         guard NSApp.isActive,
               let controller = windowControllers.first(where: { $0.window?.isKeyWindow == true }),
               let workspace = controller.store.workspaces.first(where: { $0.id == controller.store.activeWorkspaceId }),
               let session = workspace.activeSession
         else { return }
-        NotificationInbox.shared.markRead(forSession: session.id)
-        // Same moment, same meaning for the sidebar's unread guide: the window
-        // was left on this task, so the results that piled up behind it are now
-        // on screen.
-        controller.store.markActiveTaskSeen()
+        applyForegroundReadPolicy(
+            to: controller.store,
+            session: session,
+            clearsUnreadResults: clearsUnreadResults
+        )
     }
 
     /// Notification click → bring ygbx forward and jump to the tab.
@@ -1254,12 +1257,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         exit(0)
     }
 
-    /// Returning to the foreground counts as seeing the active tab — clear its
-    /// unread so a notification that landed while ygbx was backgrounded doesn't
-    /// strand the bell's red dot (the tab didn't change, so `activateTab`
-    /// wouldn't fire).
+    /// Returning to the foreground retires the notification bell's red dot,
+    /// but NOT the sidebar / menu-bar unread results: activation can come from
+    /// clicking the menu-bar status item to look at those results, so only a
+    /// real window-fronting gesture (`front(_:)`) or an explicit task switch
+    /// counts as reading them.
     public func applicationDidBecomeActive(_ notification: Notification) {
-        markVisibleSessionRead()
+        markVisibleSessionRead(clearsUnreadResults: false)
     }
 
     // MARK: - Menu
@@ -2661,6 +2665,23 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
     #endif
+}
+
+/// Read bookkeeping shared by foreground activation (`didBecomeActive`) and
+/// explicit window fronting (`front(_:)`). Both retire the notification bell
+/// for the visible tab; only fronting / an explicit task switch retires its
+/// unread results, so clicking the menu-bar status item can show what is
+/// waiting without immediately erasing it.
+@MainActor
+func applyForegroundReadPolicy(
+    to store: WorkspaceStore,
+    session: Session,
+    clearsUnreadResults: Bool
+) {
+    NotificationInbox.shared.markRead(forSession: session.id)
+    if clearsUnreadResults {
+        store.markUnreadSeen(for: session)
+    }
 }
 
 /// Dedicated delegate for File → Open Recent. A separate object — not
