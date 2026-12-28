@@ -496,4 +496,75 @@ final class AgentMenuBarCountTests: XCTestCase {
         XCTAssertTrue(list.filtered(query: "claude devbox").entries.isEmpty, "terms are ANDed")
         XCTAssertTrue(list.filtered(query: "nothing matches").entries.isEmpty)
     }
+
+    /// Both tabs default to the last 7 days; older tasks stay hidden until the
+    /// user widens the window, while the status badge stays a whole-app alert.
+    func testMenuBarTaskWindowFiltersBothTabsWithSevenDayDefault() {
+        let now = Date()
+        let store = makeStore()
+        let ws = store.workspaces[0]
+        let pane = firstPane(ws)
+        let recentAgent = pane.tabs[0]
+        store.applyHookEvent(agent: .claudeCode, event: .running, sessionId: recentAgent.id)
+        recentAgent.unseenResultCount = 1
+        recentAgent.lastActivityAt = now.addingTimeInterval(-2 * 86400)
+
+        let recentUnread = store.addTab(in: ws, template: .claudeCode)
+        recentUnread.unseenResultCount = 2
+        recentUnread.lastActivityAt = now.addingTimeInterval(-6 * 86400)
+
+        let oldUnread = store.addTab(in: ws, template: .terminal)
+        oldUnread.unseenResultCount = 3
+        oldUnread.lastActivityAt = now.addingTimeInterval(-9 * 86400)
+
+        let oldAgent = store.addTab(in: ws, template: .codex)
+        store.applyHookEvent(agent: .codex, event: .running, sessionId: oldAgent.id)
+        oldAgent.lastActivityAt = now.addingTimeInterval(-40 * 86400)
+
+        let monitor = AgentMonitor()
+        monitor.storesProvider = { [store] }
+
+        XCTAssertEqual(MenuBarTaskWindow.default, .sevenDays)
+        XCTAssertEqual(YgbxSettingsModel().menuBarTaskWindow, .sevenDays)
+        XCTAssertEqual(monitor.unreadResultCount, 6, "the status badge stays a global alert")
+
+        let recentIds = Set([recentAgent.id, recentUnread.id])
+        let unread7d = AgentMenuBarList.withinWindow(
+            monitor.unreadEntries, window: .sevenDays, now: now
+        )
+        let all7d = AgentMenuBarList.withinWindow(
+            monitor.entries, window: .sevenDays, now: now
+        )
+        XCTAssertEqual(Set(unread7d.map(\.id)), recentIds)
+        XCTAssertEqual(Set(all7d.map(\.id)), recentIds)
+
+        let unreadAll = AgentMenuBarList.withinWindow(
+            monitor.unreadEntries, window: .allTime, now: now
+        )
+        let allAll = AgentMenuBarList.withinWindow(
+            monitor.entries, window: .allTime, now: now
+        )
+        XCTAssertEqual(Set(unreadAll.map(\.id)), Set([recentAgent.id, recentUnread.id, oldUnread.id]))
+        XCTAssertEqual(Set(allAll.map(\.id)), Set([recentAgent.id, recentUnread.id, oldAgent.id]))
+
+        XCTAssertTrue(AgentMenuBarList.withinWindow(
+            monitor.unreadEntries, window: .oneDay, now: now
+        ).isEmpty)
+        XCTAssertEqual(Set(AgentMenuBarList.withinWindow(
+            monitor.entries, window: .thirtyDays, now: now
+        ).map(\.id)), recentIds)
+    }
+
+    /// Unknown / missing stored values fall back to 7 days, and every option
+    /// has its own localized label.
+    func testMenuBarTaskWindowSettingResolutionAndTitles() {
+        XCTAssertEqual(YgbxSettingsModel.resolvedMenuBarTaskWindow(nil), .sevenDays)
+        XCTAssertEqual(YgbxSettingsModel.resolvedMenuBarTaskWindow("all"), .allTime)
+        XCTAssertEqual(YgbxSettingsModel.resolvedMenuBarTaskWindow("30d"), .thirtyDays)
+        XCTAssertEqual(YgbxSettingsModel.resolvedMenuBarTaskWindow("bogus"), .sevenDays)
+        XCTAssertEqual(MenuBarTaskWindow.sevenDays.title, YgbxTestCopy.localized("Last 7 days"))
+        XCTAssertEqual(MenuBarTaskWindow.allTime.title, YgbxTestCopy.localized("All time"))
+        XCTAssertNil(MenuBarTaskWindow.allTime.days)
+        XCTAssertEqual(MenuBarTaskWindow.sevenDays.days, 7)
+    }
 }

@@ -176,7 +176,10 @@ final class AgentMenuBarController: NSObject, NSPopoverDelegate {
         let host = NSHostingController(rootView: view)
         host.safeAreaRegions = []
         popover.contentViewController = host
-        let unread = monitor.unreadEntries
+        let unread = AgentMenuBarList.withinWindow(
+            monitor.unreadEntries,
+            window: settings.menuBarTaskWindow
+        )
         let visible = AgentMenuBarList(entries: unread).visible(expanded: false)
         popover.contentSize = NSSize(
             width: AgentMenuBarLayout.width,
@@ -219,13 +222,72 @@ final class AgentMenuBarController: NSObject, NSPopoverDelegate {
     }
 }
 
-// MARK: - Paging model
+// MARK: - Time window & paging model
+
+/// How far back the menu-bar 「All」 / 「Unread」 tabs look for tasks. Defaults
+/// to 7 days so long-abandoned tabs don't crowd out recent work; the user can
+/// narrow it or switch to 「All time」 from the popover or Settings → Menu Bar.
+/// Persisted under `general.menuBarTaskWindow` (only when non-default).
+enum MenuBarTaskWindow: String, CaseIterable, Identifiable {
+    case oneDay = "1d"
+    case threeDays = "3d"
+    case sevenDays = "7d"
+    case fourteenDays = "14d"
+    case thirtyDays = "30d"
+    case allTime = "all"
+
+    static let `default`: Self = .sevenDays
+
+    var id: String { rawValue }
+
+    /// `nil` means no cutoff.
+    var days: Int? {
+        switch self {
+        case .oneDay: 1
+        case .threeDays: 3
+        case .sevenDays: 7
+        case .fourteenDays: 14
+        case .thirtyDays: 30
+        case .allTime: nil
+        }
+    }
+
+    @MainActor
+    var title: String {
+        let key: String
+        switch self {
+        case .oneDay: key = "Last 1 day"
+        case .threeDays: key = "Last 3 days"
+        case .sevenDays: key = "Last 7 days"
+        case .fourteenDays: key = "Last 14 days"
+        case .thirtyDays: key = "Last 30 days"
+        case .allTime: key = "All time"
+        }
+        return String(localized: String.LocalizationValue(key), bundle: .ygbxResources)
+    }
+
+    /// Pure cutoff test over an entry's last activity; `now` is injectable.
+    func includes(_ entry: AgentMonitor.Entry, now: Date = Date()) -> Bool {
+        guard let days else { return true }
+        let cutoff = now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
+        return entry.lastActivityAt >= cutoff
+    }
+}
 
 /// Pure paging rule for the popover lists: at most `rowLimit` rows by default,
 /// with the rest kept behind one 「More (N)」 row until expanded.
 struct AgentMenuBarList {
     static let rowLimit = 5
     let entries: [AgentMonitor.Entry]
+
+    /// Applies the user's time window to a tab's entries before paging/search.
+    static func withinWindow(
+        _ entries: [AgentMonitor.Entry],
+        window: MenuBarTaskWindow,
+        now: Date = Date()
+    ) -> [AgentMonitor.Entry] {
+        entries.filter { window.includes($0, now: now) }
+    }
 
     func visible(expanded: Bool) -> (rows: [AgentMonitor.Entry], remaining: Int) {
         guard !expanded, entries.count > Self.rowLimit else {
@@ -276,7 +338,8 @@ enum AgentMenuBarLayout {
     static let emptyHeight: CGFloat = 104
     static let maxListHeight: CGFloat = 336
     static let actionRowHeight: CGFloat = 38
-    static let footerHeight: CGFloat = 84
+    /// Three rows: task window, Keep Awake, and the app buttons.
+    static let footerHeight: CGFloat = 116
     static let hairline: CGFloat = 1
 
     static func listHeight(rowCount: Int, hasExtraRow: Bool) -> CGFloat {
@@ -346,11 +409,52 @@ struct AgentMenuBarPanel: View {
     @State private var expandedUnread = false
     @State private var expandedAll = false
     @State private var query = ""
+    @State private var taskWindow: MenuBarTaskWindow
     @FocusState private var isSearchFocused: Bool
 
-    private var unreadEntries: [AgentMonitor.Entry] { monitor.unreadEntries }
-    private var allEntries: [AgentMonitor.Entry] { monitor.entries }
+    init(
+        monitor: AgentMonitor,
+        settings: YgbxSettingsModel,
+        onActivate: @escaping (UUID) -> Void,
+        onOpenYgbx: @escaping () -> Void,
+        onOpenSettings: @escaping () -> Void,
+        onQuit: @escaping () -> Void,
+        onPreferredHeightChange: @escaping (CGFloat) -> Void
+    ) {
+        self.monitor = monitor
+        self.settings = settings
+        self.onActivate = onActivate
+        self.onOpenYgbx = onOpenYgbx
+        self.onOpenSettings = onOpenSettings
+        self.onQuit = onQuit
+        self.onPreferredHeightChange = onPreferredHeightChange
+        _taskWindow = State(initialValue: settings.menuBarTaskWindow)
+    }
+
+    private func selectTaskWindow(_ window: MenuBarTaskWindow) {
+        guard taskWindow != window else { return }
+        taskWindow = window
+        settings.menuBarTaskWindow = window
+        settings.scheduleSave()
+    }
+
+    /// Both tabs only show tasks active within the chosen window (7 days by
+    /// default), so stale tasks don't crowd out recent work.
+    private var unreadEntries: [AgentMonitor.Entry] {
+        AgentMenuBarList.withinWindow(monitor.unreadEntries, window: taskWindow)
+    }
+    private var allEntries: [AgentMonitor.Entry] {
+        AgentMenuBarList.withinWindow(monitor.entries, window: taskWindow)
+    }
     private var tabEntries: [AgentMonitor.Entry] { tab == .unread ? unreadEntries : allEntries }
+    /// Tasks excluded by the time window, used to offer a one-click switch to
+    /// 「All time」 in the empty state. The header, badge and 「Mark all read」
+    /// stay whole-app counts.
+    private var hiddenCount: Int {
+        tab == .unread
+            ? monitor.unreadEntries.count - unreadEntries.count
+            : monitor.entries.count - allEntries.count
+    }
     private var isSearching: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -432,7 +536,7 @@ struct AgentMenuBarPanel: View {
                 .frame(width: 6, height: 6)
             Text(String.localizedStringWithFormat(
                 String(localized: "%d running · %d unread", bundle: .ygbxResources),
-                allEntries.count,
+                monitor.entries.count,
                 monitor.unreadResultCount
             ))
             .font(Theme.display(10.5))
@@ -624,12 +728,14 @@ struct AgentMenuBarPanel: View {
         let showAllHint = tab == .unread && allEntries.count > 0
         let title = isSearching
             ? String(localized: "No matching tasks", bundle: .ygbxResources)
-            : String(
-                localized: String.LocalizationValue(
-                    tab == .unread ? "All caught up" : "No agents running"
-                ),
-                bundle: .ygbxResources
-            )
+            : (hiddenCount > 0
+                ? String(localized: "No tasks in this window", bundle: .ygbxResources)
+                : String(
+                    localized: String.LocalizationValue(
+                        tab == .unread ? "All caught up" : "No agents running"
+                    ),
+                    bundle: .ygbxResources
+                ))
         let symbol = isSearching
             ? "magnifyingglass"
             : (tab == .unread ? "checkmark" : "sparkles")
@@ -670,6 +776,17 @@ struct AgentMenuBarPanel: View {
                         .font(Theme.display(11))
                         .foregroundStyle(Theme.chromeMuted)
                 }
+            } else if hiddenCount > 0, taskWindow != .allTime {
+                Button { selectTaskWindow(.allTime) } label: {
+                    Text(String.localizedStringWithFormat(
+                        String(localized: "%d older tasks · View all time", bundle: .ygbxResources),
+                        hiddenCount
+                    ))
+                    .font(Theme.display(11))
+                    .foregroundStyle(Theme.taskSelection)
+                }
+                .menuBarButton()
+                .focusEffectDisabled(true)
             } else if showAllHint {
                 Button { tab = .all } label: {
                     Text(String.localizedStringWithFormat(
@@ -827,8 +944,29 @@ struct AgentMenuBarPanel: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
+    private var taskWindowControl: some View {
+        Picker("", selection: Binding(
+            get: { taskWindow },
+            set: { selectTaskWindow($0) }
+        )) {
+            ForEach(MenuBarTaskWindow.allCases) { window in
+                Text(window.title).tag(window)
+            }
+        }
+        .labelsHidden()
+        .pickerStyle(.menu)
+        .frame(minWidth: 110, alignment: .trailing)
+    }
+
     private var footer: some View {
         VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Text(String(localized: "Task window", bundle: .ygbxResources))
+                    .font(Theme.display(11))
+                    .foregroundStyle(Theme.chromeMuted)
+                Spacer(minLength: 8)
+                taskWindowControl
+            }
             HStack(spacing: 8) {
                 Text(String(localized: "Keep Awake", bundle: .ygbxResources))
                     .font(Theme.display(11))

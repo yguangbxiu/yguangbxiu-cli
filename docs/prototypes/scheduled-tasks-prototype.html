@@ -1,0 +1,1936 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>try{if(localStorage.getItem("ygbx-proto-theme")==="light")document.documentElement.dataset.theme="light";}catch(e){}</script>
+<title>定时任务 · 错峰执行交互简略原型</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: var(--lt-07080c, #07080c);
+    --window: var(--lt-0e1118, #0e1118);
+    --sidebar: var(--lt-0c0f16, #0c0f16);
+    --panel: var(--lt-11151e, #11151e);
+    --field: var(--lt-0b0f16, #0b0f16);
+    --line: var(--lt-222838, #222838);
+    --line-soft: var(--lt-1a1f2c, #1a1f2c);
+    --ink: var(--lt-d8dce8, #d8dce8);
+    --ink-dim: var(--lt-8b92a6, #8b92a6);
+    --ink-faint: var(--lt-5f6679, #5f6679);
+    --violet: var(--lt-a78bfa, #a78bfa);
+    --blue: var(--lt-6ea8fe, #6ea8fe);
+    --green: var(--lt-5bd6a2, #5bd6a2);
+    --orange: var(--lt-f0a35e, #f0a35e);
+    --red: var(--lt-ff6b81, #ff6b81);
+    --amber: var(--lt-ffcc7a, #ffcc7a);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; min-height: 100vh; padding: 24px;
+    display: grid; place-items: center;
+    background: radial-gradient(900px 520px at 50% -10%, rgba(90,75,160,.16), transparent 70%), var(--page);
+    color: var(--ink); font-family: var(--sans); font-size: 13px; line-height: 1.55;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+  .stage { width: min(1180px, 100%); }
+  .note { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px 4px; color: var(--ink-dim); font-size: 12px; }
+  .note strong { color: var(--ink); font-size: 13px; }
+  .note .tag { padding: 2px 8px; border: 1px solid var(--lt-3b3159, #3b3159); border-radius: 999px; color: var(--lt-c4b5fd, #c4b5fd); background: var(--ltw-08, rgba(255,255,255,.08)); font-size: 11px; }
+  .demo-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+    margin: 0 0 10px; padding: 8px 11px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--panel); font-size: 11.5px;
+  }
+  .demo-bar .demo-label { color: var(--amber); font-size: 11px; font-weight: 600; letter-spacing: .03em; margin-right: 3px; }
+  .demo-btn {
+    padding: 3px 9px; border: 1px solid var(--lt-30374a, #30374a); border-radius: 6px;
+    background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim);
+  }
+  .demo-btn:hover { color: var(--ink); background: var(--ltw-07, rgba(255,255,255,.07)); }
+  .demo-btn.on { border-color: var(--violet); color: var(--ink); background: var(--lt-241f38, #241f38); }
+  .window {
+    position: relative; height: min(760px, 86vh); min-height: 610px;
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--lt-2a3040, #2a3040); border-radius: 14px; background: var(--window);
+    box-shadow: 0 32px 90px rgba(0,0,0,.6), inset 0 1px 0 var(--ltw-04, rgba(255,255,255,.04));
+  }
+  .titlebar {
+    flex: 0 0 42px; display: grid; grid-template-columns: 1fr auto; align-items: center;
+    padding: 0 14px; background: var(--lt-121620, #121620); border-bottom: 1px solid var(--line);
+    position: relative; z-index: 10;
+  }
+  .titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 8px; }
+  .lights { display: flex; gap: 7px; margin-right: 10px; }
+  .light { width: 11px; height: 11px; border-radius: 50%; }
+  .light.red { background: var(--lt-ff5f57, #ff5f57); }
+  .light.yellow { background: var(--lt-febc2e, #febc2e); }
+  .light.green { background: var(--lt-28c840, #28c840); }
+  .win-title { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); }
+  .win-title .dim { color: var(--ink-faint); font-weight: 400; }
+  .icon-btn {
+    display: inline-grid; place-items: center; width: 26px; height: 26px;
+    border: 1px solid transparent; border-radius: 6px; color: var(--ink-dim); background: transparent;
+  }
+  .icon-btn:hover { color: var(--ink); background: var(--ltw-06, rgba(255,255,255,.06)); border-color: var(--line-soft); }
+  #themeToggle .sun, #themeToggle .moon { display: none; }
+  html:not([data-theme="light"]) #themeToggle .sun { display: block; }
+  html[data-theme="light"] #themeToggle .moon { display: block; }
+
+  /* 标题栏右上角 · 定时任务常驻入口 */
+  .sched-pill {
+    display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--ltw-04, rgba(255,255,255,.04));
+    color: var(--ink-dim); font-family: var(--mono); font-size: 10.5px; white-space: nowrap;
+  }
+  .sched-pill:hover { background: var(--ltw-08, rgba(255,255,255,.08)); color: var(--ink); }
+  .sched-pill svg { width: 12px; height: 12px; flex: 0 0 auto; }
+  .sched-pill .sched-count { display: none; align-items: center; justify-content: center; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 999px; font-weight: 700; font-size: 9.5px; }
+  .sched-pill.state-missed { border-color: var(--lt-59472c, #59472c); background: var(--lt-2b2418, #2b2418); color: var(--amber); }
+  .sched-pill.state-failed { border-color: var(--lt-58303d, #58303d); background: var(--lt-2c1c22, #2c1c22); color: var(--red); }
+  .sched-pill.state-missed .sched-count, .sched-pill.state-failed .sched-count { display: inline-flex; }
+  .sched-pill.state-failed .sched-count { background: var(--red); color: #fff; }
+  .sched-pill.state-missed .sched-count { background: var(--amber); color: #241b0c; }
+  .sched-pill.state-ok { border-color: var(--lt-2b5345, #2b5345); background: var(--lt-12261f, #12261f); color: var(--green); }
+  .sched-pill.open { box-shadow: 0 0 0 1px var(--violet); }
+
+  /* 右上角弹出面板 */
+  .popover {
+    position: absolute; top: 46px; right: 12px; width: 370px; max-height: calc(100% - 62px);
+    display: none; flex-direction: column; overflow: hidden; z-index: 30;
+    border: 1px solid var(--lt-2a3040, #2a3040); border-radius: 12px; background: var(--panel);
+    box-shadow: 0 20px 60px rgba(0,0,0,.55);
+  }
+  .popover.show { display: flex; }
+  .pop-head { display: flex; align-items: center; gap: 8px; padding: 11px 13px; border-bottom: 1px solid var(--line-soft); }
+  .pop-head h3 { margin: 0; font-size: 12.5px; font-weight: 500; flex: 1; }
+  .pop-head .sum { font-family: var(--mono); font-size: 10.5px; color: var(--ink-dim); }
+  .pop-scroll { overflow: auto; padding: 10px 11px; }
+  .pop-sec { margin-bottom: 10px; }
+  .pop-sec-title { display: flex; align-items: center; gap: 6px; margin: 0 2px 6px; font-size: 11px; color: var(--ink-faint); }
+  .pop-sec-title .n { font-family: var(--mono); }
+  .alert {
+    padding: 9px 10px; border-radius: 9px; margin-bottom: 6px;
+    border: 1px solid var(--line); background: var(--field);
+  }
+  .alert.failed { border-color: var(--lt-58303d, #58303d); background: var(--lt-2c1c22, #2c1c22); }
+  .alert.missed { border-color: var(--lt-59472c, #59472c); background: var(--lt-2b2418, #2b2418); }
+  .alert-top { display: flex; align-items: center; gap: 7px; }
+  .alert-tag { padding: 1px 6px; border-radius: 5px; font-size: 10px; font-weight: 600; flex: 0 0 auto; }
+  .alert.failed .alert-tag { background: var(--red); color: #fff; }
+  .alert.missed .alert-tag { background: var(--amber); color: #241b0c; }
+  .alert-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 12px; }
+  .alert-time { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); }
+  .alert-reason { margin-top: 5px; font-size: 11px; color: var(--ink-dim); line-height: 1.45; }
+  .alert-acts { display: flex; gap: 6px; margin-top: 7px; }
+  .upcoming {
+    display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+    border: 1px solid var(--line-soft); border-radius: 8px; background: var(--field); margin-bottom: 5px;
+  }
+  .upcoming .clock { color: var(--green); font-family: var(--mono); font-size: 11px; }
+  .upcoming .u-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+  .upcoming .u-sub { color: var(--ink-faint); font-size: 10px; font-family: var(--mono); }
+  .pop-empty { padding: 14px 10px; text-align: center; color: var(--ink-dim); font-size: 11.5px; }
+  .pop-empty .ok { color: var(--green); }
+  .pop-empty.small { padding: 8px 10px; }
+  .pop-sec-title .pop-more { margin-left: auto; color: var(--violet); font-size: 10.5px; }
+  .pop-sec-title .pop-more:hover { text-decoration: underline; }
+  .recent-row {
+    display: flex; align-items: flex-start; gap: 7px; width: 100%;
+    padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 8px;
+    background: var(--field); margin-bottom: 5px; text-align: left;
+  }
+  .recent-row:hover { border-color: var(--lt-3a3f56, #3a3f56); background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .recent-ico { flex: 0 0 auto; width: 14px; text-align: center; font-family: var(--mono); font-size: 11px; line-height: 1.45; }
+  .recent-ico.ok { color: var(--green); }
+  .recent-ico.fill { color: var(--blue); }
+  .recent-ico.skip { color: var(--amber); }
+  .recent-ico.bad { color: var(--red); }
+  .recent-ico.trial { color: var(--violet); }
+  .recent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .recent-top { display: flex; align-items: baseline; gap: 6px; }
+  .recent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; }
+  .recent-time { flex: 0 0 auto; font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); }
+  .recent-sub { font-size: 10.5px; color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rc-ok { color: var(--green); }
+  .rc-fill { color: var(--blue); }
+  .rc-skip { color: var(--amber); }
+  .rc-bad { color: var(--red); }
+  .rc-trial { color: var(--violet); }
+  .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; border-top: 1px solid var(--line-soft); background: var(--ltw-02, rgba(255,255,255,.02)); }
+  .link { color: var(--violet); font-size: 11.5px; }
+  .link:hover { text-decoration: underline; }
+
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 212px 236px minmax(0, 1fr); }
+  .folders, .rules { display: flex; flex-direction: column; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--line); }
+  .folders-head { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 12px 10px; }
+  .folders-head h2 { margin: 0; font-size: 13px; font-weight: 500; }
+  .folders-head .hint { color: var(--ink-faint); font-size: 10px; }
+  .folder-list { flex: 1; overflow: auto; padding: 0 6px 12px; }
+  .folder-row {
+    display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 8px;
+    border-radius: 7px; cursor: default; user-select: none;
+    color: var(--ink-dim); font-size: 11.5px;
+  }
+  .folder-row:hover { background: var(--ltw-05, rgba(255,255,255,.05)); color: var(--ink); }
+  .folder-row.on { background: var(--ltw-08, rgba(255,255,255,.08)); color: var(--ink); }
+  .folder-row .f-ico { color: var(--ink-faint); font-size: 12px; flex: 0 0 auto; }
+  .folder-row .f-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-row .f-badge {
+    display: inline-flex; align-items: center; gap: 2px; padding: 0 5px; height: 16px;
+    border: 1px solid var(--line); border-radius: 999px; color: var(--ink-faint);
+    font-family: var(--mono); font-size: 9.5px; flex: 0 0 auto;
+  }
+  .folder-row .f-badge.has { color: var(--violet); border-color: var(--lt-3b3159, #3b3159); }
+  .folder-row .f-badge.bad { color: var(--red); border-color: var(--lt-58303d, #58303d); }
+  .folder-row .f-badge.warn { color: var(--amber); border-color: var(--lt-59472c, #59472c); }
+  .folders-foot { padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); color: var(--ink-faint); font-size: 10.5px; line-height: 1.55; }
+  .folders-foot strong { color: var(--lt-c4b5fd, #c4b5fd); font-weight: 500; }
+  .rules-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 10px; gap: 6px; }
+  .rules-head h2 { margin: 0; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 6px; }
+  .rules-head .filter-tag { padding: 1px 6px; border-radius: 999px; border: 1px solid var(--lt-3b3159, #3b3159); color: var(--lt-c4b5fd, #c4b5fd); font-size: 10px; font-weight: 400; }
+  .rules-head .filter-tag button { color: inherit; margin-left: 3px; font-family: var(--mono); }
+
+  /* 文件夹右键菜单（与 SidebarWorkspaceRow.swift 同构） */
+  .ctx-menu {
+    position: fixed; z-index: 140; width: 248px; padding: 5px;
+    border: 1px solid var(--lt-2a3040, #2a3040); border-radius: 9px;
+    background: var(--panel); box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+  .ctx-menu[hidden] { display: none; }
+  .ctx-caption { padding: 5px 8px 3px; color: var(--ink-faint); font-family: var(--mono); font-size: 9px; letter-spacing: .04em; }
+  .ctx-sep { height: 1px; margin: 4px 6px; background: var(--line-soft); }
+  .ctx-row {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 25px;
+    padding: 0 8px; border-radius: 5px; color: var(--ink); font-size: 11.5px; text-align: left;
+  }
+  .ctx-row:hover { background: var(--ltw-06, rgba(255,255,255,.06)); }
+  .ctx-row .ctx-key { margin-left: auto; color: var(--ink-faint); font-family: var(--mono); font-size: 10px; }
+  .ctx-row.ctx-accent { color: var(--lt-c4b5fd, #c4b5fd); }
+  .ctx-row.ctx-accent:hover { background: var(--lt-241f38, #241f38); }
+  .ctx-row.ctx-rule { min-height: 23px; color: var(--ink-dim); font-size: 11px; }
+  .ctx-row.ctx-rule .ctx-time { font-family: var(--mono); font-size: 10px; color: var(--green); }
+  .ctx-row.ctx-rule .ctx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx-note { padding: 3px 8px 5px; color: var(--ink-faint); font-size: 10.5px; }
+  .editor-source {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 13px; padding: 8px 11px;
+    border: 1px solid var(--lt-3b3159, #3b3159); border-radius: 8px;
+    background: var(--lt-241f38, #241f38); color: var(--lt-c4b5fd, #c4b5fd); font-size: 11.5px;
+  }
+  .editor-source code { font-family: var(--mono); font-size: 11px; color: var(--ink); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 28px; padding: 0 11px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--ltw-05, rgba(255,255,255,.05)); color: var(--ink); font-size: 12px;
+  }
+  .btn:hover { background: var(--ltw-09, rgba(255,255,255,.09)); }
+  .btn.primary { background: var(--lt-6d4fd6, #6d4fd6); border-color: var(--lt-8b6ee8, #8b6ee8); color: #fff; }
+  .btn.primary:hover { background: var(--lt-7c5fe4, #7c5fe4); }
+  .btn.sm { height: 24px; padding: 0 8px; font-size: 11px; }
+  .btn.ghost { background: transparent; }
+  .rule-list { flex: 1; overflow: auto; padding: 0 8px 12px; }
+  .rule {
+    position: relative; padding: 10px 11px; margin-bottom: 6px; border-radius: 9px;
+    border: 1px solid transparent; background: transparent; cursor: pointer;
+  }
+  .rule:hover { background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .rule.active { background: var(--ltw-07, rgba(255,255,255,.07)); border-color: var(--lt-3a3f56, #3a3f56); }
+  .rule.active::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: var(--violet); }
+  .rule-top { display: flex; align-items: center; gap: 7px; }
+  .rule-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .rule.paused .rule-name { color: var(--ink-dim); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex: 0 0 auto; }
+  .rule.paused .dot { background: var(--ink-faint); }
+  .rule-sub { margin-top: 4px; color: var(--ink-dim); font-size: 11px; font-family: var(--mono); }
+  .rule-meta { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .rule-last { display: flex; align-items: center; gap: 4px; margin-top: 5px; font-size: 10px; color: var(--ink-dim); min-width: 0; }
+  .rule-last .rl-ico { font-family: var(--mono); font-size: 9.5px; flex: 0 0 auto; }
+  .rule-last .rl-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rule-last.ok .rl-ico { color: var(--green); }
+  .rule-last.fill .rl-ico { color: var(--blue); }
+  .rule-last.skip .rl-ico { color: var(--amber); }
+  .rule-last.bad .rl-ico { color: var(--red); }
+  .rule-last.none { color: var(--ink-faint); }
+  .chip { padding: 1px 6px; border-radius: 5px; font-size: 10.5px; border: 1px solid var(--line); color: var(--ink-dim); background: var(--ltw-03, rgba(255,255,255,.03)); }
+  .chip.green { color: var(--green); border-color: var(--lt-2b5345, #2b5345); }
+  .chip.amber { color: var(--amber); border-color: var(--lt-59472c, #59472c); }
+  .chip.red { color: var(--red); border-color: var(--lt-58303d, #58303d); }
+  .rules-foot { padding: 10px 14px 12px; border-top: 1px solid var(--line-soft); color: var(--ink-faint); font-size: 11px; line-height: 1.5; }
+  .editor { min-width: 0; overflow: auto; padding: 18px 22px 26px; }
+  .editor-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .name-input {
+    flex: 1; height: 32px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--field); font-size: 14px; font-weight: 500;
+  }
+  .switch { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-dim); font-size: 12px; cursor: pointer; user-select: none; }
+  .switch input { accent-color: var(--violet); width: 14px; height: 14px; }
+  .card {
+    border: 1px solid var(--line-soft); border-radius: 10px; background: var(--panel);
+    padding: 13px 15px; margin-bottom: 11px;
+  }
+  .card-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; }
+  .card-title h3 { margin: 0; font-size: 12.5px; font-weight: 500; }
+  .card-title .hint { color: var(--ink-faint); font-size: 11px; }
+  .seg { display: inline-flex; padding: 2px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); gap: 2px; }
+  .seg button { padding: 4px 10px; border-radius: 6px; color: var(--ink-dim); font-size: 11.5px; }
+  .seg button.on { background: var(--ltw-11, rgba(255,255,255,.11)); color: var(--ink); }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row + .row { margin-top: 10px; }
+  label.f { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-dim); font-size: 12px; }
+  .inp, .sel {
+    height: 29px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--field); font-size: 12px; color: var(--ink);
+  }
+  .inp.mono { font-family: var(--mono); font-size: 11.5px; }
+  .inp.wide { flex: 1; min-width: 210px; }
+  textarea {
+    width: 100%; min-height: 62px; resize: vertical; padding: 9px 10px;
+    border-radius: 8px; border: 1px solid var(--line); background: var(--field);
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.55; color: var(--ink);
+  }
+  .peak {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+    background: var(--lt-2b2418, #2b2418); border: 1px solid var(--lt-4a3a22, #4a3a22);
+    color: var(--amber); font-size: 11.5px;
+  }
+
+  /* 何时触发 · 可视化选择 */
+  .field-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
+  .flabel { color: var(--ink-dim); font-size: 11.5px; flex: 0 0 auto; }
+  .field-note { color: var(--ink-faint); font-size: 11px; }
+  .pick-field {
+    display: inline-flex; align-items: center; gap: 6px; height: 29px; padding: 0 8px 0 9px;
+    border: 1px solid var(--line); border-radius: 7px; background: var(--field); color: var(--ink);
+    font-size: 12px; min-width: 104px; transition: border-color .12s, box-shadow .12s;
+  }
+  .pick-field:hover { border-color: var(--lt-3a3f56, #3a3f56); background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .pick-field .pick-ico { display: inline-flex; color: var(--ink-faint); flex: 0 0 auto; }
+  .pick-field .pick-value { flex: 1; text-align: left; white-space: nowrap; }
+  .pick-field.mono .pick-value { font-family: var(--mono); font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
+  .pick-field .pick-chev { display: inline-flex; color: var(--ink-faint); flex: 0 0 auto; }
+  .pick-field.open { border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet); }
+  .pick-field.open .pick-ico, .pick-field.open .pick-chev { color: var(--lt-c4b5fd, #c4b5fd); }
+  .weekday-pick { display: inline-flex; gap: 4px; }
+  .wd-btn {
+    width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--field); color: var(--ink-dim); font-size: 11.5px;
+  }
+  .wd-btn:hover { color: var(--ink); border-color: var(--lt-3a3f56, #3a3f56); }
+  .wd-btn.on {
+    background: var(--lt-241f38, #241f38); border-color: var(--lt-5b4b8f, #5b4b8f);
+    color: var(--lt-c4b5fd, #c4b5fd); font-weight: 600;
+  }
+  .quick-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 11px; }
+  .quick-chips { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+  .qchip {
+    height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim); font-size: 11px;
+    transition: border-color .12s, background .12s, color .12s;
+  }
+  .qchip:hover { color: var(--ink); border-color: var(--lt-3b3159, #3b3159); background: var(--lt-241f38, #241f38); }
+  .qchip .q-plus { color: var(--lt-c4b5fd, #c4b5fd); font-family: var(--mono); margin-right: 3px; }
+  .quick-note { color: var(--ink-faint); font-size: 10.5px; }
+  .next-fire {
+    display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-top: 11px; padding: 8px 10px;
+    border-radius: 8px; border: 1px solid var(--line-soft); background: var(--ltw-02, rgba(255,255,255,.02));
+    font-size: 11.5px; color: var(--ink-dim);
+  }
+  .next-fire .nf-ico { color: var(--green); flex: 0 0 auto; font-size: 12px; }
+  .next-fire strong { color: var(--ink); font-weight: 600; font-family: var(--mono); font-size: 11.5px; }
+  .next-fire .nf-rel { color: var(--ink-faint); font-family: var(--mono); font-size: 10.5px; }
+  .next-fire.past { border-color: var(--lt-58303d, #58303d); background: var(--lt-2c1c22, #2c1c22); color: var(--lt-f5a8b6, #f5a8b6); }
+  .next-fire.past strong { color: var(--red); }
+  .next-fire.past .nf-ico { color: var(--red); }
+  .link-inline { color: var(--violet); font-size: 11px; text-decoration: underline; margin: 0 2px; }
+
+  /* 时间 / 日期页面选择弹层 */
+  .picker-pop {
+    position: fixed; z-index: 200; width: 276px; padding: 12px;
+    border: 1px solid var(--lt-2a3040, #2a3040); border-radius: 12px; background: var(--panel);
+    box-shadow: 0 18px 50px rgba(0,0,0,.55);
+  }
+  .picker-pop[hidden] { display: none; }
+  .picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+  .pk-title { font-size: 12px; font-weight: 500; color: var(--ink); }
+  .pk-now { color: var(--lt-c4b5fd, #c4b5fd); font-size: 11px; }
+  .pk-now:hover { text-decoration: underline; }
+  .pk-quick { display: inline-flex; gap: 4px; }
+  .pk-chip {
+    height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim); font-size: 11px;
+  }
+  .pk-chip:hover { color: var(--ink); border-color: var(--lt-3b3159, #3b3159); background: var(--lt-241f38, #241f38); }
+  .wheel-pair { display: flex; align-items: stretch; justify-content: center; gap: 6px; }
+  .wheel-col { flex: 1; min-width: 0; }
+  .wheel-cap { text-align: center; font-size: 10px; color: var(--ink-faint); margin-bottom: 4px; letter-spacing: .06em; }
+  .wheel-view {
+    position: relative; height: 156px; border: 1px solid var(--line); border-radius: 9px;
+    background: var(--field); overflow: hidden;
+  }
+  .wheel-list {
+    position: relative; z-index: 2; height: 100%; overflow-y: auto;
+    scroll-snap-type: y mandatory; padding: 65px 0; scrollbar-width: none;
+  }
+  .wheel-list::-webkit-scrollbar { display: none; }
+  .wheel-item {
+    height: 26px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center;
+    font-family: var(--mono); font-size: 12px; color: var(--ink-faint); cursor: pointer; user-select: none;
+  }
+  .wheel-item:hover { color: var(--ink-dim); }
+  .wheel-item.on { color: var(--ink); font-weight: 700; font-size: 13px; }
+  .wheel-band {
+    position: absolute; left: 4px; right: 4px; top: 50%; height: 26px; transform: translateY(-50%);
+    border-radius: 6px; background: var(--ltw-08, rgba(255,255,255,.08)); pointer-events: none; z-index: 1;
+  }
+  .wheel-fade { position: absolute; left: 0; right: 0; height: 44px; pointer-events: none; z-index: 3; }
+  .wheel-fade.top { top: 0; background: linear-gradient(to bottom, var(--field), transparent); }
+  .wheel-fade.bot { bottom: 0; background: linear-gradient(to top, var(--field), transparent); }
+  .wheel-colon { align-self: center; margin-top: 18px; font-family: var(--mono); font-size: 14px; color: var(--ink-faint); }
+  .picker-sub { margin: 10px 0 5px; font-size: 10.5px; color: var(--ink-faint); }
+  .chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tchip {
+    height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim); font-family: var(--mono); font-size: 10.5px;
+  }
+  .tchip:hover { color: var(--ink); border-color: var(--lt-3a3f56, #3a3f56); background: var(--ltw-07, rgba(255,255,255,.07)); }
+  .tchip.on { border-color: var(--lt-5b4b8f, #5b4b8f); background: var(--lt-241f38, #241f38); color: var(--lt-c4b5fd, #c4b5fd); }
+  .picker-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-soft);
+  }
+  .picker-foot .tz-note { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+  .cal-title { font-size: 12px; font-weight: 500; color: var(--ink); }
+  .cal-nav {
+    width: 26px; height: 26px; border-radius: 6px; color: var(--ink-dim);
+    display: inline-grid; place-items: center;
+  }
+  .cal-nav:hover { background: var(--ltw-07, rgba(255,255,255,.07)); color: var(--ink); }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .cal-weekday { text-align: center; font-size: 10px; color: var(--ink-faint); padding: 2px 0 5px; }
+  .cal-weekday span { text-align: center; }
+  .cal-day {
+    height: 27px; border-radius: 7px; font-family: var(--mono); font-size: 11px;
+    color: var(--ink-dim); display: grid; place-items: center;
+  }
+  .cal-day:hover { background: var(--ltw-07, rgba(255,255,255,.07)); color: var(--ink); }
+  .cal-day.out { color: var(--ink-faint); opacity: .42; }
+  .cal-day.today { border: 1px solid var(--lt-3b3159, #3b3159); color: var(--lt-c4b5fd, #c4b5fd); }
+  .cal-day.sel { background: var(--lt-6d4fd6, #6d4fd6); color: #fff; font-weight: 700; border-color: transparent; }
+  .cal-day.sel:hover { background: var(--lt-7c5fe4, #7c5fe4); color: #fff; }
+  .cal-day:disabled { opacity: .26; cursor: default; background: transparent; color: var(--ink-faint); }
+  .cal-day:disabled:hover { background: transparent; }
+  .editor-empty { padding: 70px 20px; text-align: center; color: var(--ink-dim); font-size: 12.5px; line-height: 1.9; }
+  .editor-empty span { color: var(--ink-faint); font-size: 11.5px; }
+  .task-picker { display: grid; gap: 6px; margin-top: 10px; }
+  .task-opt {
+    display: flex; align-items: center; gap: 9px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--field); cursor: pointer;
+  }
+  .task-opt.on { border-color: var(--violet); background: var(--lt-241f38, #241f38); }
+  .task-opt .t { font-weight: 500; flex: 1; }
+  .task-opt .p { color: var(--ink-faint); font-family: var(--mono); font-size: 10.5px; }
+  .radio-list { display: grid; gap: 7px; }
+  .radio-opt {
+    display: flex; align-items: flex-start; gap: 9px; padding: 9px 11px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--field); cursor: pointer;
+  }
+  .radio-opt.on { border-color: var(--lt-5b4b8f, #5b4b8f); background: var(--lt-1d1a30, #1d1a30); }
+  .radio-opt input { margin-top: 3px; accent-color: var(--violet); }
+  .radio-opt .rt { font-size: 12px; font-weight: 500; }
+  .radio-opt .rd { font-size: 11px; color: var(--ink-faint); margin-top: 2px; }
+  .warn {
+    display: none; margin-top: 9px; padding: 9px 11px; border-radius: 8px;
+    background: var(--lt-2c1c22, #2c1c22); border: 1px solid var(--lt-58303d, #58303d);
+    color: var(--lt-f5a8b6, #f5a8b6); font-size: 11.5px;
+  }
+  .warn.show { display: block; }
+  .warn label { display: flex; align-items: center; gap: 7px; margin-top: 7px; color: var(--ink); cursor: pointer; }
+  .warn input { accent-color: var(--red); }
+  .preview {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-soft);
+    background: var(--field); font-family: var(--mono); font-size: 11px; color: var(--lt-b7c5e8, #b7c5e8);
+    overflow-x: auto; white-space: pre;
+  }
+  .footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+  .footer-left { display: flex; gap: 8px; }
+  .toast { font-size: 11.5px; color: var(--green); min-height: 18px; }
+  .toast.err { color: var(--red); }
+  .btn.accent { border-color: var(--lt-5b4b8f, #5b4b8f); background: var(--lt-241f38, #241f38); color: var(--lt-c4b5fd, #c4b5fd); }
+  .btn.accent:hover { background: var(--lt-1d1a30, #1d1a30); }
+  .btn.sm.primary { background: var(--lt-6d4fd6, #6d4fd6); border-color: var(--lt-8b6ee8, #8b6ee8); color: #fff; }
+
+  /* 统一的结果标签 */
+  .out-chip {
+    display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 5px;
+    border: 1px solid var(--line); font-size: 10px; font-weight: 600; white-space: nowrap; flex: 0 0 auto;
+  }
+  .out-chip.ok { color: var(--green); border-color: var(--lt-2b5345, #2b5345); }
+  .out-chip.fill { color: var(--blue); border-color: var(--lt-2a4a6e, #2a4a6e); }
+  .out-chip.skip { color: var(--amber); border-color: var(--lt-59472c, #59472c); }
+  .out-chip.bad { color: var(--red); border-color: var(--lt-58303d, #58303d); }
+  .out-chip.trial { color: var(--violet); border-color: var(--lt-3b3159, #3b3159); }
+
+  /* 编辑器顶部 · 执行状态卡 */
+  .exec-status { padding: 12px 14px; }
+  .es-grid { display: grid; grid-template-columns: minmax(0, 1fr) 168px; gap: 14px; }
+  .es-label { font-size: 10px; letter-spacing: .05em; color: var(--ink-faint); margin-bottom: 5px; }
+  .es-main { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; }
+  .es-main.none { color: var(--ink-dim); }
+  .es-time { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); font-weight: 400; }
+  .es-title { font-weight: 500; }
+  .es-sub { margin-top: 5px; font-size: 11px; color: var(--ink-dim); line-height: 1.5; }
+  .es-sub.trial-sub { color: var(--ink-faint); margin-top: 3px; }
+  .es-side { border-left: 1px solid var(--line-soft); padding-left: 13px; }
+  .es-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; font-size: 10.5px; color: var(--ink-dim); }
+  .es-stats .stat b { font-family: var(--mono); font-weight: 600; margin-right: 1px; }
+  .es-stats .stat.ok b { color: var(--green); }
+  .es-stats .stat.skip b { color: var(--amber); }
+  .es-stats .stat.bad b { color: var(--red); }
+  .es-stats .stat.trial b { color: var(--violet); }
+  .es-link { display: inline-block; margin-top: 6px; font-size: 11px; text-align: left; }
+  .es-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .es-confirm { color: var(--amber); font-size: 11.5px; margin-right: 2px; }
+
+  /* 执行记录卡 */
+  .count-pill {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px;
+    padding: 0 5px; border-radius: 999px; border: 1px solid var(--line); background: var(--ltw-04, rgba(255,255,255,.04));
+    font-family: var(--mono); font-size: 9.5px; font-weight: 500; color: var(--ink-dim); margin-left: 4px;
+  }
+  .run-list { display: flex; flex-direction: column; gap: 5px; }
+  .run-row { border: 1px solid var(--line-soft); border-radius: 8px; background: var(--field); overflow: hidden; }
+  .run-row.open { border-color: var(--lt-3a3f56, #3a3f56); }
+  .run-head { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 9px; text-align: left; }
+  .run-head:hover { background: var(--ltw-03, rgba(255,255,255,.03)); }
+  .run-time { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); flex: 0 0 auto; }
+  .run-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--ink-dim); }
+  .run-caret { color: var(--ink-faint); font-size: 9px; flex: 0 0 auto; transition: transform .12s; }
+  .run-row.open .run-caret { transform: rotate(180deg); }
+  .run-trig {
+    font-family: var(--mono); font-size: 9px; color: var(--ink-faint);
+    border: 1px solid var(--line-soft); border-radius: 4px; padding: 0 4px; flex: 0 0 auto;
+  }
+  .run-detail { padding: 6px 9px 8px; font-size: 10.5px; color: var(--ink-dim); line-height: 1.55; border-top: 1px dashed var(--line-soft); }
+  .run-meta { margin-top: 4px; color: var(--ink-faint); font-family: var(--mono); font-size: 9.5px; }
+  .run-empty { padding: 15px 8px; text-align: center; color: var(--ink-dim); font-size: 11.5px; }
+  .run-empty span { display: block; }
+  .run-empty small { display: block; margin-top: 4px; color: var(--ink-faint); font-size: 10.5px; line-height: 1.6; }
+  .run-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+  .run-hint { color: var(--ink-faint); font-size: 10px; }
+
+  /* 全部执行记录抽屉 */
+  .runs-layer { position: absolute; inset: 0; z-index: 40; display: flex; justify-content: flex-end; }
+  .runs-layer[hidden] { display: none; }
+  .runs-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.42); }
+  .runs-drawer {
+    position: relative; width: 472px; max-width: 90%; height: 100%;
+    display: flex; flex-direction: column; background: var(--panel);
+    border-left: 1px solid var(--lt-2a3040, #2a3040); box-shadow: -24px 0 60px rgba(0,0,0,.45);
+  }
+  .rd-head {
+    display: flex; align-items: center; gap: 8px; padding: 12px 14px;
+    border-bottom: 1px solid var(--line-soft); background: var(--lt-121620, #121620);
+  }
+  .rd-head h3 { margin: 0; font-size: 13px; font-weight: 500; flex: 0 0 auto; }
+  .rd-sum { flex: 1; font-family: var(--mono); font-size: 9.5px; color: var(--ink-faint); text-align: right; }
+  .rd-filters { display: flex; gap: 6px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+  .fchip {
+    height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line);
+    background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim); font-size: 11px;
+  }
+  .fchip:hover { color: var(--ink); }
+  .fchip.on { border-color: var(--lt-5b4b8f, #5b4b8f); background: var(--lt-241f38, #241f38); color: var(--lt-c4b5fd, #c4b5fd); }
+  .fchip .cnt { font-family: var(--mono); font-size: 9.5px; opacity: .75; margin-left: 3px; }
+  .rd-body { flex: 1; overflow: auto; padding: 4px 14px 16px; }
+  .rd-day { display: flex; align-items: center; gap: 7px; margin: 12px 1px 6px; font-size: 10.5px; color: var(--ink-faint); }
+  .rd-day::after { content: ""; height: 1px; flex: 1; background: var(--line-soft); }
+  .rd-item {
+    padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: 9px;
+    background: var(--field); margin-bottom: 6px; cursor: pointer;
+  }
+  .rd-item:hover { border-color: var(--lt-3a3f56, #3a3f56); background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .rd-top { display: flex; align-items: center; gap: 7px; }
+  .rd-time { font-family: var(--mono); font-size: 10px; color: var(--ink-faint); flex: 0 0 auto; }
+  .rd-rule { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; }
+  .rd-title { margin-top: 4px; font-size: 11px; color: var(--ink-dim); }
+  .rd-detail { margin-top: 2px; font-size: 10.5px; color: var(--ink-faint); line-height: 1.5; }
+  .rd-empty { padding: 48px 16px; text-align: center; color: var(--ink-dim); font-size: 12px; line-height: 1.8; }
+  .rd-empty small { display: block; color: var(--ink-faint); font-size: 10.5px; }
+  .rd-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 14px; border-top: 1px solid var(--line-soft); background: var(--ltw-02, rgba(255,255,255,.02));
+  }
+  .rd-foot-hint { font-size: 10px; color: var(--ink-faint); }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --ltw-02: rgba(15,25,48,.02);
+    --ltw-03: rgba(15,25,48,.03);
+    --ltw-04: rgba(15,25,48,.04);
+    --ltw-05: rgba(15,25,48,.05);
+    --ltw-06: rgba(15,25,48,.06);
+    --ltw-07: rgba(15,25,48,.07);
+    --ltw-08: rgba(15,25,48,.08);
+    --ltw-09: rgba(15,25,48,.09);
+    --ltw-11: rgba(15,25,48,.11);
+    --lt-07080c: #eef1f7;
+    --lt-0b0f16: #f3f6fb;
+    --lt-0c0f16: #f5f7fc;
+    --lt-0e1118: #f8fafd;
+    --lt-11151e: #ffffff;
+    --lt-121620: #edf1f8;
+    --lt-12261f: #e7f6ef;
+    --lt-2a4a6e: #a9c6ec;
+    --lt-1a1f2c: #e3e9f4;
+    --lt-222838: #d7dfee;
+    --lt-241f38: #ede9fb;
+    --lt-1d1a30: #f2effc;
+    --lt-2a3040: #c9d3e6;
+    --lt-2b2418: #fdf4e2;
+    --lt-2c1c22: #fdecef;
+    --lt-2b5345: #8fd0b5;
+    --lt-30374a: #c2cde2;
+    --lt-3a3f56: #a9b7d2;
+    --lt-3b3159: #c3b3e8;
+    --lt-4a3a22: #dfc18b;
+    --lt-58303d: #e5aeb9;
+    --lt-59472c: #dfbf8d;
+    --lt-5b4b8f: #8a72cf;
+    --lt-6d4fd6: #6d4fd6;
+    --lt-7c5fe4: #5e42c8;
+    --lt-8b6ee8: #6d4fd6;
+    --lt-a78bfa: #6d4fd6;
+    --lt-b7c5e8: #2b406a;
+    --lt-c4b5fd: #6d4fd6;
+    --lt-d8dce8: #1b2740;
+    --lt-8b92a6: #5a6680;
+    --lt-5f6679: #818ca3;
+    --lt-6ea8fe: #2a6fd0;
+    --lt-5bd6a2: #148a5d;
+    --lt-f0a35e: #b85f14;
+    --lt-f5a8b6: #a3233d;
+    --lt-ff6b81: #c9314c;
+    --lt-ffcc7a: #a86912;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="note"><strong>定时任务 · 错峰执行</strong><span class="tag">简略交互原型</span><span>执行状态 / 结果 / 记录全程可见 · 文件夹右键设置 · 右上角常驻入口 · 未执行 / 执行失败优先提醒 · 默认只填不跑 · 日期时间页面选择 + 5/10 分钟后快捷</span></div>
+  <div class="demo-bar">
+    <span class="demo-label">演示状态</span>
+    <button class="demo-btn on" data-demo="normal">全部正常</button>
+    <button class="demo-btn" data-demo="missed">1 条未执行</button>
+    <button class="demo-btn" data-demo="failed">1 条执行失败</button>
+    <button class="demo-btn" data-demo="both">2 条异常</button>
+  </div>
+  <div class="window">
+    <div class="titlebar">
+      <div class="titlebar-left">
+        <div class="lights"><span class="light red"></span><span class="light yellow"></span><span class="light green"></span></div>
+        <span class="win-title">设置 <span class="dim">/ 定时任务</span></span>
+      </div>
+      <div class="titlebar-right">
+        <button class="sched-pill" id="schedBtn" title="定时任务 · 点击查看待处理与下次执行" aria-label="定时任务">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.6V8l2.4 1.5"></path></svg>
+          <span id="schedLabel">01:00</span>
+          <span class="sched-count" id="schedCount"><span>0</span></span>
+        </button>
+        <button class="icon-btn" id="themeToggle" title="切换深浅色主题" aria-label="切换深浅色主题"><span class="sun">☀</span><span class="moon">🌙</span></button>
+      </div>
+    </div>
+    <div class="popover" id="schedPop" role="dialog" aria-label="定时任务概览"></div>
+    <div class="runs-layer" id="runsLayer" hidden>
+      <div class="runs-scrim" id="runsScrim"></div>
+      <aside class="runs-drawer" role="dialog" aria-label="执行记录">
+        <div class="rd-head">
+          <h3>执行记录</h3>
+          <span class="rd-sum" id="rdSum"></span>
+          <button class="icon-btn" id="closeRuns" title="关闭">×</button>
+        </div>
+        <div class="rd-filters" id="rdFilters"></div>
+        <div class="rd-body" id="rdBody"></div>
+        <div class="rd-foot">
+          <span class="rd-foot-hint">每条规则保留最近 20 条（含试运行）</span>
+          <button class="link" id="rdBack">返回规则编辑 →</button>
+        </div>
+      </aside>
+    </div>
+    <div class="body">
+      <aside class="folders">
+        <div class="folders-head"><h2>文件夹</h2><span class="hint">右键试试 →</span></div>
+        <div class="folder-list" id="folderList"></div>
+        <div class="folders-foot">在任意文件夹上<strong>右键 → 设置定时任务</strong>，自动预填该目录为目标。</div>
+      </aside>
+      <aside class="rules">
+        <div class="rules-head"><h2>规则 <span class="filter-tag" id="filterTag" hidden></span></h2><button class="btn sm" id="addRule">+ 新建</button></div>
+        <div class="rule-list" id="ruleList"></div>
+        <div class="rules-foot">调度由系统 launchd 触发，Mac 休眠时可唤醒；应用只负责把内容安全送入指定终端或智能体输入框。</div>
+      </aside>
+      <main class="editor" id="editor"></main>
+    </div>
+  </div>
+</div>
+<div class="ctx-menu" id="folderCtx" hidden></div>
+<div class="picker-pop" id="timePop" role="dialog" aria-label="选择时间" hidden></div>
+<div class="picker-pop" id="datePop" role="dialog" aria-label="选择日期" hidden></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const TASKS = [
+  { id: 'A1B2-C3D4', name: 'yguangbxiu-cli · Claude Code', cwd: '~/IdeaProjects/yguangbxiu-cli', state: 'idle' },
+  { id: 'E5F6-0718', name: 'nightly-sync · dsh-tui', cwd: '~/Work/nightly-sync', state: 'attention' },
+  { id: '92AB-CD34', name: 'docs-site · Codex', cwd: '~/Work/docs-site', state: 'running' }
+];
+const FOLDERS = [
+  { path: '~/IdeaProjects/yguangbxiu-cli', name: 'yguangbxiu-cli' },
+  { path: '~/Work/docs-site', name: 'docs-site' },
+  { path: '~/Work/nightly-sync', name: 'nightly-sync' },
+  { path: '~/Notes/reading', name: 'reading' }
+];
+/* ---------- 执行结果数据模型 ---------- */
+const RUN_META = {
+  submitted: { label: '已执行 · 已提交', short: '已提交', cls: 'ok', icon: '✓' },
+  filled: { label: '已执行 · 仅填入', short: '仅填入', cls: 'fill', icon: '↵' },
+  skipped: { label: '未执行 · 已跳过', short: '已跳过', cls: 'skip', icon: '⊘' },
+  failed: { label: '执行失败', short: '失败', cls: 'bad', icon: '✕' },
+  trial: { label: '试运行', short: '试运行', cls: 'trial', icon: '▷' }
+};
+const TRIGGER_LABEL = { schedule: '定时', manual: '手动', retry: '重试', trial: '试运行' };
+let runSeq = 0;
+function tsAt(dayOffset, hh, mm) {
+  const n = new Date();
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate() + dayOffset, hh, mm || 0, 0, 0).getTime();
+}
+function pastTs(hh, mm) {
+  let ts = tsAt(0, hh, mm);
+  if (ts > Date.now()) ts = tsAt(-1, hh, mm);
+  return ts;
+}
+function fmtAt(ts) {
+  const d = new Date(ts);
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function hm(ts) {
+  const d = new Date(ts);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function dayKey(ts) {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function dayLabel(ts) {
+  const d = new Date(ts), n = new Date();
+  const today = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+  const that = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((that - today) / 86400000);
+  if (diff === 0) return '今天';
+  if (diff === -1) return '昨天';
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} 周${WEEK_CN[d.getDay()]}`;
+}
+function makeRun(kind, { ts = Date.now(), title = '', detail = '', trigger = 'schedule' } = {}) {
+  return { id: 'run' + (++runSeq), kind, ts, at: fmtAt(ts), title, detail, trigger };
+}
+function targetShort(r) {
+  if (r.target === 'task') return TASKS.find(t => t.id === r.taskId)?.name.split(' · ')[0] || '未选择任务';
+  return (r.folder || '').split('/').pop() || '未选择文件夹';
+}
+function targetDesc(r) {
+  if (r.target === 'task') {
+    const t = TASKS.find(t => t.id === r.taskId);
+    return t ? `已有任务「${t.name}」` : '已有任务（未选择）';
+  }
+  return `文件夹「${(r.folder || '').split('/').pop() || '未选择'}」${r.launch === 'agent' ? '（Agent 模板）' : ''}`;
+}
+function lastRunOf(r) {
+  return (r.history || []).find(x => x.kind !== 'trial') || null;
+}
+function lastTrialOf(r) {
+  return (r.history || []).find(x => x.kind === 'trial') || null;
+}
+function runStats(history) {
+  const s = { submitted: 0, filled: 0, skipped: 0, failed: 0, trial: 0 };
+  (history || []).forEach(x => { if (s[x.kind] !== undefined) s[x.kind]++; });
+  return { executed: s.submitted + s.filled, skipped: s.skipped, failed: s.failed, trial: s.trial };
+}
+function initialHistories() {
+  const r1Latest = pastTs(1, 0);
+  const r2Latest = pastTs(2, 30);
+  const r3Latest = pastTs(3, 15) - 86400000;
+  return {
+    r1: [
+      makeRun('submitted', { ts: r1Latest, title: '智能体完成', detail: '已发送到已有任务「yguangbxiu-cli · Claude Code」并按下回车；智能体完成本轮回复 · 用时 2 分 14 秒' }),
+      makeRun('submitted', { ts: r1Latest - 86400000, title: '智能体完成', detail: '已发送到已有任务「yguangbxiu-cli · Claude Code」并按下回车；智能体完成本轮回复 · 用时 1 分 52 秒' }),
+      makeRun('trial', { ts: r1Latest - 86400000 - 8 * 60000, trigger: 'trial', title: '仅填入（未提交）', detail: '试运行：内容已填入目标输入行，未按回车；不计入正式执行' })
+    ],
+    r2: [
+      makeRun('submitted', { ts: r2Latest, title: '1772 项测试通过', detail: '已发送命令并按下回车；退出码 0 · 用时 1 分 48 秒' }),
+      makeRun('submitted', { ts: r2Latest - 86400000, title: '1770 项测试通过', detail: '已发送命令并按下回车；退出码 0 · 用时 1 分 51 秒' })
+    ],
+    r3: [
+      makeRun('filled', { ts: r3Latest, title: '已填入，等待手动回车', detail: '仅填不跑：命令已填入输入行，未按回车；规则当前已暂停，不会再次触发' })
+    ]
+  };
+}
+const FAILED_REASON = '目标任务已关闭，注入被拒绝；有必要可改为「文件夹」目标新建任务';
+const MISSED_REASON = '目标终端忙且等待超时，已跳过本次执行（未消耗额度）';
+let alerts = [];
+let popOpen = false;
+let runsDrawerOpen = false;
+let runFilter = 'all';
+let pendingRunConfirm = null;
+let pillFlash = null;
+let pillFlashTimer = null;
+let folderFilter = '';
+let ctxFolder = '';
+let rules = [
+  {
+    id: 'r1', name: '低谷续跑代码审查', enabled: true,
+    freq: 'daily', time: '01:00', tz: 'Asia/Shanghai', weekday: 1, date: '',
+    target: 'task', folder: '', launch: 'shell', taskId: 'A1B2-C3D4',
+    content: '继续完成未完成的审查，按优先级输出待修复清单',
+    submit: true, confirmed: true, gate: 'idle', wake: true, notify: true,
+    history: initialHistories().r1
+  },
+  {
+    id: 'r2', name: '夜间批量测试', enabled: true,
+    freq: 'daily', time: '02:30', tz: 'Asia/Shanghai', weekday: 1, date: '',
+    target: 'folder', folder: '~/IdeaProjects/yguangbxiu-cli', launch: 'shell', taskId: '',
+    content: 'swift test --disable-sandbox',
+    submit: true, confirmed: true, gate: 'idle', wake: true, notify: true,
+    history: initialHistories().r2
+  },
+  {
+    id: 'r3', name: '文档站每日构建（仅填入）', enabled: false,
+    freq: 'weekly', time: '03:15', tz: 'Asia/Shanghai', weekday: 1, date: '',
+    target: 'folder', folder: '~/Work/docs-site', launch: 'shell', taskId: '',
+    content: 'pnpm build',
+    submit: false, confirmed: false, gate: 'any', wake: false, notify: false,
+    history: initialHistories().r3
+  }
+];
+let selected = 'r1';
+let toastText = '', toastKind = '';
+
+function current() { return rules.find(r => r.id === selected) || rules[0]; }
+function setToast(t, kind = '') { toastText = t; toastKind = kind; render(); }
+function rulesForFolder(path) {
+  return rules.filter(r => (r.target === 'folder' && r.folder === path) ||
+    (r.target === 'task' && TASKS.find(t => t.id === r.taskId)?.cwd === path));
+}
+function renderFolders() {
+  $('#folderList').innerHTML = `
+    <div class="folder-row ${folderFilter === '' ? 'on' : ''}" data-path="">
+      <span class="f-ico">◫</span><span class="f-name">全部文件夹</span>
+      <span class="f-badge ${rules.length ? 'has' : ''}">${rules.length}</span>
+    </div>` + FOLDERS.map(f => {
+      const rs = rulesForFolder(f.path);
+      const bad = rs.some(r => alerts.some(a => a.ruleId === r.id && a.kind === 'failed'));
+      const warn = !bad && rs.some(r => alerts.some(a => a.ruleId === r.id && a.kind === 'missed'));
+      const cls = bad ? 'bad' : warn ? 'warn' : rs.length ? 'has' : '';
+      return `<div class="folder-row ${folderFilter === f.path ? 'on' : ''}" data-path="${esc(f.path)}" title="右键设置定时任务">
+        <span class="f-ico">▸</span><span class="f-name">${esc(f.name)}</span>
+        <span class="f-badge ${cls}">${rs.length ? '◷ ' + rs.length : '·'}</span>
+      </div>`;
+    }).join('');
+  document.querySelectorAll('.folder-row').forEach(el => {
+    el.onclick = () => { folderFilter = el.dataset.path; toastText = ''; render(); };
+    el.oncontextmenu = e => {
+      e.preventDefault();
+      if (el.dataset.path) openFolderCtx(e.clientX, e.clientY, el.dataset.path);
+    };
+  });
+}
+function renderList() {
+  const tag = $('#filterTag');
+  if (folderFilter) {
+    tag.hidden = false;
+    tag.innerHTML = `${esc(folderFilter.split('/').pop())} <button type="button" id="clearFilter" title="清除筛选">×</button>`;
+    $('#clearFilter').onclick = e => { e.stopPropagation(); folderFilter = ''; render(); };
+  } else tag.hidden = true;
+  const list = folderFilter ? rulesForFolder(folderFilter) : rules;
+  $('#ruleList').innerHTML = list.map(r => {
+    const targetText = targetShort(r);
+    const alerted = alerts.find(a => a.ruleId === r.id);
+    const submitChip = alerted
+      ? (alerted.kind === 'failed' ? '<span class="chip red">执行失败</span>' : '<span class="chip amber">未执行</span>')
+      : (r.submit ? '<span class="chip amber">自动提交</span>' : '<span class="chip">只填不跑</span>');
+    const last = lastRunOf(r);
+    const lastHTML = last
+      ? (() => {
+          const m = RUN_META[last.kind];
+          return `<div class="rule-last ${m.cls}"><span class="rl-ico">${m.icon}</span><span class="rl-text">上次 ${esc(last.at)} · ${esc(last.title || m.short)}</span></div>`;
+        })()
+      : '<div class="rule-last none"><span class="rl-ico">○</span><span class="rl-text">尚未执行</span></div>';
+    return `<div class="rule ${r.id === selected ? 'active' : ''} ${r.enabled ? '' : 'paused'}" data-id="${r.id}">
+      <div class="rule-top"><span class="dot"></span><span class="rule-name">${esc(r.name)}</span></div>
+      <div class="rule-sub">${esc(ruleWhenText(r))} · ${esc(targetText)}</div>
+      <div class="rule-meta">${submitChip}<span class="chip">${r.target === 'task' ? '已有任务' : '新建任务'}</span></div>
+      ${lastHTML}
+    </div>`;
+  }).join('') || '<div style="padding:14px 10px;color:var(--ink-faint);font-size:11px">该文件夹还没有定时任务<br/>右键文件夹即可新建</div>';
+  document.querySelectorAll('.rule').forEach(el => el.onclick = () => {
+    selected = el.dataset.id; toastText = ''; pendingRunConfirm = null; render();
+  });
+}
+function closeFolderCtx() { $('#folderCtx').hidden = true; }
+function openFolderCtx(x, y, path) {
+  ctxFolder = path;
+  const rs = rulesForFolder(path);
+  const menu = $('#folderCtx');
+  menu.innerHTML = `
+    <div class="ctx-caption">${esc(FOLDERS.find(f => f.path === path)?.name || path)}</div>
+    <button class="ctx-row" data-ctx="new-task">新建任务 <span class="ctx-key">⌘T</span></button>
+    <button class="ctx-row" data-ctx="pin">置顶文件夹</button>
+    <div class="ctx-sep"></div>
+    <div class="ctx-caption">定时任务</div>
+    <button class="ctx-row ctx-accent" data-ctx="new-schedule">◷ 设置定时任务…</button>
+    ${rs.length
+      ? `<div class="ctx-caption">该文件夹的定时任务 (${rs.length})</div>` + rs.map(r => `
+          <button class="ctx-row ctx-rule" data-ctx="edit-rule" data-id="${r.id}">
+            <span class="ctx-time">${esc(r.time)}</span><span class="ctx-name">${esc(r.name)}</span>
+          </button>`).join('')
+      : '<div class="ctx-note">该文件夹暂无定时任务</div>'}
+    <div class="ctx-sep"></div>
+    <button class="ctx-row" data-ctx="close">关闭文件夹 <span class="ctx-key">⌘⇧W</span></button>
+    <button class="ctx-row" data-ctx="finder">在 Finder 中显示</button>`;
+  menu.hidden = false;
+  const w = menu.offsetWidth || 248;
+  const h = menu.offsetHeight || 220;
+  menu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + 'px';
+}
+function createRuleForFolder(path) {
+  const id = 'r' + Date.now();
+  const name = (path.split('/').pop() || '文件夹') + ' · 定时任务';
+  rules.unshift({
+    id, name, enabled: false, freq: 'daily', time: '01:00', tz: 'Asia/Shanghai', weekday: 1, date: '',
+    target: 'folder', folder: path, launch: 'shell', taskId: '',
+    content: '', submit: false, confirmed: false, gate: 'idle', wake: true, notify: true,
+    history: [], fromFolderCtx: true
+  });
+  selected = id; folderFilter = path; popOpen = false; pendingRunConfirm = null; toastText = '';
+  render();
+}
+$('#folderCtx').addEventListener('click', e => {
+  const btn = e.target.closest('[data-ctx]');
+  if (!btn) return;
+  const act = btn.dataset.ctx;
+  closeFolderCtx();
+  if (act === 'new-schedule') createRuleForFolder(ctxFolder);
+  else if (act === 'edit-rule') { selected = btn.dataset.id; popOpen = false; pendingRunConfirm = null; toastText = ''; render(); }
+  else setToast('原型仅演示「设置定时任务」入口');
+});
+document.addEventListener('mousedown', e => { if (!e.target.closest('#folderCtx')) closeFolderCtx(); }, true);
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  closeFolderCtx();
+  if (runsDrawerOpen) closeRunsDrawer();
+}, true);
+function allRuns() {
+  const out = [];
+  rules.forEach(r => (r.history || []).forEach(run => out.push({ run, rule: r })));
+  return out.sort((a, b) => b.run.ts - a.run.ts);
+}
+function nextEnabledRule() {
+  const enabled = rules.filter(r => r.enabled && r.time);
+  if (!enabled.length) return null;
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const minutesUntil = r => {
+    const [h, m] = String(r.time || '0:0').split(':').map(Number);
+    const delta = (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0) - nowMin;
+    if (r.freq === 'weekly') {
+      const wd = Number.isInteger(r.weekday) ? r.weekday : 1;
+      let dayDelta = (wd - now.getDay() + 7) % 7;
+      if (dayDelta === 0 && delta <= 0) dayDelta = 7;
+      return dayDelta * 1440 + delta;
+    }
+    if (r.freq === 'once') {
+      const p = parseYMD(r.date);
+      if (!p) return Number.POSITIVE_INFINITY;
+      const dayDelta = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+      return dayDelta * 1440 + delta;
+    }
+    return delta > 0 ? delta : delta + 1440;
+  };
+  let best = null, bestDelta = Infinity;
+  enabled.forEach(r => { const d = minutesUntil(r); if (d < bestDelta) { bestDelta = d; best = r; } });
+  return best;
+}
+function flashPill(text, ms = 2600) {
+  pillFlash = { text };
+  clearTimeout(pillFlashTimer);
+  pillFlashTimer = setTimeout(() => { pillFlash = null; renderPill(); }, ms);
+}
+function renderPill() {
+  const btn = $('#schedBtn');
+  const failed = alerts.filter(a => a.kind === 'failed').length;
+  const missed = alerts.filter(a => a.kind === 'missed').length;
+  btn.classList.remove('state-failed', 'state-missed', 'state-ok', 'open');
+  if (failed) btn.classList.add('state-failed');
+  else if (missed) btn.classList.add('state-missed');
+  else if (pillFlash) btn.classList.add('state-ok');
+  if (popOpen) btn.classList.add('open');
+  $('#schedCount').firstElementChild.textContent = failed + missed;
+  const next = nextEnabledRule();
+  const last = allRuns().find(x => x.run.kind !== 'trial');
+  let label;
+  if (failed + missed) label = '待处理';
+  else if (pillFlash) label = pillFlash.text;
+  else if (next) label = next.time;
+  else label = '无计划';
+  $('#schedLabel').textContent = label;
+  const parts = [];
+  if (failed + missed) parts.push(`${failed} 条执行失败`, `${missed} 条未执行`);
+  if (last) parts.push(`上次 ${last.run.at} ${RUN_META[last.run.kind].short}`);
+  else parts.push('尚无执行记录');
+  parts.push(next ? `下次 ${next.time}` : '没有启用的规则');
+  btn.title = '定时任务：' + parts.join(' · ') + ((failed + missed) ? '，点击查看' : '');
+}
+function renderPop() {
+  const pop = $('#schedPop');
+  pop.classList.toggle('show', popOpen);
+  if (!popOpen) return;
+  const failed = alerts.filter(a => a.kind === 'failed');
+  const missed = alerts.filter(a => a.kind === 'missed');
+  const recent = allRuns().slice(0, 5);
+  const upcoming = rules.filter(r => r.enabled).sort((a, b) => a.time.localeCompare(b.time)).slice(0, 3);
+  const alertCard = a => {
+    const r = rules.find(x => x.id === a.ruleId);
+    return `<div class="alert ${a.kind}">
+      <div class="alert-top">
+        <span class="alert-tag">${a.kind === 'failed' ? '失败' : '未执行'}</span>
+        <span class="alert-name">${esc(r?.name || '已删除规则')}</span>
+        <span class="alert-time">${esc(a.time)}</span>
+      </div>
+      <div class="alert-reason">${esc(a.reason)}</div>
+      <div class="alert-acts">
+        <button class="btn sm" data-act="retry" data-id="${a.id}">重试</button>
+        <button class="btn sm" data-act="edit" data-id="${a.id}">编辑规则</button>
+        <button class="btn sm ghost" data-act="ignore" data-id="${a.id}">忽略本次</button>
+      </div>
+    </div>`;
+  };
+  const recentRow = ({ run, rule }) => {
+    const m = RUN_META[run.kind];
+    return `<button type="button" class="recent-row" data-recent-rule="${rule.id}" title="查看规则 ${esc(rule.name)}">
+      <span class="recent-ico ${m.cls}">${m.icon}</span>
+      <span class="recent-main">
+        <span class="recent-top"><span class="recent-name">${esc(rule.name)}</span><span class="recent-time">${esc(run.at)}</span></span>
+        <span class="recent-sub"><span class="rc-${m.cls}">${m.label}</span> · ${esc(run.title || m.short)}${run.trigger !== 'schedule' ? ` · ${esc(TRIGGER_LABEL[run.trigger] || run.trigger)}` : ''}</span>
+      </span>
+    </button>`;
+  };
+  pop.innerHTML = `
+    <div class="pop-head">
+      <h3>定时任务</h3>
+      <span class="sum">${alerts.length ? alerts.length + ' 项待处理' : '无异常'} · ${rules.filter(r => r.enabled).length} 条启用</span>
+      <button class="icon-btn" id="closePop" title="关闭">×</button>
+    </div>
+    <div class="pop-scroll">
+      ${failed.length ? `<div class="pop-sec"><div class="pop-sec-title">执行失败 <span class="n">${failed.length}</span></div>${failed.map(alertCard).join('')}</div>` : ''}
+      ${missed.length ? `<div class="pop-sec"><div class="pop-sec-title">未执行 / 已跳过 <span class="n">${missed.length}</span></div>${missed.map(alertCard).join('')}</div>` : ''}
+      ${!alerts.length ? `<div class="pop-empty"><span class="ok">✓ 无失败或未执行任务</span><br/>异常会在这里按「失败 → 未执行」优先置顶</div>` : ''}
+      <div class="pop-sec">
+        <div class="pop-sec-title">最近执行 <button type="button" class="link pop-more" id="popAllRuns">全部记录 →</button></div>
+        ${recent.length ? recent.map(recentRow).join('') : '<div class="pop-empty small">还没有执行记录<br/>立即执行或试运行后会出现在这里</div>'}
+      </div>
+      <div class="pop-sec">
+        <div class="pop-sec-title">即将执行</div>
+        ${upcoming.map(r => `<div class="upcoming">
+          <span class="clock">${esc(r.time)}</span>
+          <span class="u-name">${esc(r.name)}</span>
+          <span class="u-sub">${r.submit ? '自动提交' : '只填不跑'}</span>
+        </div>`).join('') || '<div class="pop-empty small">没有启用的规则</div>'}
+      </div>
+    </div>
+    <div class="pop-foot">
+      <button class="link" id="openSettings">管理全部规则 →</button>
+      ${alerts.length ? '<button class="btn sm ghost" id="ignoreAll">全部忽略</button>' : '<span class="u-sub">launchd 已同步</span>'}
+    </div>`;
+  $('#closePop').onclick = () => { popOpen = false; renderPill(); renderPop(); };
+  $('#openSettings').onclick = () => { popOpen = false; renderPill(); renderPop(); };
+  $('#popAllRuns').onclick = () => openRunsDrawer();
+  if ($('#ignoreAll')) $('#ignoreAll').onclick = () => { alerts = []; toastText = ''; render(); };
+  pop.querySelectorAll('[data-recent-rule]').forEach(b => b.onclick = () => {
+    selected = b.dataset.recentRule;
+    popOpen = false; pendingRunConfirm = null; toastText = '';
+    render();
+  });
+  pop.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    const a = alerts.find(x => x.id === b.dataset.id);
+    if (!a) return;
+    const act = b.dataset.act;
+    if (act === 'ignore') { alerts = alerts.filter(x => x.id !== a.id); toastText = ''; }
+    else if (act === 'edit') { selected = a.ruleId; popOpen = false; pendingRunConfirm = null; toastText = ''; }
+    else if (act === 'retry') { performRetry(a); }
+    render();
+  });
+}
+function performRetry(a) {
+  const r = rules.find(x => x.id === a.ruleId);
+  if (!r) {
+    alerts = alerts.filter(x => x.id !== a.id);
+    toastText = '规则已删除，已忽略该异常'; toastKind = 'err';
+    return;
+  }
+  if (!String(r.content || '').trim()) { toastText = '规则内容为空，无法重试'; toastKind = 'err'; return; }
+  const ts = Date.now();
+  const run = r.submit
+    ? makeRun('submitted', { ts, trigger: 'retry', title: '重试成功 · 已提交', detail: `手动重试：已发送到${targetDesc(r)}并按下回车` })
+    : makeRun('filled', { ts, trigger: 'retry', title: '重试成功 · 仅填入', detail: `手动重试：已填入${targetDesc(r)}的输入行，未按回车` });
+  r.history = [run, ...(r.history || [])].slice(0, 20);
+  alerts = alerts.filter(x => x.id !== a.id);
+  flashPill(r.submit ? '已提交' : '已填入');
+  toastText = r.submit ? '重试成功：已重新提交，并在执行记录中留痕' : '重试成功：已填入输入行，并在执行记录中留痕';
+  toastKind = '';
+}
+function executeManual(r, confirmedSubmit) {
+  if (!String(r.content || '').trim()) { toastText = '内容不能为空，无法执行'; toastKind = 'err'; pendingRunConfirm = null; return false; }
+  const risky = /\b(rm\s+-rf\s+(\/|~|\$HOME)|sudo|git\s+reset\s+--hard)\b/i.test(r.content);
+  if (r.submit && (!r.confirmed || risky)) {
+    pendingRunConfirm = null;
+    toastText = !r.confirmed ? '自动提交需先勾选授权，再执行' : '检测到高风险命令，请手动在终端确认后再执行';
+    toastKind = 'err';
+    return false;
+  }
+  const ts = Date.now();
+  const run = r.submit
+    ? makeRun('submitted', { ts, trigger: 'manual', title: '手动执行 · 已提交', detail: `已发送到${targetDesc(r)}并按下回车；本次执行由「立即执行一次」触发` })
+    : makeRun('filled', { ts, trigger: 'manual', title: '手动执行 · 仅填入', detail: `已填入${targetDesc(r)}的输入行，未按回车；本次执行由「立即执行一次」触发` });
+  r.history = [run, ...(r.history || [])].slice(0, 20);
+  alerts = alerts.filter(x => x.ruleId !== r.id);
+  pendingRunConfirm = null;
+  flashPill(r.submit ? '已提交' : '已填入');
+  toastText = r.submit ? '已提交到目标并记录本次执行' : '已填入输入行（未提交）并记录本次执行';
+  toastKind = '';
+  return true;
+}
+function runTrialFor(r) {
+  if (!String(r.content || '').trim()) { toastText = '内容不能为空'; toastKind = 'err'; render(); return; }
+  const run = makeRun('trial', { ts: Date.now(), trigger: 'trial', title: '仅填入（未提交）', detail: `试运行不会提交：已填入${targetDesc(r)}的输入行，未按回车；不计入正式执行统计` });
+  r.history = [run, ...(r.history || [])].slice(0, 20);
+  toastText = '试运行完成：已填入目标输入行，未按回车（未提交）';
+  toastKind = '';
+  render();
+}
+function openRunsDrawer(filter) {
+  runsDrawerOpen = true;
+  runFilter = filter || 'all';
+  popOpen = false;
+  pendingRunConfirm = null;
+  renderPill(); renderPop(); renderRunsDrawer();
+}
+function closeRunsDrawer() {
+  runsDrawerOpen = false;
+  renderRunsDrawer();
+}
+function renderRunsDrawer() {
+  const layer = $('#runsLayer');
+  if (!layer) return;
+  layer.hidden = !runsDrawerOpen;
+  if (!runsDrawerOpen) return;
+  const all = allRuns();
+  const isExecuted = x => x.run.kind === 'submitted' || x.run.kind === 'filled';
+  const counts = {
+    all: all.length,
+    executed: all.filter(isExecuted).length,
+    skipped: all.filter(x => x.run.kind === 'skipped').length,
+    failed: all.filter(x => x.run.kind === 'failed').length,
+    trial: all.filter(x => x.run.kind === 'trial').length
+  };
+  $('#rdSum').textContent = `共 ${counts.all} 条 · 已执行 ${counts.executed} · 未执行 ${counts.skipped} · 失败 ${counts.failed}`;
+  const filters = [['all', '全部'], ['executed', '已执行'], ['skipped', '未执行'], ['failed', '失败'], ['trial', '试运行']];
+  $('#rdFilters').innerHTML = filters.map(([k, label]) =>
+    `<button type="button" class="fchip ${runFilter === k ? 'on' : ''}" data-rf="${k}">${label}<span class="cnt">${counts[k]}</span></button>`
+  ).join('');
+  const match = x => runFilter === 'all' ? true : runFilter === 'executed' ? isExecuted(x) : x.run.kind === runFilter;
+  const list = all.filter(match);
+  if (!list.length) {
+    $('#rdBody').innerHTML = `<div class="rd-empty">${all.length ? '该筛选下没有执行记录' : '还没有任何执行记录'}<small>试运行或立即执行一次规则后，结果会出现在这里</small></div>`;
+    return;
+  }
+  let html = '', lastDay = '';
+  list.forEach(({ run, rule }) => {
+    const dk = dayKey(run.ts);
+    if (dk !== lastDay) { lastDay = dk; html += `<div class="rd-day">${esc(dayLabel(run.ts))}</div>`; }
+    const m = RUN_META[run.kind];
+    html += `<div class="rd-item" data-rd-rule="${rule.id}" title="点击打开该规则">
+      <div class="rd-top">
+        <span class="rd-time">${esc(hm(run.ts))}</span>
+        <span class="out-chip ${m.cls}">${m.icon} ${m.label}</span>
+        <span class="rd-rule">${esc(rule.name)}</span>
+        <span class="run-trig">${esc(TRIGGER_LABEL[run.trigger] || '定时')}</span>
+      </div>
+      <div class="rd-title">${esc(run.title || m.short)}</div>
+      <div class="rd-detail">${esc(run.detail || '')}</div>
+    </div>`;
+  });
+  $('#rdBody').innerHTML = html;
+}
+/* ---------- 日期 / 时间：页面选择 + 快捷设置 ---------- */
+const ICO = {
+  calendar: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><rect x="2.2" y="3.2" width="11.6" height="10.6" rx="2"/><path d="M2.2 6.4h11.6M5.4 1.8v2.6M10.6 1.8v2.6"/></svg>',
+  clock: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/></svg>',
+  chev: '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>'
+};
+const WEEK_CN = ['日', '一', '二', '三', '四', '五', '六'];
+const WHEEL_ITEM_H = 26;
+let openPicker = null;
+
+function pad(n) { return String(n).padStart(2, '0'); }
+function parseYMD(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return { y, m: mo, d };
+}
+// 规则时区下的“墙上时间”（用于下次触发与快捷计算）
+function zonedParts(tz, base = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz || 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(base);
+    const get = k => Number(parts.find(p => p.type === k)?.value || 0);
+    return { y: get('year'), m: get('month'), d: get('day'), hh: get('hour') % 24, mm: get('minute') };
+  } catch (e) {
+    return { y: base.getFullYear(), m: base.getMonth() + 1, d: base.getDate(), hh: base.getHours(), mm: base.getMinutes() };
+  }
+}
+function ruleWhenText(r) {
+  const t = r.time || '--:--';
+  if (r.freq === 'weekly') return `每周${WEEK_CN[Number.isInteger(r.weekday) ? r.weekday : 1]} ${t}`;
+  if (r.freq === 'once') return `仅一次 ${parseYMD(r.date) ? r.date.slice(5) + ' ' : ''}${t}`;
+  return `每天 ${t}`;
+}
+function dateTextFor(r) {
+  const p = parseYMD(r.date);
+  if (!p) return '选择日期';
+  const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+  const diff = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(now.y, now.m - 1, now.d)) / 86400000);
+  const tag = diff === 0 ? '今天' : diff === 1 ? '明天' : diff === -1 ? '昨天' : '';
+  const wd = WEEK_CN[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
+  const y = p.y !== now.y ? `${p.y}-` : '';
+  return `${tag ? tag + ' · ' : ''}${y}${pad(p.m)}-${pad(p.d)} 周${wd}`;
+}
+function defaultOnceDate(r) {
+  const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+  const [hh, mm] = String(r.time || '00:00').split(':').map(Number);
+  const nowP = Date.UTC(now.y, now.m - 1, now.d, now.hh, now.mm);
+  let cand = Date.UTC(now.y, now.m - 1, now.d, Number.isFinite(hh) ? hh : 0, Number.isFinite(mm) ? mm : 0);
+  if (cand <= nowP) cand += 86400000;
+  const d = new Date(cand);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+function nextFireHTML(r) {
+  const tz = r.tz || 'Asia/Shanghai';
+  const now = zonedParts(tz, new Date());
+  const nowP = Date.UTC(now.y, now.m - 1, now.d, now.hh, now.mm);
+  const [hh, mm] = String(r.time || '00:00').split(':').map(Number);
+  const h = Number.isFinite(hh) ? hh : 0, mi = Number.isFinite(mm) ? mm : 0;
+  if (r.freq === 'once' && !parseYMD(r.date)) {
+    return `<div class="next-fire" id="nextFire"><span class="nf-ico">◷</span>选择一个日期与时间，或点下方快捷「5 分钟后 / 10 分钟后」</div>`;
+  }
+  let cand;
+  if (r.freq === 'once') {
+    const p = parseYMD(r.date);
+    cand = Date.UTC(p.y, p.m - 1, p.d, h, mi);
+  } else if (r.freq === 'weekly') {
+    const wd = Number.isInteger(r.weekday) ? r.weekday : 1;
+    const diff = (wd - new Date(nowP).getUTCDay() + 7) % 7;
+    cand = Date.UTC(now.y, now.m - 1, now.d + diff, h, mi);
+    if (cand <= nowP) cand += 7 * 86400000;
+  } else {
+    cand = Date.UTC(now.y, now.m - 1, now.d, h, mi);
+    if (cand <= nowP) cand += 86400000;
+  }
+  if (!Number.isFinite(cand)) {
+    return `<div class="next-fire past" id="nextFire"><span class="nf-ico">◷</span>日期无效，请重新选择</div>`;
+  }
+  const c = new Date(cand);
+  const cy = c.getUTCFullYear(), cm = c.getUTCMonth() + 1, cd = c.getUTCDate();
+  const timeStr = `${pad(c.getUTCHours())}:${pad(c.getUTCMinutes())}`;
+  const diffMin = Math.round((cand - nowP) / 60000);
+  if (diffMin < 0) {
+    const when = `${cy !== now.y ? cy + '-' : ''}${pad(cm)}-${pad(cd)} ${timeStr}`;
+    return `<div class="next-fire past" id="nextFire"><span class="nf-ico">◷</span>该时间已过去（${when}），请调到未来或点<button type="button" class="link-inline" data-quick="5">改为 5 分钟后</button></div>`;
+  }
+  const dayNum = Math.round((Date.UTC(cy, cm - 1, cd) - Date.UTC(now.y, now.m - 1, now.d)) / 86400000);
+  const dayTag = dayNum === 0 ? '今天' : dayNum === 1 ? '明天' : dayNum === 2 ? '后天' : '';
+  const dateStr = `${cy !== now.y ? cy + '-' : ''}${pad(cm)}-${pad(cd)} 周${WEEK_CN[c.getUTCDay()]}`;
+  const head = dayTag ? `${dayTag}（${dateStr}）` : dateStr;
+  let rel;
+  if (diffMin <= 0) rel = '即将触发';
+  else if (diffMin < 60) rel = `${diffMin} 分钟后`;
+  else if (diffMin < 1440) {
+    const H = Math.floor(diffMin / 60), M = diffMin % 60;
+    rel = M ? `约 ${H} 小时 ${M} 分钟后` : `约 ${H} 小时后`;
+  } else {
+    const D = Math.floor(diffMin / 1440), H = Math.round((diffMin % 1440) / 60) % 24;
+    rel = H ? `约 ${D} 天 ${H} 小时后` : `约 ${D} 天后`;
+  }
+  return `<div class="next-fire" id="nextFire"><span class="nf-ico">◷</span>下次触发：<strong>${head} ${timeStr}</strong><span class="nf-rel">${rel}</span>${r.enabled ? '' : '<span class="nf-rel">· 已暂停，不会触发</span>'}</div>`;
+}
+function quickTarget(delta) {
+  const r = current();
+  const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+  const t = new Date(Date.UTC(now.y, now.m - 1, now.d, now.hh, now.mm + delta));
+  return {
+    date: `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`,
+    time: `${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`
+  };
+}
+function applyQuick(delta) {
+  const r = current();
+  const q = quickTarget(delta);
+  const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+  const tag = q.date === `${now.y}-${pad(now.m)}-${pad(now.d)}` ? '今天' : '明天';
+  r.freq = 'once'; r.date = q.date; r.time = q.time;
+  const label = delta === 0 ? `当前时间（${tag} ${q.time}）` : `${delta >= 60 ? (delta / 60) + ' 小时后' : delta + ' 分钟后'}（${tag} ${q.time}）`;
+  toastText = `已设为「仅一次 · ${label}」`; toastKind = '';
+  render();
+}
+function hidePickers() {
+  openPicker = null;
+  const tp = document.getElementById('timePop'), dp = document.getElementById('datePop');
+  if (tp) tp.hidden = true;
+  if (dp) dp.hidden = true;
+  document.querySelectorAll('.pick-field.open').forEach(el => el.classList.remove('open'));
+}
+function placePop(anchor, pop) {
+  if (!anchor || !pop) return;
+  pop.hidden = false;
+  const a = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth || 276, h = pop.offsetHeight || 280;
+  const left = Math.min(Math.max(8, a.left), window.innerWidth - w - 8);
+  let top = a.bottom + 6;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, a.top - h - 6);
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+function openPickerFor(kind, anchor) {
+  const r = current();
+  hidePickers();
+  const [hh, mm] = String(r.time || '00:00').split(':').map(Number);
+  openPicker = { kind, ruleId: r.id, hh: Number.isFinite(hh) ? hh : 0, mm: Number.isFinite(mm) ? mm : 0 };
+  anchor.classList.add('open');
+  if (kind === 'time') {
+    renderTimePop();
+    placePop(anchor, document.getElementById('timePop'));
+    const hEl = document.getElementById('wheelHour'), mEl = document.getElementById('wheelMinute');
+    requestAnimationFrame(() => {
+      if (!openPicker) return;
+      if (hEl) hEl.scrollTop = openPicker.hh * WHEEL_ITEM_H;
+      if (mEl) mEl.scrollTop = openPicker.mm * WHEEL_ITEM_H;
+    });
+  } else {
+    const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+    const p = parseYMD(r.date) || { y: now.y, m: now.m, d: now.d };
+    openPicker.calY = p.y; openPicker.calM = p.m;
+    renderDatePop();
+    placePop(anchor, document.getElementById('datePop'));
+  }
+}
+function renderTimePop() {
+  if (!openPicker || openPicker.kind !== 'time') return;
+  const r = current();
+  const p = openPicker;
+  const pop = document.getElementById('timePop');
+  pop.innerHTML = `
+    <div class="picker-head">
+      <span class="pk-title">选择时间</span>
+      <button type="button" class="pk-now" id="tpNow">设为当前时间</button>
+    </div>
+    <div class="wheel-pair">
+      <div class="wheel-col">
+        <div class="wheel-cap">时</div>
+        <div class="wheel-view">
+          <div class="wheel-band"></div>
+          <div class="wheel-list" id="wheelHour">${Array.from({ length: 24 }, (_, i) => `<div class="wheel-item ${i === p.hh ? 'on' : ''}" data-i="${i}">${pad(i)}</div>`).join('')}</div>
+          <div class="wheel-fade top"></div><div class="wheel-fade bot"></div>
+        </div>
+      </div>
+      <div class="wheel-colon">:</div>
+      <div class="wheel-col">
+        <div class="wheel-cap">分</div>
+        <div class="wheel-view">
+          <div class="wheel-band"></div>
+          <div class="wheel-list" id="wheelMinute">${Array.from({ length: 60 }, (_, i) => `<div class="wheel-item ${i === p.mm ? 'on' : ''}" data-i="${i}">${pad(i)}</div>`).join('')}</div>
+          <div class="wheel-fade top"></div><div class="wheel-fade bot"></div>
+        </div>
+      </div>
+    </div>
+    <div class="picker-sub">常用时间</div>
+    <div class="chip-wrap" id="tpPresets">${['00:00', '01:00', '07:00', '09:00', '12:00', '18:00', '21:00'].map(t => `<button type="button" class="tchip ${t === r.time ? 'on' : ''}" data-t="${t}">${t}</button>`).join('')}</div>
+    <div class="picker-foot">
+      <span class="tz-note">按 ${esc(r.tz || 'Asia/Shanghai')} 时区</span>
+      <button type="button" class="btn sm primary" id="tpDone">完成</button>
+    </div>`;
+  bindWheel(pop.querySelector('#wheelHour'), 'hour', 23);
+  bindWheel(pop.querySelector('#wheelMinute'), 'minute', 59);
+  pop.querySelector('#tpNow').onclick = () => {
+    const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+    setTimeFromPicker(now.hh, now.mm);
+    scrollWheelsTo(now.hh, now.mm);
+  };
+  pop.querySelectorAll('#tpPresets .tchip').forEach(el => el.onclick = () => {
+    const [h, m] = el.dataset.t.split(':').map(Number);
+    setTimeFromPicker(h, m);
+    scrollWheelsTo(h, m);
+  });
+  pop.querySelector('#tpDone').onclick = () => hidePickers();
+}
+function bindWheel(list, part, max) {
+  if (!list) return;
+  let timer = null;
+  list.addEventListener('scroll', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!list.isConnected || !openPicker || openPicker.kind !== 'time') return;
+      const idx = Math.max(0, Math.min(max, Math.round(list.scrollTop / WHEEL_ITEM_H)));
+      if (part === 'hour') setTimeFromPicker(idx, openPicker.mm);
+      else setTimeFromPicker(openPicker.hh, idx);
+    }, 90);
+  }, { passive: true });
+  list.querySelectorAll('.wheel-item').forEach(el => {
+    el.onclick = () => {
+      const idx = Number(el.dataset.i);
+      if (part === 'hour') setTimeFromPicker(idx, openPicker.mm);
+      else setTimeFromPicker(openPicker.hh, idx);
+      list.scrollTo({ top: idx * WHEEL_ITEM_H, behavior: 'smooth' });
+    };
+  });
+}
+function scrollWheelsTo(h, m) {
+  const hEl = document.getElementById('wheelHour'), mEl = document.getElementById('wheelMinute');
+  if (hEl) hEl.scrollTo({ top: h * WHEEL_ITEM_H, behavior: 'smooth' });
+  if (mEl) mEl.scrollTo({ top: m * WHEEL_ITEM_H, behavior: 'smooth' });
+}
+function updateWheelOn(list, idx) {
+  if (!list) return;
+  list.querySelectorAll('.wheel-item').forEach(el => el.classList.toggle('on', Number(el.dataset.i) === idx));
+}
+function setTimeFromPicker(h, m) {
+  if (!openPicker || openPicker.kind !== 'time') return;
+  const r = current();
+  if (openPicker.ruleId !== r.id) return;
+  h = Math.max(0, Math.min(23, h)); m = Math.max(0, Math.min(59, m));
+  openPicker.hh = h; openPicker.mm = m;
+  updateWheelOn(document.getElementById('wheelHour'), h);
+  updateWheelOn(document.getElementById('wheelMinute'), m);
+  const t = `${pad(h)}:${pad(m)}`;
+  const pop = document.getElementById('timePop');
+  if (pop) pop.querySelectorAll('#tpPresets .tchip').forEach(el => el.classList.toggle('on', el.dataset.t === t));
+  if (r.time !== t) { r.time = t; syncRuleDerived(); }
+}
+function renderDatePop() {
+  if (!openPicker || openPicker.kind !== 'date') return;
+  const r = current();
+  const p = openPicker;
+  const now = zonedParts(r.tz || 'Asia/Shanghai', new Date());
+  const todayStr = `${now.y}-${pad(now.m)}-${pad(now.d)}`;
+  const sel = parseYMD(r.date) ? r.date : '';
+  const y = p.calY, m = p.calM;
+  const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+  const offset = (firstDow + 6) % 7; // 周一起始
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const rows = Math.ceil((offset + daysInMonth) / 7);
+  const startUTC = Date.UTC(y, m - 1, 1) - offset * 86400000;
+  let cells = '';
+  for (let i = 0; i < rows * 7; i++) {
+    const dt = new Date(startUTC + i * 86400000);
+    const dy = dt.getUTCFullYear(), dm = dt.getUTCMonth() + 1, dd = dt.getUTCDate();
+    const str = `${dy}-${pad(dm)}-${pad(dd)}`;
+    const cls = ['cal-day', dm !== m ? 'out' : '', str === todayStr ? 'today' : '', str === sel ? 'sel' : ''].filter(Boolean).join(' ');
+    const disabled = str < todayStr;
+    cells += `<button type="button" class="${cls}" data-d="${str}" title="${str}" ${disabled ? 'disabled' : ''}>${dd}</button>`;
+  }
+  const pop = document.getElementById('datePop');
+  pop.innerHTML = `
+    <div class="picker-head">
+      <span class="pk-title">选择日期</span>
+      <span class="pk-quick">
+        <button type="button" class="pk-chip" data-cal="today">今天</button>
+        <button type="button" class="pk-chip" data-cal="tomorrow">明天</button>
+      </span>
+    </div>
+    <div class="cal-head">
+      <button type="button" class="cal-nav" id="calPrev" aria-label="上个月"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 3.6 5.4 8l4.4 4.4"/></svg></button>
+      <span class="cal-title">${y} 年 ${m} 月</span>
+      <button type="button" class="cal-nav" id="calNext" aria-label="下个月"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.2 3.6 10.6 8l-4.4 4.4"/></svg></button>
+    </div>
+    <div class="cal-grid cal-weekday">${['一', '二', '三', '四', '五', '六', '日'].map(w => `<span>${w}</span>`).join('')}</div>
+    <div class="cal-grid" id="calDays">${cells}</div>
+    <div class="picker-foot">
+      <span class="tz-note">${sel ? '已选 ' + sel : '未选择日期'} · 过去不可选</span>
+      <button type="button" class="btn sm primary" id="dateDone">完成</button>
+    </div>`;
+  pop.querySelector('#calPrev').onclick = () => shiftCal(-1);
+  pop.querySelector('#calNext').onclick = () => shiftCal(1);
+  pop.querySelector('#dateDone').onclick = () => hidePickers();
+  pop.querySelectorAll('.pk-chip[data-cal]').forEach(b => b.onclick = () => {
+    const base = new Date(Date.UTC(now.y, now.m - 1, now.d + (b.dataset.cal === 'tomorrow' ? 1 : 0)));
+    setDateFromPicker(`${base.getUTCFullYear()}-${pad(base.getUTCMonth() + 1)}-${pad(base.getUTCDate())}`);
+  });
+  pop.querySelectorAll('#calDays .cal-day').forEach(b => b.onclick = () => {
+    if (b.disabled) return;
+    setDateFromPicker(b.dataset.d);
+  });
+}
+function shiftCal(delta) {
+  if (!openPicker || openPicker.kind !== 'date') return;
+  const d = new Date(Date.UTC(openPicker.calY, openPicker.calM - 1 + delta, 1));
+  openPicker.calY = d.getUTCFullYear(); openPicker.calM = d.getUTCMonth() + 1;
+  renderDatePop();
+  placePop(document.getElementById('dateField'), document.getElementById('datePop'));
+}
+function setDateFromPicker(str) {
+  if (!openPicker || openPicker.kind !== 'date') return;
+  const r = current();
+  if (openPicker.ruleId !== r.id) return;
+  const p = parseYMD(str);
+  if (!p) return;
+  openPicker.calY = p.y; openPicker.calM = p.m;
+  if (r.date !== str) { r.date = str; syncRuleDerived(); }
+  renderDatePop();
+  placePop(document.getElementById('dateField'), document.getElementById('datePop'));
+}
+function syncRuleDerived() {
+  const r = current();
+  const tf = document.getElementById('timeFieldText'); if (tf) tf.textContent = r.time || '--:--';
+  const df = document.getElementById('dateFieldText'); if (df) df.textContent = dateTextFor(r);
+  const nf = document.getElementById('nextFire'); if (nf) nf.outerHTML = nextFireHTML(r);
+  const pv = document.querySelector('.preview'); if (pv) pv.textContent = preview(r);
+  renderList();
+}
+function preview(r) {
+  const target = r.target === 'task' ? `--tab ${r.taskId || '<uuid>'}` : `--cwd ${r.folder || '<dir>'} ${r.launch === 'shell' ? '-e "<cmd>"' : '--agent <template>'}`;
+  const verb = r.target === 'task' ? 'send' : 'open';
+  const when = r.freq === 'once' ? `once ${parseYMD(r.date) ? r.date : '<date>'} ${r.time}` : `${r.freq}${r.freq === 'weekly' ? ' wd=' + (Number.isInteger(r.weekday) ? r.weekday : 1) : ''} ${r.time}`;
+  return `$ ygbx-cli ${verb} ${target}\n  --text "${r.content.slice(0, 46)}${r.content.length > 46 ? '…' : ''}" ${r.submit ? '--submit' : '# 仅填入，不按回车'}\n  # launchd: StartCalendarInterval ${when} (${r.tz}) · wake=${r.wake ? 'yes' : 'no'}`;
+}
+function runRowHTML(run, ruleName) {
+  const m = RUN_META[run.kind];
+  return `<div class="run-row ${m.cls}">
+    <button type="button" class="run-head">
+      <span class="run-time">${esc(run.at)}</span>
+      <span class="out-chip ${m.cls}">${m.icon} ${m.label}</span>
+      <span class="run-title">${esc(run.title || m.short)}</span>
+      ${run.trigger && run.trigger !== 'schedule' ? `<span class="run-trig">${esc(TRIGGER_LABEL[run.trigger] || run.trigger)}</span>` : ''}
+      <span class="run-caret">▾</span>
+    </button>
+    <div class="run-detail" hidden>
+      <div>${esc(run.detail || '—')}</div>
+      <div class="run-meta">触发方式 ${esc(TRIGGER_LABEL[run.trigger] || '定时')} · 时间 ${esc(run.at)}${ruleName ? ` · 规则 ${esc(ruleName)}` : ''}</div>
+    </div>
+  </div>`;
+}
+function execStatusHTML(r) {
+  const last = lastRunOf(r);
+  const trial = lastTrialOf(r);
+  const stats = runStats(r.history || []);
+  const total = (r.history || []).length;
+  let left;
+  if (last) {
+    const m = RUN_META[last.kind];
+    left = `<div class="es-main">
+        <span class="out-chip ${m.cls}">${m.icon} ${m.label}</span>
+        <span class="es-time">${esc(last.at)}</span>
+        <span class="es-title">${esc(last.title || m.short)}</span>
+      </div>
+      <div class="es-sub">${esc(last.detail || '')} · ${esc(TRIGGER_LABEL[last.trigger] || '定时')}触发</div>
+      ${trial ? `<div class="es-sub trial-sub">最近试运行：${esc(trial.at)} · ${esc(trial.title || '仅填入（未提交）')} · 不计入正式执行</div>` : ''}`;
+  } else {
+    left = `<div class="es-main none">尚未执行</div>
+      <div class="es-sub">${r.enabled ? '等待到点触发；也可点下方「立即执行一次」或「试运行」验证' : '规则已暂停，不会自动触发；可手动执行或试运行验证'}</div>
+      ${trial ? `<div class="es-sub trial-sub">最近试运行：${esc(trial.at)} · ${esc(trial.title || '仅填入（未提交）')} · 不计入正式执行</div>` : ''}`;
+  }
+  const confirming = pendingRunConfirm === r.id && r.submit;
+  return `<section class="card exec-status" id="execStatus">
+    <div class="es-grid">
+      <div class="es-col">
+        <div class="es-label">上次执行</div>
+        ${left}
+      </div>
+      <div class="es-col es-side">
+        <div class="es-label">记录概览</div>
+        <div class="es-stats">
+          <span class="stat ok"><b>${stats.executed}</b> 已执行</span>
+          <span class="stat skip"><b>${stats.skipped}</b> 未执行</span>
+          <span class="stat bad"><b>${stats.failed}</b> 失败</span>
+          <span class="stat trial"><b>${stats.trial}</b> 试运行</span>
+        </div>
+        <button type="button" class="link es-link" id="openRuns">查看全部记录 (${total}) →</button>
+      </div>
+    </div>
+    <div class="es-actions">
+      ${confirming ? `
+        <span class="es-confirm">将发送并按下回车到${esc(targetDesc(r))}</span>
+        <button type="button" class="btn sm primary" id="runConfirmYes">确认执行</button>
+        <button type="button" class="btn sm" id="runCancel">取消</button>
+      ` : `
+        <button type="button" class="btn sm accent" id="runNow">▶ 立即执行一次${r.submit ? '' : '（只填入）'}</button>
+        <span class="quick-note">${r.submit ? '会真实提交并按回车，高风险命令会被拦截' : '只填入输入行，不按回车'}</span>
+      `}
+    </div>
+  </section>`;
+}
+function runLogHTML(r) {
+  const hist = r.history || [];
+  const st = runStats(hist);
+  const rows = hist.length
+    ? hist.map(run => runRowHTML(run)).join('')
+    : `<div class="run-empty"><span>还没有执行记录</span><small>点底部「试运行」可立即验证（只填不跑，记入试运行）；启用规则后到点触发、或点上方「立即执行一次」都会留下记录。</small></div>`;
+  return `<section class="card run-log" id="runLog">
+    <div class="card-title">
+      <h3>执行记录 <span class="count-pill">${hist.length}</span></h3>
+      <span class="hint">${hist.length ? `已执行 ${st.executed} · 未执行 ${st.skipped} · 失败 ${st.failed} · 试运行 ${st.trial}` : '保留最近 20 条'}</span>
+    </div>
+    <div class="run-list">${rows}</div>
+    ${hist.length ? '<div class="run-foot"><span class="run-hint">点任意记录可展开详情</span><button type="button" class="link" id="openRunsFromCard">全部规则执行记录 →</button></div>' : ''}
+  </section>`;
+}
+function renderEditor() {
+  const r = current();
+  if (!r) {
+    $('#editor').innerHTML = `<div class="editor-empty">还没有定时任务规则<br/><span>点中间「+ 新建」，或在左侧文件夹上右键 → 设置定时任务</span></div>`;
+    return;
+  }
+  const risk = /\b(rm\s+-rf\s+(\/|~|\$HOME)|sudo|git\s+reset\s+--hard)\b/i.test(r.content);
+  $('#editor').innerHTML = `
+    <div class="editor-head">
+      <input class="name-input" id="fName" value="${esc(r.name)}" placeholder="规则名称" />
+      <label class="switch"><input type="checkbox" id="fEnabled" ${r.enabled ? 'checked' : ''}/>${r.enabled ? '已启用' : '已暂停'}</label>
+      <button class="btn sm ghost" id="delRule" title="删除规则">删除</button>
+    </div>
+    ${r.fromFolderCtx ? `<div class="editor-source">◷ 由文件夹右键创建 · 已预填目录 <code>${esc(r.folder)}</code> 为目标；也可切换为「已有任务」注入</div>` : ''}
+
+    ${execStatusHTML(r)}
+
+    <section class="card">
+      <div class="card-title"><h3>何时触发</h3><span class="hint">按服务商时区计算错峰窗口</span></div>
+      <div class="row">
+        <div class="seg" id="freqSeg">
+          ${[['daily','每天'],['weekly','每周'],['once','仅一次']].map(([k,v]) => `<button type="button" data-v="${k}" class="${r.freq===k?'on':''}">${v}</button>`).join('')}
+        </div>
+        <span class="field-note">${r.freq === 'daily' ? '每天到了这个时间触发一次' : r.freq === 'weekly' ? '每周选定的那天触发一次' : '只在指定日期触发一次，适合临时定时发送'}</span>
+      </div>
+      ${r.freq === 'weekly' ? `
+      <div class="field-row">
+        <span class="flabel">每周几</span>
+        <div class="weekday-pick" id="weekdayPick">
+          ${WEEK_CN.map((w, i) => {
+            const cur = Number.isInteger(r.weekday) ? r.weekday : 1;
+            return `<button type="button" class="wd-btn ${cur === i ? 'on' : ''}" data-wd="${i}" title="周${w}">${w}</button>`;
+          }).join('')}
+        </div>
+        <span class="field-note">每周${WEEK_CN[Number.isInteger(r.weekday) ? r.weekday : 1]}</span>
+      </div>` : ''}
+      ${r.freq === 'once' ? `
+      <div class="field-row">
+        <span class="flabel">日期</span>
+        <button type="button" class="pick-field" id="dateField" data-open-picker="date" title="点击打开日历选择日期" aria-haspopup="dialog">
+          <span class="pick-ico">${ICO.calendar}</span>
+          <span class="pick-value" id="dateFieldText">${esc(dateTextFor(r))}</span>
+          <span class="pick-chev">${ICO.chev}</span>
+        </button>
+      </div>` : ''}
+      <div class="field-row">
+        <span class="flabel">时间</span>
+        <button type="button" class="pick-field mono" id="timeField" data-open-picker="time" title="点击打开时间选择器" aria-haspopup="dialog">
+          <span class="pick-ico">${ICO.clock}</span>
+          <span class="pick-value" id="timeFieldText">${esc(r.time || '--:--')}</span>
+          <span class="pick-chev">${ICO.chev}</span>
+        </button>
+        <span class="flabel" style="margin-left:6px">时区</span>
+        <select class="sel" id="fTz">${['Asia/Shanghai','UTC','America/Los_Angeles'].map(z => `<option ${r.tz===z?'selected':''}>${z}</option>`).join('')}</select>
+      </div>
+      <div class="quick-row">
+        <span class="flabel">快捷</span>
+        <div class="quick-chips" id="quickChips">
+          <button type="button" class="qchip" data-quick="0">当前时间</button>
+          <button type="button" class="qchip" data-quick="5" title="设为 5 分钟后，仅触发一次"><span class="q-plus">+</span>5 分钟后</button>
+          <button type="button" class="qchip" data-quick="10" title="设为 10 分钟后，仅触发一次"><span class="q-plus">+</span>10 分钟后</button>
+          <button type="button" class="qchip" data-quick="30" title="设为 30 分钟后，仅触发一次"><span class="q-plus">+</span>30 分钟后</button>
+          <button type="button" class="qchip" data-quick="60" title="设为 1 小时后，仅触发一次"><span class="q-plus">+</span>1 小时后</button>
+        </div>
+        <span class="quick-note">一键切到「仅一次」</span>
+      </div>
+      ${nextFireHTML(r)}
+      <div class="peak"><span>常见错峰窗口 · DeepSeek 00:30–08:30（北京时间）</span><button type="button" class="btn sm" id="applyPeak">套用 01:00</button></div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><h3>执行目标</h3><span class="hint">文件夹 = 新建任务；已有任务 = 注入到会话</span></div>
+      <div class="seg" id="targetSeg">
+        <button data-v="folder" class="${r.target==='folder'?'on':''}">指定文件夹</button>
+        <button data-v="task" class="${r.target==='task'?'on':''}">已有任务</button>
+      </div>
+      ${r.target === 'folder' ? `
+        <div class="row" style="margin-top:11px">
+          <label class="f">目录 <input class="inp mono wide" id="fFolder" value="${esc(r.folder)}" placeholder="~/IdeaProjects/..." /></label>
+          <select class="sel" id="fLaunch"><option value="shell" ${r.launch==='shell'?'selected':''}>Shell 命令</option><option value="agent" ${r.launch==='agent'?'selected':''}>Agent 模板</option></select>
+        </div>` : `
+        <div class="task-picker" id="taskPicker">
+          ${TASKS.map(t => `<div class="task-opt ${r.taskId===t.id?'on':''}" data-id="${t.id}">
+            <span class="dot" style="background:${t.state==='running'?'var(--blue)':t.state==='attention'?'var(--amber)':'var(--green)'}"></span>
+            <span class="t">${esc(t.name)}</span><span class="chip">${t.state}</span><span class="p">${esc(t.cwd)}</span>
+          </div>`).join('')}
+        </div>`}
+    </section>
+
+    <section class="card">
+      <div class="card-title"><h3>${r.target === 'task' ? '发送消息' : '发送内容'}</h3><span class="hint">支持 {{变量}} 与 {{enter}}</span></div>
+      <textarea id="fContent" placeholder="命令或给智能体的提示词">${esc(r.content)}</textarea>
+      <div class="row" style="margin-top:8px">
+        <label class="f">就绪策略 <select class="sel" id="fGate">
+          <option value="idle" ${r.gate==='idle'?'selected':''}>仅当任务空闲（最多等 10 分钟）</option>
+          <option value="any" ${r.gate==='any'?'selected':''}>立即尝试，忙则跳过并通知</option>
+        </select></label>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title"><h3>执行方式</h3><span class="hint">项目铁律：默认只填不跑</span></div>
+      <div class="radio-list" id="submitRadios">
+        <label class="radio-opt ${!r.submit?'on':''}"><input type="radio" name="submit" value="no" ${!r.submit?'checked':''}/>
+          <div><div class="rt">仅填入输入行（推荐默认）</div><div class="rd">到点把文本准备好，回车仍由你按；适合不想完全放权的场景</div></div></label>
+        <label class="radio-opt ${r.submit?'on':''}"><input type="radio" name="submit" value="yes" ${r.submit?'checked':''}/>
+          <div><div class="rt">自动提交（无人值守）</div><div class="rd">发送文本并模拟 {{enter}}；危险命令先过 ShellCommandRisk 检查</div></div></label>
+      </div>
+      <div class="warn ${r.submit?'show':''}" id="submitWarn">
+        <div>⚠ 无人值守自动按回车会真实执行命令 / 消耗额度，只对你显式授权的规则生效。</div>
+        <label><input type="checkbox" id="fConfirmed" ${r.confirmed?'checked':''}/> 我确认这条规则可以自动提交，且已核对目标与内容</label>
+        ${risk ? '<div style="margin-top:6px;color:var(--red)">检测到高风险命令（sudo / 递归删除 / reset --hard）：保存时会被拦截并要求手动确认。</div>' : ''}
+      </div>
+      <div class="row" style="margin-top:10px">
+        <label class="switch"><input type="checkbox" id="fWake" ${r.wake?'checked':''}/> 唤醒 Mac</label>
+        <label class="switch"><input type="checkbox" id="fNotify" ${r.notify?'checked':''}/> 执行结果通知</label>
+      </div>
+    </section>
+
+    ${runLogHTML(r)}
+
+    <section class="card">
+      <div class="card-title"><h3>等效命令预览</h3><span class="hint">实际由 launchd → ygbx-cli 执行</span></div>
+      <div class="preview">${esc(preview(r))}</div>
+    </section>
+
+    <div class="footer">
+      <div class="footer-left">
+        <button class="btn" id="tryRun">试运行（只填不跑）</button>
+        <button class="btn primary" id="saveRule">保存规则</button>
+      </div>
+      <div class="toast ${toastKind}" id="toast">${esc(toastText)}</div>
+    </div>`;
+  bindEditor();
+}
+function bindEditor() {
+  const r = current();
+  if (!r) return;
+  const upd = (k, v) => {
+    if (k === 'freq') {
+      if (v === 'once' && !parseYMD(r.date)) r.date = defaultOnceDate(r);
+      if (v === 'weekly' && !Number.isInteger(r.weekday)) r.weekday = 1;
+    }
+    pendingRunConfirm = null;
+    r[k] = v; render();
+  };
+  $('#fName').oninput = e => { r.name = e.target.value; renderList(); if (popOpen) renderPop(); };
+  $('#fEnabled').onchange = e => upd('enabled', e.target.checked);
+  $('#delRule').onclick = () => { rules = rules.filter(x => x.id !== r.id); alerts = alerts.filter(a => a.ruleId !== r.id); selected = rules[0]?.id || ''; toastText = ''; render(); };
+  document.querySelectorAll('#freqSeg button').forEach(b => b.onclick = () => upd('freq', b.dataset.v));
+  document.querySelectorAll('#weekdayPick button').forEach(b => b.onclick = () => upd('weekday', Number(b.dataset.wd)));
+  $('#fTz').onchange = e => upd('tz', e.target.value);
+  $('#applyPeak').onclick = () => {
+    r.time = '01:00'; r.tz = 'Asia/Shanghai';
+    if (r.freq === 'once' && parseYMD(r.date)) r.date = defaultOnceDate(r);
+    render();
+  };
+  document.querySelectorAll('#targetSeg button').forEach(b => b.onclick = () => upd('target', b.dataset.v));
+  const refreshPreview = () => { const p = $('.preview'); if (p) p.textContent = preview(r); };
+  if ($('#fFolder')) {
+    $('#fFolder').oninput = e => { r.folder = e.target.value; renderList(); refreshPreview(); };
+  }
+  if ($('#fLaunch')) $('#fLaunch').onchange = e => upd('launch', e.target.value);
+  document.querySelectorAll('.task-opt').forEach(el => el.onclick = () => upd('taskId', el.dataset.id));
+  $('#fContent').oninput = e => { r.content = e.target.value; toastText = ''; pendingRunConfirm = null; refreshPreview(); };
+  $('#fContent').onchange = () => render();
+  $('#fGate').onchange = e => upd('gate', e.target.value);
+  document.querySelectorAll('input[name="submit"]').forEach(i => i.onchange = e => {
+    r.submit = e.target.value === 'yes';
+    if (!r.submit) r.confirmed = false;
+    render();
+  });
+  if ($('#fConfirmed')) $('#fConfirmed').onchange = e => upd('confirmed', e.target.checked);
+  $('#fWake').onchange = e => upd('wake', e.target.checked);
+  $('#fNotify').onchange = e => upd('notify', e.target.checked);
+  if ($('#runNow')) $('#runNow').onclick = () => {
+    if (r.submit) {
+      pendingRunConfirm = r.id; toastText = ''; toastKind = '';
+      render();
+      return;
+    }
+    executeManual(r, false);
+    render();
+  };
+  if ($('#runConfirmYes')) $('#runConfirmYes').onclick = () => {
+    executeManual(r, true);
+    render();
+  };
+  if ($('#runCancel')) $('#runCancel').onclick = () => {
+    pendingRunConfirm = null; toastText = ''; toastKind = '';
+    render();
+  };
+  if ($('#openRuns')) $('#openRuns').onclick = () => openRunsDrawer();
+  if ($('#openRunsFromCard')) $('#openRunsFromCard').onclick = () => openRunsDrawer();
+  document.querySelectorAll('#runLog .run-head').forEach(btn => btn.onclick = () => {
+    const row = btn.closest('.run-row');
+    const det = row.querySelector('.run-detail');
+    const open = !row.classList.contains('open');
+    row.classList.toggle('open', open);
+    if (det) det.hidden = !open;
+  });
+  $('#tryRun').onclick = () => runTrialFor(r);
+  $('#saveRule').onclick = () => {
+    const risk = /\b(rm\s+-rf\s+(\/|~|\$HOME)|sudo|git\s+reset\s+--hard)\b/i.test(r.content);
+    if (r.submit && (!r.confirmed || risk)) return setToast(risk ? '高风险命令需手动确认后才能自动提交' : '请先勾选自动提交授权', 'err');
+    if (r.target === 'task' && !r.taskId) return setToast('请选择已有任务', 'err');
+    if (r.target === 'folder' && !r.folder.trim()) return setToast('请填写目录', 'err');
+    setToast('规则已保存 · launchd plist 已同步');
+  };
+}
+function render() { hidePickers(); renderFolders(); renderList(); renderEditor(); renderPill(); renderPop(); renderRunsDrawer(); }
+$('#schedBtn').onclick = e => { e.stopPropagation(); popOpen = !popOpen; renderPill(); renderPop(); };
+document.addEventListener('click', e => {
+  if (popOpen && !$('#schedPop').contains(e.target) && !$('#schedBtn').contains(e.target)) {
+    popOpen = false; renderPill(); renderPop();
+  }
+});
+function applyDemo(d) {
+  const base = initialHistories();
+  rules.forEach(r => { if (base[r.id]) r.history = base[r.id]; });
+  alerts = [];
+  pendingRunConfirm = null;
+  toastText = ''; toastKind = '';
+  if (d === 'failed' || d === 'both') {
+    const run = makeRun('failed', { ts: pastTs(1, 0), title: '目标任务已关闭', detail: '注入被拒绝：目标任务已关闭；可将目标改为「文件夹」以便到点新建任务' });
+    const r1 = rules.find(r => r.id === 'r1');
+    if (r1) r1.history = [run, ...r1.history.filter(x => x.kind === 'trial' || dayKey(x.ts) !== dayKey(run.ts))].slice(0, 20);
+    alerts.push({ id: 'a2', ruleId: 'r1', kind: 'failed', time: `${dayLabel(run.ts)} ${hm(run.ts)}`, reason: FAILED_REASON });
+  }
+  if (d === 'missed' || d === 'both') {
+    const run = makeRun('skipped', { ts: pastTs(2, 30), title: '目标终端忙，等待超时', detail: '目标终端忙且等待超时（10 分钟），已跳过本次执行（未消耗额度）' });
+    const r2 = rules.find(r => r.id === 'r2');
+    if (r2) r2.history = [run, ...r2.history.filter(x => x.kind === 'trial' || dayKey(x.ts) !== dayKey(run.ts))].slice(0, 20);
+    alerts.push({ id: 'a1', ruleId: 'r2', kind: 'missed', time: `${dayLabel(run.ts)} ${hm(run.ts)}`, reason: MISSED_REASON });
+  }
+}
+document.querySelectorAll('.demo-btn').forEach(b => b.onclick = e => {
+  e.stopPropagation();
+  document.querySelectorAll('.demo-btn').forEach(x => x.classList.remove('on'));
+  b.classList.add('on');
+  const d = b.dataset.demo;
+  applyDemo(d);
+  if (d !== 'normal') popOpen = true;
+  render();
+});
+$('#closeRuns').onclick = () => closeRunsDrawer();
+$('#runsScrim').onclick = () => closeRunsDrawer();
+$('#rdBack').onclick = () => closeRunsDrawer();
+$('#rdFilters').addEventListener('click', e => {
+  const chip = e.target.closest('[data-rf]');
+  if (!chip) return;
+  runFilter = chip.dataset.rf;
+  renderRunsDrawer();
+});
+$('#rdBody').addEventListener('click', e => {
+  const item = e.target.closest('[data-rd-rule]');
+  if (!item) return;
+  selected = item.dataset.rdRule;
+  runsDrawerOpen = false;
+  popOpen = false;
+  pendingRunConfirm = null;
+  toastText = ''; toastKind = '';
+  render();
+});
+$('#addRule').onclick = () => {
+  const id = 'r' + Date.now();
+  if (folderFilter) return createRuleForFolder(folderFilter);
+  rules.unshift({ id, name: '新定时任务', enabled: false, freq: 'daily', time: '01:00', tz: 'Asia/Shanghai', weekday: 1, date: '',
+    target: 'task', folder: '', launch: 'shell', taskId: TASKS[0].id, content: '',
+    submit: false, confirmed: false, gate: 'idle', wake: true, notify: true, history: [] });
+  selected = id; pendingRunConfirm = null; toastText = ''; render();
+};
+const themeBtn = $('#themeToggle');
+themeBtn.onclick = () => {
+  const light = document.documentElement.dataset.theme === 'light';
+  if (light) delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = 'light';
+  try { localStorage.setItem('ygbx-proto-theme', light ? 'dark' : 'light'); } catch (e) {}
+};
+
+/* 日期 / 时间选择器：全局事件委托 */
+document.addEventListener('click', e => {
+  const openBtn = e.target.closest('[data-open-picker]');
+  if (openBtn) {
+    e.preventDefault();
+    const kind = openBtn.dataset.openPicker;
+    const r = current();
+    if (openPicker && openPicker.kind === kind && openPicker.ruleId === r.id) { hidePickers(); return; }
+    openPickerFor(kind, openBtn);
+    return;
+  }
+  const q = e.target.closest('[data-quick]');
+  if (q) { e.preventDefault(); applyQuick(Number(q.dataset.quick)); }
+});
+document.addEventListener('mousedown', e => {
+  if (!openPicker) return;
+  if (e.target.closest('.picker-pop') || e.target.closest('[data-open-picker]')) return;
+  hidePickers();
+}, true);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && openPicker) { e.stopPropagation(); hidePickers(); }
+}, true);
+window.addEventListener('resize', () => {
+  if (!openPicker) return;
+  const anchor = document.getElementById(openPicker.kind === 'time' ? 'timeField' : 'dateField');
+  const pop = document.getElementById(openPicker.kind === 'time' ? 'timePop' : 'datePop');
+  if (anchor && pop) placePop(anchor, pop);
+});
+$('#editor').addEventListener('scroll', () => {
+  if (!openPicker) return;
+  const anchor = document.getElementById(openPicker.kind === 'time' ? 'timeField' : 'dateField');
+  const pop = document.getElementById(openPicker.kind === 'time' ? 'timePop' : 'datePop');
+  if (anchor && pop) placePop(anchor, pop);
+}, { passive: true });
+render();
+/* 便于直接查看选择器状态：#time 打开时间选择器，#date 打开日历选择器 */
+function openPickerFromHash() {
+  const kind = (location.hash || '').replace('#', '');
+  if (kind !== 'time' && kind !== 'date') return;
+  const r = current();
+  if (!r) return;
+  if (kind === 'date' && r.freq !== 'once') {
+    r.freq = 'once';
+    if (!parseYMD(r.date)) r.date = defaultOnceDate(r);
+    render();
+  }
+  const anchor = document.getElementById(kind === 'time' ? 'timeField' : 'dateField');
+  if (anchor) openPickerFor(kind, anchor);
+}
+openPickerFromHash();
+window.addEventListener('hashchange', openPickerFromHash);
+</script>
+</body>
+</html>

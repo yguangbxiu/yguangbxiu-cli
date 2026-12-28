@@ -409,4 +409,67 @@ final class CLICommandTests: XCTestCase {
         XCTAssertEqual(statusJSON["appVersion"] as? String, "1.2.3")
         XCTAssertEqual(statusJSON["cliProtocolVersion"] as? Int, YgbxCLIProtocol.version)
     }
+
+    // MARK: send / scheduled-run
+
+    func testParseSend() {
+        let uuid = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+        XCTAssertEqual(
+            parsed(["send", "--tab", uuid, "--text", "echo hi"]),
+            .send(tab: uuid, text: "echo hi", submit: false)
+        )
+        XCTAssertEqual(
+            parsed(["send", "--tab", uuid, "--text", "echo hi", "--submit"]),
+            .send(tab: uuid, text: "echo hi", submit: true)
+        )
+        // The tab UUID is canonicalized like focus/close; the text stays verbatim.
+        XCTAssertEqual(
+            parsed(["send", "--tab", uuid.lowercased(), "--text", "  echo $HOME"]),
+            .send(tab: uuid, text: "  echo $HOME", submit: false)
+        )
+    }
+
+    func testParseSendErrors() {
+        let uuid = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+        XCTAssertTrue(parseError(["send", "--text", "ls"])?.contains("--tab") == true)
+        XCTAssertTrue(parseError(["send", "--tab", uuid])?.contains("--text") == true)
+        XCTAssertNotNil(parseError(["send", "--tab", "not-a-uuid", "--text", "ls"]))
+        // A blank --text folds to "flag not passed" and is refused.
+        XCTAssertTrue(parseError(["send", "--tab", uuid, "--text", "   "])?.contains("--text") == true)
+        XCTAssertNotNil(parseError(["send", "--tab", uuid, "--text"]))
+    }
+
+    func testParseScheduledRun() {
+        let uuid = "6BA7B810-9DAD-11D1-80B4-00C04FD430C8"
+        XCTAssertEqual(parsed(["scheduled-run", "--id", uuid]), .scheduledRun(id: uuid))
+        XCTAssertEqual(parsed(["scheduled-run", "--id", uuid.lowercased()]), .scheduledRun(id: uuid))
+        XCTAssertTrue(parseError(["scheduled-run"])?.contains("--id") == true)
+        XCTAssertTrue(parseError(["scheduled-run", "--id", "nope"])?.contains("UUID") == true)
+    }
+
+    func testRequestMappingForSendAndScheduledRun() {
+        let fill = YgbxHookKit.cliRequest(for: .send(tab: "T", text: "ls", submit: false))
+        XCTAssertEqual(fill?.verb, "send")
+        XCTAssertEqual(fill?.tab, "T")
+        XCTAssertEqual(fill?.text, "ls")
+        XCTAssertNil(fill?.submit, "submit ships only when set")
+
+        let submit = YgbxHookKit.cliRequest(for: .send(tab: "T", text: "ls", submit: true))
+        XCTAssertEqual(submit?.submit, true)
+
+        let scheduled = YgbxHookKit.cliRequest(for: .scheduledRun(id: "R"))
+        XCTAssertEqual(scheduled?.verb, "scheduled-run")
+        XCTAssertEqual(scheduled?.scheduleId, "R")
+        XCTAssertNil(scheduled?.tab)
+    }
+
+    func testSendAndScheduledRunRequestsRoundTrip() throws {
+        let send = YgbxCLIRequest(verb: .send, tab: "T", text: "echo hi", submit: true)
+        let sendLine = try XCTUnwrap(send.encodedLine())
+        XCTAssertEqual(YgbxCLIRequest.decode(from: sendLine.dropLast()), send)
+
+        let scheduled = YgbxCLIRequest(verb: .scheduledRun, scheduleId: "R")
+        let line = try XCTUnwrap(scheduled.encodedLine())
+        XCTAssertEqual(YgbxCLIRequest.decode(from: line.dropLast()), scheduled)
+    }
 }

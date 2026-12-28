@@ -528,6 +528,10 @@ private struct TaskRowView: View {
 
     private var isSelected: Bool {
         guard !isNarrowing else { return false }
+        // The center file tree is its folder's turn to hold the single
+        // highlight — task rows go quiet until a task click returns to the
+        // terminal.
+        guard store.centerFilesFolderId == nil else { return false }
         guard store.activeWorkspaceId == workspace.id else { return false }
         guard workspace.activePaneId == row.paneId else { return false }
         return workspace.root.pane(id: row.paneId)?.activeTabId == row.id

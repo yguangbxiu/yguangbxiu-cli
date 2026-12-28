@@ -1686,6 +1686,45 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNil(store.filesPanelActiveFolderId)
     }
 
+    /// Clicking a folder head ALWAYS shows that folder's file tree: a second
+    /// click stays on the tree (no toggle-away), the folder's task list is
+    /// unfolded so the task rows remain the way back, and a stale Git page
+    /// from a branch reveal is reset to the Files page.
+    func testShowFilesPanelAlwaysShowsAndUnfoldsTasks() throws {
+        let store = makeStore()
+        let workspace = try XCTUnwrap(store.active)
+        store.toggleSidebarFolderCollapsed(workspace.id)
+        XCTAssertTrue(store.sidebarCollapsedFolderIds.contains(workspace.id))
+        store.revealGitView(on: workspace.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+
+        store.showFilesPanel(on: workspace.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .files)
+        XCTAssertFalse(store.sidebarCollapsedFolderIds.contains(workspace.id))
+
+        // Same folder again: stays on files, never toggles back.
+        store.showFilesPanel(on: workspace.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+    }
+
+    /// ⌃⌘E round-trip: with the center tree up it returns to the terminal;
+    /// from the terminal it shows the focused folder's tree.
+    func testToggleCenterFilesRoundTripsTerminalAndTree() throws {
+        let store = makeStore()
+        let workspace = try XCTUnwrap(store.active)
+
+        store.toggleCenterFiles()
+        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+
+        store.toggleCenterFiles()
+        XCTAssertNil(store.filesPanelActiveFolderId)
+
+        store.showFilesPanel(on: workspace.id)
+        store.dismissCenterFiles()
+        XCTAssertNil(store.filesPanelActiveFolderId)
+    }
+
     /// Clicking a task while the center Files / Git overlay is up must land
     /// on the task terminal — including the single-tab pane and the already
     /// active task, neither of which goes through `activateTab`.
@@ -1695,7 +1734,7 @@ final class WorkspaceStoreTests: XCTestCase {
         let session = try XCTUnwrap(workspace.activeSession)
 
         // Files page overlay.
-        store.toggleFilesPanel(on: workspace.id)
+        store.showFilesPanel(on: workspace.id)
         XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
         store.focusTask(session, in: workspace)
         XCTAssertNil(store.filesPanelActiveFolderId)

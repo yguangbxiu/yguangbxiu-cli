@@ -1,4 +1,5 @@
 import AppKit
+import YgbxHookKit
 
 /// The one path every ygbx-issued command takes into a shell: the command is
 /// TYPED into the input line and never run. Return stays the user's own action.
@@ -123,6 +124,33 @@ enum CommandInsert {
             }
         }
 
+        session.dismissRestoredCommand()
+        let view = session.engine.view
+        if let window = view.window, window.isVisible {
+            DispatchQueue.main.async { window.makeFirstResponder(view) }
+        }
+        return true
+    }
+
+    /// Types `text` verbatim into the input line and presses Return — the ONE
+    /// path that presses Return on the user's behalf for an explicit
+    /// auto-submit (scheduled tasks and `ygbx-cli send --submit`). Callers
+    /// must have already cleared any `ShellCommandRisk` finding.
+    ///
+    /// Unlike `deliver`, key tokens (`{{enter}}`, `{{tab}}`) are NOT parsed:
+    /// the text is a literal command, so braces in shell syntax stay literal.
+    @discardableResult
+    static func submit(_ text: String, on session: Session) -> Bool {
+        guard let command = YgbxHookKit.normalizedShellCommand(text) else {
+            NSSound.beep()
+            return false
+        }
+        guard session.canTypeIntoTerminal else {
+            NSSound.beep()
+            return false
+        }
+        session.engine.sendInput(command)
+        session.engine.sendVirtualKey(.enter, count: 1)
         session.dismissRestoredCommand()
         let view = session.engine.view
         if let window = view.window, window.isVisible {

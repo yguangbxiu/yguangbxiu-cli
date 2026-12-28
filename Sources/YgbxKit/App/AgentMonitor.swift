@@ -424,8 +424,8 @@ struct AgentOverviewSidebar: View {
             footerSegment(.history, systemName: "clock", help: "Session History")
             footerSegment(.info, systemName: "info.circle", help: "Session Info")
             // Appended rather than prepended: the three existing slots keep
-            // their positions, and the top strip's folder button (⌃⌘E) is
-            // still the fast door to this one.
+            // their positions, and the top strip's folder button is still the
+            // fast door to this one.
             footerSegment(.files, systemName: "folder", help: "Files")
             Spacer(minLength: 0)
         }

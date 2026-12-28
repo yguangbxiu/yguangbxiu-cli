@@ -721,6 +721,8 @@ struct SidebarView: View, @MainActor Equatable {
         // canCreateWorktree walks the fs (`findGitDir`) — hoist once so
         // the two callbacks don't each stat the same ancestor chain.
         let canCreate = canCreateWorktree(from: parent)
+        let scheduled = scheduledInfo(for: parent)
+        let parentPath = parent.diskPath.path
 
         // One folder block per workspace (v4): neutral rounded container that
         // Project group card holds the folder head strip and the task tree.
@@ -738,7 +740,16 @@ struct SidebarView: View, @MainActor Equatable {
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
                 onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
-                keyLabel: keyLabel
+                keyLabel: keyLabel,
+                scheduledBadge: scheduled.badge,
+                scheduledRules: scheduled.rules,
+                scheduledFolderPath: parent.sshRemoteHost == nil ? parentPath : nil,
+                onOpenScheduledTasks: parent.sshRemoteHost == nil ? {
+                    ScheduledTaskRoute.openSettings(folder: parentPath, startsNewRule: true)
+                } : nil,
+                onEditScheduledRule: parent.sshRemoteHost == nil ? { ruleId in
+                    ScheduledTaskRoute.openSettings(folder: parentPath, ruleId: ruleId)
+                } : nil
             )
 
             if !isCollapsed {
@@ -756,13 +767,18 @@ struct SidebarView: View, @MainActor Equatable {
 
                 if hasWorktrees && !isNarrowing {
                     ForEach(worktrees) { worktree in
+                        let worktreeScheduled = scheduledInfo(for: worktree)
+                        let worktreePath = worktree.diskPath.path
                         SidebarWorkspaceRow(
                             workspace: worktree,
                             isActive: worktree.id == store.activeWorkspaceId,
-                            isSelected: worktree.id == store.selectedFolderId,
                             canCloseOthers: store.workspaces.count > 1,
                             onActivate: { store.activateWorkspace(worktree) },
-                            onFocusFiles: { store.focusFilesPanel(on: worktree.id) },
+                            onFocusFiles: {
+                                withAnimation(Theme.chromeTransition) {
+                                    store.showFilesPanel(on: worktree.id)
+                                }
+                            },
                             onClose: { store.requestCloseWorkspace(worktree) },
                             onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },
                             onDuplicate: { store.duplicateWorkspace(worktree) },
@@ -773,9 +789,21 @@ struct SidebarView: View, @MainActor Equatable {
                                 SidebarWorktreeHover.update(workspace: worktree, store: store, hovering: hovering)
                             },
                             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: worktree) },
+                            filesPanelActive: store.filesPanelActiveFolderId == worktree.id,
                             bulkCount: store.bulkCount(for: worktree),
                             bulkSelecting: store.isBulkSelecting,
-                            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: worktree)
+                            bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: worktree),
+                            scheduledBadge: worktreeScheduled.badge,
+                            scheduledRules: worktreeScheduled.rules,
+                            onOpenScheduledTasks: worktree.sshRemoteHost == nil ? {
+                                ScheduledTaskRoute.openSettings(folder: worktreePath, startsNewRule: true)
+                            } : nil,
+                            onOpenScheduledFolder: worktree.sshRemoteHost == nil ? {
+                                ScheduledTaskRoute.openSettings(folder: worktreePath, startsNewRule: false)
+                            } : nil,
+                            onEditScheduledRule: worktree.sshRemoteHost == nil ? { ruleId in
+                                ScheduledTaskRoute.openSettings(folder: worktreePath, ruleId: ruleId)
+                            } : nil
                         )
                         .modifier(TabDropTarget(workspace: worktree, store: store))
                         .bulkSelectable(
@@ -812,6 +840,32 @@ struct SidebarView: View, @MainActor Equatable {
         withAnimation(.easeOut(duration: 0.12)) {
             store.toggleSidebarFolderCollapsed(id)
         }
+    }
+
+    private func scheduledInfo(for workspace: Workspace) -> (badge: SidebarWorkspaceRow.ScheduledBadge?, rules: [ScheduledTaskMenuSummary]) {
+        guard workspace.sshRemoteHost == nil else { return (nil, []) }
+        let scheduled = ScheduledTaskStore.shared
+        let path = workspace.diskPath.path
+        var sessionIds = Set<UUID>()
+        for pane in workspace.root.allPanes {
+            for tab in pane.tabs { sessionIds.insert(tab.id) }
+        }
+        // 一次性规则执行成功后不再占着文件夹徽标/右键规则列表。
+        let matched = ScheduledTaskFolderIndex
+            .rules(scheduled.tasks, folderPath: path, sessionIds: sessionIds)
+            .filter { !$0.isFinishedOnce() }
+        guard !matched.isEmpty else { return (nil, []) }
+        let ids = Set(matched.map(\.id))
+        let alerts = scheduled.alerts.filter { ids.contains($0.ruleId) }
+        let badge = SidebarWorkspaceRow.ScheduledBadge(
+            count: matched.count,
+            hasFailed: alerts.contains { $0.kind == .failed },
+            hasMissed: alerts.contains { $0.kind == .missed }
+        )
+        let rules = matched.map { task in
+            ScheduledTaskMenuSummary(id: task.id, time: task.time, name: ScheduledTaskDisplay.ruleName(task))
+        }
+        return (badge, rules)
     }
 
     // MARK: - Equatable
@@ -917,6 +971,11 @@ private struct DraggableWorkspaceRow: View {
     /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
     /// rather than entries in the folder list the keys count.
     var keyLabel: String? = nil
+    var scheduledBadge: SidebarWorkspaceRow.ScheduledBadge? = nil
+    var scheduledRules: [ScheduledTaskMenuSummary] = []
+    var scheduledFolderPath: String? = nil
+    var onOpenScheduledTasks: (() -> Void)? = nil
+    var onEditScheduledRule: ((UUID) -> Void)? = nil
 
     @State private var isTargeted = false
 
@@ -962,10 +1021,13 @@ private struct DraggableWorkspaceRow: View {
         return SidebarWorkspaceRow(
             workspace: workspace,
             isActive: workspace.id == store.activeWorkspaceId,
-            isSelected: workspace.id == store.selectedFolderId,
             canCloseOthers: store.workspaces.count > 1,
             onActivate: { store.activateWorkspace(workspace) },
-            onFocusFiles: { store.focusFilesPanel(on: workspace.id) },
+            onFocusFiles: {
+                withAnimation(Theme.chromeTransition) {
+                    store.showFilesPanel(on: workspace.id)
+                }
+            },
             onClose: { store.requestCloseWorkspace(workspace) },
             onCloseOthers: { store.closeOtherWorkspaces(keeping: workspace) },
             onDuplicate: { store.duplicateWorkspace(workspace) },
@@ -979,19 +1041,19 @@ private struct DraggableWorkspaceRow: View {
             onGoToSource: onGoToSource,
             onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
-            // Brick = this project's files toggle (prototype `.f-ico`); the
-            // active flag drives the wt wash + breathing halo.
-            onToggleFiles: store.isBulkSelecting ? nil : {
-                withAnimation(Theme.chromeTransition) {
-                    store.toggleFilesPanel(on: workspace.id)
-                }
-            },
             filesPanelActive: store.filesPanelActiveFolderId == workspace.id,
             onOpenGitView: { store.revealGitView(on: workspace.id) },
             bulkCount: store.bulkCount(for: workspace),
             bulkSelecting: store.isBulkSelecting,
             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: workspace),
-            keyLabel: keyLabel
+            keyLabel: keyLabel,
+            scheduledBadge: scheduledBadge,
+            scheduledRules: scheduledRules,
+            onOpenScheduledTasks: onOpenScheduledTasks,
+            onOpenScheduledFolder: scheduledFolderPath.map { path in
+                { ScheduledTaskRoute.openSettings(folder: path, startsNewRule: false) }
+            },
+            onEditScheduledRule: onEditScheduledRule
         )
         .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
         .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }

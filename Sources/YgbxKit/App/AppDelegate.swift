@@ -297,6 +297,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         agentMenuBarController.start()
         // Keep-awake watches the same monitor; start after its stores are wired.
         SleepGuard.shared.start()
+        // Scheduled tasks: sync launchd agents for saved rules, then start the
+        // in-app fallback timer (also handles rules when launchd is unavailable).
+        ScheduledTaskScheduler.shared.start { [weak self] _, title, body in
+            self?.notificationManager.post(title: title, body: body)
+        }
 
         // Sweep paste-image cache off the launch hot path. macOS's
         // own Caches eviction is unreliable; without this a heavy
@@ -924,6 +929,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
                 isCallerWaiting: isCallerWaiting,
                 completion: completion
             )
+        },
+        scheduledRun: { id in
+            ScheduledTaskScheduler.shared.handleCLIFire(idString: id)
         }
     )
 
@@ -1060,6 +1068,34 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         )
     }
 
+    /// Toggle the scheduled-tasks panel — from the titlebar pill.
+    @objc func handleShowScheduledTasks() {
+        revealHiddenWindow()
+        ScheduledTasksPanelController.shared.toggle(anchor: activeController?.window)
+    }
+
+    /// Open Settings → Scheduled Tasks, optionally preselecting a rule or
+    /// prefilling a new rule for a folder (sidebar context menu / panel).
+    @objc func handleOpenScheduledTaskSettings(_ sender: Any?) {
+        let request = sender as? ScheduledTaskOpenRequest
+        ScheduledTaskNavigation.shared.request(
+            ruleId: request?.ruleId,
+            folder: request?.folder,
+            startsNewRule: request?.startsNewRule ?? false,
+            template: request?.template
+        )
+        openSettings(category: .scheduled)
+    }
+
+    /// Open the standalone Run History window (titlebar panel / settings).
+    @objc func handleOpenScheduledTaskRuns(_ sender: Any?) {
+        let request = sender as? ScheduledTaskRunsOpenRequest
+        ScheduledTaskRunsWindowController.show(
+            runId: request?.runId,
+            filter: request?.filter ?? .all
+        )
+    }
+
     /// Inbox row click → mark that event read, bring ygbx forward, jump to the
     /// tab. The jump no-ops if the session has since closed (event outlives it).
     private func activateFromInbox(_ event: NotificationInbox.Event) {
@@ -1147,6 +1183,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             YgbxSettingsWindowController.shared.window,
             CommandPaletteWindowController.shared.window,
             InboxWindowController.shared.window,
+            ScheduledTaskRunsWindowController.shared.window,
             AboutWindowController.shared.window,
         ]
         for window in windowControllers.map(\.window) + auxiliary {
@@ -1223,6 +1260,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         // If closed-lid mode is engaged, re-enable lid sleep before dying —
         // a system-wide pmset flag outlives the process, unlike assertions.
         SleepGuard.shared.shutdownCleanup()
+        ScheduledTaskScheduler.shared.stop()
         agentMenuBarController?.stop()
         hookServer.stop()
         YgbxShellIntegration.cleanup()
@@ -1424,9 +1462,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // `ShortcutAction.defaultBinding` (and the user's override), so
             // there is exactly one place to read a shortcut's current value.
             selfRow("Toggle Sidebar", #selector(handleToggleSidebar), action: .toggleSidebar),
-            // The file tree's only keyboard door. The top strip's folder
-            // button calls the same `toggleFilesPanel`, so the two agree on
-            // direction and on which folder is rooted.
+            // The center file tree's keyboard round-trip: opens the focused
+            // folder's tree / returns to the terminal. Folder-head clicks are
+            // the pointer path to the same view.
             selfRow("Toggle Project Files", #selector(handleToggleProjectFiles), action: .toggleProjectFiles),
             // Shows / hides the title-bar performance readout (⌘⇧M). The
             // sampling switch lives in Settings → Performance.
@@ -2296,13 +2334,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
-    /// ⌃⌘E — the same gesture the top strip's folder button makes. Both go
-    /// through `toggleFilesPanel`, so the menu row and the button cannot
-    /// drift: it opens the right panel on the project's files, or closes it.
+    /// ⌃⌘E — the keyboard round-trip between the center file tree and the
+    /// terminal. With the tree up it goes back to the terminal; otherwise it
+    /// opens the focused folder's tree (the same view a folder-head click
+    /// shows). Both directions share `toggleCenterFiles`.
     @objc private func handleToggleProjectFiles() {
         guard let store = activeStore else { return }
         withAnimation(Theme.chromeTransition) {
-            store.toggleFilesPanel()
+            store.toggleCenterFiles()
         }
     }
 

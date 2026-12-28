@@ -135,6 +135,10 @@ final class YgbxCLIController {
         _ isCallerWaiting: @escaping @MainActor () -> Bool,
         _ completion: @escaping @MainActor (ResumeRequestOutcome) -> Void
     ) -> Void
+    /// `scheduled-run --id`: launchd's callback into the app's scheduler.
+    /// Nil means the controller has no scheduler attached (tests default to
+    /// this and refuse cleanly).
+    private let scheduledRun: @MainActor (_ ruleId: String) -> (ok: Bool, note: String)
 
     init(
         appVersion: String,
@@ -149,7 +153,10 @@ final class YgbxCLIController {
             _ cwd: String?,
             _ isCallerWaiting: @escaping @MainActor () -> Bool,
             _ completion: @escaping @MainActor (ResumeRequestOutcome) -> Void
-        ) -> Void
+        ) -> Void,
+        scheduledRun: @escaping @MainActor (_ ruleId: String) -> (ok: Bool, note: String) = { _ in
+            (false, "scheduled tasks are not available in this build")
+        }
     ) {
         self.appVersion = appVersion
         self.windows = windows
@@ -158,6 +165,7 @@ final class YgbxCLIController {
         self.isShuttingDown = isShuttingDown
         self.templates = templates
         self.resume = resume
+        self.scheduledRun = scheduledRun
     }
 
     /// Calls `completion` exactly once on every path — the completion owns
@@ -194,6 +202,10 @@ final class YgbxCLIController {
             handleOpen(request, isCallerWaiting: isCallerWaiting, completion: completion)
         case .resume:
             handleResume(request, isCallerWaiting: isCallerWaiting, completion: completion)
+        case .send:
+            completion(handleSend(request))
+        case .scheduledRun:
+            completion(handleScheduledRun(request))
         }
     }
 
@@ -604,6 +616,54 @@ final class YgbxCLIController {
                 }
             }
         }
+    }
+
+    /// `send`: type text into an existing tab's input line. Without `--submit`
+    /// this is the same 「只填不跑」 path saved commands use (the user presses
+    /// Return); with `--submit` Return is pressed for the caller, so a
+    /// high-risk command is refused outright — an unattended CLI call has no
+    /// one to click a confirmation, and `ShellCommandRisk` exists precisely so
+    /// destructive commands never run without a human. Never activates the app
+    /// or fronts the window: the tab is addressed explicitly by id.
+    private func handleSend(_ request: YgbxCLIRequest) -> YgbxCLIResponse {
+        guard let id = sessionUUID(request) else {
+            return refuse("send needs --tab <session-uuid>")
+        }
+        guard let raw = request.text else {
+            return refuse("send needs --text <text>")
+        }
+        guard let text = YgbxHookKit.normalizedShellCommand(raw) else {
+            return refuse("--text must be a single line of at most 4096 bytes without control characters")
+        }
+        guard let hit = locate(id) else {
+            return refuse("no tab with id \(id.uuidString) — run `ygbx-cli list`")
+        }
+        let submit = request.submit == true
+        if submit, let finding = ShellCommandRisk.assess(text) {
+            let reason = String(localized: String.LocalizationValue(finding.reasonKey), bundle: .ygbxResources)
+            return refuse("refused: high-risk command needs manual confirmation (\(reason)) — run it in the tab yourself")
+        }
+        if submit {
+            guard CommandInsert.submit(text, on: hit.session) else {
+                return refuse("the tab cannot accept input right now — it must sit at a shell prompt or an agent composer")
+            }
+            return ok(note: "submitted")
+        }
+        guard CommandInsert.fill(text, on: hit.session, allowingAgentForeground: true) else {
+            return refuse("the tab cannot accept input right now — it must sit at a shell prompt or an agent composer")
+        }
+        return ok(note: "filled the input line (not submitted)")
+    }
+
+    /// `scheduled-run`: launchd's callback. Delegates to the app's scheduler;
+    /// the rule id is validated again there (unknown id / disabled / already
+    /// claimed by the in-app timer).
+    private func handleScheduledRun(_ request: YgbxCLIRequest) -> YgbxCLIResponse {
+        guard let id = request.scheduleId else {
+            return refuse("scheduled-run needs --id <rule-uuid>")
+        }
+        let result = scheduledRun(id)
+        return result.ok ? ok(note: result.note) : refuse(result.note)
     }
 
     // MARK: - Shared pieces

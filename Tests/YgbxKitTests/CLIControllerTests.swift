@@ -41,7 +41,10 @@ final class CLIControllerTests: XCTestCase {
         resumeOutcome: ResumeRequestOutcome = .opened,
         isShuttingDown: Bool = false,
         fallbackStore: WorkspaceStore? = nil,
-        anchorWindow: NSWindow? = nil
+        anchorWindow: NSWindow? = nil,
+        scheduledRun: @escaping @MainActor (String) -> (ok: Bool, note: String) = { _ in
+            (false, "scheduled tasks are not available in this build")
+        }
     ) -> YgbxCLIController {
         let context: @MainActor (WorkspaceStore, Bool) -> YgbxCLIController.WindowContext = { [weak self] store, isKey in
             YgbxCLIController.WindowContext(
@@ -67,7 +70,8 @@ final class CLIControllerTests: XCTestCase {
             resume: { [weak self] agent, id, cwd, _, completion in
                 self?.resumeCalls.append((agent, id, cwd))
                 completion(resumeOutcome)
-            }
+            },
+            scheduledRun: scheduledRun
         )
     }
 
@@ -922,5 +926,193 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertTrue(response.error?.contains("resumable agents") == true)
         XCTAssertTrue(resumeCalls.isEmpty)
         XCTAssertEqual(activations, 0, "a refused agent must not activate the app")
+    }
+
+    // MARK: send
+
+    /// Forces the tab's engine into "shell sitting at its prompt": a live
+    /// control PID that is also the foreground process.
+    private func makeAtPrompt(_ session: Session) {
+        session.shellControlPID = 42
+        engine(session).foregroundPid = 42
+    }
+
+    func testSendWithoutSubmitFillsTheInputLineOnly() async throws {
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+        let response = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo hello")
+        )
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(response.note, "filled the input line (not submitted)")
+        XCTAssertEqual(engine(session).sentInputs, ["echo hello"])
+        XCTAssertTrue(engine(session).sentVirtualKeys.isEmpty, "fill-only must never press Return")
+        XCTAssertTrue(revealed.isEmpty, "send addresses a tab by id — it must not front the app")
+        XCTAssertEqual(activations, 0)
+    }
+
+    func testSendWithSubmitTypesTextAndPressesReturn() async throws {
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+        let response = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo hello", submit: true)
+        )
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(response.note, "submitted")
+        XCTAssertEqual(engine(session).sentInputs, ["echo hello"])
+        XCTAssertEqual(engine(session).sentVirtualKeys.map(\.key), [.enter])
+        XCTAssertEqual(engine(session).sentVirtualKeys.first?.count, 1)
+        XCTAssertTrue(revealed.isEmpty)
+        XCTAssertEqual(activations, 0)
+    }
+
+    func testSendSubmitTreatsKeyTokensAsLiteralText() async throws {
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+        let response = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo {{enter}}", submit: true)
+        )
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(engine(session).sentInputs, ["echo {{enter}}"], "send types text verbatim — no key plan")
+        XCTAssertEqual(engine(session).sentVirtualKeys.map(\.key), [.enter])
+    }
+
+    func testSendSubmitRefusesHighRiskCommandsWithoutTyping() async throws {
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+        let response = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo ok && rm -rf /", submit: true)
+        )
+        XCTAssertFalse(response.ok)
+        XCTAssertTrue(response.error?.contains("refused: high-risk command") == true)
+        XCTAssertTrue(engine(session).sentInputs.isEmpty, "a refused command must not even be typed")
+        XCTAssertTrue(engine(session).sentVirtualKeys.isEmpty)
+    }
+
+    func testSendWithoutSubmitStillAllowsARiskyCommandOnTheInputLine() async throws {
+        // Fill-only is the 「只填不跑」 contract: nothing executes until the
+        // user presses Return, so no high-risk gate applies.
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+        let response = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "sudo ls")
+        )
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(engine(session).sentInputs, ["sudo ls"])
+        XCTAssertTrue(engine(session).sentVirtualKeys.isEmpty)
+    }
+
+    func testSendRefusesBadRequestsBeforeTouchingTheTab() async throws {
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        makeAtPrompt(session)
+        let controller = makeController(stores: [store])
+
+        let noTab = await respond(controller, YgbxCLIRequest(verb: .send, text: "ls"))
+        XCTAssertFalse(noTab.ok)
+        XCTAssertTrue(noTab.error?.contains("send needs --tab") == true)
+
+        let noText = await respond(controller, YgbxCLIRequest(verb: .send, tab: session.id.uuidString))
+        XCTAssertFalse(noText.ok)
+        XCTAssertTrue(noText.error?.contains("send needs --text") == true)
+
+        let multi = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo a\necho b", submit: true)
+        )
+        XCTAssertFalse(multi.ok)
+        XCTAssertTrue(multi.error?.contains("single line") == true)
+
+        let unknown = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: UUID().uuidString, text: "ls")
+        )
+        XCTAssertFalse(unknown.ok)
+        XCTAssertTrue(unknown.error?.contains("no tab with id") == true)
+
+        XCTAssertTrue(engine(session).sentInputs.isEmpty)
+        XCTAssertTrue(engine(session).sentVirtualKeys.isEmpty)
+    }
+
+    func testSendRefusedWhenTheTabIsBusy() async throws {
+        // No shell prompt and no agent composer (foregroundPid stays nil):
+        // both the fill and submit paths refuse and type nothing.
+        let store = makeStore()
+        let session = try XCTUnwrap(store.active?.activeSession)
+        let controller = makeController(stores: [store])
+
+        let fill = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo hi")
+        )
+        XCTAssertFalse(fill.ok)
+        XCTAssertTrue(fill.error?.contains("cannot accept input") == true)
+
+        let submit = await respond(
+            controller,
+            YgbxCLIRequest(verb: .send, tab: session.id.uuidString, text: "echo hi", submit: true)
+        )
+        XCTAssertFalse(submit.ok)
+        XCTAssertTrue(submit.error?.contains("cannot accept input") == true)
+
+        XCTAssertTrue(engine(session).sentInputs.isEmpty)
+        XCTAssertTrue(engine(session).sentVirtualKeys.isEmpty)
+    }
+
+    // MARK: scheduled-run
+
+    func testScheduledRunDelegatesToTheInjectedScheduler() async {
+        var seen: [String] = []
+        let controller = makeController(stores: [makeStore()], scheduledRun: { id in
+            seen.append(id)
+            return (true, "scheduled run accepted")
+        })
+        let ruleId = UUID().uuidString
+        let accepted = await respond(controller, YgbxCLIRequest(verb: .scheduledRun, scheduleId: ruleId))
+        XCTAssertTrue(accepted.ok)
+        XCTAssertEqual(accepted.note, "scheduled run accepted")
+        XCTAssertEqual(seen, [ruleId])
+
+        let refusal = makeController(stores: [makeStore()], scheduledRun: { _ in
+            (false, "no scheduled task with id \(ruleId)")
+        })
+        let refused = await respond(refusal, YgbxCLIRequest(verb: .scheduledRun, scheduleId: ruleId))
+        XCTAssertFalse(refused.ok)
+        XCTAssertEqual(refused.error, "no scheduled task with id \(ruleId)")
+    }
+
+    func testScheduledRunRequiresIdAndDefaultsToRefusal() async {
+        var calls = 0
+        let controller = makeController(stores: [makeStore()], scheduledRun: { _ in
+            calls += 1
+            return (true, "ok")
+        })
+        let missing = await respond(controller, YgbxCLIRequest(verb: .scheduledRun))
+        XCTAssertFalse(missing.ok)
+        XCTAssertTrue(missing.error?.contains("scheduled-run needs --id") == true)
+        XCTAssertEqual(calls, 0, "a request without an id must not reach the scheduler")
+
+        let defaultController = makeController(stores: [makeStore()])
+        let response = await respond(
+            defaultController,
+            YgbxCLIRequest(verb: .scheduledRun, scheduleId: UUID().uuidString)
+        )
+        XCTAssertFalse(response.ok)
+        XCTAssertEqual(response.error, "scheduled tasks are not available in this build")
     }
 }

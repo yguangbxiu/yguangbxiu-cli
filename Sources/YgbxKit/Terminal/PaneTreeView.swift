@@ -65,7 +65,7 @@ struct WorkspaceSplitRoot: View {
                     .allowsHitTesting(page.id == activePageId)
             }
 
-            // Center files overlay (prototype: the brick swaps the
+            // Center files overlay (the sidebar's folder rows swap the
             // conversation column for the project's file tree). The page
             // tree stays mounted underneath — C2 — the overlay is opaque and
             // simply covers it; any task-row activation removes it again.
@@ -76,6 +76,10 @@ struct WorkspaceSplitRoot: View {
             if store.centerFilesFolderId != nil, store.activeWorkspaceId == workspace.id {
                 FileTreeView(store: store, model: store.fileTree)
                     .background(Theme.chromeBackground)
+                    // Esc returns to the terminal while the tree is up — the
+                    // same round-trip ⌃⌘E performs. Only mounted with the
+                    // overlay, so a terminal's own Esc still reaches the shell.
+                    .onExitCommand { store.dismissCenterFiles() }
                     .transition(.opacity)
             }
         }

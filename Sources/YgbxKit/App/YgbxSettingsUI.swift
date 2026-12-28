@@ -287,6 +287,9 @@ final class YgbxSettingsModel {
     /// non-default. The old `appearance.showAgentMenuBarItem` key is read once
     /// for migration.
     var showInMenuBar: Bool = true
+    /// How far back the menu-bar 「All」 / 「Unread」 tabs look for tasks.
+    /// Persisted under `general.menuBarTaskWindow` (only when non-default).
+    var menuBarTaskWindow: MenuBarTaskWindow = .default
 
     /// Whether the agent panel repeats each session's workspace tag as a stripe
     /// (and a `#name` hover line). Persisted under
@@ -525,6 +528,7 @@ final class YgbxSettingsModel {
             general: general,
             legacyAppearance: appearance
         )
+        menuBarTaskWindow = Self.resolvedMenuBarTaskWindow(general["menuBarTaskWindow"])
         showAgentPanelTag = (appearance["showAgentPanelTag"] as? Bool) ?? true
         showSearchPill = Self.resolvedShowSearchPill(
             appearance: appearance,
@@ -815,6 +819,7 @@ final class YgbxSettingsModel {
         general.removeValue(forKey: "showSearchPill")
         general.removeValue(forKey: "language")
         general["showInMenuBar"] = showInMenuBar ? nil : false
+        general["menuBarTaskWindow"] = menuBarTaskWindow == .default ? nil : menuBarTaskWindow.rawValue
         general["awakeMode"] = awakeMode == .auto ? nil : awakeMode.rawValue
         if general.isEmpty {
             parsed.removeValue(forKey: "general")
@@ -1041,6 +1046,14 @@ final class YgbxSettingsModel {
         (general["showInMenuBar"] as? Bool)
             ?? (legacyAppearance["showAgentMenuBarItem"] as? Bool)
             ?? true
+    }
+
+    /// Hand-edited settings.json can carry any string; unknown values fall
+    /// back to the 7-day default rather than hiding every task.
+    static func resolvedMenuBarTaskWindow(_ raw: Any?) -> MenuBarTaskWindow {
+        guard let raw = raw as? String,
+              let window = MenuBarTaskWindow(rawValue: raw) else { return .default }
+        return window
     }
 
     var selectedTerminalTheme: YgbxTerminalTheme? {
@@ -1282,7 +1295,7 @@ final class YgbxSettingsModel {
 }
 
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case general, appearance, shortcuts, codingAgents, terminalPresets, commands, openIn, statusBar, notifications, performance, advanced
+    case general, appearance, shortcuts, codingAgents, terminalPresets, commands, scheduled, openIn, statusBar, notifications, performance, advanced
 
     var id: String { rawValue }
 
@@ -1295,6 +1308,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .codingAgents: return String(localized: "Agents", bundle: .ygbxResources)
         case .terminalPresets: return String(localized: "Terminals", bundle: .ygbxResources)
         case .commands: return String(localized: "Saved Commands", bundle: .ygbxResources)
+        case .scheduled: return String(localized: "Scheduled Tasks", bundle: .ygbxResources)
         case .openIn: return String(localized: "Open in", bundle: .ygbxResources)
         case .statusBar: return String(localized: "Status Bar", bundle: .ygbxResources)
         case .notifications: return String(localized: "Notifications", bundle: .ygbxResources)
@@ -1371,6 +1385,7 @@ struct YgbxSettingsView: View {
             .onChange(of: model.flowSpeed) { _, _ in model.scheduleSave() }
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
             .onChange(of: model.perfMonitoringEnabled) { _, _ in model.scheduleSave() }
+            .onChange(of: model.menuBarTaskWindow) { _, _ in model.scheduleSave() }
         let routed = withSidebarFont
             .onAppear { applyRequestedCategory() }
             .onChange(of: navigation.requestedCategory) { _, _ in applyRequestedCategory() }
@@ -1445,6 +1460,7 @@ struct YgbxSettingsView: View {
                 || selected == .codingAgents
                 || selected == .terminalPresets
                 || selected == .commands
+                || selected == .scheduled
             {
                 Color.clear.frame(height: 26)
             } else {
@@ -1477,6 +1493,7 @@ struct YgbxSettingsView: View {
             case .codingAgents: codingAgentsDetail
             case .terminalPresets: terminalPresetsDetail
             case .commands: commandsDetail
+            case .scheduled: scheduledDetail
             case .openIn: openInDetail
             case .statusBar: statusBarDetail
             case .notifications: notificationsDetail
@@ -1759,6 +1776,18 @@ struct YgbxSettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
+                SettingsHairline()
+                SettingsRow(label: "Task window") {
+                    Picker("", selection: $model.menuBarTaskWindow) {
+                        ForEach(MenuBarTaskWindow.allCases) { window in
+                            Text(window.title).tag(window)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minWidth: 180, alignment: .trailing)
+                }
+                SettingsCaption("Only tasks active within this window appear in the menu bar's All and Unread tabs.")
             }
             .padding(.top, 22)
 
@@ -1809,6 +1838,10 @@ struct YgbxSettingsView: View {
 
     private var commandsDetail: some View {
         SavedCommandsSettingsView(store: .shared, storeProvider: storeProvider)
+    }
+
+    private var scheduledDetail: some View {
+        ScheduledTasksSettingsView(store: .shared, storeProvider: storeProvider)
     }
 
     private var openInDetail: some View {

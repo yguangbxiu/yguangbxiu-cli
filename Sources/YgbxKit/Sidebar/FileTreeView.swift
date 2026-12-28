@@ -282,6 +282,26 @@ struct FileTreeView: View {
                 sidebarToggleButton
             }
             Spacer(minLength: 0)
+            if store.centerFilesFolderId != nil {
+                // Quiet keyboard reminder: the center tree's only way back is
+                // ⌃⌘E or Esc to the terminal — task rows in the sidebar are
+                // the pointer route.
+                HStack(spacing: 5) {
+                    Text(verbatim: ShortcutAction.toggleProjectFiles.currentHint)
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(GitChrome.dim)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(GitChrome.line, lineWidth: 1)
+                        )
+                    Text(String(localized: "Back to Terminal", bundle: .ygbxResources))
+                        .font(Theme.mono(10.5))
+                        .foregroundStyle(GitChrome.faint)
+                }
+                .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, narrow ? 10 : Self.stagePadding)
         .padding(.top, 11)

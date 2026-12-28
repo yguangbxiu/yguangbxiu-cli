@@ -21,6 +21,10 @@ public enum YgbxCLICommand: Equatable, Sendable {
     case focus(tab: String)
     case close(tab: String)
     case rename(tab: String, title: String)
+    /// 向已有标签页填入文本；`submit` 时再模拟回车提交。
+    case send(tab: String, text: String, submit: Bool)
+    /// launchd 定时回调：让应用按规则 id 执行一次定时任务。
+    case scheduledRun(id: String)
     case status(json: Bool)
     case help
 }
@@ -71,6 +75,16 @@ extension YgbxHookKit {
             boolFlags: [],
             usage: "usage: ygbx-cli rename --tab <session-uuid> --title <title>"
         ),
+        "send": VerbSpec(
+            valueFlags: ["--tab", "--text"],
+            boolFlags: ["--submit"],
+            usage: "usage: ygbx-cli send --tab <session-uuid> --text <text> [--submit]"
+        ),
+        "scheduled-run": VerbSpec(
+            valueFlags: ["--id"],
+            boolFlags: [],
+            usage: "usage: ygbx-cli scheduled-run --id <rule-uuid>"
+        ),
         "status": VerbSpec(
             valueFlags: [],
             boolFlags: ["--json"],
@@ -80,7 +94,7 @@ extension YgbxHookKit {
 
     private static func unknownVerbFailure(_ verb: String) -> YgbxCLIParseFailure {
         YgbxCLIParseFailure(
-            "unknown command '\(verb)' — one of: open, resume, list, focus, close, rename, status. Run `ygbx-cli --help`."
+            "unknown command '\(verb)' — one of: open, resume, list, focus, close, rename, send, scheduled-run, status. Run `ygbx-cli --help`."
         )
     }
 
@@ -192,6 +206,21 @@ extension YgbxHookKit {
             }
         case "status":
             return .success(.status(json: bools.contains("--json")))
+        case "send":
+            return requireTab().flatMap { tab in
+                require("--text").map { text in
+                    .send(tab: tab, text: text, submit: bools.contains("--submit"))
+                }
+            }
+        case "scheduled-run":
+            return require("--id").flatMap { raw in
+                guard let uuid = UUID(uuidString: raw) else {
+                    return .failure(YgbxCLIParseFailure(
+                        "--id expects a scheduled rule UUID. \(spec.usage)"
+                    ))
+                }
+                return .success(.scheduledRun(id: uuid.uuidString))
+            }
         default:
             // Unreachable while the switch covers every verbSpecs key; kept
             // identical to the entry guard so a future verb added to the
@@ -226,6 +255,15 @@ extension YgbxHookKit {
             return YgbxCLIRequest(verb: .close, tab: tab)
         case .rename(let tab, let title):
             return YgbxCLIRequest(verb: .rename, tab: tab, title: title)
+        case .send(let tab, let text, let submit):
+            return YgbxCLIRequest(
+                verb: .send,
+                tab: tab,
+                text: text,
+                submit: submit ? true : nil
+            )
+        case .scheduledRun(let id):
+            return YgbxCLIRequest(verb: .scheduledRun, scheduleId: id)
         case .status:
             return YgbxCLIRequest(verb: .status)
         case .help:
@@ -273,6 +311,15 @@ extension YgbxHookKit {
           close --tab <uuid>      close a tab (in-app confirmation rules apply)
           rename --tab <uuid> --title <title>
                                   set a tab's title (clear it in-app)
+          send --tab <uuid> --text <text> [--submit]
+                                  type <text> into the tab's input line; without
+                                  --submit Return is NOT pressed. --submit
+                                  types it and presses Return (risky commands
+                                  are refused)
+          scheduled-run --id <uuid>
+                                  internal: invoked by ygbx's launchd agent at
+                                  a scheduled rule's time; asks the app to run
+                                  that rule once
           status [--json]         app version + protocol; exits 1 when
                                   YguangbxiuCli isn't running
 

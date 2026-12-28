@@ -109,8 +109,8 @@ enum SidebarMode: String, Codable, Equatable, Sendable {
 /// the active tab, or the active project's file tree. The panel's own footer
 /// segments switch between them. The file tree is the only mode that is a
 /// view of a *folder* rather than of a session, which is why it also has the
-/// top strip's folder button and ⌃⌘E; the left sidebar is a task list and
-/// never swaps itself for files.
+/// top strip's folder button; the left sidebar is a task list and never swaps
+/// itself for files.
 enum RightSidebarContent: String, Codable, Equatable, Sendable, CaseIterable {
     case agents
     case history
@@ -911,8 +911,8 @@ final class WorkspaceStore {
     ///
     /// Two callers, one per meaning of the root: the diff pill's "Show in File
     /// Tree" passes the repo it just listed (a temporary override), while the
-    /// folder button / ⌃⌘E pass nothing — "show THIS project's folder", which
-    /// also drops any override the diff pill left behind.
+    /// folder button passes nothing — "show THIS project's folder", which also
+    /// drops any override the diff pill left behind.
     func revealFileTree(root: URL? = nil) {
         // Focus is deliberately left alone: the button is the panel's door,
         // not a re-anchor. Reopening shows the folder the user last pointed at
@@ -936,10 +936,9 @@ final class WorkspaceStore {
         setRightSidebarMode(.full)
     }
 
-    /// The top strip's folder button and ⌃⌘E. One gesture owns both
-    /// directions: with the tree up it closes the panel, otherwise it opens
-    /// the panel on the tree. The left sidebar is never involved — it stays
-    /// the task list.
+    /// The top strip's folder button. One gesture owns both directions: with
+    /// the tree up it closes the right panel, otherwise it opens the panel on
+    /// the tree. The left sidebar is never involved — it stays the task list.
     ///
     /// Called with the panel already open on another page, this switches to
     /// files rather than closing (the click asked for files, not for
@@ -953,13 +952,14 @@ final class WorkspaceStore {
         }
     }
 
-    /// The folder whose file tree is covering the CENTER column (prototype:
-    /// the file view replaces the conversation area, not the side panel).
-    /// Runtime-only display state — a relaunch shows terminals.
+    /// The folder whose file tree is covering the CENTER column (the folder
+    /// head click shows it; the file view replaces the conversation area, not
+    /// the side panel). Runtime-only display state — a relaunch shows terminals.
     private(set) var centerFilesFolderId: UUID?
 
-    /// The folder whose files are on screen — the sidebar brick paints its
-    /// active wash + breathing halo from this (prototype `.f-ico.is-active`).
+    /// The folder whose files are on screen — its sidebar head wears the
+    /// accent wash + inner hairline and lifts its name to accent, while task
+    /// rows drop their highlight (one highlight at a time).
     var filesPanelActiveFolderId: UUID? { centerFilesFolderId }
 
     /// Active tab of the center file view. `files` is the full directory
@@ -1002,19 +1002,43 @@ final class WorkspaceStore {
         gitViewRefreshToken += 1
     }
 
-    /// Folder-brick click (prototype): this project's files already up →
-    /// collapse back to the terminal; otherwise the center column swaps to
-    /// this project's file tree. Any task-row activation swaps back.
-    func toggleFilesPanel(on workspaceId: UUID) {
-        if centerFilesFolderId == workspaceId {
-            centerFilesFolderId = nil
-            return
-        }
+    /// Folder-head click: clicking a folder ALWAYS shows that folder's file
+    /// tree in the center column — never toggles it away. The folder's tasks
+    /// are unfolded in the same gesture so the task rows stay visible as the
+    /// natural way back to the terminal. The active task (and its terminal)
+    /// stays put: selection is the view, not a workspace switch.
+    ///
+    /// One shared FileTreeModel — retire the right panel's files page so the
+    /// two surfaces never mount it simultaneously.
+    func showFilesPanel(on workspaceId: UUID) {
+        guard workspaces.contains(where: { $0.id == workspaceId }) else { return }
         focusFilesPanel(on: workspaceId)
         centerFilesFolderId = workspaceId
-        // One shared FileTreeModel — retire the right panel's files page so
-        // the two surfaces never mount it simultaneously.
+        expandSidebarFolder(workspaceId)
+        // A folder head means its Files tree, not whatever Git page a previous
+        // diff-pill / branch-chip reveal left up.
+        setFileTreePage(.files)
         if rightSidebarContent == .files { setRightSidebarContent(.agents) }
+    }
+
+    /// Leave the center file tree and return to the active task's terminal.
+    /// Used by Esc and by ⌃⌘E while the overlay is up.
+    func dismissCenterFiles() {
+        guard centerFilesFolderId != nil else { return }
+        centerFilesFolderId = nil
+    }
+
+    /// ⌃⌘E: the keyboard round-trip between the center file tree and the
+    /// terminal. With the tree up it returns to the terminal; otherwise it
+    /// shows the focused folder's tree (the same folder the sidebar points at).
+    func toggleCenterFiles() {
+        if centerFilesFolderId != nil {
+            dismissCenterFiles()
+            return
+        }
+        guard let folderId = selectedFolderId ?? activeWorkspaceId,
+              workspaces.contains(where: { $0.id == folderId }) else { return }
+        showFilesPanel(on: folderId)
     }
 
     private let engineFactory: @MainActor () -> any TerminalEngine

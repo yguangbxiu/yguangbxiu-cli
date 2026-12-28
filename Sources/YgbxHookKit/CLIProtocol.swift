@@ -71,6 +71,10 @@ public enum YgbxCLIVerb: String, Sendable {
     case close
     case status
     case rename
+    /// 向已有标签页填入文本（`--submit` 时再模拟回车提交）。
+    case send
+    /// launchd 到点回调：由应用按规则 id 执行一次定时任务。
+    case scheduledRun = "scheduled-run"
 }
 
 public struct YgbxCLIRequest: Codable, Equatable, Sendable {
@@ -99,6 +103,13 @@ public struct YgbxCLIRequest: Codable, Equatable, Sendable {
     /// activation, no window fronting, and the tab is not made its pane's
     /// active tab.
     public var noFocus: Bool?
+    /// `send --text`: text to type into the tab's input line. Additive
+    /// optional field — a v1 request without it still decodes.
+    public var text: String?
+    /// `send --submit`: press Return after typing the text.
+    public var submit: Bool?
+    /// `scheduled-run --id`: the scheduled rule UUID to execute.
+    public var scheduleId: String?
 
     public init(
         verb: YgbxCLIVerb,
@@ -108,7 +119,10 @@ public struct YgbxCLIRequest: Codable, Equatable, Sendable {
         conversationId: String? = nil,
         tab: String? = nil,
         title: String? = nil,
-        noFocus: Bool? = nil
+        noFocus: Bool? = nil,
+        text: String? = nil,
+        submit: Bool? = nil,
+        scheduleId: String? = nil
     ) {
         self.kind = YgbxCLIProtocol.kind
         self.protocolVersion = YgbxCLIProtocol.version
@@ -120,6 +134,9 @@ public struct YgbxCLIRequest: Codable, Equatable, Sendable {
         self.tab = tab
         self.title = title
         self.noFocus = noFocus
+        self.text = text
+        self.submit = submit
+        self.scheduleId = scheduleId
     }
 }
 

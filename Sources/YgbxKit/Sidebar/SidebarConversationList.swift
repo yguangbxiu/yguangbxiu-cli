@@ -161,7 +161,10 @@ struct SidebarConversationList: View {
     }
 
     private func isSelected(_ entry: SidebarConversationEntry) -> Bool {
-        store.activeWorkspaceId == entry.workspace.id
+        // Same single-highlight rule as the project tree: while the center
+        // file tree is up, its folder owns the highlight and task rows rest.
+        store.centerFilesFolderId == nil
+            && store.activeWorkspaceId == entry.workspace.id
             && entry.workspace.activeSession?.id == entry.row.id
     }
 }

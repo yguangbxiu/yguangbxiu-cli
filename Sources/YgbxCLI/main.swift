@@ -92,7 +92,7 @@ func printSuccess(_ response: YgbxCLIResponse, for command: YgbxCLICommand) {
         // One line either way; the id stays the third word for scripts.
         let head = response.tabId.map { "opened tab \(YgbxHookKit.plain($0))" } ?? "opened"
         print(response.note.map { "\(head) — \(YgbxHookKit.plain($0))" } ?? head)
-    case .resume, .focus, .close, .rename:
+    case .resume, .focus, .close, .rename, .send, .scheduledRun:
         print(YgbxHookKit.plain(response.note ?? "ok"))
     case .help:
         break
@@ -172,7 +172,13 @@ if case .failure(.connectFailed) = result {
     }
     let backgroundLaunch: Bool = {
         if case .open(_, _, _, _, let noFocus) = command { return noFocus }
-        return false
+        // Unattended callers never steal focus on a cold start: `scheduled-run`
+        // is launchd's timer firing, `send` addresses a tab by id and refuses
+        // cleanly when that tab is gone.
+        switch command {
+        case .scheduledRun, .send: return true
+        default: return false
+        }
     }()
     guard launchYgbx(background: backgroundLaunch) else {
         fail("YguangbxiuCli is not running and couldn't be launched")

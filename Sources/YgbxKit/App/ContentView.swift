@@ -181,6 +181,7 @@ struct ContentView: View {
                         store.setRightSidebarMode(store.rightSidebarMode.next)
                     }
                 }
+                ScheduledTaskPill()
                 InboxBell()
                 // Rightmost on purpose: a status light lives in the corner —
                 // like a hardware power LED — not mixed into content buttons.

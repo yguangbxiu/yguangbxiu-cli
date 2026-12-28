@@ -50,14 +50,16 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     /// Delivers a banner immediately. The session id rides `userInfo` so a
     /// click can route back to the tab. Silently no-ops if the user denied
     /// permission — the OS drops the request.
-    func post(title: String, body: String, sessionId: UUID) {
+    func post(title: String, body: String, sessionId: UUID? = nil) {
         guard isAvailable else { return }
         requestAuthorizationIfNeeded()
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
-        content.userInfo = ["sessionId": sessionId.uuidString]
+        if let sessionId {
+            content.userInfo = ["sessionId": sessionId.uuidString]
+        }
         center.add(UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
