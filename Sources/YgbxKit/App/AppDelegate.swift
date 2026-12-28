@@ -570,9 +570,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// place. Callers resolve the (controller, workspace, session) trio their
     /// own way — the palette by coordinate, the Dock by session id.
     private func revealTab(_ session: Session, in workspace: Workspace, controller: YgbxWindowController) {
-        if let window = controller.window { front(window) }
-        controller.store.activateWorkspace(workspace)
+        // Activate the target BEFORE fronting: `front` clears unread for
+        // whichever task is active in the newly key window, so fronting first
+        // silently marked the window's old task read. `markingActiveSeen:
+        // false` also keeps the folder's previous active task unread — only
+        // the task the jump actually lands on counts as seen.
+        controller.store.activateWorkspace(workspace, markingActiveSeen: false)
         controller.store.activateTab(session, in: workspace)
+        if let window = controller.window { front(window) }
     }
 
     /// Deminiaturize-and-front — the shared tail of every "bring a ygbx
@@ -1810,8 +1815,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         case .workspace(let wsId, let winId):
             guard let target = windowControllers.first(where: { $0.windowId == winId }),
                   let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return false }
-            if let window = target.window { front(window) }
+            // Switch before fronting: `front` marks the now-visible task read,
+            // and the old workspace's task was never looked at.
             target.store.activateWorkspace(ws)
+            if let window = target.window { front(window) }
             return true
         case .tab(let sId, let wsId, let winId):
             // `pane(containingSessionId:)` short-circuits on the first
@@ -1826,8 +1833,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         case .createWorktree(let wsId, let winId):
             guard let target = windowControllers.first(where: { $0.windowId == winId }),
                   let ws = target.store.workspaces.first(where: { $0.id == wsId }) else { return false }
-            if let window = target.window { front(window) }
             target.store.activateWorkspace(ws)
+            if let window = target.window { front(window) }
             // The animation wrap keeps a hidden sidebar's reveal from
             // snapping (same as `handleNewSSHWorkspace`).
             withAnimation(Theme.chromeTransition) {

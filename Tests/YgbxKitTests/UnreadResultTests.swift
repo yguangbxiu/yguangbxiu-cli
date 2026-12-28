@@ -131,6 +131,28 @@ final class UnreadResultTests: XCTestCase {
         XCTAssertEqual(session.unseenResultCount, 0, "the folder switch put the task on screen")
     }
 
+    /// A task-jump gesture (`revealTab`) switches folder before focusing its
+    /// own target: the folder's previously-active task never reached the
+    /// screen, so `markingActiveSeen: false` must leave its unread alone.
+    func testActivatingFolderForATaskJumpDoesNotClearItsPreviousTask() throws {
+        let (store, background, _) = makeTwoFolders()
+        let sitting = try XCTUnwrap(background.activeSession)
+        let target = store.addTab(
+            in: background,
+            template: .terminal,
+            customTitle: "jump target",
+            activate: false
+        )
+        store.applyHookEvent(agent: .claudeCode, event: .done, sessionId: sitting.id)
+        XCTAssertEqual(sitting.unseenResultCount, 1)
+
+        store.activateWorkspace(background, markingActiveSeen: false)
+        store.activateTab(target, in: background)
+
+        XCTAssertEqual(sitting.unseenResultCount, 1)
+        XCTAssertEqual(target.unseenResultCount, 0)
+    }
+
     func testReturningToTheForegroundClearsTheActiveTask() throws {
         let (store, _, foreground) = makeTwoFolders()
         let session = try XCTUnwrap(foreground.activeSession)

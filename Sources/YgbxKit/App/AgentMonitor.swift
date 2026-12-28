@@ -233,11 +233,14 @@ final class AgentMonitor {
 
     /// Mark every task's unread results as seen — the menu-bar item's
     /// one-click clear. Goes through each store so the clears are persisted
-    /// exactly like a task the user opened and read.
+    /// exactly like a task the user opened and read, and retires the
+    /// notification inbox's unread events so the bell dot clears with the
+    /// menu-bar badge instead of lingering on its own.
     func markAllResultsSeen() {
         for store in storesProvider() {
             store.markAllUnreadSeen()
         }
+        NotificationInbox.shared.markAllRead()
     }
 
     /// True when any session is actively working — an agent running, or a

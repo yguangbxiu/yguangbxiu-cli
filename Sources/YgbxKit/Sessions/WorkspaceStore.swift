@@ -1855,8 +1855,8 @@ final class WorkspaceStore {
         }
     }
 
-    func activateWorkspace(_ workspace: Workspace) {
-        activate(workspace, markingActiveSeen: true)
+    func activateWorkspace(_ workspace: Workspace, markingActiveSeen: Bool = true) {
+        activate(workspace, markingActiveSeen: markingActiveSeen)
     }
 
     /// The folder switch itself.
@@ -3441,7 +3441,7 @@ final class WorkspaceStore {
                 // Terminal, so the event still knows which agent finished
                 // (handleSessionAlert reads displayAgent synchronously).
                 onSessionAlert(session.id, .completed)
-                session.agent = .terminal
+                session.agent = session.promotionRestoreTemplate ?? .terminal
                 session.refreshModelReadout()
             }
             // A liveness marker (OSC status / sniffer) can still be live on
@@ -3459,10 +3459,11 @@ final class WorkspaceStore {
             // Includes the default Terminal *and* any TerminalPreset — a
             // user starting Claude inside a preset terminal should get
             // the same icon-upgrade the default Terminal does.
+            let shellTemplate = session.agent
             session.agent = agent
             session.lastAgentId = agent.id
             session.restoredDisplayAgent = nil
-            session.notePromotedFromShell()
+            session.notePromotedFromShell(restoring: shellTemplate)
             // Upgraded outside `spawnSession`, so the model readout (e.g. a
             // dsh-tui started by hand in a shell tab) has to be derived here.
             session.refreshModelReadout()
@@ -4719,7 +4720,7 @@ final class WorkspaceStore {
                 session.refreshModelReadout()
             }
             if session.agent.id == agent.id || session.agent.baseAgentId == agent.id {
-                session.agent = .terminal
+                session.agent = session.promotionRestoreTemplate ?? .terminal
                 session.refreshModelReadout()
             }
             session.restoredDisplayAgent = nil

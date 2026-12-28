@@ -133,6 +133,30 @@ final class AgentMenuBarCountTests: XCTestCase {
         XCTAssertEqual(session.displayActivityState, .idle)
     }
 
+    /// A runtime promotion from a preset terminal must put the preset back on
+    /// revert — collapsing it to `.terminal` would drop the preset's id and
+    /// extra cwd from persistence after one agent run.
+    func testPromotedPresetTerminalRestoresItsTemplateOnRevert() {
+        let store = makeStore()
+        let ws = store.workspaces[0]
+        let preset = AgentTemplate.fromTerminalPreset(
+            TerminalPreset(id: "preset-1", title: "Dev", path: "/tmp/projectA")
+        )
+        let session = store.addTab(in: ws, template: preset)
+        XCTAssertEqual(session.agent.id, preset.id)
+
+        store.applyHookEvent(agent: .claudeCode, event: .running, sessionId: session.id)
+        XCTAssertEqual(session.agent.id, AgentTemplate.claudeCode.id)
+        XCTAssertTrue(session.isAgentLive)
+
+        engine(session).emitCommandFinished(exit: 0, duration: 1)
+
+        XCTAssertEqual(session.agent.id, preset.id)
+        XCTAssertEqual(session.displayAgent.id, preset.id)
+        XCTAssertFalse(session.isAgentLive)
+        XCTAssertEqual(session.lastAgentId, AgentTemplate.claudeCode.id)
+    }
+
     /// A hook-backed agent (claude) sniffed in a plain shell also reverts when
     /// the shell regains the foreground — the probe must not gate this check
     /// on `probeApplies` (which is false for hook-backed agents).
@@ -204,6 +228,17 @@ final class AgentMenuBarCountTests: XCTestCase {
         pane.tabs[0].unseenResultCount = 2
         let second = store.addTab(in: ws, template: .terminal)
         second.unseenResultCount = 1
+        let inbox = NotificationInbox.shared
+        inbox.clearAll()
+        inbox.add(
+            kind: .completed,
+            sessionId: pane.tabs[0].id,
+            agent: .claudeCode,
+            tab: pane.tabs[0].title,
+            workspace: ws.diskPath.lastPathComponent
+        )
+        defer { inbox.clearAll() }
+        XCTAssertTrue(inbox.hasUnread)
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertEqual(controller.renderedCountForTesting, 3)
 
@@ -215,6 +250,7 @@ final class AgentMenuBarCountTests: XCTestCase {
         XCTAssertEqual(monitor.unreadResultCount, 0)
         XCTAssertTrue(monitor.unreadEntries.isEmpty)
         XCTAssertEqual(controller.renderedCountForTesting, 0)
+        XCTAssertFalse(inbox.hasUnread, "one-click clear retires the bell's unread events too")
     }
 
     /// The 「Unread」 and 「All」 tabs draw from different sets — unread results

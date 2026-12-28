@@ -525,8 +525,15 @@ final class Session: Identifiable {
     /// foreground without depending on OSC 133.
     @ObservationIgnored private var sniffPromotedPid: pid_t?
 
+    /// Shell template the tab had before a runtime promotion (default
+    /// Terminal, or a TerminalPreset). Restored on revert so a preset tab
+    /// keeps its id / extra cwd instead of collapsing to a plain Terminal.
+    @ObservationIgnored private var promotedFromTemplate: AgentTemplate?
+
     /// Record that a runtime event promoted a plain-shell tab to `agent`.
-    func notePromotedFromShell() {
+    /// `restoring` is the shell template to put back when the promotion reverts.
+    func notePromotedFromShell(restoring template: AgentTemplate) {
+        promotedFromTemplate = template
         promotedFromShell = true
         sniffPromotedPid = nil
     }
@@ -535,6 +542,13 @@ final class Session: Identifiable {
     func clearPromotionTracking() {
         promotedFromShell = false
         sniffPromotedPid = nil
+        promotedFromTemplate = nil
+    }
+
+    /// The shell template an `ended` event should restore after a runtime
+    /// promotion, or nil when the tab was not promoted from a shell.
+    var promotionRestoreTemplate: AgentTemplate? {
+        promotedFromShell ? (promotedFromTemplate ?? .terminal) : nil
     }
 
     /// Promote a plain-shell tab to the agent process the foreground sniffer
@@ -542,6 +556,7 @@ final class Session: Identifiable {
     /// probe path and tests drive one implementation.
     func adoptSniffedAgent(_ detected: AgentTemplate, pid: pid_t) {
         guard agent.isShell else { return }
+        promotedFromTemplate = agent
         agent = detected
         transientAgent = detected
         restoredDisplayAgent = nil
@@ -554,14 +569,15 @@ final class Session: Identifiable {
 
     /// Undo a runtime promotion once the promoted agent is gone (command
     /// finished / foreground returned to the shell). `lastAgentId` keeps the
-    /// display memory; `agent` goes back to `.terminal` so the tab stops
-    /// counting as a live agent.
+    /// display memory; `agent` goes back to the shell template it had (preset
+    /// or `.terminal`) so the tab stops counting as a live agent.
     @discardableResult
     func revertPromotedAgentToShell() -> Bool {
         guard promotedFromShell else { return false }
+        let restore = promotedFromTemplate ?? .terminal
         clearPromotionTracking()
         guard !agent.isShell else { return true }
-        agent = .terminal
+        agent = restore
         transientAgent = nil
         restoredDisplayAgent = nil
         // A hook-less TUI can die mid-turn without sending its CLEAR: drop the
