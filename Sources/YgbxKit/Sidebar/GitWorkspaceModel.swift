@@ -69,6 +69,10 @@ enum GitWorkspaceModel {
         var hasMoreCommits: Bool = false
         /// Non-nil when the directory is not a usable git repo.
         var error: String? = nil
+        /// Recently checked-out local branches (newest first, current branch
+        /// pinned first), derived from the reflog and capped at 6 so the branch
+        /// panel can show a top "Recent branches" section.
+        var recentBranches: [String] = []
 
         var dirty: Int { files.count }
     }
@@ -82,6 +86,209 @@ enum GitWorkspaceModel {
         /// True when a guarded `branch -d` refused because the branch is not
         /// fully merged — the host offers a force delete instead of a dead end.
         var requiresForce: Bool = false
+        /// Full diagnostic text for failures (command, exit status, raw git
+        /// stderr); the Git view keeps it behind a “Show details” toggle.
+        var detail: String? = nil
+    }
+
+    /// Structured `git push` failure: the actionable lines git prints after
+    /// the `To <remote>` header, plus the untouched stderr for the details
+    /// panel. Parsing exists because the generic `summarize` keeps only that
+    /// header line, which hides the actual rejection reason.
+    struct PushFailure: Equatable, Sendable {
+        enum Kind: Equatable, Sendable {
+            case nonFastForward
+            case rejected
+            case authentication
+            case network
+            case other
+        }
+
+        var kind: Kind
+        /// Rejected ref lines, remote messages and error/fatal lines in the
+        /// order git printed them (never the bare `To <remote>` header).
+        var reasons: [String]
+        /// Full stderr as printed by git, preserved for the details panel.
+        var raw: String
+        var exitCode: Int32
+
+        static func parse(stderr: String, exitCode: Int32) -> PushFailure {
+            let raw = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lines = stderr
+                .split(whereSeparator: \.isNewline)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let lowered = raw.lowercased()
+
+            let authMarkers = [
+                "permission denied", "authentication failed", "could not read username",
+                "could not read password", "terminal prompts disabled",
+                "host key verification failed", "access denied",
+                "invalid username or password", "returned error: 401",
+                "returned error: 403", "http basic: access denied",
+            ]
+            let networkMarkers = [
+                "could not resolve host", "connection refused", "connection timed out",
+                "operation timed out", "network is unreachable", "unable to access",
+                "failed to connect", "remote end hung up unexpectedly", "early eof",
+                "rpc failed", "ssl", "tls", "timed out",
+            ]
+            let isNonFastForward = lowered.contains("non-fast-forward")
+                || lowered.contains("fetch first")
+                || lowered.contains("stale info")
+                || lowered.contains("remote contains work that you do not")
+                || lowered.contains("tip of your current branch is behind")
+            let isAuth = authMarkers.contains { lowered.contains($0) }
+            let isNetwork = networkMarkers.contains { lowered.contains($0) }
+            let isRejectedLine = {
+                (line: String) in
+                line.localizedCaseInsensitiveContains("[rejected]")
+                    || line.localizedCaseInsensitiveContains("[remote rejected]")
+                    || line.localizedCaseInsensitiveContains("[remote failure]")
+            }
+
+            let kind: Kind
+            if isNonFastForward {
+                kind = .nonFastForward
+            } else if isAuth {
+                kind = .authentication
+            } else if isNetwork {
+                kind = .network
+            } else if lines.contains(where: isRejectedLine)
+                || lowered.contains("failed to push some refs") {
+                kind = .rejected
+            } else {
+                kind = .other
+            }
+
+            var specific: [String] = []
+            var generic: [String] = []
+            func appendUnique(_ line: String, to target: inout [String]) {
+                if !target.contains(line) { target.append(line) }
+            }
+            for line in lines {
+                let lower = line.lowercased()
+                if lower.hasPrefix("to ") || lower.hasPrefix("hint:") { continue }
+                if lower.hasPrefix("remote:") {
+                    let message = line.dropFirst("remote:".count)
+                        .trimmingCharacters(in: .whitespaces)
+                    // Git prints object-transfer progress with a `remote:`
+                    // prefix on stderr ("remote: Resolving deltas: 100% ...")
+                    // even for a failing push. Those lines describe work, not
+                    // why it failed, so they must not become the first reason.
+                    let messageLower = message.lowercased()
+                    let isProgress = Self.remoteProgressPrefixes.contains {
+                        messageLower.hasPrefix($0)
+                    }
+                    if !message.isEmpty, !isProgress { appendUnique(line, to: &specific) }
+                    continue
+                }
+                if isRejectedLine(line) {
+                    appendUnique(line, to: &specific)
+                    continue
+                }
+                if lower.hasPrefix("error:") || lower.hasPrefix("fatal:") {
+                    if lower.contains("failed to push some refs") {
+                        appendUnique(line, to: &generic)
+                    } else {
+                        appendUnique(line, to: &specific)
+                    }
+                    continue
+                }
+                if authMarkers.contains(where: { lower.contains($0) })
+                    || networkMarkers.contains(where: { lower.contains($0) }) {
+                    appendUnique(line, to: &specific)
+                }
+            }
+
+            var reasons = specific
+            if reasons.isEmpty { reasons = generic }
+            if reasons.isEmpty {
+                if raw.isEmpty {
+                    reasons = ["git exited with status \(exitCode)"]
+                } else {
+                    reasons = [lines.first {
+                        let lower = $0.lowercased()
+                        return !lower.hasPrefix("to ") && !lower.hasPrefix("hint:")
+                    } ?? raw]
+                }
+            }
+            return PushFailure(kind: kind, reasons: reasons, raw: raw, exitCode: exitCode)
+        }
+
+        /// Localized one-line summary for the toast; always carries the first
+        /// concrete reason so the message is useful before expanding details.
+        var message: String {
+            let reason = Self.clip(reasons.first ?? raw)
+            switch kind {
+            case .nonFastForward:
+                return String(
+                    format: String(
+                        localized: "Push rejected: the remote has new commits — pull first, then push again. (%@)",
+                        bundle: .ygbxResources
+                    ),
+                    reason
+                )
+            case .authentication:
+                return String(
+                    format: String(
+                        localized: "Push failed: authentication failed — check your SSH key or git credentials. (%@)",
+                        bundle: .ygbxResources
+                    ),
+                    reason
+                )
+            case .network:
+                return String(
+                    format: String(
+                        localized: "Push failed: network error — check your connection or remote URL. (%@)",
+                        bundle: .ygbxResources
+                    ),
+                    reason
+                )
+            case .rejected:
+                return String(
+                    format: String(localized: "Push rejected by the remote: %@", bundle: .ygbxResources),
+                    reason
+                )
+            case .other:
+                return String(
+                    format: String(localized: "Push failed: %@", bundle: .ygbxResources),
+                    reason
+                )
+            }
+        }
+
+        /// Copyable diagnostic block: the exact command, exit status and the
+        /// complete git output (including hints) for troubleshooting.
+        func detail(repo: String, branch: String, hasUpstream: Bool) -> String {
+            let command = hasUpstream
+                ? "git -C \(Self.shellQuoted(repo)) push"
+                : "git -C \(Self.shellQuoted(repo)) push --set-upstream origin \(Self.shellQuoted(branch))"
+            var blocks = ["$ \(command)", "exit status: \(exitCode)"]
+            if !raw.isEmpty {
+                blocks.append("")
+                blocks.append(raw)
+            }
+            return blocks.joined(separator: "\n")
+        }
+
+        private static func clip(_ line: String, limit: Int = 240) -> String {
+            line.count > limit ? String(line.prefix(limit)) + "…" : line
+        }
+
+        /// `remote:`-prefixed git progress lines that describe transfer work
+        /// rather than a push failure reason.
+        private static let remoteProgressPrefixes = [
+            "enumerating objects:", "counting objects:", "compressing objects:",
+            "writing objects:", "receiving objects:", "resolving deltas:",
+            "unpacking objects:", "delta compression using", "total ",
+        ]
+
+        private static func shellQuoted(_ value: String) -> String {
+            let safe = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-:@")
+            if !value.isEmpty, value.allSatisfy({ safe.contains($0) }) { return value }
+            return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
     }
 
     struct GitViewState: Equatable, Sendable {
@@ -213,6 +420,38 @@ enum GitWorkspaceModel {
             return nil
         }
         return (ahead, behind)
+    }
+
+    /// Maximum number of recently-used branches kept / shown by the branch
+    /// list's top section ("Recent branches").
+    static let recentBranchLimit = 6
+
+    /// Derive recently used local branches from `git reflog` subjects
+    /// (`checkout: moving from <old> to <new>`). The checked-out branch is
+    /// always first, then destinations newest→oldest, deduplicated and limited
+    /// to branches that still exist locally.
+    nonisolated static func parseRecentBranches(
+        reflog: String,
+        currentBranch: String,
+        localBranches: [String],
+        limit: Int = recentBranchLimit
+    ) -> [String] {
+        let valid = Set(localBranches)
+        var result: [String] = []
+        func append(_ name: String) {
+            guard !name.isEmpty, valid.contains(name), !result.contains(name) else { return }
+            result.append(name)
+        }
+        append(currentBranch)
+        for raw in reflog.split(separator: "\n", omittingEmptySubsequences: true) {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard line.hasPrefix("checkout: moving from "),
+                  let separator = line.range(of: " to ", options: .backwards)
+            else { continue }
+            append(String(line[separator.upperBound...]).trimmingCharacters(in: .whitespaces))
+            if result.count >= limit { break }
+        }
+        return Array(result.prefix(limit))
     }
 
     /// Rows of `branch --format=branchFormat`. Malformed / short rows drop.
@@ -401,11 +640,22 @@ enum GitWorkspaceModel {
 
     // MARK: Git runs (blocking — call off-main)
 
-    /// Cheap one-command check used by the Files page before the Git view is
-    /// mounted, so a folder without a repository can disable the Git tab up
-    /// front instead of flashing the Git page open and bouncing back.
-    nonisolated static func hasRepository(near dir: URL) -> Bool {
-        git(["-C", dir.path, "--no-optional-locks", "rev-parse", "--show-toplevel"], timeout: 3) != nil
+    /// Cheap Files-page probe: repository availability plus the checked-out
+    /// branch. The Files tree header uses the branch to show the current
+    /// branch chip without waiting for a full Git snapshot. Detached HEAD
+    /// resolves to its short SHA (matching `fetchSnapshot`), an unborn HEAD
+    /// to its symbolic ref; a non-repo returns `(false, nil)`.
+    nonisolated static func probeRepository(near dir: URL) -> (available: Bool, branch: String?) {
+        guard let top = git(["-C", dir.path, "--no-optional-locks", "rev-parse", "--show-toplevel"], timeout: 3) else {
+            return (false, nil)
+        }
+        if let head = git(["-C", top, "--no-optional-locks", "rev-parse", "--abbrev-ref", "HEAD"], timeout: 3),
+           !head.isEmpty, head != "HEAD" {
+            return (true, head)
+        }
+        let branch = git(["-C", top, "--no-optional-locks", "rev-parse", "--short", "HEAD"], timeout: 3)
+            ?? git(["-C", top, "--no-optional-locks", "symbolic-ref", "--short", "HEAD"], timeout: 3)
+        return (true, branch)
     }
 
     nonisolated static func fetchSnapshot(near dir: URL, fallbackBranch: String) -> Snapshot {
@@ -435,6 +685,9 @@ enum GitWorkspaceModel {
         let worktreeOut = git([
             "-C", top, "--no-optional-locks", "worktree", "list", "--porcelain",
         ], timeout: 5) ?? ""
+        let reflogOut = git([
+            "-C", top, "--no-optional-locks", "reflog", "-n", "40", "--format=%gs",
+        ], timeout: 5) ?? ""
         // Fetch one extra row: its presence tells the UI there is another
         // page without a separate `rev-list --count`.
         let logOut = git([
@@ -444,6 +697,7 @@ enum GitWorkspaceModel {
             "--format=\(logFormat)",
         ], timeout: 5) ?? ""
         let parsedCommits = parseLog(logOut)
+        let parsedBranches = parseBranchFormat(branchOut)
         return Snapshot(
             branch: branch,
             repoPath: top,
@@ -451,11 +705,16 @@ enum GitWorkspaceModel {
             ahead: ab?.ahead ?? 0,
             behind: ab?.behind ?? 0,
             hasUpstream: ab != nil,
-            branches: parseBranchFormat(branchOut),
+            branches: parsedBranches,
             remoteBranches: parseRemoteBranchFormat(remoteOut),
             worktrees: parseWorktreeList(worktreeOut, currentPath: top),
             commits: Array(parsedCommits.prefix(commitPageSize)),
-            hasMoreCommits: parsedCommits.count > commitPageSize
+            hasMoreCommits: parsedCommits.count > commitPageSize,
+            recentBranches: parseRecentBranches(
+                reflog: reflogOut,
+                currentBranch: branch,
+                localBranches: parsedBranches.map(\.name)
+            )
         )
     }
 
@@ -524,11 +783,12 @@ enum GitWorkspaceModel {
             ? ["-C", repo, "push", "--quiet"]
             : ["-C", repo, "push", "--quiet", "--set-upstream", "origin", branch]
         if case .failure(let e) = WorktreeManager.runGit(args, timeout: 90) {
-            let msg = summarize(e.description)
-            if msg.localizedCaseInsensitiveContains("non-fast-forward") || msg.localizedCaseInsensitiveContains("rejected") {
-                return Outcome(ok: false, message: "Push rejected (non-fast-forward): \(msg) — update first.")
-            }
-            return Outcome(ok: false, message: "Push failed: \(msg)")
+            let failure = PushFailure.parse(stderr: e.stderr, exitCode: e.exitCode)
+            return Outcome(
+                ok: false,
+                message: failure.message,
+                detail: failure.detail(repo: repo, branch: branch, hasUpstream: hasUpstream)
+            )
         }
         return Outcome(ok: true, message: "Pushed \(ahead) commit\(ahead == 1 ? "" : "s") to origin/\(branch).")
     }
@@ -592,7 +852,12 @@ enum GitWorkspaceModel {
         guard pushed.ok else {
             // The commit already landed — the host must clear the draft and
             // reload so the tree does not keep showing committed files.
-            return Outcome(ok: false, message: "\(head); \(pushed.message)", committed: true)
+            return Outcome(
+                ok: false,
+                message: "\(head); \(pushed.message)",
+                committed: true,
+                detail: pushed.detail
+            )
         }
         return pushed
     }
@@ -796,17 +1061,43 @@ enum GitWorkspaceModel {
         return Outcome(ok: true, message: "Reverted \(shortSHA(repo: repo, sha: sha)).")
     }
 
-    /// Merge with the conflict guard-rail: any non-zero exit gets a
-    /// `merge --abort` so the tree never sits mid-conflict from this view.
-    nonisolated static func merge(repo: String, into branch: String, source: String) -> Outcome {
+    /// Merge arbitrary `source` into local branch `target` (`a → b`), checking
+    /// out the target first when it is not the current branch. Any conflict
+    /// aborts the merge and restores the previously checked-out branch so the
+    /// working tree is left untouched.
+    nonisolated static func mergeBranches(repo: String, source: String, into target: String) -> Outcome {
+        guard !source.isEmpty, !target.isEmpty else {
+            return Outcome(ok: false, message: "Choose a source and target branch.")
+        }
+        guard source != target else {
+            return Outcome(ok: false, message: "Source and target branches must differ.")
+        }
+        let original = currentBranch(repo: repo)
+        let willSwitch = target != original
+        if willSwitch {
+            if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "checkout", target], timeout: 30) {
+                return Outcome(ok: false, message: "Checkout \(target) failed: \(summarize(e.description))")
+            }
+        }
         let count = commitsAhead(repo: repo, source: source) ?? 0
         if case .failure(let e) = WorktreeManager.runGit(["-C", repo, "merge", "--no-edit", source], timeout: 60) {
             _ = WorktreeManager.runGit(["-C", repo, "merge", "--abort"], timeout: 15)
+            if willSwitch, !original.isEmpty {
+                _ = WorktreeManager.runGit(["-C", repo, "checkout", original], timeout: 30)
+            }
             return Outcome(ok: false, message:
-                "Merge aborted — \(source) conflicts with \(branch); the working tree is untouched. \(summarize(e.description))")
+                "Merge aborted — \(source) conflicts with \(target); the working tree is untouched. \(summarize(e.description))")
         }
         let sha = git(["-C", repo, "--no-optional-locks", "rev-parse", "--short", "HEAD"], timeout: 3) ?? "?"
-        return Outcome(ok: true, message: "Merged \(count) commit\(count == 1 ? "" : "s") from \(source) into \(branch) (\(sha))")
+        var message = "Merged \(count) commit\(count == 1 ? "" : "s") from \(source) into \(target) (\(sha))"
+        if willSwitch { message += " — switched to \(target)" }
+        return Outcome(ok: true, message: message)
+    }
+
+    /// Merge with the conflict guard-rail: any non-zero exit gets a
+    /// `merge --abort` so the tree never sits mid-conflict from this view.
+    nonisolated static func merge(repo: String, into branch: String, source: String) -> Outcome {
+        mergeBranches(repo: repo, source: source, into: branch)
     }
 
     nonisolated static func commitsAhead(repo: String, source: String) -> Int? {

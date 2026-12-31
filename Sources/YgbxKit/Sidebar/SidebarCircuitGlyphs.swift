@@ -12,9 +12,14 @@ private extension Path {
 struct CircuitFolderGlyph: View {
     var tone: CircuitTone? = nil
     var size: CGFloat = 17
+    /// Optional tint for the active (files-panel shown) brick; nil keeps the
+    /// project-status tone.
+    var overrideColor: Color? = nil
 
     var body: some View {
-        let color = tone.map { CircuitPalette.color(for: $0) } ?? Color(nsColor: CircuitPalette.muted)
+        let color = overrideColor
+            ?? tone.map { CircuitPalette.color(for: $0) }
+            ?? Color(nsColor: CircuitPalette.muted)
         return CircuitFolderShape()
             .stroke(color, style: StrokeStyle(lineWidth: 1.6 * size / 20, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
@@ -151,78 +156,6 @@ struct CircuitMarkView: View {
     }
 }
 
-/// `.state-text` pill: solid amber approval, violet outline question, soft red fail, soft mint unread,
-/// plain cyan-tinted running text, quiet plain muted text; `is-focus` appends `›`.
-struct CircuitStatePill: View {
-    let presentation: CircuitRowPresentation
-
-    private var toneColor: Color { CircuitPalette.color(for: presentation.tone) }
-
-    private var isCompactPlain: Bool {
-        presentation.pillStyle == .plainRunning || presentation.pillStyle == .plainQuiet
-    }
-
-    private var fillColor: Color {
-        switch presentation.pillStyle {
-        case .solidAmber: return Color(nsColor: CircuitPalette.amber)
-        case .outlinedViolet: return toneColor.opacity(0.12)
-        case .softRed: return toneColor.opacity(0.14)
-        case .softMint: return toneColor.opacity(0.11)
-        case .plainRunning, .plainQuiet: return .clear
-        }
-    }
-
-    private var borderColor: Color {
-        switch presentation.pillStyle {
-        case .outlinedViolet: return toneColor.opacity(0.40)
-        case .softRed: return toneColor.opacity(0.34)
-        case .softMint: return toneColor.opacity(0.24)
-        default: return .clear
-        }
-    }
-
-    private var foreground: Color {
-        switch presentation.pillStyle {
-        case .solidAmber: return Color(nsColor: CircuitPalette.onAmber)
-        case .plainRunning:
-            return Color(nsColor: CircuitPalette.mix(CircuitPalette.cyan, into: CircuitPalette.muted, fraction: 0.72))
-        case .plainQuiet:
-            return Color(nsColor: CircuitPalette.muted).opacity(0.85)
-        default:
-            return toneColor
-        }
-    }
-
-    private var weight: Font.Weight {
-        switch presentation.pillStyle {
-        case .solidAmber: return .semibold // 650
-        case .plainRunning: return .medium // 500
-        case .plainQuiet: return .regular // 450
-        default: return .medium // 550
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 3) {
-            Text(presentation.stateText)
-                .lineLimit(1)
-            if presentation.isFocus {
-                Text("›")
-                    .fontWeight(.bold)
-                    .opacity(0.85)
-            }
-        }
-        .font(.system(size: 11, weight: weight))
-        .foregroundStyle(foreground)
-        .padding(.horizontal, isCompactPlain ? 0 : 7)
-        .padding(.vertical, 2)
-        .frame(minWidth: isCompactPlain ? 0 : 52)
-        .background(Capsule().fill(fillColor))
-        .overlay(Capsule().strokeBorder(borderColor, lineWidth: 1))
-        .fixedSize(horizontal: true, vertical: false)
-        .layoutPriority(1)
-    }
-}
 
 // MARK: - `.l2` worktree / brand icon / short model / 5-bar effort
 
@@ -375,32 +308,6 @@ struct CircuitEffortLabel: View {
                 .fixedSize()
                 .layoutPriority(1)
                 .accessibilityLabel(Text(verbatim: effort))
-        }
-    }
-}
-
-/// Row time tail: running duration / waiting duration / finished-ago, refreshed on a low-frequency
-/// timeline (30s) instead of a per-second tick so the sidebar stays animation-free.
-struct CircuitRowTimeLabel: View {
-    let text: String?
-    let isRunning: Bool
-
-    private var color: Color {
-        if isRunning {
-            return Color(nsColor: CircuitPalette.mix(CircuitPalette.cyan, into: CircuitPalette.muted, fraction: 0.62))
-        }
-        return Color(nsColor: CircuitPalette.muted).opacity(0.85)
-    }
-
-    var body: some View {
-        if let text, !text.isEmpty {
-            Text(verbatim: text)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(color)
-                .lineLimit(1)
-                .fixedSize()
-                .layoutPriority(1)
-                .accessibilityLabel(Text(verbatim: text))
         }
     }
 }

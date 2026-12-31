@@ -122,52 +122,30 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(b.load(), stateB)
     }
 
-    // MARK: - Window frame
+    // MARK: - Window geometry is no longer persisted
 
-    func testFrameRoundTripsThroughStateJSON() {
-        let url = tempURL()
-        let app = AppPersistence(fileURL: url)
-        let id = UUID()
-        let frame = PersistedFrame(x: 120, y: 80, width: 1440, height: 900)
-        app.setWindow(id, state: makeState(), frame: frame)
-        XCTAssertEqual(AppPersistence(fileURL: url).frame(for: id), frame)
-    }
-
-    /// A pre-v0.51.9 file has no `frame` key at all — it must decode (nil),
-    /// not fail and drop the window.
-    func testStateWrittenWithoutFrameDecodesAsNoFrame() throws {
+    /// Older state.json files carry a `frame` key per window. Unknown keys are
+    /// ignored by `JSONDecoder`, so those files still restore every window.
+    func testLegacyFrameKeyInStateJSONIsIgnored() throws {
         let url = tempURL()
         let id = UUID()
-        let json = try JSONEncoder().encode(PersistedApp(windows: [PersistedWindow(id: id, state: makeState())]))
-        XCTAssertFalse(String(decoding: json, as: UTF8.self).contains("\"frame\""))
-        try json.write(to: url)
+        let json = """
+        {"windows":[{"id":"\(id.uuidString)","frame":{"x":56,"y":0,"width":1864,"height":1050},"state":{"workspaces":[]}}]}
+        """
+        try json.write(to: url, atomically: true, encoding: .utf8)
         let app = AppPersistence(fileURL: url)
         XCTAssertEqual(app.windowIds, [id])
-        XCTAssertNil(app.frame(for: id))
     }
 
-    /// nil means "unknown": a save without a frame keeps the one before it.
-    func testSavingWithoutAFrameKeepsThePreviousOne() {
+    func testWindowPersistenceDoesNotWriteFrame() throws {
         let url = tempURL()
         let app = AppPersistence(fileURL: url)
         let id = UUID()
-        let frame = PersistedFrame(x: 0, y: 0, width: 800, height: 600)
-        app.setWindow(id, state: makeState(), frame: frame)
-        app.setWindow(id, state: makeState(dir: "/other"), frame: nil)
-        XCTAssertEqual(AppPersistence(fileURL: url).frame(for: id), frame)
-    }
-
-    func testWindowPersistenceFoldsTheProvidersFrameIntoEverySave() {
-        let url = tempURL()
-        let app = AppPersistence(fileURL: url)
-        let persistence = WindowPersistence(windowId: UUID(), app: app)
-        var frame = PersistedFrame(x: 10, y: 20, width: 1000, height: 700)
-        persistence.frameProvider = { frame }
+        let persistence = WindowPersistence(windowId: id, app: app)
         persistence.save(makeState())
-        XCTAssertEqual(app.frame(for: persistence.windowId), frame)
-        frame.width = 1200
-        persistence.save(makeState())
-        XCTAssertEqual(app.frame(for: persistence.windowId)?.width, 1200)
+        let written = try String(contentsOf: url)
+        XCTAssertFalse(written.contains("\"frame\""))
+        XCTAssertEqual(app.windowIds, [id])
     }
 
     // MARK: - Worktree fields
@@ -207,7 +185,7 @@ final class PersistenceTests: XCTestCase {
 
     func testRightSidebarContentDecodesNilFromPreHistoryStateFiles() throws {
         // state.json files written before the History pane omit the key —
-        // decode must succeed and leave it nil (→ `.agents`).
+        // decode must succeed and leave it nil (→ `.history`).
         let data = try JSONEncoder().encode(makeState())
         XCTAssertFalse(
             String(decoding: data, as: UTF8.self).contains("rightSidebarContent"),

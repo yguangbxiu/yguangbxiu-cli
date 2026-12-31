@@ -570,8 +570,20 @@ final class AgentSessionResumeTests: XCTestCase {
         )
     }
 
-    private func makeRecord(agentId: String, cwd: URL) -> AgentSessionRecord {
-        SessionStoreFixtures.record(agentId: agentId, cwd: cwd)
+    private func makeRecord(agentId: String, cwd: URL, conversationId: String? = nil) -> AgentSessionRecord {
+        SessionStoreFixtures.record(
+            agentId: agentId,
+            cwd: cwd,
+            conversationId: conversationId ?? "11111111-2222-3333-4444-555555555555"
+        )
+    }
+
+    private func makeTempDir(_ name: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
     }
 
     func testResumeAgentSessionForcesResumePastDisabledSetting() throws {
@@ -625,6 +637,92 @@ final class AgentSessionResumeTests: XCTestCase {
         XCTAssertEqual(session.resumedConversationId, record.conversationId)
     }
 
+    func testResumeAgentSessionRevealsAlreadyOpenConversationInsteadOfDuplicating() throws {
+        // A History row click used to spawn a fresh `--resume` every time —
+        // repeats on an already-open conversation stacked tabs on one
+        // transcript and mixed their messages. It must reveal the open tab.
+        let store = makeStore(resumeSetting: true)
+        let dir = try makeTempDir("resume-dedupe")
+        let ws = store.addWorkspace(workingDirectory: dir)
+        let conversationId = "9401183c-fb35-487c-b333-a8e80170e07d"
+        let existing = store.addTab(in: ws, template: .claudeCode)
+        store.applyConversationId(conversationId: conversationId, sessionId: existing.id)
+        let record = makeRecord(agentId: AgentTemplate.claudeCodeID, cwd: dir, conversationId: conversationId)
+        let tabsBefore = ws.root.allPanes.flatMap(\.tabs).count
+        let spawnsBefore = (existing.engine as? TestEngine)?.startedConfigs.count
+
+        for _ in 0..<3 {
+            let returned = try store.resumeAgentSession(record).get()
+            XCTAssertEqual(returned.id, existing.id, "must reveal the live tab, not resume again")
+        }
+        XCTAssertEqual(ws.root.allPanes.flatMap(\.tabs).count, tabsBefore, "no duplicate tab may be spawned")
+        XCTAssertEqual((existing.engine as? TestEngine)?.startedConfigs.count, spawnsBefore)
+        XCTAssertEqual(store.active?.id, ws.id)
+        XCTAssertEqual(ws.activeSession?.id, existing.id)
+    }
+
+    func testResumeAgentSessionLandsInWorkspaceOwningTheConversationDirectory() throws {
+        // History resume used to drop the tab into whatever workspace was
+        // active, so a conversation belonging to another project showed up
+        // under the wrong folder.
+        let store = makeStore(resumeSetting: true)
+        let dirA = try makeTempDir("resume-a")
+        let dirB = try makeTempDir("resume-b")
+        let wsA = store.addWorkspace(workingDirectory: dirA)
+        let wsB = store.addWorkspace(workingDirectory: dirB)
+        store.activateWorkspace(wsA)
+        XCTAssertEqual(store.active?.id, wsA.id)
+
+        let record = makeRecord(agentId: AgentTemplate.claudeCodeID, cwd: dirB)
+        let session = try store.resumeAgentSession(record).get()
+
+        XCTAssertEqual(store.active?.id, wsB.id, "the owning project becomes active")
+        XCTAssertTrue(
+            wsB.root.allPanes.flatMap(\.tabs).contains { $0.id == session.id },
+            "the resumed tab belongs to its own project"
+        )
+        XCTAssertFalse(
+            wsA.root.allPanes.flatMap(\.tabs).contains { $0.id == session.id },
+            "the unrelated active workspace must stay untouched"
+        )
+    }
+
+    func testResumeAgentSessionInSubdirectoryLandsUnderOwningProject() throws {
+        let store = makeStore(resumeSetting: true)
+        let root = try makeTempDir("resume-root")
+        let sub = root.appendingPathComponent("packages/team", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let ws = store.addWorkspace(workingDirectory: root)
+
+        let record = makeRecord(agentId: AgentTemplate.claudeCodeID, cwd: sub)
+        let session = try store.resumeAgentSession(record).get()
+
+        XCTAssertTrue(ws.root.allPanes.flatMap(\.tabs).contains { $0.id == session.id })
+        XCTAssertEqual(
+            session.currentDirectory.standardizedFileURL,
+            sub.standardizedFileURL,
+            "the spawn still runs in the conversation's own directory"
+        )
+    }
+
+    func testResumeAgentSessionOpensWorkspaceWhenNoProjectCoversDirectory() throws {
+        let store = makeStore(resumeSetting: true)
+        let activeDir = try makeTempDir("resume-active")
+        let otherDir = try makeTempDir("resume-other")
+        store.addWorkspace(workingDirectory: activeDir)
+        let otherIdsBefore = Set(store.workspaces.map(\.id))
+        let countBefore = store.workspaces.count
+
+        let record = makeRecord(agentId: AgentTemplate.claudeCodeID, cwd: otherDir)
+        let session = try store.resumeAgentSession(record).get()
+
+        XCTAssertEqual(store.workspaces.count, countBefore + 1, "no project covers the folder: open one there")
+        let landed = try XCTUnwrap(store.workspaces.first { !otherIdsBefore.contains($0.id) })
+        XCTAssertEqual(landed.rootDirectory.standardizedFileURL, otherDir.standardizedFileURL)
+        XCTAssertEqual(landed.activeSession?.id, session.id, "the new workspace's seed IS the resumed task")
+        XCTAssertEqual(store.active?.id, landed.id)
+    }
+
     func testResumeAgentSessionRejectsUnknownAgent() {
         let store = makeStore(resumeSetting: true)
         store.addWorkspace(workingDirectory: FileManager.default.temporaryDirectory)
@@ -673,15 +771,27 @@ final class AgentSessionResumeTests: XCTestCase {
         let persistence = InMemoryPersistence()
         let store = WorkspaceStore(persistence: persistence, engineFactory: { TestEngine() })
         store.addWorkspace(workingDirectory: FileManager.default.temporaryDirectory)
-        store.setRightSidebarContent(.info)
+        XCTAssertEqual(store.rightSidebarContent, .history)
         store.flushPersistence()
-        XCTAssertEqual(persistence.saved?.rightSidebarContent, .info)
+        XCTAssertEqual(persistence.saved?.rightSidebarContent, .history)
 
         let restored = WorkspaceStore(
             persistence: InMemoryPersistence(initial: persistence.saved),
             engineFactory: { TestEngine() }
         )
-        XCTAssertEqual(restored.rightSidebarContent, .info)
+        XCTAssertEqual(restored.rightSidebarContent, .history)
+    }
+
+    func testRetiredRightSidebarPagesRestoreAsHistory() throws {
+        for retired in ["files", "agents", "info"] {
+            let json = #"{"workspaces":[],"rightSidebarContent":"\#(retired)"}"#
+            let initial = try JSONDecoder().decode(PersistedState.self, from: Data(json.utf8))
+            let store = WorkspaceStore(
+                persistence: InMemoryPersistence(initial: initial),
+                engineFactory: { TestEngine() }
+            )
+            XCTAssertEqual(store.rightSidebarContent, .history, "retired value: \(retired)")
+        }
     }
 }
 

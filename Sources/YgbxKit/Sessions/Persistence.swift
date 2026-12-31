@@ -12,8 +12,8 @@ struct PersistedState: Codable, Equatable {
     var sidebarMode: SidebarMode?
     var rightSidebarMode: SidebarMode?
     /// Retired: the left sidebar used to swap its list for the file tree.
-    /// Files live in the right panel now, and old files' `sidebarContent`
-    /// key is ignored on decode (Codable drops unknown keys).
+    /// Files live in the center column's Files / Git view now, and old files'
+    /// `sidebarContent` key is ignored on decode (Codable drops unknown keys).
     /// Optional so state.json files written before the History pane existed
     /// still decode (nil → `.agents`).
     var rightSidebarContent: RightSidebarContent?
@@ -48,6 +48,60 @@ struct PersistedState: Codable, Equatable {
     /// the archive vanished with the workspace. Optional so pre-fold state
     /// files decode.
     var closedArchives: [ClosedWorkspaceArchive]? = nil
+    /// Pure sidebar group containers. Optional + omitted while empty so a
+    /// state file from before virtual workspaces — or one where the feature
+    /// was never used — decodes and writes exactly as it did before.
+    var virtualWorkspaces: [PersistedVirtualWorkspace]? = nil
+    /// Shared manual order for top-level folders and virtual workspaces.
+    /// Written only while `virtualWorkspaces` is non-nil, so a state without
+    /// virtual workspaces keeps its older bytes.
+    var sidebarFolderOrder: [UUID]? = nil
+}
+
+/// On-disk shape of one virtual workspace. `color` and `collapsed` are
+/// optional + raw so unknown / malformed values degrade to `.violet` / true
+/// instead of failing the whole `state.json` decode.
+struct PersistedVirtualWorkspace: Codable, Equatable {
+    var id: UUID
+    var name: String
+    var color: String?
+    var collapsed: Bool?
+    var workspaceIds: [UUID]
+    var pinned: Bool?
+    var createdAt: Date?
+
+    init(
+        id: UUID,
+        name: String,
+        color: String?,
+        collapsed: Bool?,
+        workspaceIds: [UUID],
+        pinned: Bool? = nil,
+        createdAt: Date? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.color = color
+        self.collapsed = collapsed
+        self.workspaceIds = workspaceIds
+        self.pinned = pinned
+        self.createdAt = createdAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, color, collapsed, workspaceIds, pinned, createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = (try c.decodeIfPresent(String.self, forKey: .name)) ?? ""
+        color = try c.decodeIfPresent(String.self, forKey: .color)
+        collapsed = try c.decodeIfPresent(Bool.self, forKey: .collapsed)
+        workspaceIds = (try c.decodeIfPresent([UUID].self, forKey: .workspaceIds)) ?? []
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
+    }
 }
 
 struct PersistedSidebarSort: Codable, Equatable {
@@ -81,21 +135,9 @@ struct PersistedApp: Codable, Equatable {
     var windows: [PersistedWindow]
 }
 
-/// A window's frame in AppKit screen points (origin bottom-left). Restored
-/// through `WindowPlacement` against the launch-time screen layout.
-struct PersistedFrame: Codable, Equatable {
-    var x: Double
-    var y: Double
-    var width: Double
-    var height: Double
-}
-
 struct PersistedWindow: Codable, Equatable {
     var id: UUID
     var state: PersistedState
-    /// Absent in files written before v0.51.9 (nil → the window is placed
-    /// the old way: centered / cascaded at the default size).
-    var frame: PersistedFrame?
 }
 
 struct PersistedWorkspace: Codable, Equatable {
@@ -557,23 +599,15 @@ final class AppPersistence {
         windows.first { $0.id == id }?.state
     }
 
-    func frame(for id: UUID) -> PersistedFrame? {
-        windows.first { $0.id == id }?.frame
-    }
-
     /// Upserts a window's state — a new id appends (so a `⌘⇧N` window
     /// restores last) — and writes the file. The write is synchronous:
     /// `WorkspaceStore.scheduleSave` already debounces upstream, and a
-    /// closing window must reach disk before the process can exit. A nil
-    /// `frame` means "unknown" and keeps whatever was saved before — a
-    /// provider with no window to read must never erase a frame an earlier
-    /// save wrote.
-    func setWindow(_ id: UUID, state: PersistedState, frame: PersistedFrame? = nil) {
+    /// closing window must reach disk before the process can exit.
+    func setWindow(_ id: UUID, state: PersistedState) {
         if let idx = windows.firstIndex(where: { $0.id == id }) {
             windows[idx].state = state
-            if let frame { windows[idx].frame = frame }
         } else {
-            windows.append(PersistedWindow(id: id, state: state, frame: frame))
+            windows.append(PersistedWindow(id: id, state: state))
         }
         writeToDisk()
     }
@@ -733,17 +767,11 @@ final class AppPersistence {
 
 /// A `Persistence` scoped to one window's slice of the shared `state.json`.
 /// `WorkspaceStore` uses it like any `Persistence` and never knows it's one
-/// window among several. A class, not a struct: `frameProvider` is wired
-/// AFTER the store (which owns this object) and the window controller (which
-/// owns the frame) both exist — a struct copy inside the store would never
-/// see it.
+/// window among several.
 @MainActor
 final class WindowPersistence: Persistence {
     let windowId: UUID
     let app: AppPersistence
-    /// Read at every save so the window's frame rides the same debounced
-    /// write as the workspace state. Set by `AppDelegate.addWindow`.
-    var frameProvider: (() -> PersistedFrame?)?
 
     init(windowId: UUID, app: AppPersistence) {
         self.windowId = windowId
@@ -752,6 +780,6 @@ final class WindowPersistence: Persistence {
 
     func load() -> PersistedState? { app.state(for: windowId) }
     func save(_ state: PersistedState) {
-        app.setWindow(windowId, state: state, frame: frameProvider?())
+        app.setWindow(windowId, state: state)
     }
 }

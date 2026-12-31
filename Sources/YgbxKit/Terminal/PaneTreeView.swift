@@ -65,10 +65,11 @@ struct WorkspaceSplitRoot: View {
                     .allowsHitTesting(page.id == activePageId)
             }
 
-            // Center files overlay (the sidebar's folder rows swap the
-            // conversation column for the project's file tree). The page
-            // tree stays mounted underneath — C2 — the overlay is opaque and
-            // simply covers it; any task-row activation removes it again.
+            // Center Files / Git tab view (the folder brick on a sidebar row
+            // opens it; a task click, Esc or ⌃⌘E returns to the terminal).
+            // The page tree stays mounted underneath — C2 — the overlay is
+            // opaque and simply covers it; any task-row activation removes it
+            // again.
             // Only the ACTIVE workspace hosts it: every workspace's split root
             // re-evaluates on this store change, and mounting a full file view
             // in each hidden container multiplied the click → first frame work
@@ -76,8 +77,8 @@ struct WorkspaceSplitRoot: View {
             if store.centerFilesFolderId != nil, store.activeWorkspaceId == workspace.id {
                 FileTreeView(store: store, model: store.fileTree)
                     .background(Theme.chromeBackground)
-                    // Esc returns to the terminal while the tree is up — the
-                    // same round-trip ⌃⌘E performs. Only mounted with the
+                    // Esc returns to the terminal while the overlay is up —
+                    // the same round-trip ⌃⌘E performs. Only mounted with the
                     // overlay, so a terminal's own Esc still reaches the shell.
                     .onExitCommand { store.dismissCenterFiles() }
                     .transition(.opacity)
@@ -1293,7 +1294,7 @@ private struct GitDiffStatusSegment: View {
                     }
                 }
             }
-        ) { loaded, dismiss in
+        ) { loaded, _ in
             if let diff = loaded.diff, diff.entries.isEmpty {
                 YgbxMenuRow(title: "No changes found", isDisabled: true) {}
             } else if let diff = loaded.diff {
@@ -1302,21 +1303,6 @@ private struct GitDiffStatusSegment: View {
                 }
             } else {
                 YgbxMenuRow(title: "Unable to load changes", isDisabled: true) {}
-            }
-            Divider()
-            YgbxMenuRow(title: "Show in File Tree") {
-                dismiss()
-                withAnimation(Theme.chromeTransition) {
-                    // A status-bar click does not focus its pane. Promote the
-                    // session explicitly, then root the tree at the SAME repo
-                    // whose repo-wide diff the popover just displayed — the
-                    // root travels inside the numstat snapshot, never from
-                    // the pill's possibly-stale `gitStatus`.
-                    store.activateTab(session, in: workspace)
-                    store.revealFileTree(
-                        root: (loaded.diff?.repoRoot).map { URL(fileURLWithPath: $0, isDirectory: true) }
-                    )
-                }
             }
         }
         .id(cwdPath)

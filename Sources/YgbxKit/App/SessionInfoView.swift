@@ -1,15 +1,29 @@
 import AppKit
 import SwiftUI
 
-/// Active-tab details for the right sidebar. The view reads the store's
-/// active workspace, pane, and session directly so switching any of them
-/// replaces the page immediately without a second selection model.
+/// Active-tab inspector, shown on demand from the center header's `ⓘ` as a
+/// popover rather than occupying a permanent right-sidebar page. The view
+/// reads the store's active workspace, pane, and session directly so switching
+/// any of them replaces the details immediately without a second selection
+/// model; unmounting the popover cancels the 2s process poll inside it.
 struct SessionInfoView: View {
     let store: WorkspaceStore
+    /// Closes the popover. Nil in isolated previews/tests.
+    var onClose: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 0) {
-            RightPanelHeader(title: "session info", count: 0)
+            RightPanelHeader(title: "session info", count: 0) {
+                if let onClose {
+                    HoverableIconButton(
+                        systemName: "xmark",
+                        fontSize: 10,
+                        size: Theme.chromeCompactButtonSize,
+                        help: "Close Session Info",
+                        action: onClose
+                    )
+                }
+            }
             if let workspace = store.active,
                let session = workspace.activeSession {
                 // The identity row is pinned above the scroll area, not inside
@@ -995,7 +1009,7 @@ private struct FieldLabel: View {
 
 // MARK: - Design contract
 
-/// Typography and spacing for the 230pt Session Info inspector.
+/// Typography and spacing for the on-demand Session Info inspector.
 ///
 /// Three text classes, and they must never be confusable:
 ///
@@ -1008,7 +1022,7 @@ private struct FieldLabel: View {
 /// Every size is one the app already uses: 12 medium and 10 are the agent /
 /// history row's two lines, 11 is the search field, 9.5 medium is the agents
 /// list's state word, and 9 medium + tracking is the sheets' status label. An
-/// inspector with its own scale would read as a different app one footer click
+/// inspector with its own scale would read as a different app one `ⓘ` click
 /// away, so additions take one of these roles instead of a new size at the
 /// call site.
 ///
@@ -1037,4 +1051,35 @@ private enum SessionInfo {
     static let sectionGap = Theme.space5
     static let rowSpacing: CGFloat = 11
     static let labelGap: CGFloat = 3
+}
+
+/// The center header's `ⓘ` — the single entry point for the on-demand session
+/// inspector. Rendered only on the focused pane, so a split view never grows
+/// duplicate triggers; losing focus closes the popover rather than teleporting
+/// it to the newly focused pane's header.
+struct SessionInfoTrigger: View {
+    @Bindable var store: WorkspaceStore
+    let isFocused: Bool
+
+    var body: some View {
+        HoverableIconButton(
+            systemName: "info.circle",
+            fontSize: 11,
+            size: Theme.chromeCompactButtonSize,
+            help: "Session Info",
+            action: { store.toggleSessionInfo() },
+            activeTint: store.isSessionInfoPresented ? Theme.taskSelection : nil
+        )
+        .popover(isPresented: $store.isSessionInfoPresented, arrowEdge: .bottom) {
+            SessionInfoView(store: store) { store.closeSessionInfo() }
+                .frame(width: 286)
+                .frame(maxHeight: 460)
+                .glassChromeBackground()
+                .preferredColorScheme(Theme.chromeColorScheme)
+                .onExitCommand { store.closeSessionInfo() }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { store.closeSessionInfo() }
+        }
+    }
 }

@@ -319,7 +319,8 @@ struct ReorderDropZone<Item: Equatable>: View {
 
 /// One segment of a sidebar footer toggle (the right panel's agents/history).
 /// The left sidebar's workspaces/files pair used to live here too; that
-/// switch is now the top strip's folder button (`toggleFilesPanel`).
+/// switch is now the sidebar folder brick (`toggleFilesPanel(on:)`) plus ⌃⌘E,
+/// which open the center Files / Git tab view.
 /// `HoverableIconButton` has no active-fill
 /// state, so this is its selected-capable sibling: active segments read
 /// the shared selection surface, hover reads

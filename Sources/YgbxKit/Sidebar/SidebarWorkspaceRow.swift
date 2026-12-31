@@ -188,6 +188,99 @@ private struct SwatchChrome: ViewModifier {
     }
 }
 
+/// Width policy for the sidebar folder name + git branch pair. Both sides
+/// clamp to their own [min, max] range so a long branch can never squeeze the
+/// folder name out (or vice versa); overflow truncates with an ellipsis.
+enum SidebarRowNameMetrics {
+    static let titleMinWidth: CGFloat = 48
+    static let titleMaxWidth: CGFloat = 168
+    static let branchMinWidth: CGFloat = 36
+    static let branchMaxWidth: CGFloat = 104
+    static let spacing: CGFloat = 6
+
+    static func widths(
+        available: CGFloat?,
+        titleIdeal: CGFloat,
+        branchIdeal: CGFloat?
+    ) -> (title: CGFloat, branch: CGFloat?) {
+        let titlePref = clamp(titleIdeal, lower: titleMinWidth, upper: titleMaxWidth)
+        guard let branchIdeal else {
+            guard let available, available.isFinite else { return (titlePref, nil) }
+            return (Swift.min(titlePref, Swift.max(available, titleMinWidth)), nil)
+        }
+        let branchPref = clamp(branchIdeal, lower: branchMinWidth, upper: branchMaxWidth)
+        guard let available, available.isFinite else { return (titlePref, branchPref) }
+        let needed = titlePref + spacing + branchPref
+        if needed <= available { return (titlePref, branchPref) }
+        let floor = titleMinWidth + spacing + branchMinWidth
+        guard available > floor else { return (titleMinWidth, branchMinWidth) }
+        let deficit = needed - available
+        let titleFlex = titlePref - titleMinWidth
+        let branchFlex = branchPref - branchMinWidth
+        let totalFlex = titleFlex + branchFlex
+        guard totalFlex > 0 else { return (titleMinWidth, branchMinWidth) }
+        let title = titlePref - deficit * (titleFlex / totalFlex)
+        let branch = branchPref - deficit * (branchFlex / totalFlex)
+        return (Swift.max(titleMinWidth, title), Swift.max(branchMinWidth, branch))
+    }
+
+    private static func clamp(_ value: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+        Swift.min(Swift.max(value, lower), upper)
+    }
+}
+
+/// Lays out the folder name and its optional branch mark with independent
+/// clamped widths instead of letting a `fixedSize` branch starve the name.
+struct SidebarNameBranchLayout: Layout {
+    var spacing: CGFloat = SidebarRowNameMetrics.spacing
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = resolvedWidths(available: proposal.width, subviews: subviews)
+        let titleHeight = subviews.isEmpty
+            ? 0
+            : subviews[0].sizeThatFits(ProposedViewSize(width: widths.title, height: nil)).height
+        let branchHeight = subviews.count > 1
+            ? subviews[1].sizeThatFits(ProposedViewSize(width: widths.branch ?? 0, height: nil)).height
+            : 0
+        var total = widths.title
+        if let branch = widths.branch { total += spacing + branch }
+        return CGSize(width: total, height: Swift.max(titleHeight, branchHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let widths = resolvedWidths(available: bounds.width, subviews: subviews)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY),
+            anchor: .leading,
+            proposal: ProposedViewSize(width: widths.title, height: bounds.height)
+        )
+        if subviews.count > 1, let branch = widths.branch {
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + widths.title + spacing, y: bounds.midY),
+                anchor: .leading,
+                proposal: ProposedViewSize(width: branch, height: bounds.height)
+            )
+        }
+    }
+
+    private func resolvedWidths(
+        available: CGFloat?,
+        subviews: Subviews
+    ) -> (title: CGFloat, branch: CGFloat?) {
+        guard !subviews.isEmpty else { return (0, nil) }
+        let titleIdeal = subviews[0].sizeThatFits(.unspecified).width
+        let branchIdeal = subviews.count > 1
+            ? subviews[1].sizeThatFits(.unspecified).width
+            : nil
+        return SidebarRowNameMetrics.widths(
+            available: available,
+            titleIdeal: titleIdeal,
+            branchIdeal: branchIdeal
+        )
+    }
+}
+
 struct SidebarWorkspaceRow: View {
     /// Disclosure state for a source workspace that owns worktree children.
     /// `toggle` is wired by the sidebar's parent — the row only renders the
@@ -208,11 +301,12 @@ struct SidebarWorkspaceRow: View {
     let isActive: Bool
     let canCloseOthers: Bool
     let onActivate: () -> Void
-    /// Fired on every click of the row: shows this folder's file tree in the
-    /// center column (clicking a folder always shows its tree — never toggles
-    /// it away). Separate from `onActivate` because showing a folder's files
-    /// must not move the task you are reading.
-    var onFocusFiles: (() -> Void)? = nil
+    /// Fired by the folder brick next to the fold chevron: opens the center
+    /// Files / Git tab view at this folder, or returns to the terminal when
+    /// this folder's Files tab is already up. Separate from `onActivate`
+    /// because showing a folder's files must not move the task you are
+    /// reading, and separate from the row tap, which folds.
+    var onToggleFilesPanel: (() -> Void)? = nil
     let onClose: () -> Void
     let onCloseOthers: () -> Void
     let onDuplicate: () -> Void
@@ -229,6 +323,12 @@ struct SidebarWorkspaceRow: View {
     /// shortcut when the user is deep in a worktree and wants the main
     /// repo's tab back.
     var onGoToSource: (() -> Void)? = nil
+    /// Non-nil on an unowned top-level project row: opens the virtual
+    /// workspace sheet with this project preselected.
+    var onMoveToVirtualWorkspace: (() -> Void)? = nil
+    /// Non-nil on an owned top-level project row: moves it back to 全部项目.
+    /// Mutually exclusive with `onMoveToVirtualWorkspace`.
+    var onMoveOutOfVirtualWorkspace: (() -> Void)? = nil
     /// Non-nil on worktree workspace rows: the pointer entering / leaving the
     /// row asks `SidebarWorktreeHover` to verify the directory still exists
     /// (debounced, cached, off-main — never a poll).
@@ -242,10 +342,10 @@ struct SidebarWorkspaceRow: View {
     /// (`.project-head .act-add` in the prototype). Kept as a callback so the
     /// row stays store-free like the rest of its actions.
     var onAddTask: (() -> Void)? = nil
-    /// True while the center column shows THIS folder's file tree — the head
-    /// wears the accent wash + inner hairline and the name lifts to accent,
-    /// so the sidebar's one highlight says "the center is showing this folder".
-    /// The brick itself is a static folder mark, not a toggle.
+    /// True while the center Files / Git tab view is showing THIS folder's
+    /// tree — only the folder brick lifts to the active wash and hairline,
+    /// so the head row stays quiet while the task rows go quiet too (one
+    /// highlight at a time).
     var filesPanelActive: Bool = false
     /// Action of the head's branch mark: opens the center Git view directly.
     /// The row stays store-free, so the caller injects the closure; nil keeps
@@ -286,6 +386,7 @@ struct SidebarWorkspaceRow: View {
 
     @State private var isHovered = false
     @State private var isFoldHovered = false
+    @State private var isBrickHovered = false
     /// The row carries ONE tooltip region (the ancestor `.help` always wins
     /// over a nested one on a badge), so while the pointer sits on a head
     /// badge this holds that badge's meaning and the row help swaps to it.
@@ -341,16 +442,16 @@ struct SidebarWorkspaceRow: View {
             }
         }
         .contentShape(Rectangle())
-        // `.project-head` — row = view: clicking a folder head ALWAYS shows
-        // that folder's file tree in the center column (never toggles it
-        // away). Folding belongs solely to the leading chevron button; a
-        // worktree row has no task list of its own, so it still activates its
-        // workspace in the same gesture.
+        // `.project-head` — the whole head folds / unfolds its task tree, the
+        // same gesture as the leading chevron. The brick next to the chevron
+        // owns the center column's Files / Git view; a worktree row has no task list of
+        // its own, so it still activates its workspace.
         .onTapGesture {
             guard Date() >= rowTapSuppressedUntil else { return }
             SidebarFocus.shared.sidebarTookFocus()
-            onFocusFiles?()
-            if disclosure == nil, workspace.worktreeParentId != nil {
+            if let disclosure {
+                disclosure.toggle()
+            } else if workspace.worktreeParentId != nil {
                 onActivate()
             }
         }
@@ -450,6 +551,20 @@ struct SidebarWorkspaceRow: View {
                     YgbxMenuRow(title: "Go to Source Workspace") {
                         isContextMenuOpen = false
                         onGoToSource()
+                    }
+                }
+                if let onMoveToVirtualWorkspace {
+                    YgbxMenuRow(title: "Move to Virtual Workspace…", systemName: "square.stack") {
+                        isContextMenuOpen = false
+                        // One tick so the popover finishes dismissing before
+                        // the sheet anchors.
+                        DispatchQueue.main.async { onMoveToVirtualWorkspace() }
+                    }
+                }
+                if let onMoveOutOfVirtualWorkspace {
+                    YgbxMenuRow(title: "Move Out to Ungrouped", systemName: "arrow.up.forward.square") {
+                        isContextMenuOpen = false
+                        onMoveOutOfVirtualWorkspace()
                     }
                 }
                 YgbxMenuDivider()
@@ -573,26 +688,105 @@ struct SidebarWorkspaceRow: View {
         return (branch, max(0, dirty))
     }
 
-    /// `.brick`: a static 26×26 project-colour tile tinted by the folder's
-    /// dominant status (15% wash + 28% hairline) with a 16pt folder glyph.
-    /// It is a colour mark, not a control — the whole folder head is the
-    /// file-tree target now.
-    private func folderBadge(tone: CircuitTone?) -> some View {
-        let tint = CircuitPalette.color(for: tone ?? .muted)
-        return ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(tint.opacity(0.15))
-            CircuitFolderGlyph(tone: tone, size: 16)
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(tint.opacity(0.28), lineWidth: 1)
-        }
-        .frame(width: 26, height: 26)
-        .accessibilityHidden(true)
+    /// Folder name: one line, tail-truncated inside the width clamped by
+    /// `SidebarNameBranchLayout`.
+    private func rowTitle(isWorktreeRow: Bool) -> some View {
+        Text(workspace.title)
+            .font(.system(size: isWorktreeRow ? 12 : 14.5, weight: isWorktreeRow ? .semibold : .bold))
+            .kerning(isWorktreeRow ? 0 : 0.145)
+            .foregroundStyle(Color(nsColor: CircuitPalette.text))
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 
-    /// `.fold-btn`: the one control that folds the folder's task list. It
-    /// owns the fold gesture exclusively now — the row click shows the
-    /// folder's file tree instead. 16×26 hit strip keeps the head height.
+    /// `.h-branch`: bare-text wt monospace branch right after the name (no
+    /// capsule — the status badges own that visual layer), amber dot when the
+    /// worktree is dirty. Click = jump straight into the center Git view. Its
+    /// width is clamped by `SidebarNameBranchLayout`; long names truncate with
+    /// an ellipsis instead of squeezing the folder name.
+    private func branchMarkButton(_ mark: (branch: String, dirty: Int)) -> some View {
+        Button {
+            suppressRowTap()
+            onOpenGitView?()
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.system(size: 9.5, weight: .medium))
+                Text(mark.branch)
+                    .font(Theme.sidebarMono(11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if mark.dirty > 0 {
+                    Circle()
+                        .fill(Color(nsColor: CircuitPalette.amber))
+                        .frame(width: 5, height: 5)
+                }
+            }
+            .foregroundStyle(Color(nsColor: CircuitPalette.wt))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: branchMarkAccessibilityLabel(branch: mark.branch, dirty: mark.dirty)))
+    }
+
+    /// `.brick`: the 26×26 project-colour tile tinted by the folder's dominant
+    /// status with a 16pt folder glyph. It doubles as the button that anchors
+    /// the center Files / Git tab view at this folder — one folder icon per
+    /// row, nothing extra next to `+`. When the files are on screen its wash
+    /// and hairline lift; the rest of the head stays quiet.
+    @ViewBuilder
+    private func folderBadge(
+        tone: CircuitTone?,
+        isActive: Bool,
+        action: (() -> Void)?
+    ) -> some View {
+        let tint = CircuitPalette.color(for: tone ?? .muted)
+        let wash = isBrickHovered ? 0.22 : 0.15
+        let hairline = isBrickHovered ? 0.48 : 0.28
+        // While this folder's Files / Git view is on screen the brick switches
+        // from its project-status tint to the accent palette: accent wash,
+        // accent glyph and a bright inset ring, unmistakably "on".
+        let tile = ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isActive ? GitChrome.accent.opacity(0.22) : tint.opacity(wash))
+            CircuitFolderGlyph(
+                tone: tone,
+                size: 16,
+                overrideColor: isActive ? GitChrome.accentStrong : nil
+            )
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(
+                    isActive ? GitChrome.accent.opacity(0.82) : tint.opacity(hairline),
+                    lineWidth: isActive ? 1.5 : 1
+                )
+        }
+        .frame(width: 26, height: 26)
+        .shadow(color: isActive ? GitChrome.accent.opacity(0.32) : .clear, radius: 4)
+        .contentShape(Rectangle())
+        let help = isActive
+            ? String(localized: "Hide Project Files", bundle: .ygbxResources)
+            : String(localized: "Show Project Files", bundle: .ygbxResources)
+        if let action {
+            Button {
+                suppressRowTap()
+                SidebarFocus.shared.sidebarTookFocus()
+                action()
+            } label: {
+                tile
+            }
+            .buttonStyle(.plain)
+            .onHover { isBrickHovered = $0 }
+            .help(help)
+            .accessibilityLabel(Text(verbatim: help))
+            .animation(.easeOut(duration: 0.14), value: isActive)
+        } else {
+            tile.accessibilityHidden(true)
+        }
+    }
+
+    /// `.fold-btn`: the leading chevron folds the folder's task list; the
+    /// whole head row performs the same fold. 16×26 hit strip keeps the head
+    /// height.
     private func foldButton(collapsed: Bool, toggle: @escaping () -> Void) -> some View {
         let help = collapsed
             ? String(localized: "Expand tasks", bundle: .ygbxResources)
@@ -651,7 +845,7 @@ struct SidebarWorkspaceRow: View {
 
     /// `.head-rail`: the leftmost 3px strip encoding fold state — expanded is
     /// a full-height wt bar, collapsed a short muted segment (colour + shape,
-    /// 0.16s). Decoration only now: the fold button owns the gesture.
+    /// 0.16s). Decoration only: the head row and the chevron own the fold.
     private func foldRail(collapsed: Bool) -> some View {
         UnevenRoundedRectangle(
             topLeadingRadius: 0,
@@ -724,59 +918,41 @@ struct SidebarWorkspaceRow: View {
                     .buttonStyle(.plain)
                     .animation(.easeOut(duration: 0.16), value: disclosure.isCollapsed)
                 } else if let disclosure {
-                    // Project head: the leading chevron owns folding; the brick
-                    // is a pure colour mark; the rest of the row shows files.
+                    // Project head: the chevron (and the rest of the row)
+                    // folds; the brick opens the center Files / Git tab view.
                     foldButton(collapsed: disclosure.isCollapsed, toggle: disclosure.toggle)
-                    folderBadge(tone: summary?.tone)
+                    folderBadge(
+                        tone: summary?.tone,
+                        isActive: filesPanelActive,
+                        action: onToggleFilesPanel
+                    )
                 } else if isWorktreeRow {
                     CircuitFolderGlyph(tone: summary?.tone, size: 17)
                 } else {
-                    folderBadge(tone: summary?.tone)
+                    folderBadge(
+                        tone: summary?.tone,
+                        isActive: filesPanelActive,
+                        action: onToggleFilesPanel
+                    )
                 }
 
-                Text(workspace.title)
-                    .font(.system(size: isWorktreeRow ? 12 : 14.5, weight: isWorktreeRow ? .semibold : .bold))
-                    .kerning(isWorktreeRow ? 0 : 0.145)
-                    .foregroundStyle(filesPanelActive
-                        ? GitChrome.accentStrong
-                        : Color(nsColor: CircuitPalette.text))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .layoutPriority(0)
-
-                if workspace.sidebarWorktreeDetail != nil, isWorktreeRow {
-                    Image(systemName: "arrow.triangle.branch")
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(Color(nsColor: CircuitPalette.wt))
-                        .accessibilityHidden(true)
-                } else if let mark = projectBranchMark {
-                    // `.h-branch`: bare-text wt monospace branch right after
-                    // the name (no capsule — the status badges own that visual
-                    // layer), amber dot when the worktree is dirty. Click =
-                    // jump straight into the center Git view.
-                    Button {
-                        suppressRowTap()
-                        onOpenGitView?()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 9.5, weight: .medium))
-                            Text(mark.branch)
-                                .font(Theme.sidebarMono(11, weight: .medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            if mark.dirty > 0 {
-                                Circle()
-                                    .fill(Color(nsColor: CircuitPalette.amber))
-                                    .frame(width: 5, height: 5)
-                            }
-                        }
-                        .foregroundStyle(Color(nsColor: CircuitPalette.wt))
-                        .fixedSize()
-                        .contentShape(Rectangle())
+                if isWorktreeRow {
+                    rowTitle(isWorktreeRow: true)
+                    if workspace.sidebarWorktreeDetail != nil {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(Color(nsColor: CircuitPalette.wt))
+                            .accessibilityHidden(true)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: branchMarkAccessibilityLabel(branch: mark.branch, dirty: mark.dirty)))
+                } else {
+                    SidebarNameBranchLayout(spacing: SidebarRowNameMetrics.spacing) {
+                        rowTitle(isWorktreeRow: false)
+                        if let mark = projectBranchMark {
+                            branchMarkButton(mark)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -869,14 +1045,10 @@ struct SidebarWorkspaceRow: View {
             let headBase = isWorktreeRow ? CircuitPalette.projBg : CircuitPalette.projHead
             return ZStack {
                 Color(nsColor: headBase)
-                // Selected folder (its file tree fills the center): accent wash
-                // + inner hairline, the sidebar's single highlight. Terminal
-                // view leaves every folder head quiet so only the active task
-                // row is lit.
-                if filesPanelActive {
-                    Color(nsColor: CircuitPalette.mix(CircuitPalette.wt, into: headBase, fraction: 0.14))
-                }
-                if isHovered && !bulkSelecting && bulkCount == 0, !filesPanelActive {
+                // Folder heads stay quiet — the brick alone carries the
+                // files-panel highlight, while the active task row keeps its
+                // normal selection treatment.
+                if isHovered && !bulkSelecting && bulkCount == 0 {
                     Color(nsColor: CircuitPalette.text).opacity(0.045)
                 }
                 if bulkCount > 0 || (bulkSelecting && bulkWorkspaceSelected) {
@@ -900,13 +1072,6 @@ struct SidebarWorkspaceRow: View {
                 }
             }
             .clipShape(headShape(collapsed: isCollapsed))
-            .overlay {
-                if filesPanelActive {
-                    headShape(collapsed: isCollapsed)
-                        .strokeBorder(Color(nsColor: CircuitPalette.wt).opacity(0.40), lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
         }
         .overlay(alignment: .bottom) {
             if !isCollapsed && !isWorktreeRow {

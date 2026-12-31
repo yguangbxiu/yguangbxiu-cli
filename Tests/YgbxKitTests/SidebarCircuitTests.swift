@@ -44,7 +44,6 @@ final class SidebarCircuitTests: XCTestCase {
             isFailure: false, isDone: false, isServing: false, hasUnread: false,
             profile: .approval, isFocus: true
         )
-        XCTAssertEqual(approval.pillStyle, .solidAmber)
         XCTAssertEqual(approval.accentBarWidth, 3)
         XCTAssertTrue(approval.isFocus)
         XCTAssertEqual(approval.markSymbol, "approval")
@@ -53,7 +52,6 @@ final class SidebarCircuitTests: XCTestCase {
             isFailure: true, isDone: false, isServing: false, hasUnread: false,
             profile: nil, isFocus: false
         )
-        XCTAssertEqual(readFail.pillStyle, .plainQuiet)
         XCTAssertEqual(readFail.accentBarWidth, 0)
         XCTAssertFalse(readFail.isFocus)
         XCTAssertEqual(readFail.markSymbol, "fail")
@@ -1174,26 +1172,7 @@ final class SidebarCircuitTests: XCTestCase {
         XCTAssertEqual(SidebarCircuitModel.effortLevel(for: ""), 0)
     }
 
-    // MARK: - Row time text, base wire radius
-
-    func testRowTimeTextFormatsDurationAndAgo() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        XCTAssertEqual(SidebarCircuitModel.durationText(30), "1 分钟")
-        XCTAssertEqual(SidebarCircuitModel.durationText(32 * 60), "32 分钟")
-        XCTAssertEqual(SidebarCircuitModel.durationText(87 * 60), "1 小时 27 分")
-        XCTAssertEqual(SidebarCircuitModel.durationText(3 * 3600), "3 小时")
-        XCTAssertEqual(SidebarCircuitModel.durationText(26 * 3600), "1 天 2 小时")
-        XCTAssertEqual(SidebarCircuitModel.durationText(2 * 86400), "2 天")
-
-        let cal = Calendar(identifier: .gregorian)
-        let startOfToday = cal.startOfDay(for: now)
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .running, since: now.addingTimeInterval(-32 * 60), now: now, calendar: cal), "持续 32 分钟")
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .waiting, since: now.addingTimeInterval(-12 * 60), now: now, calendar: cal), "等待 12 分钟")
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .finished, since: now.addingTimeInterval(-10 * 60), now: now, calendar: cal), "10 分钟前")
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .finished, since: startOfToday.addingTimeInterval(-3600), now: now, calendar: cal), "昨天")
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .finished, since: now.addingTimeInterval(-3 * 86400), now: now, calendar: cal), "3 天前")
-        XCTAssertEqual(SidebarCircuitModel.rowTimeText(kind: .finished, since: now.addingTimeInterval(-20), now: now, calendar: cal), "刚刚")
-    }
+    // MARK: - Base wire radius
 
     func testScheduleRadiusConvergesOnFirstVisibleBranchNotFirstActive() {
         let quiet = UUID(), active = UUID()
@@ -1427,5 +1406,58 @@ final class SidebarCircuitTests: XCTestCase {
             tierChanged: true, taskId: b, preTiers: active, pinnedIDs: pinned
         )
         XCTAssertEqual(book.displayedIDs(projectId: pid, baseIDs: base, tiers: frozen), [pinnedIdle, a, b])
+    }
+
+    // MARK: - Sidebar folder-name / branch width ranges
+
+    func testNameBranchWidthsRespectIndependentMinAndMax() {
+        // Both very long: each caps at its own max, then shares the squeeze
+        // above its own floor — neither can starve the other.
+        let wide = SidebarRowNameMetrics.widths(
+            available: 600,
+            titleIdeal: 500,
+            branchIdeal: 500
+        )
+        XCTAssertEqual(wide.title, SidebarRowNameMetrics.titleMaxWidth)
+        XCTAssertEqual(wide.branch, SidebarRowNameMetrics.branchMaxWidth)
+
+        let squeezed = SidebarRowNameMetrics.widths(
+            available: 140,
+            titleIdeal: 500,
+            branchIdeal: 500
+        )
+        XCTAssertLessThanOrEqual(squeezed.title, SidebarRowNameMetrics.titleMaxWidth)
+        XCTAssertGreaterThanOrEqual(squeezed.title, SidebarRowNameMetrics.titleMinWidth)
+        XCTAssertLessThanOrEqual(squeezed.branch ?? 0, SidebarRowNameMetrics.branchMaxWidth)
+        XCTAssertGreaterThanOrEqual(squeezed.branch ?? 0, SidebarRowNameMetrics.branchMinWidth)
+        let total = squeezed.title + SidebarRowNameMetrics.spacing + (squeezed.branch ?? 0)
+        XCTAssertEqual(total, 140, accuracy: 0.5)
+
+        // Short values hug their intrinsic size within the floor.
+        let short = SidebarRowNameMetrics.widths(
+            available: 300,
+            titleIdeal: 20,
+            branchIdeal: 10
+        )
+        XCTAssertEqual(short.title, SidebarRowNameMetrics.titleMinWidth)
+        XCTAssertEqual(short.branch, SidebarRowNameMetrics.branchMinWidth)
+
+        // A long branch alone cannot push the folder name under its floor.
+        let longBranch = SidebarRowNameMetrics.widths(
+            available: 120,
+            titleIdeal: 70,
+            branchIdeal: 400
+        )
+        XCTAssertGreaterThanOrEqual(longBranch.title, SidebarRowNameMetrics.titleMinWidth)
+        XCTAssertGreaterThanOrEqual(longBranch.branch ?? 0, SidebarRowNameMetrics.branchMinWidth)
+        XCTAssertLessThanOrEqual(longBranch.branch ?? 0, SidebarRowNameMetrics.branchMaxWidth)
+
+        // No branch (worktree rows): the title still clamps to its range and
+        // yields to the available width down to its floor.
+        let noBranch = SidebarRowNameMetrics.widths(available: 300, titleIdeal: 500, branchIdeal: nil)
+        XCTAssertNil(noBranch.branch)
+        XCTAssertEqual(noBranch.title, SidebarRowNameMetrics.titleMaxWidth)
+        let tight = SidebarRowNameMetrics.widths(available: 60, titleIdeal: 500, branchIdeal: nil)
+        XCTAssertEqual(tight.title, 60)
     }
 }

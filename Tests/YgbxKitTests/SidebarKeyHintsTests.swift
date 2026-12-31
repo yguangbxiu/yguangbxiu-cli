@@ -24,7 +24,6 @@ final class SidebarKeyHintsTests: XCTestCase {
     private func groups(_ store: WorkspaceStore, query: String = "") -> SidebarListRules.FolderGroups {
         SidebarListRules.folderGroups(
             workspaces: store.workspaces,
-            sort: store.sidebarSort,
             filter: store.sidebarFilter,
             query: query
         )
@@ -34,7 +33,6 @@ final class SidebarKeyHintsTests: XCTestCase {
 
     func testFolderOrderPutsPinnedFirstAndKeepsDragOrderInsideGroups() {
         let store = makeTestStore()
-        store.sidebarSortKey = .manual
         _ = store.addWorkspace(workingDirectory: alpha)
         _ = store.addWorkspace(workingDirectory: beta)
         let c = store.addWorkspace(workingDirectory: gamma)
@@ -56,7 +54,6 @@ final class SidebarKeyHintsTests: XCTestCase {
 
     func testWorktreeRowsAreNotFoldersTheKeysCount() {
         let store = makeTestStore()
-        store.sidebarSortKey = .manual
         let source = store.addWorkspace(workingDirectory: alpha)
         let other = store.addWorkspace(workingDirectory: beta)
         let worktree = store.addWorkspace(workingDirectory: child)
@@ -72,7 +69,6 @@ final class SidebarKeyHintsTests: XCTestCase {
 
     func testSearchNarrowsTheFolderNumbering() {
         let store = makeTestStore()
-        store.sidebarSortKey = .manual
         let a = store.addWorkspace(workingDirectory: alpha)
         _ = store.addWorkspace(workingDirectory: beta)
 
@@ -84,7 +80,6 @@ final class SidebarKeyHintsTests: XCTestCase {
 
     func testNoMatchLeavesNothingToCount() {
         let store = makeTestStore()
-        store.sidebarSortKey = .manual
         _ = store.addWorkspace(workingDirectory: alpha)
 
         let result = groups(store, query: "nothing-matches-this")

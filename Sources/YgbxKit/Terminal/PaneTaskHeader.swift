@@ -16,7 +16,7 @@ struct PaneTaskHeader: View {
 
     var body: some View {
         if pane.tabs.count > 1 || pane.activeTab == nil {
-            TabBarView(pane: pane, workspace: workspace, store: store)
+            TabBarView(pane: pane, workspace: workspace, store: store, isFocused: isFocused)
         } else if let session = pane.activeTab {
             header(for: session)
         }
@@ -67,6 +67,9 @@ struct PaneTaskHeader: View {
             // page, so collapsing it would take its side tasks with it.
             if store.canArchiveTask(session, in: workspace) {
                 closeButton(for: session)
+            }
+            if isFocused {
+                SessionInfoTrigger(store: store, isFocused: isFocused)
             }
         }
         .padding(.leading, 10)

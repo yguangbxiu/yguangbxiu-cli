@@ -589,6 +589,9 @@ struct SessionHistoryFilter {
 struct SessionHistoryView: View {
     @Bindable var store: WorkspaceStore
     var history = AgentSessionHistory.shared
+    /// Closes the right sidebar. Nil only in isolated previews/tests; the real
+    /// panel always passes `store.setRightSidebarMode(.hidden)`.
+    var onClose: (() -> Void)? = nil
 
     /// Keeps the spinner up for a beat after a click: the scan usually
     /// finishes faster than the eye, and a spinner that never visibly
@@ -612,7 +615,18 @@ struct SessionHistoryView: View {
         let visible = filtered.visible
         VStack(spacing: 0) {
             RightPanelHeader(title: "session history", count: visible.count) {
-                refreshButton
+                HStack(spacing: 4) {
+                    refreshButton
+                    if let onClose {
+                        HoverableIconButton(
+                            systemName: "xmark",
+                            fontSize: 10,
+                            size: Theme.chromeCompactButtonSize,
+                            help: "Close Right Panel",
+                            action: onClose
+                        )
+                    }
+                }
             }
             searchField
             filterChips(present: filtered.presentAgentIds)

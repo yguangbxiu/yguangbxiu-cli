@@ -291,13 +291,6 @@ final class YgbxSettingsModel {
     /// Persisted under `general.menuBarTaskWindow` (only when non-default).
     var menuBarTaskWindow: MenuBarTaskWindow = .default
 
-    /// Whether the agent panel repeats each session's workspace tag as a stripe
-    /// (and a `#name` hover line). Persisted under
-    /// `appearance.showAgentPanelTag`, only when non-default. Worth a toggle
-    /// because the panel is the one place tags aren't sparse — every agent in a
-    /// tagged project carries that project's colour, so several rows can share
-    /// one stripe.
-    var showAgentPanelTag: Bool = true
     /// The sleep-protection dial (see `AwakeMode`): off / auto /
     /// always. `SleepGuard` observes this. The `always` notch needs the
     /// one-time privileged helper (`ClosedLidSleep`); first selection
@@ -529,7 +522,6 @@ final class YgbxSettingsModel {
             legacyAppearance: appearance
         )
         menuBarTaskWindow = Self.resolvedMenuBarTaskWindow(general["menuBarTaskWindow"])
-        showAgentPanelTag = (appearance["showAgentPanelTag"] as? Bool) ?? true
         showSearchPill = Self.resolvedShowSearchPill(
             appearance: appearance,
             legacyGeneral: general
@@ -859,7 +851,9 @@ final class YgbxSettingsModel {
         }
         appearance["showSearchPill"] = showSearchPill ? nil : false
         appearance.removeValue(forKey: "showAgentMenuBarItem")
-        appearance["showAgentPanelTag"] = showAgentPanelTag ? nil : false
+        // Retired with the right-side agent overview rows: drop the stale key
+        // so an upgraded settings.json stops carrying a dead toggle.
+        appearance.removeValue(forKey: "showAgentPanelTag")
         if appearance.isEmpty {
             parsed.removeValue(forKey: "appearance")
         } else {
@@ -1397,7 +1391,6 @@ struct YgbxSettingsView: View {
             .onChange(of: model.showSearchPill) { _, _ in model.scheduleSave() }
             .onChange(of: model.copyOnSelect) { _, _ in model.scheduleSave() }
             .onChange(of: model.showInMenuBar) { _, _ in model.scheduleSave() }
-            .onChange(of: model.showAgentPanelTag) { _, _ in model.scheduleSave() }
             .onChange(of: model.terminalPresets) { _, _ in model.scheduleSave() }
             .onChange(of: model.hiddenPresets) { _, _ in model.scheduleSave() }
             .onChange(of: model.statusBarItems) { _, _ in model.scheduleSave() }
@@ -1661,12 +1654,6 @@ struct YgbxSettingsView: View {
             SettingsSection(title: "Window Chrome") {
                 SettingsRow(label: "show-search-pill") {
                     Toggle("", isOn: $model.showSearchPill)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                }
-                SettingsHairline()
-                SettingsRow(label: "show-agent-panel-tag") {
-                    Toggle("", isOn: $model.showAgentPanelTag)
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }

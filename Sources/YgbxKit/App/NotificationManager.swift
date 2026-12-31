@@ -25,6 +25,11 @@ enum SessionAlertKind: Equatable {
 /// `onActivate`.
 @MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
+    /// One process-wide manager so background work (e.g. git clones started
+    /// from the Add Project sheet) can post banners without reaching into
+    /// `AppDelegate`.
+    static let shared = NotificationManager()
+
     /// Invoked with the originating session id when the user clicks a
     /// delivered notification. `AppDelegate` wires this to its reveal-tab
     /// routing (deminiaturize → key → activate workspace + tab).

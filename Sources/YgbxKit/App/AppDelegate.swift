@@ -122,7 +122,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     private var deepLinksReady = false
     /// Posts macOS notifications when a backgrounded agent needs attention or
     /// a command fails. Bundle-gated, so it no-ops under `swift run`.
-    private let notificationManager = NotificationManager()
+    private let notificationManager = NotificationManager.shared
     /// Native `NSStatusItem` showing the same cross-window live agent set as
     /// the right sidebar. It starts only after `AgentMonitor` is wired below.
     private var agentMenuBarController: AgentMenuBarController?
@@ -401,24 +401,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             noteRecentFolder: { RecentFolders.shared.note($0) }
         )
         let controller = YgbxWindowController(windowId: windowId, store: store)
-        persistence.frameProvider = { [weak controller] in controller?.persistableFrame }
         controller.onShouldClose = { [weak self] in self?.shouldCloseWindow($0) ?? true }
         controller.onWillClose = { [weak self] in self?.handleWindowWillClose($0) }
         controller.onDidBecomeKey = { [weak self] in self?.lastKeyController = $0 }
         windowControllers.append(controller)
         if let window = controller.window {
             let step = atLaunch ? 0 : min(windowControllers.count - 1, 6) * 24
-            place(window, restoring: appPersistence.frame(for: windowId), inset: CGFloat(step))
-            controller.recordIntendedFrame()
+            place(window, inset: CGFloat(step))
             window.makeKeyAndOrderFront(nil)
         }
         return controller
     }
 
-    private func place(_ window: NSWindow, restoring saved: PersistedFrame?, inset: CGFloat) {
+    private func place(_ window: NSWindow, inset: CGFloat) {
         let screens = NSScreen.screens.map(\.visibleFrame)
         guard let frame = WindowPlacement.launchFrame(
-            saved: saved?.rect, minSize: window.minSize, screens: screens, inset: inset
+            minSize: window.minSize, screens: screens, inset: inset
         ) else {
             // No screen at all (only during a session handover): there is
             // nothing sensible to place against, let AppKit find a spot.
@@ -1349,7 +1347,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             .separator,
             selfRow("Quick Open…", #selector(handleQuickOpen), action: .quickOpen),
             selfRow("Notifications", #selector(handleShowInbox), action: .notifications),
-            selfRow("Open Folder…", #selector(handleOpenFolder), "o"),
+            selfRow("Add Project…", #selector(handleOpenFolder), "o"),
             .sub(openRecentMenu),
             .separator,
             selfRow("Close Task", #selector(handleCloseTask), action: .closeTask),
@@ -1462,9 +1460,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // `ShortcutAction.defaultBinding` (and the user's override), so
             // there is exactly one place to read a shortcut's current value.
             selfRow("Toggle Sidebar", #selector(handleToggleSidebar), action: .toggleSidebar),
-            // The center file tree's keyboard round-trip: opens the focused
-            // folder's tree / returns to the terminal. Folder-head clicks are
-            // the pointer path to the same view.
+            // ⌃⌘E: toggles the center Files / Git tab view at the anchored
+            // folder. The sidebar folder brick is the pointer path to it.
             selfRow("Toggle Project Files", #selector(handleToggleProjectFiles), action: .toggleProjectFiles),
             // Shows / hides the title-bar performance readout (⌘⇧M). The
             // sampling switch lives in Settings → Performance.
@@ -1935,30 +1932,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         return true
     }
 
+    /// ⌘O / File menu: the unified Add Project sheet (open / create / clone),
+    /// parked on the store so a hidden sidebar comes back to host it.
     @objc private func handleOpenFolder() {
         revealHiddenWindow()
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.title = String(localized: "Open Folder", bundle: .ygbxResources)
-        panel.message = String(localized: "Choose a folder to open as a workspace.", bundle: .ygbxResources)
-
-        let controller = activeController
-        let store = controller?.store
-        // Start the picker at the active workspace's cwd — the user is
-        // usually picking something nearby (sibling project, parent dir).
-        panel.directoryURL = store?.active?.workingDirectory
-
-        let openPicked: () -> Void = {
-            for url in panel.urls { store?.addWorkspace(workingDirectory: url) }
-        }
-        if let window = controller?.window {
-            panel.beginSheetModal(for: window) { response in
-                if response == .OK { openPicked() }
-            }
-        } else if panel.runModal() == .OK {
-            openPicked()
+        guard let store = activeStore else { return }
+        withAnimation(Theme.chromeTransition) {
+            store.requestAddProject()
         }
     }
 
@@ -1988,8 +1968,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// `ConfirmCloseTab` path as the tab's ✕ and right-click Close, which
     /// asks first and — on agree — ARCHIVES a task with real content (its
     /// record moves to 已归档, resumable later). An empty task is removed
-    /// immediately without a confirmation or archive record. A running
-    /// meaningful task or the folder's last task keeps its confirmation. The red traffic
+    /// immediately without a confirmation or archive record. A tab in a pane
+    /// showing several tabs is a plain tab close — no sheet and no archive
+    /// record, since the block stays. A running meaningful task or the
+    /// folder's last task keeps its confirmation. The red traffic
     /// light / the unbound Close Window menu row remain the explicit "close
     /// the window" gestures.
     @objc private func handleCloseTask() {
@@ -2258,18 +2240,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         if menuItemMatches(menuItem, #selector(handleSwitchSidebarFolder(_:))) {
             guard terminalWindowIsKey, let store = activeStore else { return false }
             let index = MenuTag.folderIndex(from: menuItem.tag)
-            let groups = SidebarListRules.folderGroups(
-                workspaces: store.workspaces,
-                sort: store.sidebarSort,
-                filter: store.sidebarFilter,
-                query: store.sidebarQuery,
-                scope: store.sidebarSearchScope
-            )
-            // Count the rows as drawn — the recency stabilizer can hold the
-            // on-screen order briefly, and the keys must follow the screen.
-            let count = SidebarCircuitReadCoordinator.shared.displayedFolders(
-                groups, stabilize: store.sidebarSortKey == .updated && !groups.isNarrowing
-            ).count
+            let count = store.projectGroups().ordered.count
             return index >= 0 && index < count
         }
 
@@ -2334,14 +2305,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         }
     }
 
-    /// ⌃⌘E — the keyboard round-trip between the center file tree and the
-    /// terminal. With the tree up it goes back to the terminal; otherwise it
-    /// opens the focused folder's tree (the same view a folder-head click
-    /// shows). Both directions share `toggleCenterFiles`.
+    /// ⌃⌘E — the keyboard twin of the sidebar folder brick: opens the center
+    /// Files / Git tab view at the anchored folder, or returns to the
+    /// terminal when it is up (`WorkspaceStore.toggleFilesPanel()`).
     @objc private func handleToggleProjectFiles() {
         guard let store = activeStore else { return }
         withAnimation(Theme.chromeTransition) {
-            store.toggleCenterFiles()
+            store.toggleFilesPanel()
         }
     }
 
@@ -2666,9 +2636,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         SidebarKeyHints.shared.hide()
     }
 
-    /// ⌥⌘1…⌥⌘9 — the Nth folder in the sidebar's own order (已置顶 first, then
-    /// 全部项目), which is the order `SidebarListRules.folderGroups` hands the
-    /// tree. Letters were the first idea and ⌘⇧ the second; ⌘A / ⌘C are 全选
+    /// ⌥⌘1…⌥⌘9 — the Nth entry in the sidebar's own order (已置顶 first, then
+    /// 全部项目), shared by real folders and aggregate virtual workspace
+    /// folders. Letters were the first idea and ⌘⇧ the second; ⌘A / ⌘C are 全选
     /// and 复制, and ⌘⇧3/4/5 belong to macOS's screenshot shortcuts, so the
     /// only combination left that is free and reaches the app is ⌥⌘`digit`.
     @objc private func handleSwitchSidebarFolder(_ sender: NSMenuItem) {
@@ -2676,15 +2646,15 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         guard index >= 0, let store = activeStore else { return }
         // Same scope as the list: while a folder-scoped search is up, ⌥⌘1 is
         // that folder (the only row on screen), not whatever global row 1 is.
-        let folders = SidebarListRules.folderGroups(
-            workspaces: store.workspaces,
-            sort: store.sidebarSort,
-            filter: store.sidebarFilter,
-            query: store.sidebarQuery,
-            scope: store.sidebarSearchScope
-        ).ordered
-        guard index < folders.count else { return }
-        store.activateWorkspace(folders[index])
+        let groups = store.projectGroups()
+        let ordered = groups.ordered
+        guard index >= 0, index < ordered.count else { return }
+        switch ordered[index] {
+        case .workspace(_, let workspace):
+            store.activateWorkspace(workspace)
+        case .virtualWorkspace(let group):
+            store.toggleVirtualWorkspaceCollapsed(group.id)
+        }
         SidebarKeyHints.shared.hide()
     }
 

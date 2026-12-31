@@ -91,31 +91,58 @@ final class SidebarListModelTests: XCTestCase {
 
     // MARK: - Sorting
 
-    func testCreatedSortHonoursDirection() {
+    func testFolderOrderIsAlwaysManualRegardlessOfSortKeyAndActivity() {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
-        a.createdAt = Date(timeIntervalSince1970: 100)
-        b.createdAt = Date(timeIntervalSince1970: 200)
+        a.createdAt = Date(timeIntervalSince1970: 200)
+        b.createdAt = Date(timeIntervalSince1970: 100)
+        func order() -> [UUID] {
+            store.projectGroups().ordered.map(\.id).filter { $0 == a.id || $0 == b.id }
+        }
 
-        let ascending = SidebarListRules.sortProjects([a, b], sort: SidebarSort(key: .created, ascending: true))
-        XCTAssertEqual(ascending.map(\.id), [a.id, b.id])
+        // Default sort is 最近结束 ↓, yet folder order is the manual order.
+        XCTAssertEqual(order(), [a.id, b.id])
 
-        let descending = SidebarListRules.sortProjects([a, b], sort: SidebarSort(key: .created, ascending: false))
-        XCTAssertEqual(descending.map(\.id), [b.id, a.id])
+        // Task activity in a folder must not promote the folder.
+        b.taskRows[0].session.activityState = .running
+        b.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 500)
+        b.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 900)
+        b.taskRows[0].session.lastTurnEndedAt = Date(timeIntervalSince1970: 800)
+        XCTAssertEqual(order(), [a.id, b.id])
+
+        // Switching the task sort key still leaves the folder order alone.
+        store.setSidebarSort(.created)
+        XCTAssertEqual(order(), [a.id, b.id])
+        XCTAssertEqual(
+            SidebarListRules.folderGroups(
+                workspaces: store.workspaces,
+                filter: .all,
+                query: ""
+            ).ordered.map(\.id).filter { $0 == a.id || $0 == b.id },
+            [a.id, b.id]
+        )
     }
 
-    func testUpdatedSortUsesTheNewestTask() {
+    func testFolderDragReordersUnderDefaultSortAndActivityDoesNotRevert() {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
-        a.createdAt = Date(timeIntervalSince1970: 100)
-        b.createdAt = Date(timeIntervalSince1970: 200)
-        a.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 300)
-        b.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 150)
+        func order() -> [UUID] {
+            store.projectGroups().ordered.map(\.id).filter { $0 == a.id || $0 == b.id }
+        }
 
-        let sorted = SidebarListRules.sortProjects([b, a], sort: SidebarSort(key: .updated, ascending: false))
-        XCTAssertEqual(sorted.map(\.id), [a.id, b.id], "the project with the newer task wins regardless of array order")
+        store.moveSidebarEntry(b.id, onto: a.id)
+        XCTAssertEqual(order(), [b.id, a.id])
+
+        a.taskRows[0].session.activityState = .running
+        a.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 500)
+        a.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 900)
+        XCTAssertEqual(
+            order(),
+            [b.id, a.id],
+            "a running task must not undo the user's drag order"
+        )
     }
 
     /// A live run's sort anchor is when the run began, not the last event.
@@ -142,9 +169,9 @@ final class SidebarListModelTests: XCTestCase {
     }
 
     /// The exact bug report: two projects running at once. Each agent emits
-    /// events in turn; the folder order must hold steady regardless of which
-    /// one produced the newest activity stamp.
-    func testConcurrentRunningFoldersKeepTheirOrderAcrossEvents() {
+    /// events in turn; the folder order must stay put regardless of which one
+    /// produced the newest activity stamp.
+    func testConcurrentRunningFoldersKeepManualOrderAcrossEvents() {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
@@ -152,10 +179,11 @@ final class SidebarListModelTests: XCTestCase {
         a.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 100)
         b.taskRows[0].session.activityState = .running
         b.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 200)
+        func order() -> [UUID] {
+            store.projectGroups().ordered.map(\.id).filter { $0 == a.id || $0 == b.id }
+        }
 
-        let sort = SidebarSort(key: .updated, ascending: false)
-        // B began its run later, so it leads in ↓ — and that is where it stays.
-        XCTAssertEqual(SidebarListRules.sortProjects([a, b], sort: sort).map(\.id), [b.id, a.id])
+        XCTAssertEqual(order(), [a.id, b.id])
 
         for tick in 0..<20 {
             if tick.isMultiple(of: 2) {
@@ -164,9 +192,9 @@ final class SidebarListModelTests: XCTestCase {
                 b.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 1_000 + Double(tick))
             }
             XCTAssertEqual(
-                SidebarListRules.sortProjects([a, b], sort: sort).map(\.id),
-                [b.id, a.id],
-                "alternating activity at tick \(tick) must not swap the folders"
+                order(),
+                [a.id, b.id],
+                "alternating activity at tick \(tick) must not reorder folders"
             )
         }
     }
@@ -235,13 +263,14 @@ final class SidebarListModelTests: XCTestCase {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
-        // A 先起(t=100)、B 后起(t=200),降序下 B 在前。
         a.taskRows[0].session.foregroundBusy = true
         a.taskRows[0].session.syncSortTier(now: Date(timeIntervalSince1970: 100))
         b.taskRows[0].session.foregroundBusy = true
         b.taskRows[0].session.syncSortTier(now: Date(timeIntervalSince1970: 200))
-        let sort = SidebarSort(key: .updated, ascending: false)
-        XCTAssertEqual(SidebarListRules.sortProjects([a, b], sort: sort).map(\.id), [b.id, a.id])
+        func order() -> [UUID] {
+            store.projectGroups().ordered.map(\.id).filter { $0 == a.id || $0 == b.id }
+        }
+        XCTAssertEqual(order(), [a.id, b.id])
 
         for tick in 1...20 {
             let now = Date(timeIntervalSince1970: 300 + Double(tick) * 0.5)
@@ -251,8 +280,8 @@ final class SidebarListModelTests: XCTestCase {
             b.taskRows[0].session.foregroundBusy = !aWorking
             b.taskRows[0].session.syncSortTier(now: now)
             XCTAssertEqual(
-                SidebarListRules.sortProjects([a, b], sort: sort).map(\.id),
-                [b.id, a.id],
+                order(),
+                [a.id, b.id],
                 "tick \(tick): 两个文件夹不该交换位置"
             )
         }
@@ -304,29 +333,27 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(SidebarListRules.recencyKey(of: session).tier, 1)
     }
 
-    /// A running folder sits above a quiet one even if the quiet task's last
-    /// turn ended moments ago — "what is happening now" keeps its slot, and a
-    /// quiet folder's fresh activity cannot climb over it.
-    func testRunningFolderLeadsQuietFolderRegardlessOfEndTime() {
+    /// A running folder must not leapfrog a quiet folder in the sidebar even
+    /// if the quiet folder's turn ended moments ago.
+    func testRunningFolderDoesNotLeapfrogManualFolderOrder() {
         let store = makeStore()
-        let running = store.addWorkspace(workingDirectory: projectA)
-        let quiet = store.addWorkspace(workingDirectory: projectB)
+        let quiet = store.addWorkspace(workingDirectory: projectA)
+        let running = store.addWorkspace(workingDirectory: projectB)
         running.taskRows[0].session.activityState = .running
         running.taskRows[0].session.runningSince = Date(timeIntervalSince1970: 100)
         quiet.taskRows[0].session.lastTurnEndedAt = Date(timeIntervalSince1970: 500)
         quiet.taskRows[0].session.lastActivityAt = Date(timeIntervalSince1970: 500)
+        func order() -> [UUID] {
+            store.projectGroups().ordered.map(\.id).filter { $0 == quiet.id || $0 == running.id }
+        }
 
-        let descending = SidebarSort(key: .updated, ascending: false)
         XCTAssertEqual(
-            SidebarListRules.sortProjects([quiet, running], sort: descending).map(\.id),
-            [running.id, quiet.id]
+            order(),
+            [quiet.id, running.id],
+            "文件夹顺序只认手动顺序，运行中的文件夹不会自动提前"
         )
-        // Ascending reverses both tiers: quiet first, running last.
-        let ascending = SidebarSort(key: .updated, ascending: true)
-        XCTAssertEqual(
-            SidebarListRules.sortProjects([running, quiet], sort: ascending).map(\.id),
-            [quiet.id, running.id]
-        )
+        store.setSidebarSort(.created)
+        XCTAssertEqual(order(), [quiet.id, running.id])
     }
 
     /// Ordering was decoupled from the display clock — but the time column and
@@ -390,7 +417,7 @@ final class SidebarListModelTests: XCTestCase {
         XCTAssertEqual(
             store.sidebarSort,
             SidebarSort(key: .updated, ascending: false),
-            "项目 starts on 最近结束 ↓ — an insertion order answers nothing"
+            "task rows start on 最近结束 ↓; folder order is always manual"
         )
 
         store.setSidebarSort(.created)          // project: 创建顺序 ↑
@@ -567,15 +594,15 @@ final class SidebarListModelTests: XCTestCase {
         let store = makeStore()
         _ = store.addWorkspace(workingDirectory: projectA)
         store.setSidebarMode(.hidden)
-        store.toggleFilesPanel()
+        store.setRightSidebarMode(.full)
 
         store.requestLocateActiveTask()
 
         XCTAssertNotNil(store.pendingLocateRequest)
         XCTAssertEqual(store.sidebarMode, .full)
-        // The files panel is a separate surface; locating a task must not
-        // close it.
-        XCTAssertEqual(store.rightSidebarContent, .files)
+        // The right agent panel is a separate surface; locating a task must
+        // not close it.
+        XCTAssertEqual(store.rightSidebarMode, .full)
     }
 
     // MARK: - Time text
@@ -598,6 +625,7 @@ final class SidebarListModelTests: XCTestCase {
         // at midnight, not after 24 elapsed hours. Otherwise the column would
         // mix 3小时前 with 23小时前 and read as noise.
         XCTAssertEqual(ago(25 * 3600), YgbxTestCopy.localized("1d"))
+        XCTAssertEqual(ago(48 * 3600), YgbxTestCopy.localized("2d"))
         XCTAssertEqual(ago(3 * 86_400), YgbxTestCopy.localized("%dd", 3))
         XCTAssertEqual(ago(7 * 86_400), "12/1", "a week out switches to a date")
         XCTAssertEqual(ago(40 * 86_400), "10/29")

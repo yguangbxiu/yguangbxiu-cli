@@ -63,8 +63,9 @@ struct ContentView: View {
         }
         .glassWindowBackground(fallback: chromeBackground)
         .overlay(alignment: .bottom) {
-            closeUndoToast
+            undoToasts
                 .animation(.easeOut(duration: 0.18), value: store.pendingCloseUndo?.id)
+                .animation(.easeOut(duration: 0.18), value: store.pendingVirtualWorkspaceUndo?.id)
         }
         .preferredColorScheme(Theme.chromeColorScheme)
         .ignoresSafeArea(.all)
@@ -155,27 +156,11 @@ struct ContentView: View {
                 PerfTitlebarReadout(containerWidth: topStripWidth)
                 PerfGaugeButton()
                 OpenInButton(store: store)
-                // The project's files, in the right panel. One glyph owns
-                // both directions (see `WorkspaceStore.toggleFilesPanel`), and
-                // it sits here beside the panel toggles because that is what
-                // it opens — the left column stays the task list.
-                HoverableIconButton(
-                    systemName: "folder",
-                    fontSize: 12,
-                    size: Theme.chromeToolbarButtonSize,
-                    help: fileTreeButtonHelp,
-                    action: {
-                        withAnimation(Theme.chromeTransition) {
-                            store.toggleFilesPanel()
-                        }
-                    },
-                    activeTint: fileTreeIsShown ? Theme.taskSelection : nil
-                )
                 HoverableIconButton(
                     systemName: "sidebar.right",
                     fontSize: 12,
                     size: Theme.chromeToolbarButtonSize,
-                    help: "Agent Panel"
+                    help: "Session History"
                 ) {
                     withAnimation(Theme.chromeTransition) {
                         store.setRightSidebarMode(store.rightSidebarMode.next)
@@ -209,6 +194,16 @@ struct ContentView: View {
         PaneTreeHostRepresentable(host: paneHost)
     }
 
+    @ViewBuilder
+    private var undoToasts: some View {
+        VStack(spacing: 8) {
+            closeUndoToast
+            virtualWorkspaceUndoToast
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.bottom, closeUndoToastBottomInset)
+    }
+
     /// The close-undo bar, bottom-centre of the window.
     ///
     /// Hosted by the window rather than the sidebar on purpose: ⌘⇧W closes a
@@ -223,8 +218,29 @@ struct ContentView: View {
                 undoWindow: WorkspaceStore.closeUndoWindow,
                 undo: { store.undoCloseWorkspace() }
             )
-            .padding(.bottom, closeUndoToastBottomInset)
-            .frame(maxWidth: .infinity, alignment: .center)
+            .id(pending.id)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
+    }
+
+    /// Reuses the close toast's chrome and five-second countdown for the
+    /// latest sidebar membership change (assign / move out / dissolve /
+    /// rename). Sits beside the close offer rather than replacing it.
+    @ViewBuilder
+    private var virtualWorkspaceUndoToast: some View {
+        if let pending = store.pendingVirtualWorkspaceUndo {
+            CloseUndoToast(
+                message: pending.message,
+                systemName: "square.stack",
+                undoWindow: WorkspaceStore.virtualWorkspaceUndoWindow,
+                undoHelp: String.localizedStringWithFormat(
+                    String(localized: "Undo (%d s)", bundle: .ygbxResources),
+                    Int(WorkspaceStore.virtualWorkspaceUndoWindow.components.seconds)
+                ),
+                accessibilityText: pending.message,
+                undo: { store.undoVirtualWorkspaceChange() }
+            )
+            .id(pending.id)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -279,22 +295,6 @@ struct ContentView: View {
         store.sidebarMode == .full
             ? String(localized: "Hide sidebar", bundle: .ygbxResources)
             : String(localized: "Show sidebar", bundle: .ygbxResources)
-    }
-
-    /// True while the right panel is on screen and showing the file tree. A
-    /// closed panel remembers its page but shows nothing, so it must not read
-    /// as "on" there.
-    private var fileTreeIsShown: Bool {
-        store.rightSidebarMode != .hidden && store.rightSidebarContent == .files
-    }
-
-    /// The button wears the state's own label: with the list up it offers the
-    /// files, with the tree up it offers the way back. (Both strings already
-    /// live in `Localizable.strings` — the menu rows use them too.)
-    private var fileTreeButtonHelp: String {
-        fileTreeIsShown
-            ? String(localized: "Back to Project List", bundle: .ygbxResources)
-            : String(localized: "Show Project Files", bundle: .ygbxResources)
     }
 
 }

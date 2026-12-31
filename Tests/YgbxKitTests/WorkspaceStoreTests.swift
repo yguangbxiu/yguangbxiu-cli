@@ -1287,6 +1287,109 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(ws.activePaneId, paneId)
     }
 
+    /// A state file can hold several tabs on one conversation (History taps
+    /// used to spawn one `--resume` each). Restore keeps one — the active
+    /// tab when it is a duplicate, else the first — and shuts down the
+    /// dropped engines so no second process attaches to the same transcript.
+    func testRestoreCollapsesDuplicateConversationTabs() {
+        let wsId = UUID()
+        let paneId = UUID()
+        let leafA = UUID()
+        let leafB = UUID()
+        let leafC = UUID()
+        let initial = PersistedState(
+            workspaces: [
+                PersistedWorkspace(
+                    id: wsId,
+                    workingDirectoryPath: "/tmp/projectA",
+                    root: PersistedPaneNode(
+                        id: paneId,
+                        kind: .pane(PersistedPane(
+                            id: paneId,
+                            tabs: [
+                                PersistedTab(id: leafA, agentId: "claude-code", currentDirectoryPath: "/tmp/projectA", conversationId: "convo-dup"),
+                                PersistedTab(id: leafB, agentId: "claude-code", currentDirectoryPath: "/tmp/projectA", conversationId: "convo-dup"),
+                                PersistedTab(id: leafC, agentId: "terminal", currentDirectoryPath: "/tmp/projectA"),
+                            ],
+                            activeTabId: leafB
+                        ))
+                    ),
+                    activePaneId: paneId
+                )
+            ],
+            activeWorkspaceId: wsId
+        )
+        var engines: [TestEngine] = []
+        let store = WorkspaceStore(
+            persistence: InMemoryPersistence(initial: initial),
+            engineFactory: {
+                let engine = TestEngine()
+                engines.append(engine)
+                return engine
+            },
+            optionsProvider: { _ in nil },
+            resumeProvider: { true }
+        )
+        let pane = firstPane(store.workspaces[0])
+        XCTAssertEqual(pane.tabs.map(\.id), [leafB, leafC], "the active duplicate survives, in display order")
+        XCTAssertEqual(pane.activeTabId, leafB)
+
+        let liveEngines = pane.tabs.compactMap { $0.engine as? TestEngine }
+        let droppedEngines = engines.filter { candidate in !liveEngines.contains { $0 === candidate } }
+        XCTAssertEqual(engines.count, 3)
+        XCTAssertEqual(droppedEngines.count, 1, "exactly the dropped duplicate's engine is gone")
+        XCTAssertTrue(droppedEngines.allSatisfy { $0.terminateCount == 1 }, "dropped engine must be terminated")
+        XCTAssertTrue(liveEngines.allSatisfy { $0.terminateCount == 0 }, "survivors stay running")
+    }
+
+    /// Duplicates across panes: the pane whose only tab was a duplicate is
+    /// pruned from the split tree, and the active-pane pointer is repaired.
+    func testRestoreCollapsePrunesEmptiedPaneAndRepairsActivePane() {
+        let wsId = UUID()
+        let rootId = UUID()
+        let firstPaneId = UUID()
+        let secondPaneId = UUID()
+        let leafA = UUID()
+        let leafB = UUID()
+        let leafC = UUID()
+        let initial = PersistedState(
+            workspaces: [
+                PersistedWorkspace(
+                    id: wsId,
+                    workingDirectoryPath: "/tmp/projectA",
+                    root: PersistedPaneNode(
+                        id: rootId,
+                        kind: .split(
+                            orientation: .horizontal,
+                            first: PersistedPaneNode(id: firstPaneId, kind: .pane(PersistedPane(
+                                id: firstPaneId,
+                                tabs: [PersistedTab(id: leafA, agentId: "claude-code", currentDirectoryPath: "/tmp/projectA", conversationId: "convo-cross")],
+                                activeTabId: leafA
+                            ))),
+                            second: PersistedPaneNode(id: secondPaneId, kind: .pane(PersistedPane(
+                                id: secondPaneId,
+                                tabs: [
+                                    PersistedTab(id: leafB, agentId: "claude-code", currentDirectoryPath: "/tmp/projectA", conversationId: "convo-cross"),
+                                    PersistedTab(id: leafC, agentId: "terminal", currentDirectoryPath: "/tmp/projectA"),
+                                ],
+                                activeTabId: leafB
+                            ))),
+                            fraction: 0.5
+                        )
+                    ),
+                    activePaneId: secondPaneId
+                )
+            ],
+            activeWorkspaceId: wsId
+        )
+        let store = makeStore(initial: initial)
+        let ws = store.workspaces[0]
+        XCTAssertEqual(ws.root.allPanes.map(\.id), [secondPaneId], "the emptied pane is pruned from the tree")
+        XCTAssertEqual(firstPane(ws).tabs.map(\.id), [leafB, leafC])
+        XCTAssertEqual(firstPane(ws).activeTabId, leafB)
+        XCTAssertEqual(ws.activePaneId, secondPaneId)
+    }
+
     func testRestoreSpawnsEngineWithSavedWorkingDirectory() {
         let wsId = UUID()
         let paneId = UUID()
@@ -1362,18 +1465,18 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(saved.activeWorkspaceId, store.activeWorkspaceId)
     }
 
-    func testFilesPanelPersistsAndRestores() throws {
+    func testCenterFilesViewDoesNotPersist() throws {
         let persistence = InMemoryPersistence()
         let store = WorkspaceStore(persistence: persistence, engineFactory: { TestEngine() })
-        store.addWorkspace(workingDirectory: projectA)
-        store.toggleFilesPanel()
+        let workspace = store.addWorkspace(workingDirectory: projectA)
+        store.toggleFilesPanel(on: workspace.id)
+        XCTAssertEqual(store.centerFilesFolderId, workspace.id)
         store.flushPersistence()
-        XCTAssertEqual(persistence.saved?.rightSidebarMode, .full)
-        XCTAssertEqual(persistence.saved?.rightSidebarContent, .files)
+        XCTAssertNotEqual(persistence.saved?.rightSidebarMode, .full)
+        XCTAssertEqual(persistence.saved?.rightSidebarContent, .history)
 
         let restored = makeStore(initial: persistence.saved)
-        XCTAssertEqual(restored.rightSidebarMode, .full)
-        XCTAssertEqual(restored.rightSidebarContent, .files)
+        XCTAssertNil(restored.centerFilesFolderId)
     }
 
     func testCollapsedInfoSectionsPersistAndRestore() throws {
@@ -1446,68 +1549,43 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(makeStore(initial: legacy).rightSidebarWidth, AgentOverviewSidebar.fullWidth)
     }
 
-    func testRequestRenameActiveWorkspaceLeavesTheFilesPanelAlone() {
+    func testRequestRenameActiveWorkspaceLeavesTheFilesViewAlone() {
         // The rename popover anchors to a workspace row in the LEFT column,
-        // which is always the task list now — an open files panel is a
+        // which is always the task list now — an open center files view is a
         // separate surface and must not be closed by ⌘⇧R.
         let store = makeStore()
-        store.addWorkspace(workingDirectory: projectA)
-        store.toggleFilesPanel()
+        let workspace = store.addWorkspace(workingDirectory: projectA)
+        store.toggleFilesPanel(on: workspace.id)
         store.requestRenameActiveWorkspace()
         XCTAssertNotNil(store.pendingRenameWorkspace)
-        XCTAssertEqual(store.rightSidebarContent, .files)
-        XCTAssertEqual(store.rightSidebarMode, .full)
+        XCTAssertEqual(store.centerFilesFolderId, workspace.id)
     }
 
-    func testRevealFileTreeOpensTheRightPanelOnFiles() {
-        // Diff pill popover's "Show in File Tree": whatever the panel is
-        // doing, it must land open + full with files content. The left
-        // sidebar is a task list and is not touched.
-        let store = makeStore()
-        store.addWorkspace(workingDirectory: projectA)
-        let leftModeBefore = store.sidebarMode
-
-        store.setRightSidebarMode(.hidden)
-        store.revealFileTree(root: projectA)
-        XCTAssertEqual(store.rightSidebarMode, .full)
-        XCTAssertEqual(store.rightSidebarContent, .files)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
-        XCTAssertEqual(store.sidebarMode, leftModeBefore)
-
-        // Already open on files: a no-op, not a mode bounce. No-arg reveal
-        // drops the override, so the root is the project's pinned folder.
-        store.revealFileTree()
-        XCTAssertEqual(store.rightSidebarMode, .full)
-        XCTAssertEqual(store.rightSidebarContent, .files)
-        XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
-    }
-
-    /// Clicking a folder row points the files panel at that folder without
-    /// activating it — folding a folder open must not move the terminal the
-    /// user is reading. Before, only clicking one of its tasks re-rooted the
-    /// tree, so a folder click looked like a dead gesture for the panel.
-    func testFolderClickPointsTheFilesPanelWithoutActivating() throws {
+    /// Clicking a folder brick points the center files view at that folder
+    /// without activating it — showing a folder's files must not move the
+    /// terminal the user is reading.
+    func testFolderBrickPointsFilesViewWithoutActivating() throws {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
         store.activateWorkspace(a)
-        store.revealFileTree()
+        store.toggleFilesPanel(on: a.id)
         XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
 
         store.focusFilesPanel(on: b.id)
         XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
-        // The task on screen stays put: only the panel's root moved.
+        // The task on screen stays put: only the view's root moved.
         XCTAssertEqual(store.activeWorkspaceId, a.id)
-        XCTAssertEqual(store.rightSidebarContent, .files)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
     }
 
-    /// …and clicking a task claims the panel back for the folder it lives in.
-    func testTaskClickReturnsTheFilesPanelToItsFolder() throws {
+    /// …and clicking a task claims the view back for the folder it lives in.
+    func testTaskClickReturnsFilesViewToItsFolder() throws {
         let store = makeStore()
         let a = store.addWorkspace(workingDirectory: projectA)
         let b = store.addWorkspace(workingDirectory: projectB)
         store.activateWorkspace(a)
-        store.revealFileTree()
+        store.toggleFilesPanel(on: a.id)
         let sessionA = try XCTUnwrap(a.activeSession)
 
         store.focusFilesPanel(on: b.id)
@@ -1515,28 +1593,6 @@ final class WorkspaceStoreTests: XCTestCase {
 
         store.focusTask(sessionA, in: a)
         XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
-    }
-
-    /// The button is the panel's door, not a re-anchor: reopening keeps the
-    /// folder the user last clicked. A folder click still drops the diff
-    /// pill's temporary repo root, even when that folder was already focused.
-    func testFolderButtonKeepsTheFocusedFolderAndFolderClickDropsRepoRoot() throws {
-        let store = makeStore()
-        let a = store.addWorkspace(workingDirectory: projectA)
-        let b = store.addWorkspace(workingDirectory: projectB)
-        store.activateWorkspace(a)
-        store.revealFileTree()
-
-        store.focusFilesPanel(on: b.id)
-        store.revealFileTree()
-        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
-
-        // Diff pill roots the tree at another repo; clicking the (already
-        // focused) folder itself must go back to that folder.
-        store.revealFileTree(root: projectB)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
-        store.focusFilesPanel(on: b.id)
-        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
     }
 
     /// The sidebar paints one folder as selected: the one the files panel
@@ -1569,49 +1625,68 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(restored.selectedFolderId, restored.activeWorkspaceId)
     }
 
-    /// The top strip's folder button (and ⌃⌘E) owns both directions: open
-    /// the right panel on the project's files, close it on the next press.
-    /// With the panel already open on another page the click means "show me
-    /// files", so it switches page instead of closing. The left column stays
-    /// the task list throughout — that is the whole point of the panel.
+    /// ⌃⌘E owns both directions of the center Files / Git tab view: open at
+    /// the anchored folder's Files tab, close back to the terminal on the
+    /// next press. The right panel and the left sidebar stay untouched.
     func testFilesPanelToggleOwnsBothDirections() {
         let store = makeStore()
-        store.addWorkspace(workingDirectory: projectA)
+        let workspace = store.addWorkspace(workingDirectory: projectA)
         let leftModeBefore = store.sidebarMode
+        let rightModeBefore = store.rightSidebarMode
 
         store.toggleFilesPanel()
-        XCTAssertEqual(store.rightSidebarMode, .full)
-        XCTAssertEqual(store.rightSidebarContent, .files)
+        XCTAssertEqual(store.centerFilesFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .files)
 
         store.toggleFilesPanel()
-        XCTAssertEqual(store.rightSidebarMode, .hidden)
-        XCTAssertEqual(store.rightSidebarContent, .files)
+        XCTAssertNil(store.centerFilesFolderId)
 
-        store.setRightSidebarContent(.agents)
-        store.setRightSidebarMode(.full)
+        store.revealGitView(on: workspace.id)
+        XCTAssertEqual(store.fileTreePage, .git)
         store.toggleFilesPanel()
-        XCTAssertEqual(store.rightSidebarMode, .full)
-        XCTAssertEqual(store.rightSidebarContent, .files)
+        XCTAssertNil(store.centerFilesFolderId)
 
         XCTAssertEqual(store.sidebarMode, leftModeBefore)
+        XCTAssertEqual(store.rightSidebarMode, rightModeBefore)
     }
 
-    /// Same no-root call the retired footer segment made: the button means
-    /// "show THIS project's folder", so it must drop the temporary repo root
-    /// a diff-pill reveal parked on the store. Before, that override survived
-    /// a re-entry into files mode, so clicking the one obvious way back read
-    /// as a no-op while the tree stayed rooted at the repo.
-    func testFileTreeButtonDropsTheTemporaryRepoRoot() {
-        let store = makeStore()
+    /// State files from builds whose right panel still had Files / Agents /
+    /// Info pages carry those retired values. Decode every one as `.history`
+    /// instead of failing the whole persisted state and dropping every
+    /// workspace on launch.
+    func testRetiredRightContentValuesDecodeAsHistory() throws {
+        for retired in ["files", "agents", "info", "somethingNewer"] {
+            let json = #"{"workspaces":[],"rightSidebarContent":"\#(retired)"}"#
+            let state = try JSONDecoder().decode(PersistedState.self, from: Data(json.utf8))
+            XCTAssertEqual(state.rightSidebarContent, .history, "retired value: \(retired)")
+        }
+    }
+
+    /// The on-demand `ⓘ` inspector is a runtime overlay: toggling it never
+    /// writes state.json and a restored store never opens it by itself.
+    func testSessionInfoPopoverStateIsRuntimeOnly() throws {
+        let persistence = InMemoryPersistence()
+        let store = WorkspaceStore(persistence: persistence, engineFactory: { TestEngine() })
         store.addWorkspace(workingDirectory: projectA)
+        XCTAssertFalse(store.isSessionInfoPresented)
 
-        store.revealFileTree(root: projectB)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
+        store.toggleSessionInfo()
+        XCTAssertTrue(store.isSessionInfoPresented)
+        store.flushPersistence()
+        let saved = try XCTUnwrap(persistence.saved)
+        let data = try JSONEncoder().encode(saved)
+        XCTAssertFalse(
+            String(decoding: data, as: UTF8.self).contains("isSessionInfoPresented")
+        )
 
-        store.revealFileTree()
-        XCTAssertEqual(store.rightSidebarContent, .files)
-        XCTAssertEqual(store.fileTreeRoot?.path, store.active?.rootDirectory.path)
-        XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
+        store.closeSessionInfo()
+        XCTAssertFalse(store.isSessionInfoPresented)
+        store.closeSessionInfo() // idempotent
+        XCTAssertFalse(store.isSessionInfoPresented)
+
+        store.toggleSessionInfo()
+        let restored = makeStore(initial: persistence.saved)
+        XCTAssertFalse(restored.isSessionInfoPresented)
     }
 
     /// The sidebar toggle has exactly two states: one click opens, the next
@@ -1641,7 +1716,7 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(state.rightSidebarMode, .full)
     }
 
-    func testFileTreeRepoRootOverrideClearsWhenAnotherTabActivates() throws {
+    func testFileTreeRootFollowsProjectNotTabCwd() throws {
         let store = makeStore()
         let workspace = try XCTUnwrap(store.active)
         let first = try XCTUnwrap(workspace.activeSession)
@@ -1652,13 +1727,10 @@ final class WorkspaceStoreTests: XCTestCase {
         )
 
         store.activateTab(first, in: workspace)
-        store.revealFileTree(root: projectA)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectA.path)
+        XCTAssertEqual(store.fileTreeRoot?.path, workspace.rootDirectory.path)
 
-        // A tab switch clears the reveal override, and the root falls back to
-        // the PROJECT's pinned folder — not the newly active tab's cwd. The
-        // second tab spawned in `projectB`, which must not drag the tree after
-        // it: a task does not own a directory, the project does.
+        // The second tab spawned in `projectB`, which must not drag the tree:
+        // a task does not own a directory, the project does.
         store.activateTab(second, in: workspace)
         XCTAssertEqual(store.fileTreeRoot?.path, workspace.rootDirectory.path)
         XCTAssertNotEqual(store.fileTreeRoot?.path, projectB.path)
@@ -1686,46 +1758,137 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertNil(store.filesPanelActiveFolderId)
     }
 
-    /// Clicking a folder head ALWAYS shows that folder's file tree: a second
-    /// click stays on the tree (no toggle-away), the folder's task list is
-    /// unfolded so the task rows remain the way back, and a stale Git page
-    /// from a branch reveal is reset to the Files page.
-    func testShowFilesPanelAlwaysShowsAndUnfoldsTasks() throws {
+    /// The sidebar folder brick opens the CENTER Files / Git tab view at THAT
+    /// folder: click once to open on Files, click the same brick on Files to
+    /// return to the terminal, on Git to switch back to Files, and click a
+    /// different brick to re-anchor without closing. Folding the folder's
+    /// task tree and the active task are never touched.
+    func testFolderBrickTogglesAndAnchorsCenterFilesView() throws {
         let store = makeStore()
-        let workspace = try XCTUnwrap(store.active)
-        store.toggleSidebarFolderCollapsed(workspace.id)
-        XCTAssertTrue(store.sidebarCollapsedFolderIds.contains(workspace.id))
-        store.revealGitView(on: workspace.id)
-        XCTAssertEqual(store.fileTreePage, .git)
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        let collapsedBefore = store.sidebarCollapsedFolderIds
+        let rightModeBefore = store.rightSidebarMode
 
-        store.showFilesPanel(on: workspace.id)
-        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        store.toggleFilesPanel(on: a.id)
+        XCTAssertEqual(store.centerFilesFolderId, a.id)
         XCTAssertEqual(store.fileTreePage, .files)
-        XCTAssertFalse(store.sidebarCollapsedFolderIds.contains(workspace.id))
+        XCTAssertEqual(store.filesPanelActiveFolderId, a.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
+        XCTAssertEqual(store.rightSidebarMode, rightModeBefore)
+        XCTAssertEqual(store.activeWorkspaceId, a.id)
+        XCTAssertEqual(store.sidebarCollapsedFolderIds, collapsedBefore)
 
-        // Same folder again: stays on files, never toggles back.
-        store.showFilesPanel(on: workspace.id)
-        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        // Same brick again returns to the terminal.
+        store.toggleFilesPanel(on: a.id)
+        XCTAssertNil(store.centerFilesFolderId)
+        XCTAssertNil(store.filesPanelActiveFolderId)
+
+        // Another folder's brick opens the center view anchored at that folder,
+        // without switching the active task away from `a`.
+        store.toggleFilesPanel(on: b.id)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
+        XCTAssertEqual(store.fileTreePage, .files)
+        XCTAssertEqual(store.filesPanelActiveFolderId, b.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+        XCTAssertEqual(store.activeWorkspaceId, a.id)
+
+        // Already open on `b`, clicking `a`'s brick re-anchors instead of
+        // closing — the gesture asked for `a`'s files.
+        store.toggleFilesPanel(on: a.id)
+        XCTAssertEqual(store.centerFilesFolderId, a.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, a.id)
+        XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
+
+        // On the Git tab, the same brick switches back to Files rather than
+        // closing; one more click then returns to the terminal.
+        store.revealGitView(on: a.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+        store.toggleFilesPanel(on: a.id)
+        XCTAssertEqual(store.centerFilesFolderId, a.id)
+        XCTAssertEqual(store.fileTreePage, .files)
+        store.toggleFilesPanel(on: a.id)
+        XCTAssertNil(store.centerFilesFolderId)
+
+        // ⌃⌘E shares the same switch: opens at the anchored folder, closes on
+        // the next press.
+        store.toggleFilesPanel()
+        XCTAssertEqual(store.centerFilesFolderId, a.id)
+        store.toggleFilesPanel()
+        XCTAssertNil(store.centerFilesFolderId)
     }
 
-    /// ⌃⌘E round-trip: with the center tree up it returns to the terminal;
-    /// from the terminal it shows the focused folder's tree.
-    func testToggleCenterFilesRoundTripsTerminalAndTree() throws {
+    /// While the center view is on the Git tab, clicking another folder's
+    /// brick re-anchors the Git view to that folder instead of dropping back
+    /// to Files — Files and Git both follow the clicked folder.
+    func testFolderBrickSwitchesGitTabToOtherFolderWithoutLosingPage() throws {
         let store = makeStore()
-        let workspace = try XCTUnwrap(store.active)
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
 
-        store.toggleCenterFiles()
-        XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        store.revealGitView(on: a.id)
+        XCTAssertEqual(store.centerFilesFolderId, a.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+        XCTAssertEqual(store.fileTreeRoot?.path, a.rootDirectory.path)
 
-        store.toggleCenterFiles()
-        XCTAssertNil(store.filesPanelActiveFolderId)
+        store.toggleFilesPanel(on: b.id)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, b.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+        XCTAssertEqual(store.activeWorkspaceId, a.id)
 
-        store.showFilesPanel(on: workspace.id)
-        store.dismissCenterFiles()
-        XCTAssertNil(store.filesPanelActiveFolderId)
+        // Same-brick toggle still returns Files first, then closes.
+        store.toggleFilesPanel(on: b.id)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
+        XCTAssertEqual(store.fileTreePage, .files)
+        store.toggleFilesPanel(on: b.id)
+        XCTAssertNil(store.centerFilesFolderId)
     }
 
-    /// Clicking a task while the center Files / Git overlay is up must land
+    /// Sidebar folder-row click while the files view is up moves the anchor
+    /// (through the same `focusFilesPanel` path the sidebar closure calls)
+    /// without closing the overlay or resetting the active tab.
+    func testFocusFilesPanelFollowsRowClickKeepingPage() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        store.revealGitView(on: a.id)
+
+        store.focusFilesPanel(on: b.id)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
+        XCTAssertEqual(store.fileTreePage, .git)
+        XCTAssertEqual(store.fileTreeRoot?.path, b.rootDirectory.path)
+    }
+
+    /// Folding a folder is purely a sidebar fold: it changes only the
+    /// collapsed set, never the files anchor, the center view, or the active
+    /// task. Clicking the folder head now performs exactly this fold.
+    func testSidebarFolderFoldIsPureFoldState() throws {
+        let store = makeStore()
+        let a = store.addWorkspace(workingDirectory: projectA)
+        let b = store.addWorkspace(workingDirectory: projectB)
+        store.activateWorkspace(a)
+        store.toggleFilesPanel(on: b.id)
+        let anchorBefore = store.focusedFolderId
+        let rightModeBefore = store.rightSidebarMode
+        let panelContentBefore = store.rightSidebarContent
+        let activeBefore = store.activeWorkspaceId
+
+        store.toggleSidebarFolderCollapsed(a.id)
+        XCTAssertTrue(store.sidebarCollapsedFolderIds.contains(a.id))
+        XCTAssertEqual(store.focusedFolderId, anchorBefore)
+        XCTAssertEqual(store.rightSidebarMode, rightModeBefore)
+        XCTAssertEqual(store.rightSidebarContent, panelContentBefore)
+        XCTAssertEqual(store.activeWorkspaceId, activeBefore)
+        XCTAssertEqual(store.centerFilesFolderId, b.id)
+        XCTAssertEqual(store.filesPanelActiveFolderId, b.id)
+    }
+
+    /// Clicking a task while the center Files / Git tab view is up must land
     /// on the task terminal — including the single-tab pane and the already
     /// active task, neither of which goes through `activateTab`.
     func testFocusTaskDismissesCenterFilesAndGitOverlay() throws {
@@ -1733,17 +1896,21 @@ final class WorkspaceStoreTests: XCTestCase {
         let workspace = try XCTUnwrap(store.active)
         let session = try XCTUnwrap(workspace.activeSession)
 
-        // Files page overlay.
-        store.showFilesPanel(on: workspace.id)
+        // Files tab opened by the folder brick.
+        store.toggleFilesPanel(on: workspace.id)
         XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
+        XCTAssertEqual(store.fileTreePage, .files)
         store.focusTask(session, in: workspace)
+        XCTAssertNil(store.centerFilesFolderId)
         XCTAssertNil(store.filesPanelActiveFolderId)
 
-        // Git page overlay (opened via the branch chip path).
+        // Git tab (opened via the branch chip path): any task click lands on
+        // the terminal and retires the center overlay.
         store.revealGitView(on: workspace.id)
         XCTAssertEqual(store.filesPanelActiveFolderId, workspace.id)
         XCTAssertEqual(store.fileTreePage, .git)
         store.focusTask(session, in: workspace)
+        XCTAssertNil(store.centerFilesFolderId)
         XCTAssertNil(store.filesPanelActiveFolderId)
     }
 
@@ -1781,22 +1948,6 @@ final class WorkspaceStoreTests: XCTestCase {
         XCTAssertEqual(session.gitStatus.deletions, 5)
         XCTAssertEqual(session.gitStatus.branch, "main")
         XCTAssertEqual(session.gitStatus.repoRoot, projectA.path)
-    }
-
-    func testFileTreeRootOverrideCannotResurrectAfterDirectActiveWrite() throws {
-        // `addTab` promotes the new session by writing active ids directly
-        // (bypassing `activateTab`) — the override must die there, not lie
-        // dormant and resurrect when the original session reactivates.
-        let store = makeStore()
-        let workspace = try XCTUnwrap(store.active)
-        let revealed = try XCTUnwrap(workspace.activeSession)
-        store.revealFileTree(root: projectB)
-        XCTAssertEqual(store.fileTreeRoot?.path, projectB.path)
-
-        _ = store.addTab(in: workspace, template: .terminal)
-        store.activateTab(revealed, in: workspace)
-        // Falls back to the project's pinned folder — never a tab's cwd.
-        XCTAssertEqual(store.fileTreeRoot?.path, workspace.rootDirectory.path)
     }
 
     func testTerminateCancelsFileTreeWatchers() {
@@ -2347,6 +2498,22 @@ final class WorkspaceStoreTests: XCTestCase {
 
         let reopened = store.reopenLastClosedTab()
         XCTAssertEqual(reopened?.conversationId, "convo-reopen")
+    }
+
+    func testReopenLastClosedTabRevealsOpenConversationInsteadOfDuplicating() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let live = store.addTab(in: ws, template: .claudeCode)
+        store.applyConversationId(conversationId: "convo-shared", sessionId: live.id)
+        let closed = store.addTab(in: ws, template: .claudeCode)
+        store.applyConversationId(conversationId: "convo-shared", sessionId: closed.id)
+        store.closeTab(closed, in: ws)
+        let tabsBefore = firstPane(ws).tabs.count
+
+        let reopened = store.reopenLastClosedTab()
+        XCTAssertEqual(reopened?.id, live.id, "must reveal the live tab, not attach a second --resume")
+        XCTAssertEqual(firstPane(ws).tabs.count, tabsBefore)
+        XCTAssertEqual(firstPane(ws).activeTabId, live.id)
     }
 
     func testAddTabPropagatesInitialPromptToSpawnedEngine() {

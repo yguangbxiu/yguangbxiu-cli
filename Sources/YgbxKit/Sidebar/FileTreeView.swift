@@ -1,25 +1,15 @@
 import SwiftUI
 import AppKit
 
-/// How much of the prototype's three-column file view a mount renders.
-///
-/// - `.full`: the center-column overlay — narrow tree pane on the left
-///   (project identity + branch, search with an inline Docs filter, tree),
-///   preview in the middle (image / Markdown / HTML / JSON / plain text with
-///   Source / Pretty switch + copy + dismissible outline), outline on the right.
-/// - `.compact`: the 230pt right-panel page — tree pane only (search + Docs
-///   toggle still work; there is no room for a preview column).
-enum FileTreePresentation {
-    case full, compact
-}
-
-/// The file view page: a three-column layout in the center overlay (prototype
-/// `.fv-body`), or the tree-only compact variant in the right panel. Both
-/// surfaces share the store-owned `FileTreeModel`; whichever is up mounts it.
+/// The center column's Files / Git tab view: a three-column layout (prototype
+/// `.fv-body`) — narrow tree pane on the left (project identity + branch,
+/// search with an inline Docs filter, tree), preview in the middle (image /
+/// Markdown / HTML / JSON / plain text with Source / Pretty switch + copy +
+/// dismissible outline), outline on the right. Backed by the store-owned
+/// `FileTreeModel`.
 struct FileTreeView: View {
     let store: WorkspaceStore
     let model: FileTreeModel
-    var presentation: FileTreePresentation = .full
 
     @State private var activationToken = 0
     @State private var query = ""
@@ -34,7 +24,7 @@ struct FileTreeView: View {
     @State private var showingUnsavedPrompt = false
     @State private var restoringSelection = false
     @AppStorage("fileTree.treePaneWidth") private var treePaneWidth: Double = 348
-    @FocusState private var searchFocused: Bool
+    @State private var searchFocused = false
     @State private var docsFilterHovered = false
     @State private var ignoreFilterHovered = false
     @State private var outlineHidden = false
@@ -88,14 +78,8 @@ struct FileTreeView: View {
     private static let narrowBreakpoint: CGFloat = 680
 
     var body: some View {
-        Group {
-            if presentation == .full {
-                fullBody
-            } else {
-                compactBody
-            }
-        }
-        .background(presentation == .full ? GitChrome.canvas : Theme.chromeBackground)
+        fullBody
+        .background(GitChrome.canvas)
         .overlay(alignment: .top) {
             if let pending = pendingDanger {
                 FileInlineConfirmCard(
@@ -137,6 +121,14 @@ struct FileTreeView: View {
         }
         .onChange(of: query) { _, q in
             model.runSearch(q)
+        }
+        .onChange(of: store.gitViewRefreshToken) { _, _ in
+            Task { await store.gitWorkspace.probeRepository(force: true) }
+        }
+        // HEAD changes from the terminal land in the session's git status
+        // first; refresh the cheap probe so the header chip stays in step.
+        .onChange(of: sessionBranchForCurrentFolder) { _, _ in
+            Task { await store.gitWorkspace.probeRepository(force: true) }
         }
         .onChange(of: model.selectedId) { _, _ in
             if restoringSelection {
@@ -203,10 +195,6 @@ struct FileTreeView: View {
             try? await Task.sleep(nanoseconds: 200_000_000)
             guard !Task.isCancelled else { return }
             store.refreshFileTreeGitDiff()
-            // Compact (right panel) renders the tree only — no Git tab, no
-            // branch badge — so the repo probe / full git snapshot would be
-            // pure background contention right after the panel opens.
-            guard presentation == .full else { return }
             await store.gitWorkspace.probeRepository()
             if reloadIfNeeded, store.gitWorkspace.snapshot == nil {
                 await store.gitWorkspace.reload()
@@ -283,9 +271,8 @@ struct FileTreeView: View {
             }
             Spacer(minLength: 0)
             if store.centerFilesFolderId != nil {
-                // Quiet keyboard reminder: the center tree's only way back is
-                // ⌃⌘E or Esc to the terminal — task rows in the sidebar are
-                // the pointer route.
+                // Quiet keyboard reminder: ⌃⌘E or Esc returns to the terminal
+                // — task rows in the sidebar are the pointer route.
                 HStack(spacing: 5) {
                     Text(verbatim: ShortcutAction.toggleProjectFiles.currentHint)
                         .font(Theme.mono(10, weight: .semibold))
@@ -376,10 +363,6 @@ struct FileTreeView: View {
         }
     }
 
-    private var compactBody: some View {
-        treePane
-    }
-
     /// Read/write view of the shared left-column width: the Git tab drags the
     /// same persisted width as the Files tree resizer.
     private func treeWidthBinding(maxWidth: CGFloat) -> Binding<CGFloat> {
@@ -430,29 +413,66 @@ struct FileTreeView: View {
         VStack(spacing: 0) {
             treeHeader
             Rectangle()
-                .fill(presentation == .full ? GitChrome.lineSoft : Theme.chromeSeparator)
+                .fill(GitChrome.lineSoft)
                 .frame(height: 1)
             HStack(spacing: 6) {
                 searchField
-                if presentation == .full {
-                    listModeToggle
-                }
+                listModeToggle
             }
-            .padding(.horizontal, presentation == .full ? 12 : 8)
-            .padding(.top, presentation == .full ? 10 : 8)
-            .padding(.bottom, presentation == .full ? 8 : 6)
+            .padding(.horizontal, 12)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
             treeContent
         }
     }
 
     // MARK: - Tree header (project identity + branch + actions)
 
-    private var currentBranch: String? {
+    /// Repo boundary of the folder the tree points at. Used to keep cached
+    /// branch fallbacks from borrowing a branch from a different repository.
+    private var treeRepoRootPath: String? {
+        guard let root = model.rootURL ?? store.fileTreeRoot else { return nil }
+        return GitWatcher.worktreeRoot(near: root)?.path
+    }
+
+    /// Live branch from the selected folder's active session (updated by
+    /// `GitWatcher` on HEAD changes, commits and branch switches).
+    private var sessionBranchForCurrentFolder: String? {
         guard let id = store.selectedFolderId,
-              let detail = store.workspaces.first(where: { $0.id == id })?.sidebarWorktreeDetail,
-              !detail.branch.isEmpty
+              let workspace = store.workspaces.first(where: { $0.id == id }),
+              let status = workspace.activeSession?.gitStatus,
+              let branch = status.branch, !branch.isEmpty,
+              let rootPath = treeRepoRootPath
+        else { return nil }
+        guard status.repoRoot == nil || status.repoRoot == rootPath else { return nil }
+        return branch
+    }
+
+    /// Disk-truth branch for a linked worktree, before any status fetch lands.
+    private var worktreeDetailBranchForCurrentFolder: String? {
+        guard let id = store.selectedFolderId,
+              let workspace = store.workspaces.first(where: { $0.id == id }),
+              workspace.worktreeParentId != nil,
+              let detail = workspace.sidebarWorktreeDetail, !detail.branch.isEmpty,
+              let rootPath = treeRepoRootPath,
+              URL(fileURLWithPath: detail.path).standardizedFileURL.path == rootPath
         else { return nil }
         return detail.branch
+    }
+
+    /// Current branch of the folder shown in the tree — including plain main
+    /// repositories, not just linked worktrees. Once the cheap probe has
+    /// landed for this folder its result (including "no repository") is
+    /// authoritative; before that, repo-scoped cached state fills the gap.
+    private var currentBranch: String? {
+        let git = store.gitWorkspace
+        if git.checkedRepoPath == git.repoDir.path {
+            let branch = git.currentFolderBranch ?? git.snapshotBranchForCurrentFolder
+            return branch?.isEmpty == true ? nil : branch
+        }
+        return git.snapshotBranchForCurrentFolder
+            ?? sessionBranchForCurrentFolder
+            ?? worktreeDetailBranchForCurrentFolder
     }
 
     private var treeHeader: some View {
@@ -463,10 +483,10 @@ struct FileTreeView: View {
                     .foregroundStyle(GitChrome.accent)
                 Text(model.rootURL?.lastPathComponent ?? String(localized: "Files", bundle: .ygbxResources))
                     .font(Theme.display(13, weight: .semibold))
-                    .foregroundStyle(presentation == .full ? GitChrome.ink : Theme.chromeForeground)
+                    .foregroundStyle(GitChrome.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if presentation == .full, let branch = currentBranch {
+                if let branch = currentBranch {
                     Button {
                         store.revealGitView(on: store.selectedFolderId)
                     } label: {
@@ -474,35 +494,20 @@ struct FileTreeView: View {
                     }
                     .buttonStyle(.plain)
                     .help(String(localized: "Open Git view", bundle: .ygbxResources))
+                    .accessibilityLabel(Text(verbatim: String.localizedStringWithFormat(
+                        String(localized: "Branch %@", bundle: .ygbxResources),
+                        branch
+                    )))
                 }
                 Spacer(minLength: 4)
-                if presentation == .full, let root = model.rootURL {
+                if let root = model.rootURL {
                     fullHeaderActions(root)
                 }
             }
-            if presentation == .compact {
-                HStack(spacing: 6) {
-                    if let branch = currentBranch {
-                        Button {
-                            store.revealGitView(on: store.selectedFolderId)
-                        } label: {
-                            branchChip(branch)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-                        .help(String(localized: "Open Git view", bundle: .ygbxResources))
-                    } else {
-                        Spacer(minLength: 0)
-                    }
-                    if let root = model.rootURL {
-                        projectActions(root)
-                    }
-                }
-            }
         }
-        .padding(.horizontal, presentation == .full ? 12 : 10)
-        .padding(.top, presentation == .full ? 13 : 8)
-        .padding(.bottom, presentation == .full ? 10 : 7)
+        .padding(.horizontal, 12)
+        .padding(.top, 13)
+        .padding(.bottom, 10)
     }
 
     /// Two flat tabs: the full directory tree and the Git workspace.
@@ -652,31 +657,6 @@ struct FileTreeView: View {
         }
     }
 
-    private func projectActions(_ root: URL) -> some View {
-        HStack(spacing: 1) {
-            HoverableIconButton(
-                systemName: "tray", fontSize: 11, size: 22,
-                help: String(localized: "Show in Finder", bundle: .ygbxResources)
-            ) {
-                NSWorkspace.shared.activateFileViewerSelecting([root])
-            }
-            HoverableIconButton(
-                systemName: "chevron.left.forwardslash.chevron.right",
-                fontSize: 10.5,
-                size: 22,
-                help: String(localized: "Open in IDE", bundle: .ygbxResources)
-            ) {
-                openInPreferredIDE(root)
-            }
-            HoverableIconButton(
-                systemName: "doc.on.doc", fontSize: 11, size: 22,
-                help: String(localized: "Copy Path", bundle: .ygbxResources)
-            ) {
-                writeToGeneralPasteboard(root.path)
-            }
-        }
-    }
-
     /// Opens the repo with the user's editor of record: last "Open in" pick
     /// when it is still installed, else the first installed editor.
     private func openInPreferredIDE(_ root: URL) {
@@ -688,44 +668,39 @@ struct FileTreeView: View {
     /// One control for search + the Docs filter: the input and the Docs
     /// toggle share a single rounded field so the pane has one compact row
     /// instead of a search box with a second bordered chip stacked under it.
-    /// Full presentation uses the Git card palette; compact keeps the right
-    /// panel's neutral chrome.
     private var searchField: some View {
-        let full = presentation == .full
-        let height: CGFloat = full ? 34 : 30
-        let radius: CGFloat = full ? 10 : 7
-        let fill = full ? GitChrome.inset : Theme.chromeBackground.opacity(0.5)
+        let height: CGFloat = 34
+        let radius: CGFloat = 10
         let border = searchFocused
-            ? (full ? GitChrome.accentStrong.opacity(0.55) : Color(nsColor: CircuitPalette.wt).opacity(0.55))
-            : (full ? GitChrome.line : Theme.chromeHairline)
-        let ink = full ? GitChrome.ink : Theme.chromeForeground
-        let faint = full ? GitChrome.faint : Theme.chromeFaint
-        let accent = full ? GitChrome.accentStrong : Color(nsColor: CircuitPalette.wt)
-        let accentSoft = full ? GitChrome.accentSoft : Color(nsColor: CircuitPalette.wt).opacity(0.14)
-        let hover = full ? GitChrome.hover : Theme.chromeHover
-        let divider = full ? GitChrome.line : Theme.chromeHairline
+            ? GitChrome.accentStrong.opacity(0.55)
+            : GitChrome.line
 
         return HStack(spacing: 0) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: full ? 11.5 : 10.5, weight: .medium))
-                .foregroundStyle(searchFocused ? accent : faint)
-                .padding(.leading, full ? 10 : 8)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(searchFocused ? GitChrome.accentStrong : GitChrome.faint)
+                .padding(.leading, 10)
 
-            TextField(String(localized: "Search files / content / paths…", bundle: .ygbxResources), text: $query)
-                .textFieldStyle(.plain)
-                .font(Theme.display(full ? 12.5 : 11.5))
-                .foregroundStyle(ink)
-                .focused($searchFocused)
-                .onSubmit { submitTreeSearch() }
-                .onExitCommand { query = "" }
-                .padding(.leading, 6)
-                .padding(.trailing, 4)
+            YgbxSearchField(
+                placeholder: String(localized: "Search files / content / paths…", bundle: .ygbxResources),
+                text: $query,
+                font: YgbxSearchField.displayFont(12.5),
+                textColor: NSColor(GitChrome.ink),
+                placeholderColor: NSColor(GitChrome.faint),
+                isFocused: $searchFocused,
+                onSubmit: { submitTreeSearch() },
+                onEscape: { query = "" }
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 20)
+            .padding(.leading, 6)
+            .padding(.trailing, 4)
 
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: full ? 11.5 : 10))
-                        .foregroundStyle(faint)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(GitChrome.faint)
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())
                 }
@@ -735,36 +710,34 @@ struct FileTreeView: View {
             }
 
             Rectangle()
-                .fill(divider)
-                .frame(width: 1, height: full ? 16 : 14)
+                .fill(GitChrome.line)
+                .frame(width: 1, height: 16)
                 .padding(.trailing, 3)
 
             docsFilterButton(
-                full: full,
                 height: height,
                 radius: radius,
-                accent: accent,
-                accentSoft: accentSoft,
-                faint: faint,
-                hover: hover
+                accent: GitChrome.accentStrong,
+                accentSoft: GitChrome.accentSoft,
+                faint: GitChrome.faint,
+                hover: GitChrome.hover
             )
             .padding(.trailing, 3)
 
-            // Git repos hide `.gitignore`d entries by default; this compact
-            // eye chip (icon + hidden count) is the only way back to them.
+            // Git repos hide `.gitignore`d entries by default; this eye chip
+            // (icon + hidden count) is the only way back to them.
             if model.isGitRepository {
                 Rectangle()
-                    .fill(divider)
-                    .frame(width: 1, height: full ? 16 : 14)
+                    .fill(GitChrome.line)
+                    .frame(width: 1, height: 16)
                     .padding(.trailing, 3)
                 ignoreFilterButton(
-                    full: full,
                     height: height,
                     radius: radius,
-                    accent: accent,
-                    accentSoft: accentSoft,
-                    faint: faint,
-                    hover: hover
+                    accent: GitChrome.accentStrong,
+                    accentSoft: GitChrome.accentSoft,
+                    faint: GitChrome.faint,
+                    hover: GitChrome.hover
                 )
                 .padding(.trailing, 3)
             }
@@ -772,7 +745,7 @@ struct FileTreeView: View {
         .frame(height: height)
         .background(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(fill)
+                .fill(GitChrome.inset)
         )
         .overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -782,7 +755,6 @@ struct FileTreeView: View {
     }
 
     private func docsFilterButton(
-        full: Bool,
         height: CGFloat,
         radius: CGFloat,
         accent: Color,
@@ -796,17 +768,17 @@ struct FileTreeView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "doc.text")
-                    .font(.system(size: full ? 10.5 : 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                 Text(String(localized: "Docs", bundle: .ygbxResources))
-                    .font(Theme.display(full ? 11 : 10.5, weight: model.docsOnly ? .semibold : .medium))
+                    .font(Theme.display(11, weight: model.docsOnly ? .semibold : .medium))
                 if model.docCount > 0 {
                     Text(verbatim: "\(model.docCount)")
-                        .font(Theme.mono(full ? 10 : 9.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .opacity(0.72)
                 }
             }
             .foregroundStyle(model.docsOnly ? accent : faint)
-            .padding(.horizontal, full ? 8 : 7)
+            .padding(.horizontal, 8)
             .frame(height: height - 8)
             .background(
                 RoundedRectangle(cornerRadius: radius - 3, style: .continuous)
@@ -833,7 +805,6 @@ struct FileTreeView: View {
     /// rest, open-eye highlighted while ignored items are shown. Hidden on
     /// non-git folders (the model reports `isGitRepository == false`).
     private func ignoreFilterButton(
-        full: Bool,
         height: CGFloat,
         radius: CGFloat,
         accent: Color,
@@ -856,15 +827,15 @@ struct FileTreeView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: model.showIgnored ? "eye" : "eye.slash")
-                    .font(.system(size: full ? 10.5 : 9.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .medium))
                 if hiddenCount > 0 {
                     Text(verbatim: "\(hiddenCount)")
-                        .font(Theme.mono(full ? 10 : 9.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .opacity(0.72)
                 }
             }
             .foregroundStyle(model.showIgnored ? accent : faint)
-            .padding(.horizontal, full ? 7 : 6)
+            .padding(.horizontal, 7)
             .frame(height: height - 8)
             .background(
                 RoundedRectangle(cornerRadius: radius - 3, style: .continuous)
@@ -1197,8 +1168,7 @@ struct FileTreeView: View {
     /// The file can show a side outline right now (before the user's
     /// temporary dismissal).
     private var outlineAvailable: Bool {
-        presentation == .full
-            && preview.url != nil
+        preview.url != nil
             && preview.mode == .pretty
             && (preview.kind == .markdown || preview.kind == .html)
             && !preview.outline.isEmpty
@@ -1615,11 +1585,10 @@ struct FileTreeView: View {
 
     // MARK: - Selection sync
 
-    /// Load the preview for the current selection (full presentation only).
-    /// A dirty draft blocks the switch until the user chooses Save / Discard /
-    /// Cancel; the tree selection is restored on Cancel.
+    /// Load the preview for the current selection. A dirty draft blocks the
+    /// switch until the user chooses Save / Discard / Cancel; the tree
+    /// selection is restored on Cancel.
     private func syncPreviewToSelection() {
-        guard presentation == .full else { return }
         let target = model.selectedId.map { URL(fileURLWithPath: $0) }
         if preview.isDirty,
            target?.standardizedFileURL.path != preview.url?.standardizedFileURL.path {
@@ -1664,9 +1633,7 @@ struct FileTreeView: View {
     /// first visible file. Keeps an existing selection when it is still valid
     /// under the current filter.
     private func selectDefaultFileIfNeeded() {
-        // Only the full (center overlay) layout has a preview to feed; the
-        // compact right-panel tree keeps whatever selection the user made.
-        guard presentation == .full, let root = model.rootURL else { return }
+        guard let root = model.rootURL else { return }
         if let current = model.selectedId, FileManager.default.fileExists(atPath: current) {
             let isDoc = FileTreeSearch.isDocName((current as NSString).lastPathComponent)
             if !model.docsOnly || isDoc { return }

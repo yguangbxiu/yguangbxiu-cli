@@ -105,17 +105,27 @@ enum SidebarMode: String, Codable, Equatable, Sendable {
     }
 }
 
-/// What the right sidebar shows — live agents, on-disk history, details for
-/// the active tab, or the active project's file tree. The panel's own footer
-/// segments switch between them. The file tree is the only mode that is a
-/// view of a *folder* rather than of a session, which is why it also has the
-/// top strip's folder button; the left sidebar is a task list and never swaps
-/// itself for files.
+/// What the right sidebar shows. It now has a single page: on-disk session
+/// history, which is the one thing the left sidebar's live task list cannot
+/// replace. Live agents belong to the left sidebar's 会话 view (cross-window
+/// status lives in the menu bar); active-tab details are an on-demand popover
+/// from the center header's `ⓘ`, not a second right-panel page.
+/// Folder files live in the center column's Files / Git tab view, not here.
 enum RightSidebarContent: String, Codable, Equatable, Sendable, CaseIterable {
-    case agents
     case history
-    case info
-    case files
+
+    /// State files from builds with `"files"` / `"agents"` / `"info"` pages
+    /// carry those retired values. Decode them as `.history` instead of
+    /// failing the whole persisted state.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Self(rawValue: raw) ?? .history
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 }
 
 @MainActor
@@ -174,9 +184,9 @@ final class WorkspaceStore {
     var sidebarSearchSelectionId: UUID?
     /// Sort selection for the current dimension, plus one remembered pair per
     /// dimension — the prototype's `sortMemory`. Both dimensions start on
-    /// 最近结束 ↓: an insertion order carries no meaning, and "which one ended
-    /// last" is exactly what the row tail is being read for. 手动排序 is still
-    /// one menu pick away, and dragging switches back to it automatically.
+    /// 最近结束 ↓: "which one ended last" is what the task row tail is read
+    /// for. Top-level folder order is always the shared manual drag order
+    /// (`sidebarEntryOrder`); task activity never reshuffles folders.
     var sidebarSortKey: SidebarSortKey = .updated
     var sidebarSortAscending = false
     private var sidebarSortMemory: [SidebarViewDimension: SidebarSort] = [
@@ -189,6 +199,13 @@ final class WorkspaceStore {
     /// active one — a cold start only opens the folder whose content is on
     /// screen.
     var sidebarCollapsedFolderIds: Set<UUID> = []
+    /// Pure sidebar group containers. Membership only — no workspace is
+    /// created, closed, moved on disk or re-parented by any of these.
+    private(set) var virtualWorkspaces: [VirtualWorkspace] = []
+    /// Shared manual order for top-level folders and virtual workspaces.
+    /// Real workspace ids stay in this list while they live inside a group so
+    /// moving one back out returns at its old relative slot.
+    private(set) var sidebarEntryOrder: [UUID] = []
 
     var sidebarSort: SidebarSort {
         SidebarSort(key: sidebarSortKey, ascending: sidebarSortAscending)
@@ -429,10 +446,15 @@ final class WorkspaceStore {
         return summary
     }
 
-    /// Right sidebar's full-mode content — live agents, history, or active
-    /// session information.
-    /// Persisted like `sidebarContent`; the panel's own footer toggle flips it.
-    var rightSidebarContent: RightSidebarContent = .agents
+    /// Right sidebar's single page (on-disk session history). Kept as a
+    /// persisted enum so older state files decode cleanly; there is no longer
+    /// a content switcher in the panel.
+    var rightSidebarContent: RightSidebarContent = .history
+    /// Whether the on-demand active-session inspector popover is open.
+    /// Runtime-only like the other transient overlays: a relaunch never
+    /// reopens a floating detail popover, and the 2s process poll inside it
+    /// stops the moment this flips false.
+    var isSessionInfoPresented = false
     /// History pane's agent filter + search text. Runtime-only, but owned by
     /// the STORE, not the view: collapsing the panel (or cycling its mode)
     /// unmounts `SessionHistoryView`, and `@State` there would reset both to
@@ -548,62 +570,31 @@ final class WorkspaceStore {
     /// the sidebar unmounts whole while hidden — `terminate()` is the
     /// window-close backstop, `FileTreeView` pauses it via on(Dis)appear.
     let fileTree = FileTreeModel()
-    /// A diff-pill reveal temporarily roots the tree at that session's repo
-    /// so every repo-wide diff row is representable — the one case where the
-    /// root is NOT the project folder. Tied to workspace + session identity;
-    /// switching the sidebar away from files or moving focus to another
-    /// workspace/tab clears it and restores the project-folder root.
-    private struct FileTreeRootOverride {
-        let workspaceId: UUID
-        let sessionId: UUID
-        let root: URL
-    }
-    private var fileTreeRootOverride: FileTreeRootOverride?
 
-    /// The folder whose files the right panel is showing. Every gesture that
-    /// points at a folder sets it — clicking the folder's sidebar row, one of
-    /// its tasks, or switching to it — so the tree follows the last thing the
-    /// user pointed at rather than only the active task's project. Runtime
-    /// only: a relaunch follows the active project again.
+    /// The folder whose files the center Files / Git view is anchored at.
+    /// Every gesture that points at a folder sets it — clicking its sidebar
+    /// brick, one of its tasks, or switching to it — so the tree follows the
+    /// last thing the user pointed at rather than only the active task's
+    /// project. Runtime only: a relaunch follows the active project again.
     private(set) var focusedFolderId: UUID?
 
-    /// Point the files panel at a folder WITHOUT activating it: clicking a
-    /// project row means "show me these files", not "switch my task away from
-    /// the terminal I am reading". A repo root parked by the diff pill is
-    /// dropped first — the user just asked for this folder specifically.
-    /// The folder the sidebar paints as selected. It is the one the files
-    /// panel points at, falling back to the active task's folder before the
-    /// user has pointed at anything (fresh launch, first save restored).
+    /// The folder the files view points at, falling back to the active task's
+    /// folder before the user has pointed at anything (fresh launch, first
+    /// save restored).
     var selectedFolderId: UUID? { focusedFolderId ?? activeWorkspaceId }
 
+    /// Point the files view at a folder WITHOUT activating it: clicking a
+    /// folder's brick means "show me these files", not "switch my task away
+    /// from the terminal I am reading".
     func focusFilesPanel(on workspaceId: UUID) {
-        // Dropped even when the folder is already focused: clicking "this
-        // folder" after the diff pill rooted the tree at some repo means "back
-        // to the project's own folder", not "keep the repo you were peeking".
-        if fileTreeRootOverride != nil { fileTreeRootOverride = nil }
         // While the center overlay is up it follows the pointed folder — one
-        // tree, one anchor, the same "panel follows what you last pointed at"
-        // contract the right panel already honors.
+        // tree, one anchor.
         if centerFilesFolderId != nil { centerFilesFolderId = workspaceId }
         guard focusedFolderId != workspaceId else { return }
         focusedFolderId = workspaceId
     }
 
-    /// Drops a root override that no longer matches the active workspace +
-    /// session, so a later re-activation of that session can't resurrect it.
-    /// Call after ANY direct active-identity write that bypasses
-    /// `activateTab`/`focusPane` — same scattered-sites contract as
-    /// `zoomedPaneId` (CLAUDE.md): addTab, close-collapse, cross-pane move,
-    /// zoom-button focus, split.
-    private func invalidateStaleFileTreeRootOverride() {
-        guard let override = fileTreeRootOverride else { return }
-        if override.workspaceId != active?.id
-            || override.sessionId != active?.activeSession?.id {
-            fileTreeRootOverride = nil
-        }
-    }
-
-    /// The folder the files page roots at: the PROJECT's folder, never the
+    /// The folder the files view roots at: the PROJECT's folder, never the
     /// active task's cwd.
     ///
     /// `rootDirectory` is pinned when the project was opened and
@@ -611,15 +602,9 @@ final class WorkspaceStore {
     /// follows the active tab's `cd` / OSC 7 reports (`diskPath` prefers the
     /// pinned worktree path but still falls through to it). Rooting at the
     /// drifting value made the tree jump to whatever directory the last
-    /// clicked task had wandered into — including another project — so a row
-    /// click followed by the footer's files segment showed the wrong folder.
+    /// clicked task had wandered into — including another project.
     /// A task does not own a directory; the project does.
     var fileTreeRoot: URL? {
-        if let override = fileTreeRootOverride,
-           override.workspaceId == active?.id,
-           override.sessionId == active?.activeSession?.id {
-            return override.root
-        }
         if let focusedFolderId,
            let focused = workspaces.first(where: { $0.id == focusedFolderId }) {
             return focused.worktreePath ?? focused.rootDirectory
@@ -647,26 +632,18 @@ final class WorkspaceStore {
         guard rightSidebarMode != mode else { return }
         suspendSizePropagationForLayoutAnimation(active?.root.allEngines ?? [])
         rightSidebarMode = mode
-        // Closing the panel ends the file-tree view with it: a repo root the
-        // diff pill parked on the store must not greet the next open.
-        if mode == .hidden, fileTreeRootOverride != nil { fileTreeRootOverride = nil }
         scheduleSave()
     }
 
-    /// Content-only swap — the panel keeps its width, so no size-propagation
-    /// suspension is needed.
-    func setRightSidebarContent(_ content: RightSidebarContent) {
-        // Gate on non-nil: `@Observable` notifies on every write, so an
-        // unconditional nil-over-nil here would invalidate `fileTreeRoot`
-        // observers on each no-op content set.
-        if content != .files, fileTreeRootOverride != nil { fileTreeRootOverride = nil }
-        guard rightSidebarContent != content else { return }
-        // The file tree owns the whole column and draws no footer of its own
-        // beyond the panel's, so the batch bar has nowhere to live — leave
-        // the mode with the task list.
-        if content == .files { endBulkSelection() }
-        rightSidebarContent = content
-        scheduleSave()
+    /// Toggle the on-demand session inspector anchored to the center header's
+    /// `ⓘ`. Runtime-only: no persistence, no layout animation.
+    func toggleSessionInfo() {
+        isSessionInfoPresented.toggle()
+    }
+
+    func closeSessionInfo() {
+        guard isSessionInfoPresented else { return }
+        isSessionInfoPresented = false
     }
 
     /// Switch 项目 / 会话, remembering each dimension's sort pair — the
@@ -782,7 +759,6 @@ final class WorkspaceStore {
         guard isSidebarNarrowing else { return [] }
         let groups = SidebarListRules.folderGroups(
             workspaces: workspaces,
-            sort: sidebarSort,
             filter: sidebarFilter,
             query: sidebarQuery,
             scope: sidebarSearchScope
@@ -906,60 +882,78 @@ final class WorkspaceStore {
         pendingRenameWorkspace = active
     }
 
-    /// Show the project's files in the right panel, opening the panel first —
-    /// the tree only mounts while it is on screen.
-    ///
-    /// Two callers, one per meaning of the root: the diff pill's "Show in File
-    /// Tree" passes the repo it just listed (a temporary override), while the
-    /// folder button passes nothing — "show THIS project's folder", which also
-    /// drops any override the diff pill left behind.
-    func revealFileTree(root: URL? = nil) {
-        // Focus is deliberately left alone: the button is the panel's door,
-        // not a re-anchor. Reopening shows the folder the user last pointed at
-        // — a folder click is the more specific gesture, and it already
-        // clears any repo root the diff pill parked (see `focusFilesPanel`).
-        if let root, let workspace = active, let session = workspace.activeSession {
-            fileTreeRootOverride = FileTreeRootOverride(
-                workspaceId: workspace.id,
-                sessionId: session.id,
-                root: root
-            )
-        } else {
-            fileTreeRootOverride = nil
-        }
-        // The right panel wins the shared FileTreeModel: retire the center
-        // overlay so the tree is not mounted twice.
-        centerFilesFolderId = nil
-        // Content before mode: opening a closed panel then animating straight
-        // into the files page beats sliding in on whatever page was last up.
-        setRightSidebarContent(.files)
-        setRightSidebarMode(.full)
-    }
-
-    /// The top strip's folder button. One gesture owns both directions: with
-    /// the tree up it closes the right panel, otherwise it opens the panel on
-    /// the tree. The left sidebar is never involved — it stays the task list.
-    ///
-    /// Called with the panel already open on another page, this switches to
-    /// files rather than closing (the click asked for files, not for
-    /// "whatever this button did last"). Passing no root means the project's
-    /// pinned folder, dropping any repo root the diff pill parked.
+    /// ⌃⌘E — the keyboard twin of the sidebar folder brick: with the center
+    /// Files / Git tab view up it returns to the terminal, otherwise it opens
+    /// that view at the anchored folder's Files tab.
     func toggleFilesPanel() {
-        if rightSidebarMode != .hidden, rightSidebarContent == .files {
-            setRightSidebarMode(.hidden)
+        if centerFilesFolderId != nil {
+            dismissCenterFiles()
+            return
+        }
+        guard let folderId = selectedFolderId ?? activeWorkspaceId,
+              workspaces.contains(where: { $0.id == folderId }) else { return }
+        revealCenterFiles(on: folderId)
+    }
+
+    /// Sidebar folder-brick click: switch the CENTER column to this folder's
+    /// Files / Git tab view. Clicking the same brick on the Files tab returns
+    /// to the terminal; on the Git tab it switches back to Files; clicking a
+    /// different folder's brick re-anchors the view to that folder. Purely a
+    /// view gesture — never switches the active task or folds the folder's
+    /// task list (the head row owns folding now).
+    func toggleFilesPanel(on workspaceId: UUID) {
+        guard workspaces.contains(where: { $0.id == workspaceId }) else { return }
+        if centerFilesFolderId == workspaceId {
+            if fileTreePage == .files { dismissCenterFiles() }
+            else { setFileTreePage(.files) }
+            return
+        }
+        if centerFilesFolderId != nil {
+            // The panel is already up for another folder: follow the click and
+            // keep whichever tab (Files / Git) the user is reading, so both
+            // views stay linked to the folder the sidebar points at.
+            focusFilesPanel(on: workspaceId)
+            centerFilesFolderId = workspaceId
         } else {
-            revealFileTree()
+            revealCenterFiles(on: workspaceId)
         }
     }
 
-    /// The folder whose file tree is covering the CENTER column (the folder
-    /// head click shows it; the file view replaces the conversation area, not
-    /// the side panel). Runtime-only display state — a relaunch shows terminals.
+    /// Sidebar view-entry bar click: open `page` for `workspaceId` in the
+    /// center column. Clicking the already-selected page returns to the
+    /// terminal; clicking the other page switches tabs in place.
+    func selectFilesPanelPage(_ page: FileTreePage, on workspaceId: UUID) {
+        guard workspaces.contains(where: { $0.id == workspaceId }) else { return }
+        if centerFilesFolderId == workspaceId && fileTreePage == page {
+            dismissCenterFiles()
+            return
+        }
+        focusFilesPanel(on: workspaceId)
+        centerFilesFolderId = workspaceId
+        if page == .git {
+            if fileTreePage == .git { gitViewRefreshToken += 1 }
+            else { setFileTreePage(.git) }
+        } else {
+            setFileTreePage(.files)
+        }
+    }
+
+    /// Open the center Files / Git tab view at `workspaceId`, on the Files tab.
+    private func revealCenterFiles(on workspaceId: UUID) {
+        focusFilesPanel(on: workspaceId)
+        centerFilesFolderId = workspaceId
+        setFileTreePage(.files)
+    }
+
+    /// The folder whose Files / Git tab view is covering the CENTER column
+    /// (the folder's sidebar brick opens it; a task click or Esc returns to
+    /// the terminal). Runtime-only display state — a relaunch shows terminals.
     private(set) var centerFilesFolderId: UUID?
 
-    /// The folder whose files are on screen — its sidebar head wears the
-    /// accent wash + inner hairline and lifts its name to accent, while task
-    /// rows drop their highlight (one highlight at a time).
+    /// The folder whose sidebar brick is lit: the folder whose files / Git
+    /// tree is showing in the center column. Replaces the old purple head
+    /// wash so the brick is the single "this folder's tree is on screen"
+    /// signal, while the task rows drop their highlight as before.
     var filesPanelActiveFolderId: UUID? { centerFilesFolderId }
 
     /// Active tab of the center file view. `files` is the full directory
@@ -989,8 +983,6 @@ final class WorkspaceStore {
             focusFilesPanel(on: target)
             centerFilesFolderId = target
         }
-        fileTreeRootOverride = nil
-        if rightSidebarContent == .files { setRightSidebarContent(.agents) }
         if fileTreePage == .git { gitViewRefreshToken += 1 }
         else { setFileTreePage(.git) }
     }
@@ -1002,43 +994,11 @@ final class WorkspaceStore {
         gitViewRefreshToken += 1
     }
 
-    /// Folder-head click: clicking a folder ALWAYS shows that folder's file
-    /// tree in the center column — never toggles it away. The folder's tasks
-    /// are unfolded in the same gesture so the task rows stay visible as the
-    /// natural way back to the terminal. The active task (and its terminal)
-    /// stays put: selection is the view, not a workspace switch.
-    ///
-    /// One shared FileTreeModel — retire the right panel's files page so the
-    /// two surfaces never mount it simultaneously.
-    func showFilesPanel(on workspaceId: UUID) {
-        guard workspaces.contains(where: { $0.id == workspaceId }) else { return }
-        focusFilesPanel(on: workspaceId)
-        centerFilesFolderId = workspaceId
-        expandSidebarFolder(workspaceId)
-        // A folder head means its Files tree, not whatever Git page a previous
-        // diff-pill / branch-chip reveal left up.
-        setFileTreePage(.files)
-        if rightSidebarContent == .files { setRightSidebarContent(.agents) }
-    }
-
-    /// Leave the center file tree and return to the active task's terminal.
-    /// Used by Esc and by ⌃⌘E while the overlay is up.
+    /// Leave the center Git / file overlay and return to the active task's
+    /// terminal (Esc). Task-row activation also clears it directly.
     func dismissCenterFiles() {
         guard centerFilesFolderId != nil else { return }
         centerFilesFolderId = nil
-    }
-
-    /// ⌃⌘E: the keyboard round-trip between the center file tree and the
-    /// terminal. With the tree up it returns to the terminal; otherwise it
-    /// shows the focused folder's tree (the same folder the sidebar points at).
-    func toggleCenterFiles() {
-        if centerFilesFolderId != nil {
-            dismissCenterFiles()
-            return
-        }
-        guard let folderId = selectedFolderId ?? activeWorkspaceId,
-              workspaces.contains(where: { $0.id == folderId }) else { return }
-        showFilesPanel(on: folderId)
     }
 
     private let engineFactory: @MainActor () -> any TerminalEngine
@@ -1301,6 +1261,9 @@ final class WorkspaceStore {
         } else {
             workspaces.append(workspace)
         }
+        if workspace.worktreeParentId == nil, !sidebarEntryOrder.contains(workspace.id) {
+            sidebarEntryOrder.append(workspace.id)
+        }
         if activate {
             activeWorkspaceId = workspace.id
             TaskMRU.shared.touch(session.id)
@@ -1431,6 +1394,11 @@ final class WorkspaceStore {
     /// `requestCreateSSHWorkspace`. Bool because the sheet needs no payload.
     var pendingCreateSSHWorkspaceRequest = false
 
+    /// Add-project request (sidebar ＋ button, File menu ⌘O), parked by
+    /// `requestAddProject`. UUID identity-keyed like `sheetDismissRequest` so
+    /// repeat requests re-fire even when the sheet is already presenting.
+    var pendingAddProjectRequest: UUID?
+
     func requestCreateWorktree(_ workspace: Workspace) {
         pendingCreateWorktreeRequest = workspace
         revealSidebarIfHidden()
@@ -1451,6 +1419,12 @@ final class WorkspaceStore {
 
     func requestCreateSSHWorkspace() {
         pendingCreateSSHWorkspaceRequest = true
+        revealSidebarIfHidden()
+    }
+
+    /// Opens the unified "Add Project" sheet: open / create / clone a folder.
+    func requestAddProject() {
+        pendingAddProjectRequest = UUID()
         revealSidebarIfHidden()
     }
 
@@ -1516,13 +1490,44 @@ final class WorkspaceStore {
         /// while that successor is still active — once the user has clicked
         /// somewhere else, taking them back would be its own interruption.
         let successorId: UUID?
+        /// Where the folder sat inside a virtual workspace before the close,
+        /// so undoing the close hands its sidebar affiliation back too.
+        let virtualWorkspaceMembership: VirtualWorkspaceMembership?
+    }
+
+    /// A workspace's slot inside one virtual workspace at a point in time.
+    struct VirtualWorkspaceMembership {
+        let group: VirtualWorkspace
+        let groupIndex: Int
+        let workspaceIndex: Int
+        /// The group's own slot in the shared folder order, restored when a
+        /// close emptied and removed the group.
+        let entryIndex: Int
+        /// The folder's own slot in the shared folder order, restored so a
+        /// later move-out returns to the same relative place.
+        let workspaceEntryIndex: Int
+    }
+
+    /// A reversible membership-only change (assign / move out / dissolve /
+    /// rename / pin-column). Holds the exact `virtualWorkspaces` and folder
+    /// order snapshots from before the change; one offer at a time, like the
+    /// close undo.
+    struct PendingVirtualWorkspaceUndo: Identifiable {
+        let id = UUID()
+        let message: String
+        let snapshot: [VirtualWorkspace]
+        let orderSnapshot: [UUID]
     }
 
     private(set) var pendingCloseUndo: PendingCloseUndo?
     private var closeUndoTimer: Task<Void, Never>?
+    private(set) var pendingVirtualWorkspaceUndo: PendingVirtualWorkspaceUndo?
+    private var virtualWorkspaceUndoTimer: Task<Void, Never>?
     /// Long enough to notice a mistake, short enough that a decided close is
     /// really gone. The toast draws its own countdown from the same number.
     static let closeUndoWindow: Duration = .seconds(5)
+    /// The virtual-workspace undo toast uses the same five-second window.
+    static let virtualWorkspaceUndoWindow: Duration = .seconds(5)
 
     /// Only set for the duration of the archive/delete cascade. It stops
     /// `closePane`/`closeTab` from tearing down the now-empty workspace behind
@@ -1564,6 +1569,12 @@ final class WorkspaceStore {
         // undo takes them back or the restored folder would show an empty
         // 已归档 section and the same records would be listed twice.
         unstashClosedArchives(for: pending.workspace)
+        // Re-closing the folder is not a membership gesture: hand its old
+        // virtual workspace slot back with it.
+        restoreVirtualWorkspaceMembership(
+            pending.virtualWorkspaceMembership,
+            workspaceId: pending.workspace.id
+        )
         if pending.wasActive, activeWorkspaceId == pending.successorId {
             activeWorkspaceId = pending.workspace.id
         }
@@ -1592,7 +1603,8 @@ final class WorkspaceStore {
         for workspace: Workspace,
         at index: Int,
         wasActive: Bool,
-        successorId: UUID?
+        successorId: UUID?,
+        virtualWorkspaceMembership: VirtualWorkspaceMembership?
     ) {
         // One offer at a time: a second close replaces the first, and its own
         // teardown runs immediately so parked engines cannot accumulate.
@@ -1601,12 +1613,549 @@ final class WorkspaceStore {
             workspace: workspace,
             index: index,
             wasActive: wasActive,
-            successorId: successorId
+            successorId: successorId,
+            virtualWorkspaceMembership: virtualWorkspaceMembership
         )
         closeUndoTimer = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.closeUndoWindow)
             guard !Task.isCancelled else { return }
             self?.commitPendingCloseUndo()
+        }
+    }
+
+    // MARK: - Virtual workspaces
+
+    /// The one validation rule shared by creation, rename and the inline
+    /// name field in the sheet. Returns a localized, user-facing message.
+    func virtualWorkspaceNameError(_ raw: String, excluding groupId: UUID? = nil) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            return String(localized: "Name cannot be empty", bundle: .ygbxResources)
+        }
+        if virtualWorkspaces.contains(where: { $0.id != groupId && $0.name == trimmed }) {
+            return String(localized: "A virtual workspace with this name already exists", bundle: .ygbxResources)
+        }
+        return nil
+    }
+
+    /// Preflight for a destination chosen before the disk picker opens, so an
+    /// invalid new-group name never opens folders first and fails afterwards.
+    func virtualWorkspaceDestinationError(_ destination: VirtualWorkspaceDestination) -> String? {
+        switch destination {
+        case .root: return nil
+        case .group(let id):
+            return virtualWorkspaces.contains(where: { $0.id == id })
+                ? nil
+                : String(localized: "Virtual workspace no longer exists", bundle: .ygbxResources)
+        case .new(let name, _):
+            return virtualWorkspaceNameError(name)
+        }
+    }
+
+    /// Open folders picked from disk (deduplicating against already-open
+    /// directories) and file them, together with `existingIds`, into
+    /// `destination` as one user-visible action.
+    ///
+    /// Callers must preflight `virtualWorkspaceDestinationError` first so no
+    /// folder is opened for a doomed destination. Undo covers only the
+    /// membership change (`pushVirtualWorkspaceUndo`), leaving newly opened
+    /// workspaces and their terminals intact — undoing a group is not a close.
+    @discardableResult
+    func addAndFileProjects(
+        urls: [URL],
+        existingIds: [UUID] = [],
+        to destination: VirtualWorkspaceDestination,
+        activateOpened: Bool = false
+    ) -> [UUID] {
+        let classified = VirtualWorkspaceDiskFolder.classify(urls, workspaces: workspaces)
+        var ids: [UUID] = []
+        for url in classified.newURLs {
+            let workspace = addWorkspace(workingDirectory: url, activate: activateOpened)
+            ids.append(workspace.id)
+        }
+        for id in classified.existingWorkspaceIds + existingIds where !ids.contains(id) {
+            ids.append(id)
+        }
+        guard !ids.isEmpty else { return [] }
+        switch destination {
+        case .root:
+            break
+        case .group(let groupId):
+            assignWorkspaces(ids, to: groupId)
+        case .new(let name, let color):
+            createVirtualWorkspace(name: name, color: color, workspaceIds: ids)
+        }
+        return ids
+    }
+
+    /// The single commit unit for the unified "Add / File Projects" sheet.
+    /// Materializes every new source (disk folders, created folders, cloned
+    /// repos, SSH remotes) and files both new and already-open projects into
+    /// `destination` with one membership snapshot, so the user sees one toast
+    /// and one undo. Callers must preflight `virtualWorkspaceDestinationError`.
+    @discardableResult
+    func commitProjectIntent(
+        urls: [URL],
+        createURLs: [URL] = [],
+        existingIds: [UUID] = [],
+        sshHosts: [(host: String, customTitle: String?)] = [],
+        to destination: VirtualWorkspaceDestination,
+        activateOpened: Bool = false
+    ) -> [UUID] {
+        // `.create` rows are staged before any disk work happens; the folder
+        // itself is minted here so a basket that is never submitted leaves no
+        // empty directory behind. An existing path (created by another app in
+        // the meantime) is opened as-is instead of overwriting anything.
+        let fm = FileManager.default
+        for url in createURLs {
+            let destination = url.standardizedFileURL
+            guard !fm.fileExists(atPath: destination.path) else { continue }
+            try? fm.createDirectory(at: destination, withIntermediateDirectories: false)
+        }
+        let classified = VirtualWorkspaceDiskFolder.classify(
+            urls + createURLs,
+            workspaces: workspaces
+        )
+        var ids: [UUID] = []
+        for url in classified.newURLs {
+            let workspace = addWorkspace(workingDirectory: url, activate: activateOpened)
+            ids.append(workspace.id)
+        }
+        for (host, customTitle) in sshHosts {
+            guard let normalized = Self.normalizedSSHHost(host) else { continue }
+            if let existing = workspaces.first(where: { $0.sshRemoteHost == normalized }) {
+                if !ids.contains(existing.id) { ids.append(existing.id) }
+                continue
+            }
+            let workspace = addWorkspace(
+                sshRemoteHost: normalized,
+                customTitle: customTitle,
+                activate: activateOpened
+            )
+            if let customTitle {
+                renameWorkspace(workspace, to: customTitle)
+            }
+            ids.append(workspace.id)
+        }
+        for id in classified.existingWorkspaceIds + existingIds where !ids.contains(id) {
+            ids.append(id)
+        }
+        guard !ids.isEmpty else { return [] }
+        switch destination {
+        case .root:
+            break
+        case .group(let groupId):
+            assignWorkspaces(ids, to: groupId)
+        case .new(let name, let color):
+            createVirtualWorkspace(name: name, color: color, workspaceIds: ids)
+        }
+        return ids
+    }
+
+    /// If a `.new` destination was already materialized by an earlier partial
+    /// commit (e.g. a clone retry), reuse that group instead of failing the
+    /// duplicate-name check.
+    func resolvedDestination(_ destination: VirtualWorkspaceDestination) -> VirtualWorkspaceDestination {
+        guard case .new(let name, _) = destination else { return destination }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = virtualWorkspaces.first(where: { $0.name == trimmed }) {
+            return .group(existing.id)
+        }
+        return destination
+    }
+
+    /// Create a group and file `workspaceIds` into it in one atomic step.
+    /// Returns nil for invalid name / empty or invalid selection.
+    @discardableResult
+    func createVirtualWorkspace(
+        name: String,
+        color: VirtualWorkspaceColor,
+        workspaceIds: [UUID]
+    ) -> UUID? {
+        guard virtualWorkspaceNameError(name) == nil else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ids = assignableWorkspaceIds(workspaceIds)
+        guard !ids.isEmpty else { return nil }
+        let before = virtualWorkspaces
+        let beforeOrder = sidebarEntryOrder
+        var next = before
+        for index in next.indices {
+            next[index].workspaceIds.removeAll { ids.contains($0) }
+        }
+        next.removeAll { $0.workspaceIds.isEmpty }
+        let group = VirtualWorkspace(
+            id: UUID(),
+            name: trimmed,
+            color: color,
+            collapsed: true,
+            workspaceIds: ids,
+            isPinned: false,
+            createdAt: Date()
+        )
+        next.append(group)
+        virtualWorkspaces = next
+        removeDroppedGroupIdsFromOrder(before: before, after: next)
+        // The aggregate folder joins the shared top-level order at the end.
+        if !sidebarEntryOrder.contains(group.id) { sidebarEntryOrder.append(group.id) }
+        pushVirtualWorkspaceUndo(
+            message: String.localizedStringWithFormat(
+                String(localized: "Moved %d project(s) to “%@”", bundle: .ygbxResources),
+                ids.count, trimmed
+            ),
+            snapshot: before,
+            orderSnapshot: beforeOrder
+        )
+        scheduleSave()
+        return group.id
+    }
+
+    /// File projects into an existing group. Membership is exclusive: ids
+    /// already in another group are removed from it first; groups emptied by
+    /// the move disappear. The target collapses, matching drag-to-card.
+    func assignWorkspaces(_ ids: [UUID], to groupId: UUID) {
+        guard let targetIndex = virtualWorkspaces.firstIndex(where: { $0.id == groupId }) else { return }
+        let valid = assignableWorkspaceIds(ids)
+        guard !valid.isEmpty else { return }
+        let alreadyThere = Set(virtualWorkspaces[targetIndex].workspaceIds)
+        let moving = valid.filter { !alreadyThere.contains($0) }
+        guard !moving.isEmpty else { return }
+        let before = virtualWorkspaces
+        let beforeOrder = sidebarEntryOrder
+        var next = before
+        for index in next.indices where index != targetIndex {
+            next[index].workspaceIds.removeAll { moving.contains($0) }
+        }
+        next.removeAll { $0.workspaceIds.isEmpty }
+        guard let newTargetIndex = next.firstIndex(where: { $0.id == groupId }) else { return }
+        next[newTargetIndex].workspaceIds.append(contentsOf: moving)
+        next[newTargetIndex].collapsed = true
+        guard next != before else { return }
+        virtualWorkspaces = next
+        removeDroppedGroupIdsFromOrder(before: before, after: next)
+        let groupName = next[newTargetIndex].name
+        pushVirtualWorkspaceUndo(
+            message: String.localizedStringWithFormat(
+                String(localized: "Moved %d project(s) to “%@”", bundle: .ygbxResources),
+                moving.count, groupName
+            ),
+            snapshot: before,
+            orderSnapshot: beforeOrder
+        )
+        scheduleSave()
+    }
+
+    /// Move one project back to ungrouped (全部项目). The project stays active if it was.
+    func moveOutWorkspace(_ id: UUID) {
+        guard let workspace = workspaces.first(where: { $0.id == id }),
+              virtualWorkspaces.contains(where: { $0.workspaceIds.contains(id) })
+        else { return }
+        let before = virtualWorkspaces
+        let beforeOrder = sidebarEntryOrder
+        var next = before
+        for index in next.indices {
+            next[index].workspaceIds.removeAll { $0 == id }
+        }
+        next.removeAll { $0.workspaceIds.isEmpty }
+        virtualWorkspaces = next
+        removeDroppedGroupIdsFromOrder(before: before, after: next)
+        pushVirtualWorkspaceUndo(
+            message: String.localizedStringWithFormat(
+                String(localized: "Moved “%@” to ungrouped projects", bundle: .ygbxResources),
+                workspace.title
+            ),
+            snapshot: before,
+            orderSnapshot: beforeOrder
+        )
+        scheduleSave()
+    }
+
+    /// Delete only the group; every project and its sessions stay untouched.
+    func dissolveVirtualWorkspace(_ groupId: UUID) {
+        guard let index = virtualWorkspaces.firstIndex(where: { $0.id == groupId }) else { return }
+        let group = virtualWorkspaces[index]
+        let before = virtualWorkspaces
+        let beforeOrder = sidebarEntryOrder
+        virtualWorkspaces.remove(at: index)
+        sidebarEntryOrder.removeAll { $0 == groupId }
+        pushVirtualWorkspaceUndo(
+            message: String.localizedStringWithFormat(
+                String(localized: "Dissolved “%@” — %d project(s) returned", bundle: .ygbxResources),
+                group.name, group.workspaceIds.count
+            ),
+            snapshot: before,
+            orderSnapshot: beforeOrder
+        )
+        scheduleSave()
+    }
+
+    @discardableResult
+    func renameVirtualWorkspace(_ groupId: UUID, to name: String) -> Bool {
+        guard let index = virtualWorkspaces.firstIndex(where: { $0.id == groupId }) else { return false }
+        guard virtualWorkspaceNameError(name, excluding: groupId) == nil else { return false }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard virtualWorkspaces[index].name != trimmed else { return true }
+        let before = virtualWorkspaces
+        let beforeOrder = sidebarEntryOrder
+        virtualWorkspaces[index].name = trimmed
+        pushVirtualWorkspaceUndo(
+            message: String.localizedStringWithFormat(
+                String(localized: "Renamed to “%@”", bundle: .ygbxResources),
+                trimmed
+            ),
+            snapshot: before,
+            orderSnapshot: beforeOrder
+        )
+        scheduleSave()
+        return true
+    }
+
+    func toggleVirtualWorkspaceCollapsed(_ groupId: UUID) {
+        guard let index = virtualWorkspaces.firstIndex(where: { $0.id == groupId }) else { return }
+        virtualWorkspaces[index].collapsed.toggle()
+        scheduleSave()
+    }
+
+    /// Reveal a collapsed aggregate folder (used when scrolling to / renaming
+    /// one of its members). Writes through to persistence like a folder fold.
+    func expandVirtualWorkspace(_ groupId: UUID) {
+        guard let index = virtualWorkspaces.firstIndex(where: { $0.id == groupId }),
+              virtualWorkspaces[index].collapsed
+        else { return }
+        virtualWorkspaces[index].collapsed = false
+        scheduleSave()
+    }
+
+    func expandVirtualWorkspace(containing workspaceId: UUID) {
+        guard let group = ownerVirtualWorkspace(for: workspaceId) else { return }
+        expandVirtualWorkspace(group.id)
+    }
+
+    /// Pin / unpin an aggregate folder, matching `setPinned(_:for:)` for a
+    /// real folder. Not a membership change, so no undo toast.
+    func setPinned(_ pinned: Bool, forVirtualWorkspace groupId: UUID) {
+        guard let index = virtualWorkspaces.firstIndex(where: { $0.id == groupId }),
+              virtualWorkspaces[index].isPinned != pinned
+        else { return }
+        virtualWorkspaces[index].isPinned = pinned
+        scheduleSave()
+    }
+
+    func ownerVirtualWorkspace(for workspaceId: UUID) -> VirtualWorkspace? {
+        virtualWorkspaces.first { $0.workspaceIds.contains(workspaceId) }
+    }
+
+    /// Group ids with at least one project matching the query under the same
+    /// rule as `SidebarListRules.projectMatches`. Drives temporary expansion
+    /// only — never writes `collapsed`, never moves the search cursor.
+    func virtualWorkspaceSearchExpands(for query: String) -> Set<UUID> {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        var out = Set<UUID>()
+        for group in virtualWorkspaces {
+            let matches = SidebarListRules.matchingWorkspaces(
+                in: group,
+                workspaces: workspaces,
+                filter: sidebarFilter,
+                query: needle
+            )
+            if !matches.isEmpty { out.insert(group.id) }
+        }
+        return out
+    }
+
+    /// Drop the pending virtual-workspace undo offer without restoring.
+    func commitPendingVirtualWorkspaceUndo() {
+        virtualWorkspaceUndoTimer?.cancel()
+        virtualWorkspaceUndoTimer = nil
+        pendingVirtualWorkspaceUndo = nil
+    }
+
+    /// Restore the exact snapshot captured before the latest membership
+    /// change and persist it. No-op when there is no offer.
+    @discardableResult
+    func undoVirtualWorkspaceChange() -> Bool {
+        virtualWorkspaceUndoTimer?.cancel()
+        virtualWorkspaceUndoTimer = nil
+        guard let pending = pendingVirtualWorkspaceUndo else { return false }
+        pendingVirtualWorkspaceUndo = nil
+        let sanitized = VirtualWorkspaceRules.sanitize(pending.snapshot, workspaces: workspaces)
+        let restoredOrder = VirtualWorkspaceRules.normalizedEntryOrder(
+            pending.orderSnapshot,
+            workspaces: workspaces,
+            groups: sanitized
+        )
+        guard sanitized != virtualWorkspaces || restoredOrder != sidebarEntryOrder else { return false }
+        virtualWorkspaces = sanitized
+        sidebarEntryOrder = restoredOrder
+        syncWorkspacesOrderToEntries()
+        scheduleSave()
+        return true
+    }
+
+    private func pushVirtualWorkspaceUndo(
+        message: String,
+        snapshot: [VirtualWorkspace],
+        orderSnapshot: [UUID]
+    ) {
+        virtualWorkspaceUndoTimer?.cancel()
+        let offer = PendingVirtualWorkspaceUndo(
+            message: message,
+            snapshot: snapshot,
+            orderSnapshot: orderSnapshot
+        )
+        pendingVirtualWorkspaceUndo = offer
+        virtualWorkspaceUndoTimer = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.virtualWorkspaceUndoWindow)
+            guard !Task.isCancelled else { return }
+            guard self?.pendingVirtualWorkspaceUndo?.id == offer.id else { return }
+            self?.commitPendingVirtualWorkspaceUndo()
+        }
+    }
+
+    /// Existing, top-level workspaces only — worktrees follow their parent
+    /// row and are never individually stored.
+    private func assignableWorkspaceIds(_ ids: [UUID]) -> [UUID] {
+        let assignable = Set(workspaces.filter { $0.worktreeParentId == nil }.map(\.id))
+        var seen = Set<UUID>()
+        return ids.filter { assignable.contains($0) && seen.insert($0).inserted }
+    }
+
+    private func virtualWorkspaceMembership(for workspaceId: UUID) -> VirtualWorkspaceMembership? {
+        for (groupIndex, group) in virtualWorkspaces.enumerated() {
+            if let workspaceIndex = group.workspaceIds.firstIndex(of: workspaceId) {
+                return VirtualWorkspaceMembership(
+                    group: group,
+                    groupIndex: groupIndex,
+                    workspaceIndex: workspaceIndex,
+                    entryIndex: sidebarEntryOrder.firstIndex(of: group.id) ?? groupIndex,
+                    workspaceEntryIndex: sidebarEntryOrder.firstIndex(of: workspaceId) ?? 0
+                )
+            }
+        }
+        return nil
+    }
+
+    private func removeDroppedGroupIdsFromOrder(
+        before: [VirtualWorkspace],
+        after: [VirtualWorkspace]
+    ) {
+        let kept = Set(after.map(\.id))
+        let dropped = Set(before.map(\.id)).subtracting(kept)
+        guard !dropped.isEmpty else { return }
+        sidebarEntryOrder.removeAll { dropped.contains($0) }
+    }
+
+    private func removeWorkspaceFromVirtualWorkspaces(_ workspaceId: UUID) {
+        let before = virtualWorkspaces
+        for index in virtualWorkspaces.indices {
+            virtualWorkspaces[index].workspaceIds.removeAll { $0 == workspaceId }
+        }
+        virtualWorkspaces.removeAll { $0.workspaceIds.isEmpty }
+        removeDroppedGroupIdsFromOrder(before: before, after: virtualWorkspaces)
+    }
+
+    private func restoreVirtualWorkspaceMembership(
+        _ membership: VirtualWorkspaceMembership?,
+        workspaceId: UUID
+    ) {
+        guard let membership,
+              !virtualWorkspaces.contains(where: { $0.workspaceIds.contains(workspaceId) })
+        else { return }
+        if let index = virtualWorkspaces.firstIndex(where: { $0.id == membership.group.id }) {
+            let insertAt = min(max(0, membership.workspaceIndex), virtualWorkspaces[index].workspaceIds.count)
+            virtualWorkspaces[index].workspaceIds.insert(workspaceId, at: insertAt)
+        } else {
+            var group = membership.group
+            group.workspaceIds = [workspaceId]
+            let insertAt = min(max(0, membership.groupIndex), virtualWorkspaces.count)
+            virtualWorkspaces.insert(group, at: insertAt)
+            if !sidebarEntryOrder.contains(group.id) {
+                let orderAt = min(max(0, membership.entryIndex), sidebarEntryOrder.count)
+                sidebarEntryOrder.insert(group.id, at: orderAt)
+            }
+        }
+        if !sidebarEntryOrder.contains(workspaceId) {
+            let orderAt = min(max(0, membership.workspaceEntryIndex), sidebarEntryOrder.count)
+            sidebarEntryOrder.insert(workspaceId, at: orderAt)
+        }
+    }
+
+    /// The unified project list read (folders + aggregate virtual workspace
+    /// folders) for the sidebar, shortcuts and tests.
+    func projectGroups() -> SidebarProjectGroups {
+        SidebarListRules.projectEntries(
+            workspaces: workspaces,
+            virtualWorkspaces: virtualWorkspaces,
+            manualOrder: sidebarEntryOrder,
+            filter: sidebarFilter,
+            query: sidebarQuery,
+            scope: sidebarSearchScope
+        )
+    }
+
+    /// Manual drag reorder across the mixed top-level list. Folders are
+    /// always shown in this order regardless of the active task sort key, so
+    /// dragging works in every mode. The dragged entry takes the target's
+    /// slot; moving down lands after the target, matching the old folder-row
+    /// drop semantics. Real `workspaces` order is kept in lockstep so every
+    /// existing reader sees the same manual order.
+    func moveSidebarEntry(_ movingId: UUID, onto targetId: UUID) {
+        guard movingId != targetId,
+              let from = sidebarEntryOrder.firstIndex(of: movingId),
+              let to = sidebarEntryOrder.firstIndex(of: targetId)
+        else { return }
+        sidebarEntryOrder.remove(at: from)
+        let insertAt = min(max(to, 0), sidebarEntryOrder.count)
+        sidebarEntryOrder.insert(movingId, at: insertAt)
+        syncWorkspacesOrderToEntries()
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+    }
+
+    /// Reorder one member folder inside its aggregate folder's manual order.
+    func moveWorkspace(inVirtualWorkspace groupId: UUID, movingId: UUID, onto targetId: UUID) {
+        guard movingId != targetId,
+              let groupIndex = virtualWorkspaces.firstIndex(where: { $0.id == groupId }),
+              let from = virtualWorkspaces[groupIndex].workspaceIds.firstIndex(of: movingId),
+              let to = virtualWorkspaces[groupIndex].workspaceIds.firstIndex(of: targetId)
+        else { return }
+        virtualWorkspaces[groupIndex].workspaceIds.remove(at: from)
+        let insertAt = min(max(to, 0), virtualWorkspaces[groupIndex].workspaceIds.count)
+        virtualWorkspaces[groupIndex].workspaceIds.insert(movingId, at: insertAt)
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+    }
+
+    /// Reorder `workspaces` so its top-level order agrees with the shared
+    /// manual order, keeping every worktree directly after its parent.
+    private func syncWorkspacesOrderToEntries() {
+        guard !workspaces.isEmpty else { return }
+        let byId = Dictionary(uniqueKeysWithValues: workspaces.map { ($0.id, $0) })
+        let allIds = Set(workspaces.map(\.id))
+        var emitted = Set<UUID>()
+        var result: [Workspace] = []
+
+        func appendFamily(_ workspace: Workspace) {
+            guard emitted.insert(workspace.id).inserted else { return }
+            result.append(workspace)
+            for child in workspaces
+            where child.worktreeParentId == workspace.id && !emitted.contains(child.id) {
+                emitted.insert(child.id)
+                result.append(child)
+            }
+        }
+
+        for id in sidebarEntryOrder {
+            guard let workspace = byId[id] else { continue }
+            let isTopLevel = workspace.worktreeParentId == nil
+                || !allIds.contains(workspace.worktreeParentId!)
+            if isTopLevel { appendFamily(workspace) }
+        }
+        for workspace in workspaces where !emitted.contains(workspace.id) {
+            appendFamily(workspace)
+        }
+        if result.map(\.id) != workspaces.map(\.id) {
+            workspaces = result
         }
     }
 
@@ -1842,6 +2391,9 @@ final class WorkspaceStore {
         // toast, so that close is final (and `onBecameEmpty` runs as before).
         let offersUndo = parksUndo && workspaces.count > 1
         let wasActive = activeWorkspaceId == workspace.id
+        // Capture where the project sat in its virtual workspace before the
+        // close drops the membership; close-undo hands that slot back.
+        let membership = virtualWorkspaceMembership(for: workspace.id)
         // 已归档 records outlive the folder row: move them to the window-level
         // list before the workspace disappears, so closing a folder does not
         // silently throw its archive away.
@@ -1854,6 +2406,8 @@ final class WorkspaceStore {
             }
         }
         workspaces.remove(at: idx)
+        sidebarEntryOrder.removeAll { $0 == workspace.id }
+        if membership != nil { removeWorkspaceFromVirtualWorkspaces(workspace.id) }
         // A closed folder can't stay folded: drop its id so reopening it
         // later starts expanded and the saved set doesn't grow forever.
         sidebarCollapsedFolderIds.remove(workspace.id)
@@ -1874,7 +2428,8 @@ final class WorkspaceStore {
                 for: workspace,
                 at: idx,
                 wasActive: wasActive,
-                successorId: activeWorkspaceId
+                successorId: activeWorkspaceId,
+                virtualWorkspaceMembership: membership
             )
         }
     }
@@ -1899,7 +2454,6 @@ final class WorkspaceStore {
         if let scopedId = sidebarSearchScope.folderId, scopedId != workspace.id {
             clearSidebarSearch()
         }
-        fileTreeRootOverride = nil
         activeWorkspaceId = workspace.id
         // A folder switch lands the user on that folder's content: make sure
         // its tree is open instead of leaving it folded from the cold-start
@@ -2177,6 +2731,26 @@ final class WorkspaceStore {
         let insertAt = min(max(destIndex, 0), remaining.count)
         remaining.insert(contentsOf: moving, at: insertAt)
         workspaces = remaining
+        // Real folders changed their manual order; mirror that onto the real
+        // slots of the shared folder order while aggregate folders keep their
+        // own slots. (UI mixed drags go through `moveSidebarEntry` instead.)
+        let groupIds = Set(virtualWorkspaces.map(\.id))
+        let orderedRealIds = workspaces
+            .filter { workspace in
+                guard let parent = workspace.worktreeParentId else { return true }
+                return !workspaces.contains { $0.id == parent }
+            }
+            .map(\.id)
+        var realCursor = 0
+        for index in sidebarEntryOrder.indices where !groupIds.contains(sidebarEntryOrder[index]) {
+            if realCursor < orderedRealIds.count {
+                sidebarEntryOrder[index] = orderedRealIds[realCursor]
+                realCursor += 1
+            }
+        }
+        for id in orderedRealIds where !sidebarEntryOrder.contains(id) {
+            sidebarEntryOrder.append(id)
+        }
         // A drag is the user stating the order: settle any armed recency move
         // so the drop lands where they placed it, not behind the settle window.
         SidebarCircuitReadCoordinator.shared.settleFolderOrders()
@@ -2303,7 +2877,6 @@ final class WorkspaceStore {
                 workspace.activePaneId = target.id
             }
             TaskMRU.shared.touch(session.id)
-            invalidateStaleFileTreeRootOverride()
         }
         scheduleSave()
         return session
@@ -2331,9 +2904,9 @@ final class WorkspaceStore {
         )
     }
 
-    /// Resume a conversation: a new tab in the active workspace, running the
-    /// agent with its resume arguments, spawned in the conversation's own
-    /// directory (a different cwd would break every file reference the
+    /// Resume a conversation: one live tab per conversation, spawned in the
+    /// project that owns the conversation's directory, in the conversation's
+    /// own cwd (a different cwd would break every file reference the
     /// conversation holds — `resolvedSpawnCwd` still falls back to `$HOME`
     /// when the directory is gone, which at least opens a resumable shell).
     /// `forceResume` because both callers (History row click, deep link) are
@@ -2349,14 +2922,77 @@ final class WorkspaceStore {
         guard let template = AgentTemplate.builtin(id: agentId) else {
             return .failure(.agentCannotResume)
         }
-        let spawned = localSpawn(
+        // One live process per conversation: a transcript cannot be attached
+        // twice. A History row used to spawn a fresh `--resume` on every tap
+        // (a repeat click, or a retrying caller) even when the conversation
+        // was already open — N tabs then read and append the same jsonl and
+        // their messages interleave. Reveal the open tab instead, the same
+        // rule the deep-link path applies via `findOpenConversation`.
+        if let hit = findOpenConversation(agentId: agentId, conversationId: conversationId) {
+            activateWorkspace(hit.workspace, markingActiveSeen: false)
+            activateTab(hit.session, in: hit.workspace)
+            return .success(hit.session)
+        }
+        let dir = resolvedSpawnCwd(cwd.path)
+        // Land in the project that actually owns this directory. The old
+        // rule put the tab in whatever workspace happened to be active, so a
+        // conversation running in `qingqi-dsh-enterprise` showed up under an
+        // unrelated `qingqi-extractor` folder.
+        if let host = resumeHostWorkspace(for: dir) {
+            let session = addTab(
+                in: host,
+                template: template,
+                initialCwd: dir,
+                conversationId: conversationId,
+                forceResume: true
+            )
+            activateWorkspace(host, markingActiveSeen: false)
+            activateTab(session, in: host)
+            return .success(session)
+        }
+        // No project is open on that folder: open one there rather than
+        // dropping the tab into the active workspace. `addWorkspace` seeds
+        // its single tab with this resume, so no extra shell is left behind.
+        let workspace = addWorkspace(
+            workingDirectory: dir,
             template: template,
-            cwd: cwd,
             conversationId: conversationId,
             forceResume: true
         )
-        activateWorkspace(spawned.workspace)
-        return .success(spawned.session)
+        let session = workspace.activeSession ?? addTab(
+            in: workspace,
+            template: template,
+            initialCwd: dir,
+            conversationId: conversationId,
+            forceResume: true
+        )
+        activateWorkspace(workspace, markingActiveSeen: false)
+        activateTab(session, in: workspace)
+        return .success(session)
+    }
+
+    /// The local workspace a resumed conversation belongs to: the one opened
+    /// at `cwd`, or else the deepest local project whose root contains it
+    /// (conversations run in a subdirectory still belong to that project).
+    /// The active workspace wins ties (two rows on one folder). Nil means no
+    /// local project covers the directory — the caller opens a new one there
+    /// instead of reusing whatever the user was looking at. SSH workspaces
+    /// are skipped because resuming would drop the local conversation id.
+    func resumeHostWorkspace(for cwd: URL) -> Workspace? {
+        let target = canonicalDiskPath(cwd).path
+        let local = workspaces.filter { $0.sshRemoteHost == nil }
+        let ordered = local.filter { $0.id == activeWorkspaceId }
+            + local.filter { $0.id != activeWorkspaceId }
+        var ancestor: (workspace: Workspace, depth: Int)?
+        for workspace in ordered {
+            let root = canonicalDiskPath(workspace.rootDirectory).path
+            if root == target { return workspace }
+            guard pathIsInside(target, root: root) else { continue }
+            if ancestor == nil || root.count > ancestor!.depth {
+                ancestor = (workspace, root.count)
+            }
+        }
+        return ancestor?.workspace
     }
 
     /// Why a resume was refused, decided before any session exists.
@@ -2810,7 +3446,6 @@ final class WorkspaceStore {
                 workspace.workingDirectory = next.currentDirectory
             }
         }
-        invalidateStaleFileTreeRootOverride()
         scheduleSave()
     }
 
@@ -2828,7 +3463,6 @@ final class WorkspaceStore {
         if workspace.workingDirectory != session.currentDirectory {
             workspace.workingDirectory = session.currentDirectory
         }
-        invalidateStaleFileTreeRootOverride()
         scheduleSave()
     }
 
@@ -3024,6 +3658,14 @@ final class WorkspaceStore {
         for tab in toClose { closeTab(tab, in: workspace) }
     }
 
+    /// True when `session` shares its pane with another live tab: closing it
+    /// leaves the block standing, so the close is an ordinary tab close
+    /// rather than archiving the block's task.
+    func hasSiblingTabs(_ session: Session, in workspace: Workspace) -> Bool {
+        guard let pane = pane(containing: session, in: workspace) else { return false }
+        return pane.tabs.contains { $0.id != session.id && $0.archivedAt == nil }
+    }
+
     /// True when `session` is the only live task left in `workspace` — closing
     /// it would take the whole folder with it, which is what the close sheet
     /// warns about before anything is torn down.
@@ -3131,6 +3773,15 @@ final class WorkspaceStore {
         let pane = workspace.root.allPanes.first { $0.id == state.paneId }
             ?? workspace.activePane
             ?? workspace.root.firstPane
+        // Reopening a closed agent tab resumes its conversation — never
+        // attach a second `--resume` when that conversation is already live
+        // in another tab; reveal that tab instead.
+        if let conversationId = state.conversationId,
+           let hit = findOpenConversation(agentId: state.agent.rosterId, conversationId: conversationId) {
+            activate(hit.workspace, markingActiveSeen: false)
+            activateTab(hit.session, in: hit.workspace)
+            return hit.session
+        }
         let cwd = resolvedSpawnCwd(state.cwd.path)
         let session = addTab(
             in: workspace,
@@ -3224,7 +3875,6 @@ final class WorkspaceStore {
             workspace.workingDirectory = session.currentDirectory
             changed = true
         }
-        invalidateStaleFileTreeRootOverride()
         TaskMRU.shared.touch(session.id)
         if changed { scheduleSave() }
     }
@@ -3249,7 +3899,6 @@ final class WorkspaceStore {
         suspendSizePropagationForLayoutAnimation(workspace.root.allEngines)
         workspace.activePaneId = paneId
         workspace.zoomedPaneId = workspace.isZoomed(paneId) ? nil : paneId
-        invalidateStaleFileTreeRootOverride()
         scheduleSave()
     }
 
@@ -3323,7 +3972,6 @@ final class WorkspaceStore {
         // zoom so the new pane is visible. Guarded so a no-op write
         // doesn't trigger an extra Observable invalidation.
         if workspace.zoomedPaneId != nil { workspace.zoomedPaneId = nil }
-        invalidateStaleFileTreeRootOverride()
         scheduleSave()
         return newPane
     }
@@ -3372,7 +4020,6 @@ final class WorkspaceStore {
                 workspace.workingDirectory = session.currentDirectory
             }
         }
-        invalidateStaleFileTreeRootOverride()
         scheduleSave()
     }
 
@@ -3396,7 +4043,6 @@ final class WorkspaceStore {
             activateSessionIfNeeded(session)
             TaskMRU.shared.touch(session.id)
         }
-        invalidateStaleFileTreeRootOverride()
         if changed { scheduleSave() }
     }
 
@@ -3686,10 +4332,14 @@ final class WorkspaceStore {
         isTerminated = true
         pendingSave?.cancel()
         pendingSave = nil
+        // Stop clones still running for this window; a finished clone must
+        // never land in a terminated store.
+        BackgroundCloneCenter.shared.cancelAll(for: self)
         // The close-undo offer may hold a folder's engines alive; quitting is
         // not a moment to keep a process running behind a toast that will
         // never be seen again.
         commitPendingCloseUndo()
+        commitPendingVirtualWorkspaceUndo()
         for workspace in workspaces {
             for pane in workspace.root.allPanes {
                 for tab in pane.tabs {
@@ -3796,6 +4446,61 @@ final class WorkspaceStore {
         workspace.root.pane(containingSessionId: session.id)
     }
 
+    /// Folds tabs that point at the same agent conversation down to one.
+    ///
+    /// A transcript can only have one live process attached — two tabs both
+    /// resuming one conversation interleave each other's messages. Older
+    /// builds wrote such duplicates into state.json (a History row spawned a
+    /// fresh `--resume` on every tap) and then respawned all of them on each
+    /// launch, so restore drops the extras: the workspace's active tab wins
+    /// when it is one of the duplicates, otherwise the first in display
+    /// order. Emptied panes are pruned, the active pane/tab pointers are
+    /// repaired, and each dropped tab's engine is terminated — nothing is
+    /// wired to it yet. Returns true when anything was dropped.
+    @discardableResult
+    func collapseDuplicateConversations(in workspace: Workspace) -> Bool {
+        let activeSessionId = workspace.activeSession?.id
+        var survivor: [String: UUID] = [:]
+        for pane in workspace.root.allPanes {
+            for tab in pane.tabs {
+                guard let conversationId = tab.conversationId, !conversationId.isEmpty else { continue }
+                if survivor[conversationId] == nil || tab.id == activeSessionId {
+                    survivor[conversationId] = tab.id
+                }
+            }
+        }
+        var dropped: [Session] = []
+        var changed = false
+        for pane in workspace.root.allPanes {
+            let kept = pane.tabs.filter { tab in
+                guard let conversationId = tab.conversationId, !conversationId.isEmpty,
+                      let keep = survivor[conversationId] else { return true }
+                return tab.id == keep
+            }
+            guard kept.count != pane.tabs.count else { continue }
+            changed = true
+            dropped.append(contentsOf: pane.tabs.filter { tab in
+                !kept.contains(where: { $0.id == tab.id })
+            })
+            pane.tabs = kept
+            if !kept.contains(where: { $0.id == pane.activeTabId }) {
+                pane.activeTabId = kept.first?.id
+            }
+        }
+        guard changed else { return false }
+        let keptPaneIds = Set(workspace.root.allPanes.filter { !$0.tabs.isEmpty }.map(\.id))
+        if !keptPaneIds.isEmpty, let pruned = workspace.root.pruned(to: keptPaneIds) {
+            workspace.root = pruned
+        }
+        if let activePaneId = workspace.activePaneId, !keptPaneIds.contains(activePaneId) {
+            workspace.activePaneId = workspace.root.firstPane?.id
+        }
+        for session in dropped {
+            session.engine.terminate()
+        }
+        return true
+    }
+
     private func restore(from state: PersistedState) {
         let fm = FileManager.default
         restoreClosedArchives(state.closedArchives)
@@ -3850,6 +4555,20 @@ final class WorkspaceStore {
             } else if let hex = ws.tagCustomHex {
                 workspace.tag = WorkspaceTag(color: .custom(hex: hex), name: ws.tagName)
             }
+            // The active pane is set before collapsing: which duplicate tab
+            // survives prefers the workspace's active task.
+            if let id = ws.activePaneId, workspace.root.allPanes.contains(where: { $0.id == id }) {
+                workspace.activePaneId = id
+            } else {
+                workspace.activePaneId = workspace.root.firstPane?.id
+            }
+            // One live tab per conversation. A state file written while
+            // duplicates were possible can list N tabs on one agent
+            // conversation; respawning each as `--resume` would put N
+            // processes on the same transcript and mix their messages. Fold
+            // them to the surviving tab and terminate the extra engines
+            // before anything is wired to them.
+            collapseDuplicateConversations(in: workspace)
             // Wire engines now that workspace is constructed (engines need
             // the workspace ref for cwd-sync callbacks). Probes and monitors
             // stay deferred until the tab is first revealed — see the wake-up
@@ -3865,13 +4584,9 @@ final class WorkspaceStore {
                     )
                 }
             }
-            if let id = ws.activePaneId, workspace.root.allPanes.contains(where: { $0.id == id }) {
-                workspace.activePaneId = id
-            } else {
-                workspace.activePaneId = workspace.root.firstPane?.id
-            }
             // Legacy rows have no birth name: freeze the name they were
-            // already showing before anything can re-order them.
+            // already showing before anything can re-order them. Runs after
+            // duplicate collapse so a fold cannot hand the survivor an ordinal.
             workspace.assignStableTitlesIfNeeded()
             workspaces.append(workspace)
         }
@@ -3884,6 +4599,20 @@ final class WorkspaceStore {
         // (close → reopen in the same state.json write window): fold it back
         // into the live workspace so the global list has one source.
         for workspace in workspaces { adoptClosedArchives(into: workspace) }
+        // Pure view groups restore after duplicate workspaces were merged so
+        // their ids can follow the surviving row; cleanup lives in memory and
+        // does not rewrite state.json on its own.
+        virtualWorkspaces = VirtualWorkspaceRules.restored(
+            from: state.virtualWorkspaces,
+            workspaces: workspaces,
+            remap: remap
+        )
+        sidebarEntryOrder = VirtualWorkspaceRules.normalizedEntryOrder(
+            state.sidebarFolderOrder,
+            workspaces: workspaces,
+            groups: virtualWorkspaces,
+            remap: remap
+        )
         // `detectedWorktree` is runtime-only, so a relaunch re-derives it:
         // one batched off-main probe for every restored plain workspace.
         // Worktrees removed while the app was closed self-heal here (the
@@ -3898,7 +4627,7 @@ final class WorkspaceStore {
         focusedFolderId = activeWorkspaceId
         sidebarMode = state.sidebarMode ?? .full
         rightSidebarMode = state.rightSidebarMode ?? .hidden
-        rightSidebarContent = state.rightSidebarContent ?? .agents
+        rightSidebarContent = state.rightSidebarContent ?? .history
         sidebarWidth = state.sidebarWidth
             .map { SidebarView.clampWidth(CGFloat($0)) }
             ?? SidebarView.defaultWidth
@@ -5085,9 +5814,8 @@ final class WorkspaceStore {
         session.environment = env
     }
 
-    /// Debounced persistence of the whole snapshot — every mutation site and
-    /// the window controller's frame changes funnel here (the frame itself is
-    /// read by `WindowPersistence.frameProvider` at write time). A torn-down
+    /// Debounced persistence of the whole snapshot — every mutation site
+    /// funnels here. A torn-down
     /// store never re-arms: after a red-button close `removeWindow` has
     /// dropped the slot, and a late AppKit notification or a click on the
     /// still-visible dead window would otherwise upsert it back. ⌘Q's drain
@@ -5115,6 +5843,14 @@ final class WorkspaceStore {
                     PersistedSidebarSort(key: sort.key.rawValue, ascending: sort.ascending)
                 )
             })
+        let persistedGroups = persistedVirtualWorkspaces()
+        let persistedOrder: [UUID]? = persistedGroups == nil
+            ? nil
+            : VirtualWorkspaceRules.normalizedEntryOrder(
+                sidebarEntryOrder,
+                workspaces: workspaces,
+                groups: virtualWorkspaces
+            )
         return PersistedState(
             workspaces: workspaces.map(PersistedWorkspace.init),
             activeWorkspaceId: activeWorkspaceId,
@@ -5138,8 +5874,31 @@ final class WorkspaceStore {
                 : sidebarCollapsedFolderIds.sorted { $0.uuidString < $1.uuidString },
             closedArchives: closedWorkspaceArchives.isEmpty
                 ? nil
-                : closedWorkspaceArchives
+                : closedWorkspaceArchives,
+            virtualWorkspaces: persistedGroups,
+            sidebarFolderOrder: persistedOrder
         )
+    }
+
+    /// On-disk virtual workspaces: groups sorted by uuid string for a stable
+    /// file, each group's `workspaceIds` kept in user order. Omitted entirely
+    /// while none exist so unused state files stay byte-identical.
+    private func persistedVirtualWorkspaces() -> [PersistedVirtualWorkspace]? {
+        let groups = virtualWorkspaces
+            .filter { !$0.workspaceIds.isEmpty }
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+            .map { group in
+                PersistedVirtualWorkspace(
+                    id: group.id,
+                    name: group.name,
+                    color: group.color.rawValue,
+                    collapsed: group.collapsed,
+                    workspaceIds: group.workspaceIds,
+                    pinned: group.isPinned ? true : nil,
+                    createdAt: group.createdAt
+                )
+            }
+        return groups.isEmpty ? nil : groups
     }
 
     /// Counts + live terminal pids for one performance-monitor sampling tick.

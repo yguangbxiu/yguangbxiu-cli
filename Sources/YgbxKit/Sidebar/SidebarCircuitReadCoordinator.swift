@@ -42,7 +42,7 @@ final class SidebarCircuitReadCoordinator {
     }
 
     private(set) var book = CircuitOrderBook()
-    /// Flat-list stabilizers keyed by group ("folders.pinned" / "folders.others" / "conversations").
+    /// Flat-list stabilizers keyed by group (会话 list uses "conversations").
     private(set) var folderOrders: [String: SidebarOrderStabilizer] = [:]
     private weak var storeRef: WorkspaceStore?
     private weak var sessionRef: Session?
@@ -96,28 +96,11 @@ final class SidebarCircuitReadCoordinator {
         armOrderCommitTimer()
     }
 
-    // MARK: - Flat list (folders / 会话) stabilization
+    // MARK: - Flat list (会话) stabilization
 
     /// Display order for one flat group — pure read, safe from a view body.
     func displayedFolderOrder(group: String, computed: [UUID]) -> [UUID] {
         folderOrders[group]?.display(computed) ?? computed
-    }
-
-    /// The folder order the sidebar actually draws (per-group stabilizers applied),
-    /// so `⌥⌘N` counts the rows on screen, not the raw recency order.
-    func displayedFolders(
-        _ groups: SidebarListRules.FolderGroups,
-        stabilize: Bool
-    ) -> [Workspace] {
-        guard stabilize else { return groups.ordered }
-        let byId = Dictionary(uniqueKeysWithValues: groups.ordered.map { ($0.id, $0) })
-        let pinned = displayedFolderOrder(
-            group: "folders.pinned", computed: groups.pinned.map(\.workspace.id)
-        )
-        let others = displayedFolderOrder(
-            group: "folders.others", computed: groups.others.map(\.workspace.id)
-        )
-        return (pinned + others).compactMap { byId[$0] }
     }
 
     /// Records the latest computed order for a group. Call from `.task(id:)`,

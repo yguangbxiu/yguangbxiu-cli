@@ -2,9 +2,9 @@ import AppKit
 import XCTest
 @testable import YgbxKit
 
-/// Where a window opens against the current screens, and the window
-/// controller's side of frame persistence. The state.json half lives in
-/// `PersistenceTests`.
+/// Launch placement fills the current main visible frame; live window
+/// geometry is owned by AppKit and never written to state.json. The
+/// state.json half lives in `PersistenceTests`.
 @MainActor
 final class WindowFramePersistenceTests: XCTestCase {
     private let main = NSRect(x: 0, y: 0, width: 1512, height: 950)
@@ -13,181 +13,50 @@ final class WindowFramePersistenceTests: XCTestCase {
 
     // MARK: - Launch placement
 
-    func testLaunchFillsVisibleFrameAfterManualResize() {
+    func testLaunchFillsTheMainVisibleFrame() {
         let visible = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        let saved = NSRect(x: 100, y: 100, width: 1100, height: 720)
         XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [visible]),
+            WindowPlacement.launchFrame(minSize: minSize, screens: [visible]),
             visible
         )
     }
 
-    func testLaunchFillsDisplayWithMostOverlap() {
-        let saved = NSRect(x: 1400, y: 200, width: 1400, height: 900)
+    func testLaunchAlwaysUsesTheFirstScreenRegardlessOfExternalDisplays() {
         XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main, external]),
-            external
-        )
-    }
-
-    func testLaunchOnAGoneDisplayFillsNearestScreen() {
-        let saved = NSRect(x: 5000, y: 3000, width: 900, height: 600)
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main, external]),
-            external
-        )
-    }
-
-    func testLaunchWithoutSavedFrameFillsTheMainScreen() {
-        // Fresh install / pre-frame state.json: no size to remember, so open
-        // as a full workspace rather than a centered 1100×720 panel.
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: nil, minSize: minSize, screens: [main]),
+            WindowPlacement.launchFrame(minSize: minSize, screens: [main, external]),
             main
         )
     }
 
-    func testLaunchWithGarbageFrameFillsMainAndNoScreenGivesNothing() {
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(
-                saved: NSRect(x: CGFloat.nan, y: 0, width: 800, height: 700),
-                minSize: minSize,
-                screens: [main]
-            ),
-            main
-        )
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(
-                saved: NSRect(x: 0, y: 0, width: 0, height: 700),
-                minSize: minSize,
-                screens: [main]
-            ),
-            main
-        )
-        XCTAssertNil(WindowPlacement.launchFrame(saved: nil, minSize: minSize, screens: []))
+    func testAdditionalWindowsGetACascadeInset() {
+        let stepped = WindowPlacement.launchFrame(minSize: minSize, screens: [main], inset: 72)
+        XCTAssertEqual(stepped, main.insetBy(dx: 72, dy: 72))
     }
 
-    func testOnlyTheFillFallbackStepsIn() {
-        // A new window (`⌘⇧N`) fills the screen 24pt in, so it can't hide
-        // behind the one already open.
+    func testLaunchWithoutScreensIsNil() {
+        XCTAssertNil(WindowPlacement.launchFrame(minSize: minSize, screens: []))
+    }
+
+    func testLaunchRespectsMinimumSizeAndStaysInsideTheScreen() {
+        let small = NSRect(x: 0, y: 0, width: 400, height: 200)
+        let expanded = WindowPlacement.launchFrame(
+            minSize: NSSize(width: 500, height: 300), screens: [small]
+        )
+        XCTAssertEqual(expanded, small)
+    }
+
+    func testCascadeInsetNeverEscapesTheScreen() {
         let stepped = WindowPlacement.launchFrame(
-            saved: nil, minSize: minSize, screens: [main], inset: 24
+            minSize: minSize, screens: [main], inset: 400
         )
-        XCTAssertEqual(stepped, main.insetBy(dx: 24, dy: 24))
+        XCTAssertEqual(stepped?.size.height, minSize.height)
+        XCTAssertEqual(stepped?.width, main.width - 800)
         XCTAssertTrue(main.contains(try! XCTUnwrap(stepped)))
-
-        // The step never escapes the screen, and clamps up to the layout
-        // minimum only when it shrinks the window below it.
-        let huge = try! XCTUnwrap(
-            WindowPlacement.launchFrame(saved: nil, minSize: minSize, screens: [main], inset: 400)
-        )
-        XCTAssertEqual(huge.size.height, minSize.height)
-        XCTAssertEqual(huge.width, main.width - 800)
-        XCTAssertTrue(main.contains(huge))
-
-        // Restored windows always fill their display.
-        let saved = NSRect(x: 100, y: 100, width: 1200, height: 800)
-        XCTAssertEqual(
-            WindowPlacement.launchFrame(saved: saved, minSize: minSize, screens: [main], inset: 72),
-            main
-        )
     }
 
-    // MARK: - Settling a screen-change burst
+    // MARK: - Live window geometry is not persisted
 
-    func testClampedFullWindowReturnsToTheSettledVisibleFrame() {
-        // A wake burst momentarily exposes a 1080-high display; AppKit clamps
-        // the 1122-high window keeping its bottom edge anchored, so the top
-        // edge drops 72pt ("window shifted down"). Once the burst settles the
-        // original visible frame must be restored.
-        let visible = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        let clamped = NSRect(x: 56, y: 0, width: 1992, height: 1050)
-        XCTAssertTrue(WindowPlacement.fillsScreen(visible, among: [visible]))
-        XCTAssertFalse(WindowPlacement.fillsScreen(clamped, among: [visible]))
-        XCTAssertEqual(
-            WindowPlacement.settledFrame(
-                previous: visible,
-                current: clamped,
-                wasFilled: true,
-                minSize: minSize,
-                screens: [visible]
-            ),
-            visible
-        )
-    }
-
-    func testSettledFilledWindowFollowsTheScreenItLandedOn() {
-        let visible = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        let landed = NSRect(x: 1600, y: 100, width: 900, height: 700)
-        XCTAssertEqual(
-            WindowPlacement.settledFrame(
-                previous: visible,
-                current: landed,
-                wasFilled: true,
-                minSize: minSize,
-                screens: [visible, external]
-            ),
-            external
-        )
-    }
-
-    func testSettledUserSizedWindowComesBackUnchanged() {
-        let visible = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        let custom = NSRect(x: 200, y: 120, width: 1000, height: 700)
-        let clamped = NSRect(x: 200, y: 120, width: 1000, height: 600)
-        XCTAssertEqual(
-            WindowPlacement.settledFrame(
-                previous: custom,
-                current: clamped,
-                wasFilled: false,
-                minSize: minSize,
-                screens: [visible]
-            ),
-            custom
-        )
-    }
-
-    func testSettledUserFrameIsFittedWhenTheDisplayGotSmaller() {
-        let small = NSRect(x: 0, y: 0, width: 800, height: 500)
-        let custom = NSRect(x: 200, y: 120, width: 1000, height: 700)
-        XCTAssertEqual(
-            WindowPlacement.settledFrame(
-                previous: custom,
-                current: custom,
-                wasFilled: false,
-                minSize: minSize,
-                screens: [small]
-            ),
-            NSRect(x: 0, y: 0, width: 800, height: 500)
-        )
-        // The layout minimum wins when the settled screen cannot fit it.
-        XCTAssertEqual(
-            WindowPlacement.settledFrame(
-                previous: NSRect(x: 0, y: 0, width: 100, height: 100),
-                current: NSRect(x: 0, y: 0, width: 100, height: 100),
-                wasFilled: false,
-                minSize: minSize,
-                screens: [small]
-            ),
-            NSRect(x: 0, y: 0, width: 600, height: 300)
-        )
-    }
-
-    func testSettledFrameWithoutScreensIsNil() {
-        XCTAssertNil(
-            WindowPlacement.settledFrame(
-                previous: main,
-                current: main,
-                wasFilled: true,
-                minSize: minSize,
-                screens: []
-            )
-        )
-    }
-
-    // MARK: - The controller's persistable frame
-
-    func testPersistableFrameFollowsTheWindowExceptWhileFullscreen() throws {
+    func testResizeAndMoveDoNotArmStateSave() throws {
         let store = makeTestStore()
         let controller = YgbxWindowController(windowId: UUID(), store: store)
         defer {
@@ -195,29 +64,16 @@ final class WindowFramePersistenceTests: XCTestCase {
             store.terminate()
         }
         let window = try XCTUnwrap(controller.window)
-        let normal = NSRect(x: 50, y: 60, width: 1300, height: 800)
-        window.setFrame(normal, display: false)
-        XCTAssertEqual(controller.persistableFrame?.rect, normal)
-
-        // Synthetic fullscreen transition: AppKit resizes the window to the
-        // screen between willEnter and didExit; the saved frame must not move,
-        // and nothing is worth saving while it's pinned.
         store.flushPersistence()
-        controller.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
-        window.setFrame(NSRect(x: 0, y: 0, width: 2560, height: 1440), display: false)
-        XCTAssertEqual(controller.persistableFrame?.rect, normal)
-        XCTAssertNil(store.pendingSave, "a resize while fullscreen must not arm a save")
+        XCTAssertNil(store.pendingSave)
 
-        controller.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification, object: window))
-        XCTAssertNotNil(store.pendingSave, "leaving fullscreen saves once")
-        let moved = normal.offsetBy(dx: 20, dy: 0)
-        window.setFrame(moved, display: false)
-        XCTAssertEqual(controller.persistableFrame?.rect, moved)
+        let clamped = NSRect(x: 56, y: 0, width: 1864, height: 1050)
+        window.setFrame(clamped, display: false)
+        controller.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: window))
+        XCTAssertNil(store.pendingSave, "no window frame change may arm a state save")
     }
 
-    /// An enter that AppKit aborts sends `didFailToEnterFullScreen`, never
-    /// `didExit` — the frame must unpin there or it stays frozen.
-    func testFailedFullscreenEntryUnpinsTheFrame() throws {
+    func testScreenChangesAndLockCycleDoNotArmStateSave() throws {
         let store = makeTestStore()
         let controller = YgbxWindowController(windowId: UUID(), store: store)
         defer {
@@ -225,45 +81,25 @@ final class WindowFramePersistenceTests: XCTestCase {
             store.terminate()
         }
         let window = try XCTUnwrap(controller.window)
-        let before = NSRect(x: 50, y: 60, width: 1300, height: 800)
-        window.setFrame(before, display: false)
-        store.flushPersistence()
-        controller.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification, object: window))
-        controller.windowDidFailToEnterFullScreen(window)
-        XCTAssertNotNil(store.pendingSave, "the failed attempt saves the frame the window still has")
-
-        let after = before.offsetBy(dx: 0, dy: -30)
-        window.setFrame(after, display: false)
-        XCTAssertEqual(controller.persistableFrame?.rect, after, "moves after a failed enter must be tracked again")
-    }
-
-    func testTransientClampDuringScreenChangeStaysOutOfPersistableFrame() throws {
-        let store = makeTestStore()
-        let controller = YgbxWindowController(windowId: UUID(), store: store)
-        defer {
-            controller.close()
-            store.terminate()
-        }
-        let window = try XCTUnwrap(controller.window)
-        let normal = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        window.setFrame(normal, display: false)
-        controller.recordIntendedFrame()
         store.flushPersistence()
 
+        window.setFrame(NSRect(x: 56, y: 0, width: 1992, height: 1050), display: false)
         NotificationCenter.default.post(
             name: NSApplication.didChangeScreenParametersNotification, object: nil
         )
-        // AppKit squeezes the window against a transiently shorter display
-        // (bottom anchored, top edge drops) while the burst is in flight.
-        window.setFrame(NSRect(x: 56, y: 0, width: 1992, height: 1050), display: false)
-        XCTAssertEqual(
-            controller.persistableFrame?.rect, normal,
-            "a transient clamp must never be persisted as the window frame"
+        NSWorkspace.shared.notificationCenter.post(
+            name: NSWorkspace.screensDidWakeNotification, object: nil
         )
-        XCTAssertNil(store.pendingSave, "a transient clamp must not arm the save")
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.apple.screenIsLocked"), object: nil, deliverImmediately: true
+        )
+        DistributedNotificationCenter.default().postNotificationName(
+            NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, deliverImmediately: true
+        )
+        XCTAssertNil(store.pendingSave, "lock / wake notifications must not write state.json")
     }
 
-    func testClampBeforeScreenParametersNotificationIsStillIgnored() throws {
+    func testFullscreenExitDoesNotArmStateSave() throws {
         let store = makeTestStore()
         let controller = YgbxWindowController(windowId: UUID(), store: store)
         defer {
@@ -271,38 +107,108 @@ final class WindowFramePersistenceTests: XCTestCase {
             store.terminate()
         }
         let window = try XCTUnwrap(controller.window)
-        let normal = NSRect(x: 56, y: 0, width: 1992, height: 1122)
-        window.setFrame(normal, display: false)
-        controller.recordIntendedFrame()
         store.flushPersistence()
 
-        // Display wake arrives before AppKit clamps the window and before
-        // `didChangeScreenParameters` is posted: the wake signal alone must
-        // mark the burst pending so the clamp cannot become intent/persisted.
-        NSWorkspace.shared.notificationCenter.post(
-            name: NSWorkspace.screensDidWakeNotification, object: nil
+        controller.windowDidExitFullScreen(
+            Notification(name: NSWindow.didExitFullScreenNotification, object: window)
         )
-        window.setFrame(NSRect(x: 56, y: 0, width: 1992, height: 1050), display: false)
-        XCTAssertEqual(controller.persistableFrame?.rect, normal)
         XCTAssertNil(store.pendingSave)
     }
 
-    /// A frame change arms the store's debounced save; a torn-down store
-    /// never re-arms (a late AppKit notification after a red-button close
-    /// must not resurrect the slot `removeWindow` dropped).
-    func testFrameChangesArmTheDebouncedSaveUnlessTornDown() throws {
+    // MARK: - Constrain-pass preservation (lock screen / sleep-wake)
+
+    func testPreservesFrameFullyInsideVisibleArea() {
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = NSRect(x: 100, y: 100, width: 800, height: 600)
+        XCTAssertTrue(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(frame, visibleFrames: [visible])
+        )
+    }
+
+    func testPreservesFullFillFrameWhenVisibleFrameShrinksDuringLock() {
+        // The lock-screen clamp case: the window fills the normal visible
+        // frame (1992×1122) while the visible frame is transiently shorter.
+        let shrunken = NSRect(x: 56, y: 0, width: 1992, height: 1050)
+        let fullFill = NSRect(x: 56, y: 0, width: 1992, height: 1122)
+        XCTAssertTrue(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(fullFill, visibleFrames: [shrunken])
+        )
+    }
+
+    func testPreservesFrameWhoseTitlebarOverlapsMenuBarBand() {
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 863)
+        let frame = NSRect(x: 320, y: 263, width: 800, height: 637)
+        XCTAssertTrue(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(frame, visibleFrames: [visible])
+        )
+    }
+
+    func testDoesNotPreserveFrameStrandedOffScreen() {
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = NSRect(x: 3000, y: 2000, width: 800, height: 600)
+        XCTAssertFalse(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(frame, visibleFrames: [visible])
+        )
+    }
+
+    func testDoesNotPreserveBarelyPeekingFrame() {
+        let visible = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let frame = NSRect(x: -780, y: -580, width: 800, height: 600)
+        XCTAssertFalse(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(frame, visibleFrames: [visible])
+        )
+    }
+
+    func testDoesNotPreserveWhenNoScreensAvailable() {
+        let frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+        XCTAssertFalse(
+            YgbxMainWindow.shouldPreserveFrameDuringConstrain(frame, visibleFrames: [])
+        )
+    }
+
+    func testConstrainLeavesOnScreenFullFillFrameUntouched() throws {
+        guard NSScreen.main != nil else { throw XCTSkip("no main screen in this environment") }
         let store = makeTestStore()
         let controller = YgbxWindowController(windowId: UUID(), store: store)
-        defer { controller.close() }
-        let window = try XCTUnwrap(controller.window)
-        store.flushPersistence()
-        XCTAssertNil(store.pendingSave)
-        window.setFrame(NSRect(x: 10, y: 10, width: 1200, height: 800), display: false)
-        XCTAssertNotNil(store.pendingSave, "a resize must arm the debounced state save")
+        defer {
+            controller.close()
+            store.terminate()
+        }
+        let window = try XCTUnwrap(controller.window as? YgbxMainWindow)
+        let proposed = NSRect(x: 56, y: 0, width: 1992, height: 1122)
+        let constrained = window.constrainFrameRect(proposed, to: NSScreen.main)
+        XCTAssertEqual(constrained.origin.x, proposed.origin.x, accuracy: 0.5)
+        XCTAssertEqual(constrained.origin.y, proposed.origin.y, accuracy: 0.5)
+        XCTAssertEqual(constrained.size.width, proposed.size.width, accuracy: 1)
+        XCTAssertEqual(constrained.size.height, proposed.size.height, accuracy: 1)
+    }
 
-        store.terminate()
-        XCTAssertNil(store.pendingSave)
-        store.scheduleSave()
-        XCTAssertNil(store.pendingSave, "a torn-down store must never re-arm")
+    func testConstrainDelegatesForStrandedFrame() throws {
+        guard let screen = NSScreen.main else { throw XCTSkip("no main screen in this environment") }
+        let store = makeTestStore()
+        let controller = YgbxWindowController(windowId: UUID(), store: store)
+        defer {
+            controller.close()
+            store.terminate()
+        }
+        let window = try XCTUnwrap(controller.window as? YgbxMainWindow)
+        let stranded = NSRect(x: 100_000, y: 100_000, width: 800, height: 600)
+        let constrained = window.constrainFrameRect(stranded, to: screen)
+        XCTAssertNotEqual(constrained.origin.x, stranded.origin.x)
+        XCTAssertNotEqual(constrained.origin.y, stranded.origin.y)
+    }
+
+    func testUserResizeStillRespectsMinimumWidth() throws {
+        let store = makeTestStore()
+        let controller = YgbxWindowController(windowId: UUID(), store: store)
+        defer {
+            controller.close()
+            store.terminate()
+        }
+        let window = try XCTUnwrap(controller.window)
+        let tooSmall = NSSize(width: 10, height: 400)
+        let allowed = controller.windowWillResize(window, to: tooSmall)
+        XCTAssertGreaterThanOrEqual(allowed.width, window.minSize.width)
+        XCTAssertEqual(allowed.height, tooSmall.height)
     }
 }

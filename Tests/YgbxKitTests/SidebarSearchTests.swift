@@ -21,7 +21,6 @@ final class SidebarSearchTests: XCTestCase {
     private func groups(_ store: WorkspaceStore, scope: SidebarSearchScope) -> [Workspace] {
         SidebarListRules.folderGroups(
             workspaces: store.workspaces,
-            sort: store.sidebarSort,
             filter: store.sidebarFilter,
             query: store.sidebarQuery,
             scope: scope

@@ -1,38 +1,80 @@
 import SwiftUI
 
-/// The five-second "you can have it back" bar shown after a folder is closed.
+/// The five-second "you can have it back" bar shown after a folder is closed
+/// or after a virtual-workspace membership change.
 ///
-/// The store owns the offer and the clock (`pendingCloseUndo`); this view only
-/// draws it. It exists because closing a folder no longer asks first: the
-/// folder, its tabs and their running commands are still alive underneath for
-/// as long as this bar is on screen, and one click puts them back exactly where
-/// they stood. When the bar drains, the store finally tears those engines down.
+/// The store owns the offer and the clock (`pendingCloseUndo` /
+/// `pendingVirtualWorkspaceUndo`); this view only draws it. Closing a folder
+/// no longer asks first: the folder, its tabs and their running commands stay
+/// alive underneath for as long as this bar is on screen, and one click puts
+/// them back where they stood. Membership-only changes reuse the same chrome
+/// and countdown with their own message.
 struct CloseUndoToast: View {
-    let folderTitle: String
+    let message: String
+    let systemName: String
     let undoWindow: Duration
+    let undoHelp: String
+    let accessibilityText: String
     let undo: () -> Void
 
     /// Drives the hairline countdown. The store's timer is the real clock; this
     /// only has to look like it is running out.
     @State private var drained = false
 
-    private var windowSeconds: Double {
-        let parts = undoWindow.components
+    private static func seconds(of window: Duration) -> Double {
+        let parts = window.components
         return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
+    }
+
+    /// Existing folder-closed toast, unchanged in wording and geometry.
+    init(folderTitle: String, undoWindow: Duration, undo: @escaping () -> Void) {
+        self.message = String.localizedStringWithFormat(
+            String(localized: "Closed “%@”", bundle: .ygbxResources),
+            folderTitle
+        )
+        self.systemName = "folder.badge.minus"
+        self.undoWindow = undoWindow
+        self.undoHelp = String.localizedStringWithFormat(
+            String(localized: "Undo closing this folder (%d s)", bundle: .ygbxResources),
+            Int(Self.seconds(of: undoWindow))
+        )
+        self.accessibilityText = String.localizedStringWithFormat(
+            String(localized: "Folder “%@” closed — you can undo", bundle: .ygbxResources),
+            folderTitle
+        )
+        self.undo = undo
+    }
+
+    /// Generic message form used by virtual-workspace membership changes.
+    init(
+        message: String,
+        systemName: String,
+        undoWindow: Duration,
+        undoHelp: String,
+        accessibilityText: String,
+        undo: @escaping () -> Void
+    ) {
+        self.message = message
+        self.systemName = systemName
+        self.undoWindow = undoWindow
+        self.undoHelp = undoHelp
+        self.accessibilityText = accessibilityText
+        self.undo = undo
+    }
+
+    private var windowSeconds: Double {
+        Self.seconds(of: undoWindow)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Theme.space2) {
-                Image(systemName: "folder.badge.minus")
+                Image(systemName: systemName)
                     .font(.system(size: 11, weight: .regular))
                     .foregroundStyle(Theme.chromeMuted)
                     .accessibilityHidden(true)
 
-                Text(String.localizedStringWithFormat(
-                    String(localized: "Closed “%@”", bundle: .ygbxResources),
-                    folderTitle
-                ))
+                Text(verbatim: message)
                     .font(Theme.mono(11.5))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
@@ -52,10 +94,7 @@ struct CloseUndoToast: View {
                 .hoverCursor(.pointingHand)
                 // Cmd-Z is the terminal's own undo; a bare U would land in a
                 // shell as text. The bar is click/tap-only on purpose.
-                .help(String.localizedStringWithFormat(
-                    String(localized: "Undo closing this folder (%d s)", bundle: .ygbxResources),
-                    Int(windowSeconds)
-                ))
+                .help(undoHelp)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -84,9 +123,6 @@ struct CloseUndoToast: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.chromeSelectionCornerRadius))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(String.localizedStringWithFormat(
-            String(localized: "Folder “%@” closed — you can undo", bundle: .ygbxResources),
-            folderTitle
-        )))
+        .accessibilityLabel(Text(verbatim: accessibilityText))
     }
 }

@@ -4,6 +4,8 @@ import SwiftUI
 /// `.sheet(item:)` modifier. `.sheet(isPresented:)` per state would race
 /// when switching directly between modes (create → confirm-remove).
 private enum SidebarSheet: Identifiable {
+    case projectIntent(ProjectIntentRequest)
+    case virtualWorkspace(VirtualWorkspaceSheetRequest)
     case createSSHWorkspace
     case createWorktree(Workspace)
     case confirmRemoveWorktree(Workspace)
@@ -12,6 +14,8 @@ private enum SidebarSheet: Identifiable {
 
     var id: String {
         switch self {
+        case .projectIntent(let request): return "project-intent-\(request.id.uuidString)"
+        case .virtualWorkspace(let request): return "virtual-workspace-\(request.id.uuidString)"
         case .createSSHWorkspace: return "create-ssh-workspace"
         case .createWorktree(let ws): return "create-\(ws.id.uuidString)"
         case .confirmRemoveWorktree(let ws): return "remove-\(ws.id.uuidString)"
@@ -72,8 +76,6 @@ struct SidebarView: View, @MainActor Equatable {
     /// Height of the sidebar's scroll viewport. Handed to each task tree so
     /// its 更多 row knows when scrolling has reached the visible bottom edge.
     @State private var listViewportHeight: CGFloat = 0
-    /// Shared order stabilizer for the folder / 会话 flat lists.
-    private let readCoordinator = SidebarCircuitReadCoordinator.shared
 
     // MARK: - 批量选择 marquee
 
@@ -153,8 +155,7 @@ struct SidebarView: View, @MainActor Equatable {
                 onOpenFolder: chooseFolder
             )
             // The column is a task list, never a file tree — files open in the
-            // right panel (`RightSidebarContent.files`), which is also why the
-            // folder button lives in the window's top strip.
+            // center column's Files / Git tab view via each folder's brick.
             ScrollViewReader { proxy in
                 list(proxy: proxy)
             }
@@ -179,6 +180,23 @@ struct SidebarView: View, @MainActor Equatable {
         } isTargeted: { dropHover.outsideList = $0 }
         .sheet(item: $sheet) { current in
             switch current {
+            case .projectIntent(let request):
+                ProjectIntentSheet(
+                    store: store,
+                    request: request,
+                    initialParent: store.active?.workingDirectory.deletingLastPathComponent()
+                        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("IdeaProjects"),
+                    onSmartSuggestions: hasSmartCleanupSuggestions
+                        ? { openVirtualWorkspaceSheet(.suggestions()) }
+                        : nil,
+                    dismiss: dismissCurrentSheet
+                )
+            case .virtualWorkspace(let request):
+                VirtualWorkspaceSheet(
+                    store: store,
+                    request: request,
+                    dismiss: dismissCurrentSheet
+                )
             case .createSSHWorkspace:
                 CreateSSHWorkspaceSheet(
                     create: { host in
@@ -270,6 +288,7 @@ struct SidebarView: View, @MainActor Equatable {
         .onChange(of: store.pendingRemovalRequest?.id) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCreateWorktreeRequest?.id) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCreateSSHWorkspaceRequest) { _, _ in presentParkedSheetRequest() }
+        .onChange(of: store.pendingAddProjectRequest) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseOthersRequest?.keeping.id) { _, _ in presentParkedSheetRequest() }
         .onChange(of: store.pendingCloseSourceRequest?.source.id) { _, _ in presentParkedSheetRequest() }
         .onAppear { presentParkedSheetRequest() }
@@ -286,6 +305,10 @@ struct SidebarView: View, @MainActor Equatable {
     /// dismissal to clear would stay filled, and the next same-value request
     /// would never fire onChange.
     private func presentParkedSheetRequest() {
+        if store.pendingAddProjectRequest != nil {
+            store.pendingAddProjectRequest = nil
+            sheet = .projectIntent(ProjectIntentRequest(.addProject))
+        }
         if store.pendingCreateSSHWorkspaceRequest {
             store.pendingCreateSSHWorkspaceRequest = false
             sheet = .createSSHWorkspace
@@ -312,6 +335,21 @@ struct SidebarView: View, @MainActor Equatable {
         sheet = nil
     }
 
+    private func openProjectIntentSheet(_ request: ProjectIntentRequest) {
+        sheet = .projectIntent(request)
+    }
+
+    private func openVirtualWorkspaceSheet(_ request: VirtualWorkspaceSheetRequest) {
+        sheet = .virtualWorkspace(request)
+    }
+
+    private var hasSmartCleanupSuggestions: Bool {
+        !VirtualWorkspaceRules.suggestions(
+            workspaces: store.workspaces,
+            groups: store.virtualWorkspaces
+        ).isEmpty
+    }
+
     /// Shared subtitle string between the two bulk-close flows — folds
     /// pluralisation into one place so the count never reads as
     /// "1 workspaces" or "1 worktrees".
@@ -336,19 +374,11 @@ struct SidebarView: View, @MainActor Equatable {
         return GitWatcher.findGitDir(near: workspace.workingDirectory) != nil
     }
 
-    /// The header's ＋ — "new project" is "pick a folder", because a project
-    /// IS a folder. Opening one that is already open focuses it instead of
+    /// The header's ＋ — "add project" opens the unified open / create / clone
+    /// sheet. Opening a folder that is already open focuses it instead of
     /// adding a second identical row (`addWorkspace` dedupes per directory).
     private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.title = String(localized: "Open Folder", bundle: .ygbxResources)
-        panel.message = String(localized: "Choose a folder to open as a workspace.", bundle: .ygbxResources)
-        for url in panel.runModal() == .OK ? panel.urls : [] {
-            store.addWorkspace(workingDirectory: url)
-        }
+        store.requestAddProject()
     }
 
     /// Pinned bottom bar. The workspace-list ↔ file-tree switch moved to the
@@ -382,7 +412,7 @@ struct SidebarView: View, @MainActor Equatable {
     private func handleDroppedURLs(_ urls: [URL], tabOpensWorkspace: Bool) -> Bool {
         // Finder folders land as workspaces. (The file tree used to render
         // inside this drop zone and had to be rejected here; it lives in the
-        // right panel now, so nothing inside the sidebar vends file URLs.)
+        // center column now, so nothing inside the sidebar vends file URLs.)
         if let tabId = urls.lazy.compactMap(TabDrag.tabId(from:)).first {
             defer { store.tabDragEnded() }
             guard tabOpensWorkspace else { return false }
@@ -501,41 +531,21 @@ struct SidebarView: View, @MainActor Equatable {
 
     // MARK: - 项目 dimension
 
-    /// The project tree: pinned group, then 全部项目. Sorting happens inside
-    /// each group so pinning stays the one thing that crosses the boundary.
+    /// The project tree: pinned group, then 全部项目. Virtual workspaces are
+    /// aggregate folders in the same list — same pin groups, same manual drag
+    /// order — so one read (`store.projectGroups()`) feeds the tree, key
+    /// hints, and shortcuts. Folder order never follows task activity.
     @ViewBuilder
     private var projectRows: some View {
-        // `.group-label` — pinned projects (and their worktrees) in 已置顶,
-        // the rest in 全部项目. Manual order is preserved inside a group;
-        // 创建顺序 / 最近结束 re-sort it. The grouping lives in
-        // `SidebarListRules` because `⌥⌘N` counts the same rows: one order,
-        // two readers.
-        let groups = SidebarListRules.folderGroups(
-            workspaces: store.workspaces,
-            sort: store.sidebarSort,
-            filter: store.sidebarFilter,
-            query: store.sidebarQuery,
-            scope: store.sidebarSearchScope
-        )
-        // 最近结束 is the only key a live event stream can churn: every turn
-        // end promotes a folder, and two busy projects would otherwise trade
-        // the top slot every few seconds. The stabilizer freezes the on-screen
-        // order until a new one has held for the settle window, so flip-flops
-        // cancel and real moves glide (below). Narrowing and manual/created
-        // order are user-driven — they must land on the spot, never delayed.
-        let stabilizeFolders = store.sidebarSortKey == .updated && !groups.isNarrowing
-        let pinnedShown = stabilizeFolders
-            ? orderEntries(groups.pinned, group: "folders.pinned")
-            : groups.pinned
-        let othersShown = stabilizeFolders
-            ? orderEntries(groups.others, group: "folders.others")
-            : groups.others
-        // ⌘-hold chips. Folders count top to bottom across both groups, so
-        // `⌥⌘3` is the third row on screen whatever the grouping did — read the
-        // *displayed* order, or the chips would point at different rows than
-        // the keys open while a settle window is running.
+        let groups = store.projectGroups()
+        let pinnedShown = groups.pinned
+        let othersShown = groups.others
+        // ⌘-hold chips. Entries count top to bottom across both groups, so
+        // `⌥⌘3` is the third row on screen whatever the grouping did — read
+        // the *displayed* order, or the chips would point at different rows
+        // than the keys open.
         let folderLabels = SidebarKeyHints.labels(
-            for: (pinnedShown + othersShown).map(\.workspace.id),
+            for: (pinnedShown + othersShown).map(\.id),
             folder: true
         )
         // Resolved once per render: narrowing hands the selected chrome to this
@@ -545,71 +555,48 @@ struct SidebarView: View, @MainActor Equatable {
         if groups.visibleIsEmpty && (groups.isNarrowing || groups.topLevelCount == 0) {
             SidebarEmptyLabel(text: String(localized: "No matching tasks", bundle: .ygbxResources))
         } else {
-            // Recency order changes only at a real run start/end (the sort key
-            // is stable across the event stream). Animate that rare reshuffle
-            // so a folder glides to its new slot instead of teleporting; the
-            // value is the visible order, so an unchanged list triggers nothing.
             Group {
                 if !pinnedShown.isEmpty {
                     SidebarGroupLabel(title: String(localized: "Pinned", bundle: .ygbxResources))
-                    ForEach(pinnedShown, id: \.workspace.id) { entry in
-                        workspaceTree(
-                            parent: entry.workspace,
-                            parentIndex: entry.index,
-                            keyLabel: folderLabels[entry.workspace.id],
+                    ForEach(pinnedShown, id: \.id) { entry in
+                        projectEntryRow(
+                            entry,
+                            keyLabel: folderLabels[entry.id],
                             searchPick: searchPick
                         )
                     }
                 }
                 if !othersShown.isEmpty {
                     SidebarGroupLabel(title: String(localized: "All projects", bundle: .ygbxResources))
-                    ForEach(othersShown, id: \.workspace.id) { entry in
-                        workspaceTree(
-                            parent: entry.workspace,
-                            parentIndex: entry.index,
-                            keyLabel: folderLabels[entry.workspace.id],
+                    ForEach(othersShown, id: \.id) { entry in
+                        projectEntryRow(
+                            entry,
+                            keyLabel: folderLabels[entry.id],
                             searchPick: searchPick
                         )
                     }
                 }
             }
-            .animation(.easeInOut(duration: 0.3), value: (pinnedShown + othersShown).map(\.workspace.id))
-            .task(id: FolderSyncSignature(
-                stabilize: stabilizeFolders,
-                pinned: groups.pinned.map(\.workspace.id),
-                others: groups.others.map(\.workspace.id)
-            )) {
-                if stabilizeFolders {
-                    readCoordinator.syncFolderOrder(
-                        group: "folders.pinned", computed: groups.pinned.map(\.workspace.id)
-                    )
-                    readCoordinator.syncFolderOrder(
-                        group: "folders.others", computed: groups.others.map(\.workspace.id)
-                    )
-                } else {
-                    readCoordinator.clearFolderOrder(groups: ["folders.pinned", "folders.others"])
-                }
-            }
         }
     }
 
-    /// Display order for one folder group, held steady by the stabilizer while a
-    /// recency reorder is still inside its settle window.
-    private func orderEntries(
-        _ entries: [(index: Int, workspace: Workspace)],
-        group: String
-    ) -> [(index: Int, workspace: Workspace)] {
-        let ids = entries.map(\.workspace.id)
-        let shown = readCoordinator.displayedFolderOrder(group: group, computed: ids)
-        guard shown.count == ids.count else { return entries }
-        let byId = Dictionary(uniqueKeysWithValues: entries.map { ($0.workspace.id, $0) })
-        return shown.compactMap { byId[$0] }
-    }
-
-    private struct FolderSyncSignature: Equatable {
-        var stabilize: Bool
-        var pinned: [UUID]
-        var others: [UUID]
+    @ViewBuilder
+    private func projectEntryRow(
+        _ entry: SidebarProjectEntry,
+        keyLabel: String?,
+        searchPick: UUID?
+    ) -> some View {
+        switch entry {
+        case .workspace(_, let workspace):
+            workspaceTree(
+                parent: workspace,
+                keyLabel: keyLabel,
+                searchPick: searchPick,
+                virtualGroupId: nil
+            )
+        case .virtualWorkspace(let group):
+            virtualWorkspaceTree(group: group, keyLabel: keyLabel, searchPick: searchPick)
+        }
     }
 
     // MARK: - 批量选择
@@ -674,6 +661,7 @@ struct SidebarView: View, @MainActor Equatable {
         guard let workspace = store.active, let session = workspace.activeSession else { return }
 
         store.expandSidebarFolder(workspace.id)
+        store.expandVirtualWorkspace(containing: workspace.id)
         // A narrowed list hides the selection cue and can filter out the
         // target entirely; locate means "show me where I am", so clear it.
         if store.isSidebarNarrowing {
@@ -699,12 +687,87 @@ struct SidebarView: View, @MainActor Equatable {
         }
     }
 
+    /// One aggregate folder: the head is a folder-like row in the shared
+    /// project list, and expanding it mounts each member folder through the
+    /// ordinary `workspaceTree` — tasks, worktrees, context menus, closing,
+    /// renaming, file panel, drag/drop and shortcuts all stay intact.
+    @ViewBuilder
+    private func virtualWorkspaceTree(
+        group: VirtualWorkspace,
+        keyLabel: String?,
+        searchPick: UUID?
+    ) -> some View {
+        let query = store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let narrowing = store.isSidebarNarrowing
+        let needleLower = query.lowercased()
+        let byId = Dictionary(uniqueKeysWithValues: store.workspaces.map { ($0.id, $0) })
+        let allMembers = SidebarListRules.orderedMembers(group.workspaceIds.compactMap { byId[$0] })
+        let matching = narrowing
+            ? SidebarListRules.matchingWorkspaces(
+                in: group,
+                workspaces: store.workspaces,
+                filter: store.sidebarFilter,
+                query: query
+            )
+            : allMembers
+        let groupNameHit = !needleLower.isEmpty && group.name.lowercased().contains(needleLower)
+        let scopedId = narrowing ? store.sidebarSearchScope.folderId : nil
+        let resolution: (visible: Bool, members: [Workspace]) = {
+            if !narrowing { return (true, allMembers) }
+            if let scopedId {
+                let scopedMembers = matching.filter { $0.id == scopedId }
+                let isVisible = group.workspaceIds.contains(scopedId)
+                    && (!scopedMembers.isEmpty || groupNameHit)
+                return (isVisible, scopedMembers)
+            }
+            // Group-name-only hits show just the aggregate head, mirroring a
+            // folder-name hit that keeps the folder row with no task hits.
+            return (groupNameHit || !matching.isEmpty, matching)
+        }()
+        if resolution.visible {
+            // Member folders lead with pinned members first, then keep the
+            // group's own manual drag order; activity inside them never
+            // reshuffles the list.
+            let sortedMembers = resolution.members
+            // Narrowing forces aggregate folders open just like a regular
+            // folder block; the persisted `collapsed` value is never written.
+            let isOpen = !sortedMembers.isEmpty && (narrowing || !group.collapsed)
+            VirtualWorkspaceFolderView(
+                store: store,
+                group: group,
+                isOpen: isOpen,
+                isNarrowing: narrowing,
+                query: query,
+                keyLabel: keyLabel,
+                draggingEntryId: $draggingWorkspaceId,
+                onToggle: {
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        store.toggleVirtualWorkspaceCollapsed(group.id)
+                    }
+                },
+                onOpenSheet: { openProjectIntentSheet($0) },
+                onDropDiskURLs: { urls in
+                    store.addAndFileProjects(urls: urls, to: .group(group.id), activateOpened: false)
+                }
+            ) {
+                ForEach(sortedMembers) { member in
+                    workspaceTree(
+                        parent: member,
+                        keyLabel: nil,
+                        searchPick: searchPick,
+                        virtualGroupId: group.id
+                    )
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func workspaceTree(
         parent: Workspace,
-        parentIndex: Int,
         keyLabel: String?,
-        searchPick: UUID?
+        searchPick: UUID?,
+        virtualGroupId: UUID?
     ) -> some View {
         let worktrees = store.workspaces.filter { $0.worktreeParentId == parent.id }
         let hasWorktrees = !worktrees.isEmpty
@@ -730,16 +793,28 @@ struct SidebarView: View, @MainActor Equatable {
             DraggableWorkspaceRow(
                 workspace: parent,
                 store: store,
-                myIndex: parentIndex,
+                scopeGroupId: virtualGroupId,
                 draggingId: $draggingWorkspaceId,
                 disclosure: (hasWorktrees || hasTasks)
                     ? SidebarWorkspaceRow.WorktreeDisclosure(
                         isCollapsed: isCollapsed,
-                        toggle: { toggleCollapsed(parent.id) }
+                        toggle: {
+                            // 点文件夹行只展开 / 收起任务树；若右侧正显示文件树，
+                            // 回到终端（与原型 backToTerminal 一致）。
+                            store.dismissCenterFiles()
+                            store.focusFilesPanel(on: parent.id)
+                            toggleCollapsed(parent.id)
+                        }
                     )
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
                 onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
+                onMoveToVirtualWorkspace: virtualGroupId == nil && parent.worktreeParentId == nil
+                    ? { openProjectIntentSheet(ProjectIntentRequest(.newGroup(preselected: [parent.id]))) }
+                    : nil,
+                onMoveOutOfVirtualWorkspace: virtualGroupId != nil
+                    ? { store.moveOutWorkspace(parent.id) }
+                    : nil,
                 keyLabel: keyLabel,
                 scheduledBadge: scheduled.badge,
                 scheduledRules: scheduled.rules,
@@ -753,6 +828,13 @@ struct SidebarView: View, @MainActor Equatable {
             )
 
             if !isCollapsed {
+                // 文件夹头下方、第一个任务上方：轻量的「文件」入口。
+                // 展开文件夹只亮出入口，右侧仍是终端；点它才把右侧切到
+                // 该文件夹的文件视图，此时任务区淡化，一次只亮一处。
+                if !store.isBulkSelecting {
+                    FolderViewEntryBar(workspace: parent, store: store)
+                }
+
                 // 项目 → 任务 → 侧边任务, then the archive fold: the middle area
                 // renders one block per row in this exact order.
                 TaskTreeView(
@@ -764,6 +846,7 @@ struct SidebarView: View, @MainActor Equatable {
                     listViewportHeight: listViewportHeight
                 )
                 .equatable()
+                .opacity(store.centerFilesFolderId == parent.id ? 0.62 : 1)
 
                 if hasWorktrees && !isNarrowing {
                     ForEach(worktrees) { worktree in
@@ -774,11 +857,6 @@ struct SidebarView: View, @MainActor Equatable {
                             isActive: worktree.id == store.activeWorkspaceId,
                             canCloseOthers: store.workspaces.count > 1,
                             onActivate: { store.activateWorkspace(worktree) },
-                            onFocusFiles: {
-                                withAnimation(Theme.chromeTransition) {
-                                    store.showFilesPanel(on: worktree.id)
-                                }
-                            },
                             onClose: { store.requestCloseWorkspace(worktree) },
                             onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },
                             onDuplicate: { store.duplicateWorkspace(worktree) },
@@ -789,7 +867,6 @@ struct SidebarView: View, @MainActor Equatable {
                                 SidebarWorktreeHover.update(workspace: worktree, store: store, hovering: hovering)
                             },
                             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: worktree) },
-                            filesPanelActive: store.filesPanelActiveFolderId == worktree.id,
                             bulkCount: store.bulkCount(for: worktree),
                             bulkSelecting: store.isBulkSelecting,
                             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: worktree),
@@ -903,6 +980,7 @@ struct SidebarView: View, @MainActor Equatable {
         if let parentId = workspace.worktreeParentId {
             store.expandSidebarFolder(parentId)
         }
+        store.expandVirtualWorkspace(containing: workspace.id)
         // Defer so a just-expanded subtree is laid out before scrolling to a
         // row that may have only now been inserted.
         DispatchQueue.main.async {
@@ -958,7 +1036,9 @@ struct SidebarEmptyLabel: View {
 private struct DraggableWorkspaceRow: View {
     @Bindable var workspace: Workspace
     @Bindable var store: WorkspaceStore
-    let myIndex: Int
+    /// Non-nil when this folder renders inside an aggregate virtual workspace;
+    /// drag/drop then reorders inside that group instead of the top level.
+    var scopeGroupId: UUID? = nil
     @Binding var draggingId: UUID?
     /// Non-nil only for source workspaces that own at least one worktree.
     /// Worktree rows themselves render via `SidebarWorkspaceRow` directly,
@@ -968,6 +1048,8 @@ private struct DraggableWorkspaceRow: View {
     var onCreateWorktree: (() -> Void)? = nil
     var onTogglePin: (() -> Void)? = nil
     var onGoToSource: (() -> Void)? = nil
+    var onMoveToVirtualWorkspace: (() -> Void)? = nil
+    var onMoveOutOfVirtualWorkspace: (() -> Void)? = nil
     /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
     /// rather than entries in the folder list the keys count.
     var keyLabel: String? = nil
@@ -995,21 +1077,75 @@ private struct DraggableWorkspaceRow: View {
                 .dropDestination(for: String.self) { dropped, _ in
                     defer { draggingId = nil }
                     guard let id = dropped.first.flatMap(UUID.init) else { return false }
-                    guard let from = store.workspaces.firstIndex(where: { $0.id == id }) else {
-                        return store.dropTab(id, onto: workspace)
-                    }
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        store.moveWorkspace(from: from, to: myIndex)
-                    }
-                    return true
+                    return handleDrop(id)
                 } isTargeted: { isTargeted = $0 }
         }
     }
 
+    /// Shared drop target for a folder head: real folders and aggregate
+    /// folders reorder in the same top-level order; a root folder dropped on a
+    /// virtual workspace joins it; a folder dropped on a member folder inside
+    /// that group joins the group; members reorder inside their own group; a
+    /// non-workspace id falls through to the existing tab-drop path.
+    private func handleDrop(_ id: UUID) -> Bool {
+        let isWorkspace = store.workspaces.contains { $0.id == id }
+        let isVirtual = store.virtualWorkspaces.contains { $0.id == id }
+        guard isWorkspace || isVirtual else {
+            return store.dropTab(id, onto: workspace)
+        }
+
+        if let scope = scopeGroupId,
+           let owner = store.ownerVirtualWorkspace(for: workspace.id),
+           owner.id == scope {
+            if isWorkspace {
+                if let sourceOwner = store.ownerVirtualWorkspace(for: id) {
+                    guard sourceOwner.id == scope else { return false }
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        store.moveWorkspace(inVirtualWorkspace: scope, movingId: id, onto: workspace.id)
+                    }
+                    return true
+                }
+                guard let dragged = store.workspaces.first(where: { $0.id == id }),
+                      dragged.worktreeParentId == nil
+                else { return false }
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    store.assignWorkspaces([id], to: scope)
+                }
+                return true
+            }
+            // Dropping an aggregate folder on one of its members reorders the
+            // aggregate at its top-level slot.
+            withAnimation(.easeInOut(duration: 0.18)) {
+                store.moveSidebarEntry(id, onto: scope)
+            }
+            return true
+        }
+
+        if isWorkspace {
+            guard store.ownerVirtualWorkspace(for: id) == nil else { return false }
+            withAnimation(.easeInOut(duration: 0.18)) {
+                store.moveSidebarEntry(id, onto: workspace.id)
+            }
+            return true
+        }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            store.moveSidebarEntry(id, onto: workspace.id)
+        }
+        return true
+    }
+
     private var rowBase: some View {
+        let orderIds: [UUID] = {
+            if let scope = scopeGroupId,
+               let group = store.virtualWorkspaces.first(where: { $0.id == scope }) {
+                return group.workspaceIds
+            }
+            return store.sidebarEntryOrder
+        }()
+        let myIndex = orderIds.firstIndex(of: workspace.id) ?? Int.max
         let originIndex: Int? = {
             guard let id = draggingId, id != workspace.id else { return nil }
-            return store.workspaces.firstIndex(where: { $0.id == id })
+            return orderIds.firstIndex(of: id)
         }()
         let dragsDownward = (originIndex ?? Int.max) < myIndex
         let edge: Alignment = dragsDownward ? .bottom : .top
@@ -1023,9 +1159,9 @@ private struct DraggableWorkspaceRow: View {
             isActive: workspace.id == store.activeWorkspaceId,
             canCloseOthers: store.workspaces.count > 1,
             onActivate: { store.activateWorkspace(workspace) },
-            onFocusFiles: {
+            onToggleFilesPanel: {
                 withAnimation(Theme.chromeTransition) {
-                    store.showFilesPanel(on: workspace.id)
+                    store.toggleFilesPanel(on: workspace.id)
                 }
             },
             onClose: { store.requestCloseWorkspace(workspace) },
@@ -1039,6 +1175,8 @@ private struct DraggableWorkspaceRow: View {
             disclosure: store.isBulkSelecting ? nil : disclosure,
             onCreateWorktree: store.isBulkSelecting ? nil : onCreateWorktree,
             onGoToSource: onGoToSource,
+            onMoveToVirtualWorkspace: store.isBulkSelecting ? nil : onMoveToVirtualWorkspace,
+            onMoveOutOfVirtualWorkspace: store.isBulkSelecting ? nil : onMoveOutOfVirtualWorkspace,
             onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
             onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
             filesPanelActive: store.filesPanelActiveFolderId == workspace.id,

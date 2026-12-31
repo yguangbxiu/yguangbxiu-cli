@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Git 分支交互：二次确认 / 合并 a→b / 分类展示 · 简略原型图</title>
+<script>try{var t=localStorage.getItem("ygbx-proto-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: var(--lt-0d1118, #0d1118);
+  --card: var(--lt-151b25, #151b25);
+  --side: var(--lt-11161f, #11161f);
+  --inset: var(--lt-1a212d, #1a212d);
+  --track: var(--lt-1e2634, #1e2634);
+  --track-on: var(--lt-2b3648, #2b3648);
+  --ink: var(--lt-e9edf4, #e9edf4);
+  --dim: var(--lt-9aa4b6, #9aa4b6);
+  --faint: var(--lt-6b768a, #6b768a);
+  --accent: var(--lt-82aad2, #82aad2);
+  --accent-strong: var(--lt-9cc0e4, #9cc0e4);
+  --on-accent: var(--lt-0b1220, #0b1220);
+  --amber: var(--lt-eab35c, #eab35c);
+  --on-amber: var(--lt-0b1220, #0b1220);
+  --mint: var(--lt-4fd1a5, #4fd1a5);
+  --red: var(--lt-f07a7a, #f07a7a);
+  --violet: var(--lt-b197fc, #b197fc);
+  --line: var(--ltw-075, rgba(255,255,255,.075));
+  --line-soft: var(--ltw-05, rgba(255,255,255,.05));
+  --hover: var(--ltw-05, rgba(255,255,255,.05));
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas);
+  color: var(--ink);
+  font: 13.5px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.page { max-width: 1180px; margin: 0 auto; padding: 22px 24px 40px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.page-head h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.page-head p { margin: 0; color: var(--dim); font-size: 12.5px; }
+.theme-btn {
+  height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--card); color: var(--dim); font-size: 12.5px;
+}
+.theme-btn:hover { color: var(--ink); border-color: var(--accent); }
+.layout { display: grid; grid-template-columns: minmax(420px, 520px) minmax(300px, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 920px) { .layout { grid-template-columns: 1fr; } }
+
+/* 舞台：模拟中间列左半（分支胶囊 + 分支面板） */
+.stage {
+  position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 16px;
+  background: radial-gradient(110% 55% at 0% 0%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 62%), var(--canvas);
+  box-shadow: 0 18px 46px rgba(0,0,0,.18);
+  padding: 14px 14px 18px;
+}
+.branch-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.branch-capsule {
+  height: 34px; padding: 0 10px; border-radius: 10px; background: var(--card);
+  border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 6px;
+  box-shadow: 0 1px 2px rgba(0,0,0,.05); max-width: 100%;
+}
+.branch-capsule .b-ico { color: var(--accent); display: inline-grid; place-items: center; }
+.branch-capsule .b-name { font: 600 12.5px/1 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.branch-capsule .b-arrow { color: var(--faint); }
+.branch-capsule .b-ref { color: var(--faint); font: 500 11.5px/1 var(--mono); white-space: nowrap; }
+.branch-capsule .b-sync { color: var(--mint); display: inline-grid; place-items: center; }
+.sync-group { display: inline-flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--card); border: 1px solid var(--line); }
+.sync-btn { height: 26px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--dim); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.sync-btn.soft { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* 分支面板 */
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.bp-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 42px; border-bottom: 1px solid var(--line-soft); color: var(--faint); }
+.bp-search .search-ico { color: var(--faint); display: inline-grid; place-items: center; }
+.bp-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 500 12.5px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif; }
+.bp-search input::placeholder { color: var(--faint); }
+.bp-search .ime-hint { font: 500 10px/1 var(--mono); color: var(--faint); padding: 4px 6px; border-radius: 5px; border: 1px solid var(--line-soft); white-space: nowrap; }
+.bp-search .ime-hint.live { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 42%, transparent); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.bp-list { max-height: 470px; overflow-y: auto; padding: 4px 8px 10px; }
+
+/* 分类头：与内部列表明显区分的卡片样式 */
+.sec { margin-top: 6px; }
+.sec-head {
+  display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px;
+  border: 1px solid var(--line-soft); border-radius: 8px; background: var(--inset);
+  color: var(--ink); text-align: left; user-select: none;
+}
+.sec-head:hover { border-color: var(--line); }
+.sec-head .chev { display: inline-grid; place-items: center; color: var(--tint, var(--faint)); transition: transform .14s ease; }
+.sec-head .chev svg { width: 9px; height: 9px; }
+.sec-head.open .chev { transform: rotate(90deg); }
+.sec-head .sec-ico { display: inline-grid; place-items: center; color: var(--tint, var(--faint)); width: 15px; }
+.sec-head .sec-title { font-size: 11px; font-weight: 650; letter-spacing: .03em; color: var(--ink); }
+.sec-head .sec-count {
+  margin-left: auto; font: 600 10px/1 var(--mono); color: var(--tint, var(--faint));
+  padding: 3px 6px; border-radius: 999px;
+  background: color-mix(in srgb, var(--tint, var(--faint)) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tint, var(--faint)) 22%, transparent);
+}
+.sec-head.local { --tint: var(--accent); }
+.sec-head.recent { --tint: var(--amber); }
+.sec-head.remote { --tint: var(--violet); }
+.sec-head.worktrees { --tint: var(--mint); }
+.sec-list { margin: 5px 0 0 6px; padding-left: 9px; border-left: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 1px; }
+.sec-foot { margin-top: 2px; }
+
+/* 列表行：轻量、无卡片底色，仅 hover */
+.row { position: relative; display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 0 7px 0 5px; border-radius: 8px; }
+.row:hover { background: var(--hover); }
+.row .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 36px; border: 0; background: transparent; padding: 0; text-align: left; color: inherit; }
+.row .r-ico { width: 15px; display: inline-grid; place-items: center; color: var(--faint); flex: none; }
+.row.cur .r-ico { color: var(--accent-strong); }
+.row .r-name { font: 500 12.5px/1 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.cur .r-name { font-weight: 700; }
+.row.remote-row .r-name { color: var(--dim); }
+.row .r-sync { display: inline-flex; gap: 4px; font: 600 10.5px/1 var(--mono); color: var(--accent); }
+.row .r-sync .down { color: var(--mint); }
+.row .r-when { margin-left: auto; font: 400 10.5px/1 var(--mono); color: var(--faint); white-space: nowrap; }
+.row .merge-chip {
+  display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity .12s ease;
+}
+.row:hover .merge-chip, .row:focus-within .merge-chip { opacity: 1; pointer-events: auto; }
+.row .merge-chip.hidden { display: none; }
+.row .more-btn { width: 22px; height: 22px; border: 0; border-radius: 6px; background: var(--hover); color: var(--dim); display: inline-grid; place-items: center; }
+.row .more-btn:hover { color: var(--ink); }
+.row .r-when.hide { display: none; }
+.row .g-chev { width: 10px; display: inline-grid; place-items: center; color: var(--accent); flex: none; transition: transform .14s ease; }
+.row .g-chev svg { width: 9px; height: 9px; }
+.row .g-chev.open { transform: rotate(90deg); }
+.row .g-count {
+  margin-left: auto; font: 600 10px/1 var(--mono); color: var(--accent);
+  padding: 3px 6px; border-radius: 999px;
+  background: var(--accent-soft); flex: none;
+}
+.row.child-row .r-name { color: var(--dim); }
+.row.group-row .r-ico { color: var(--accent); }
+.row.group-row .r-name { color: var(--ink); font-weight: 600; }
+
+/* 行内二次确认 */
+.inline-confirm {
+  margin: 4px 4px 6px; padding: 8px 10px; border-radius: 9px;
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.inline-confirm.red { background: color-mix(in srgb, var(--red) 10%, transparent); border-color: color-mix(in srgb, var(--red) 30%, transparent); }
+.inline-confirm .msg { font-size: 11.5px; color: var(--ink); line-height: 1.45; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn { height: 24px; padding: 0 9px; border: 0; border-radius: 6px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.btn.primary { background: var(--accent-strong); color: var(--on-accent); }
+.btn.amber { background: var(--amber); color: var(--on-amber); }
+.btn.plain { background: var(--hover); color: var(--ink); }
+.btn.danger { background: color-mix(in srgb, var(--red) 18%, transparent); color: var(--red); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+/* 合并分支卡 */
+.merge-card {
+  margin: 8px 8px 2px; padding: 10px; border-radius: 10px;
+  background: var(--inset); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  display: flex; flex-direction: column; gap: 9px;
+}
+.merge-card .mc-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; color: var(--ink); }
+.merge-card .mc-head .mc-ico { color: var(--accent-strong); display: inline-grid; place-items: center; }
+.merge-card .mc-close { margin-left: auto; width: 20px; height: 20px; border: 0; border-radius: 5px; background: transparent; color: var(--dim); display: inline-grid; place-items: center; }
+.merge-card .mc-close:hover { background: var(--hover); color: var(--ink); }
+.mc-pickers { display: flex; align-items: center; gap: 6px; }
+.mc-picker { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 7px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+.mc-picker:focus-within { border-color: var(--accent-strong); }
+.mc-picker .cap { font: 600 9.5px/1 var(--mono); color: var(--faint); letter-spacing: .04em; flex: none; }
+.mc-picker select { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--ink); font: 500 12px/1 var(--mono); appearance: none; }
+.mc-arrow { color: var(--accent-strong); display: inline-grid; place-items: center; flex: none; }
+.mc-note { font-size: 11px; color: var(--dim); line-height: 1.45; }
+.mc-note.amber { color: var(--amber); }
+.mc-actions { display: flex; align-items: center; gap: 6px; }
+.mc-actions .spacer { flex: 1; }
+.mc-actions .btn { height: 26px; padding: 0 11px; }
+
+/* 再显示 N 个 */
+.show-more {
+  width: 100%; height: 30px; border: 1px dashed var(--line); border-radius: 8px; background: transparent;
+  color: var(--accent-strong); font-size: 11.5px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 5px;
+}
+.show-more:hover { background: var(--hover); border-style: solid; }
+.show-more.recent { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.show-more .rest { color: var(--faint); font: 400 10.5px/1 var(--mono); }
+
+/* Worktree 行 */
+.wt-row { display: flex; align-items: center; gap: 8px; padding: 6px 7px; border-radius: 8px; }
+.wt-row:hover { background: var(--hover); }
+.wt-ico { color: var(--mint); display: inline-grid; place-items: center; width: 15px; }
+.wt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wt-name { font: 600 12px/1.2 var(--mono); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-path { font: 400 10px/1.2 var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-tag { font: 600 9.5px/1 var(--mono); color: var(--faint); padding: 3px 5px; border-radius: 5px; border: 1px solid var(--line); white-space: nowrap; }
+.wt-tag.cur { color: var(--accent-strong); background: var(--accent-soft); border-color: transparent; }
+
+.bp-foot { display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 42px; border-top: 1px solid var(--line-soft); }
+.foot-act { border: 0; background: transparent; padding: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--accent-strong); }
+.foot-act.quiet { color: var(--dim); font-weight: 500; }
+.foot-act:hover { color: var(--ink); }
+.bp-foot .kbd { margin-left: auto; font: 400 10px/1 var(--mono); color: var(--faint); }
+.empty-hint { padding: 22px 10px; text-align: center; color: var(--faint); font-size: 12px; }
+
+/* 提示 / 结果 */
+.toast {
+  position: absolute; left: 14px; right: 14px; bottom: 12px; padding: 8px 10px; border-radius: 10px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: 0 10px 26px rgba(0,0,0,.22);
+  display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; color: var(--ink);
+}
+.toast .t-ico { color: var(--mint); margin-top: 1px; display: inline-grid; place-items: center; }
+
+/* 说明栏 */
+.notes { display: flex; flex-direction: column; gap: 10px; }
+.note-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px; }
+.note-card h3 { margin: 0 0 5px; font-size: 12.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; }
+.note-card h3 .num {
+  width: 18px; height: 18px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-strong);
+  font: 700 10px/18px var(--mono); text-align: center; flex: none;
+}
+.note-card p { margin: 0; font-size: 11.5px; color: var(--dim); line-height: 1.6; }
+.note-card p + p { margin-top: 4px; }
+.note-card code { font: 500 10.5px/1 var(--mono); color: var(--accent-strong); background: var(--inset); padding: 1px 4px; border-radius: 4px; }
+.note-card label.demo-toggle { display: inline-flex; align-items: center; gap: 6px; margin-top: 7px; font-size: 11.5px; color: var(--dim); cursor: pointer; }
+.note-card input[type="checkbox"] { accent-color: var(--accent-strong); }
+.legend { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
+.legend span { font: 600 10px/1 var(--mono); padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); }
+.legend .l-local { color: var(--accent); }
+.legend .l-remote { color: var(--violet); }
+.legend .l-wt { color: var(--mint); }
+
+/* 浅色覆盖块：恒在 style 末尾 */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lt-0d1118: #edf0f5; --lt-151b25: #ffffff; --lt-11161f: #f6f8fb; --lt-1a212d: #f4f6fa;
+  --lt-1e2634: #e7ebf2; --lt-2b3648: #ffffff; --lt-e9edf4: #121826; --lt-9aa4b6: #5c677b;
+  --lt-6b768a: #8c96a8; --lt-82aad2: #3f74ab; --lt-9cc0e4: #2f5f94; --lt-0b1220: #ffffff;
+  --lt-eab35c: #b36f00; --lt-4fd1a5: #0e8f65; --lt-f07a7a: #d13b3b; --lt-b197fc: #6d4bd8;
+  --ltw-05: rgba(15,23,42,.045); --ltw-075: rgba(15,23,42,.08);
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>Git 分支交互 · 简略原型图</h1>
+      <p>切换二次确认 · 公共搜索框（IME 不误触发） · 分支合并 a → b · 分类展示与分页</p>
+    </div>
+    <button class="theme-btn" id="themeToggle" type="button">☀ 浅色</button>
+  </div>
+
+  <div class="layout">
+    <div class="stage" id="stage"></div>
+
+    <div class="notes">
+      <div class="note-card">
+        <h3><span class="num">1</span>点击分支不直接切换</h3>
+        <p>点击任意本地分支行（或用搜索框 ↵ 选中首个命中）不再立刻切换，而是在该行下方展开<strong>就地确认条</strong>：「切换到分支「x」？」[切换] [取消]。当前分支点击只收起列表，不弹确认。</p>
+        <p>远程分支同理：已有同名本地分支切换时确认「切换到本地分支」；否则确认「检出为本地分支」。有未提交改动沿用「暂存并切换」确认。</p>
+      </div>
+      <div class="note-card">
+        <h3><span class="num">2</span>公共搜索框组件（IME 安全）</h3>
+        <p>分支面板 / 历史 / 更改 / 文件树 / 侧栏统一走公共搜索框组件（AppKit <code>NSTextField</code>），由字段编辑器在输入法组字提交后再触发 ↵。</p>
+        <p>输入法选字期间按 ↵ 只上屏候选字，<strong>不切换分支、不收起搜索框</strong>；Esc 先清空、再收起。右侧输入框可观察组字态：<span id="imeBadge" class="legend"></span></p>
+      </div>
+      <div class="note-card">
+        <h3><span class="num">3</span>分支合并 a → b</h3>
+        <p>分支行 hover「合并…」/ 右键「合并…」/ 面板底部「合并…」打开<strong>合并卡</strong>：From（来源，本地或远程分支）→ Into（目标，本地分支），默认来源为所点分支、目标为当前分支，可自由改选成 a → b。</p>
+        <p>目标 b 不是当前分支时提示「合并时会先切换到 b」；有未提交改动显示琥珀提示与「先去提交」，按钮变「仍要合并」。执行时先检出 b 再合并 a；若冲突自动 <code>merge --abort</code> 并切回原分支，工作区保持原样；成功后停留在 b 并提示合并提交数。</p>
+        <label class="demo-toggle"><input type="checkbox" id="dirtyToggle"> 模拟有未提交改动（看合并卡告警态）</label>
+      </div>
+      <div class="note-card">
+        <h3><span class="num">4</span>最近使用 + 分类展示 · 前缀归组 · 默认不全展开</h3>
+        <p><strong>最近使用分组置顶</strong>：列表最上方新增「最近使用」分类（琥珀色时钟图标），按最近检出/使用顺序排列、当前分支置顶；默认只显示 <strong>3 个记录</strong>，底部「更多 · 还剩 N 个」点击后展开到<strong>最多 6 个</strong>（最多保留 6 条，切换分支后自动插到最前）。</p>
+        <p>本地分支 / 远程分支 / Worktree 三个分类头改为独立卡片：浅底 + 细描边 + 分类图标与专属色（<span class="legend"><span class="l-local">本地</span><span class="l-remote">远程</span><span class="l-wt">Worktree</span></span>）+ 右侧计数胶囊；列表行更轻，缩进并带左侧引导线，与分类头明确区分。</p>
+        <p><strong>同前缀分支归组</strong>：至少两个分支共享前缀时收进一个分组行，如 <code>feat/1</code>、<code>feat/2</code> 与 <code>feat/git-merge</code> 都收进 <code>feat</code> 组下（组默认折叠，点击分组行展开，子行缩进并显示相对短名；单链前缀如 <code>experiment/merge-preview</code> 保持平铺，不产生无意义单箭头；搜索时组自动展开并显示全名）。远程分支同样按前缀归组。</p>
+        <p>即使展开本地分支，每段首屏也只显示 <strong>6 行</strong>（含分组行/组内子行，当前分支置顶），底部「再显示 6 个」按批加载；搜索时自动全展开并展示全部命中。</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const ICON = {
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+    chevron: '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>',
+    branch: '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M6 15c0-4 4-6 10-6"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.95A6 6 0 0 1 18 11.5 3.5 3.5 0 0 1 17.5 18Z"/></svg>',
+    folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>',
+    merge: '<svg viewBox="0 0 24 24"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 7v10M6 9c0 2 5 3 10 3"/></svg>',
+    down: '<svg viewBox="0 0 24 24"><path d="M12 4v15m0 0-5-5m5 5 5-5"/></svg>',
+    up: '<svg viewBox="0 0 24 24"><path d="M12 20V5m0 0L7 10m5-5 5 5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+    more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg>',
+    arrowRight: '<svg viewBox="0 0 24 24"><path d="M4 12h15m0 0-5-5m5 5-5 5"/></svg>'
+  };
+
+  const LOCAL = [
+    { name: 'main', when: '2 hours ago', ahead: 2, behind: 1 },
+    { name: 'feat/git-merge', when: '12 minutes ago' },
+    { name: 'feat/1', when: '20 minutes ago' },
+    { name: 'feat/2', when: '25 minutes ago' },
+    { name: 'fix/search-ime', when: '35 minutes ago' },
+    { name: 'feat/eye-care', when: '3 hours ago' },
+    { name: 'release/v0.62', when: '1 day ago' },
+    { name: 'dev', when: '1 day ago' },
+    { name: 'feat/sidebar-circuit', when: '2 days ago' },
+    { name: 'fix/terminal-copy', when: '3 days ago' },
+    { name: 'chore/update-docs', when: '4 days ago' },
+    { name: 'feat/quick-open', when: '5 days ago' },
+    { name: 'fix/window-frame', when: '6 days ago' },
+    { name: 'experiment/merge-preview', when: '1 week ago' }
+  ];
+  const REMOTE = [
+    { name: 'origin/main', when: '2 hours ago' },
+    { name: 'origin/feat/git-merge', when: '12 minutes ago' },
+    { name: 'origin/fix/search-ime', when: '35 minutes ago' },
+    { name: 'origin/feat/eye-care', when: '3 hours ago' },
+    { name: 'origin/release/v0.62', when: '1 day ago' },
+    { name: 'origin/dev', when: '1 day ago' },
+    { name: 'origin/feat/sidebar-circuit', when: '2 days ago' },
+    { name: 'origin/fix/terminal-copy', when: '3 days ago' }
+  ];
+  const WORKTREES = [
+    { branch: 'feat/git-merge', path: '.worktrees/git-merge', tag: '当前', cur: true },
+    { branch: 'main', path: '/Users/ygliu/IdeaProjects/yguangbxiu-cli', tag: '主仓库', cur: false },
+    { branch: 'fix/search-ime', path: '.worktrees/search-ime', tag: 'Worktree', cur: false }
+  ];
+  // 最近使用的分支（新→旧，最多保留 6 条；默认展示 3 条，点「更多」展开到 6）
+  const RECENT_DEFAULT = [
+    'main', 'feat/git-merge', 'fix/search-ime',
+    'feat/eye-care', 'release/v0.62', 'dev'
+  ];
+  const RECENT_DEFAULT_COUNT = 3;
+  const RECENT_MAX_COUNT = 6;
+  const PAGE_SIZE = 6;
+
+  const state = {
+    current: 'main',
+    open: { recent: true, local: true, remote: false, worktrees: false },
+    limits: { local: PAGE_SIZE, remote: PAGE_SIZE, worktrees: PAGE_SIZE },
+    groups: {}, // 共享前缀分组展开状态：key = scope:prefix（如 local:feat）
+    recent: RECENT_DEFAULT.slice(),
+    recentExpanded: false,
+    pendingSwitch: null, // { name, kind:'local'|'remote' }
+    composer: null, // { source, target }
+    dirty: false,
+    composing: false,
+    query: '',
+    toast: null,
+    highlight: null
+  };
+
+  let toastTimer = null;
+  const stage = document.getElementById('stage');
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function showToast(text) {
+    state.toast = text;
+    render();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = null; render(); }, 4200);
+  }
+
+  function localBranches() {
+    const q = state.query.trim().toLowerCase();
+    const list = LOCAL.filter((b) => !q || b.name.toLowerCase().includes(q));
+    const curIdx = list.findIndex((b) => b.name === state.current);
+    if (curIdx > 0) {
+      const copy = list.slice();
+      copy.unshift(copy.splice(curIdx, 1)[0]);
+      return copy;
+    }
+    return list;
+  }
+
+  function remoteBranches() {
+    const q = state.query.trim().toLowerCase();
+    return REMOTE.filter((b) => !q || b.name.toLowerCase().includes(q));
+  }
+
+  function worktrees() {
+    const q = state.query.trim().toLowerCase();
+    return WORKTREES.filter((w) => !q || w.branch.toLowerCase().includes(q) || w.path.toLowerCase().includes(q));
+  }
+
+  function branches() {
+    return localBranches();
+  }
+
+  function renderConfirm() {
+    if (!state.pendingSwitch) return '';
+    const p = state.pendingSwitch;
+    if (p.kind === 'local') {
+      return `<div class="inline-confirm" style="margin-left:14px">
+        <div class="msg">切换到分支「${esc(p.name)}」？</div>
+        <div class="btn-row">
+          <button class="btn primary" type="button" data-act="confirm-switch" data-name="${esc(p.name)}">切换</button>
+          <button class="btn plain" type="button" data-act="cancel-pending">取消</button>
+        </div>
+      </div>`;
+    }
+    const local = p.name.replace(/^[^/]+\//, '');
+    const exists = LOCAL.some((b) => b.name === local);
+    return `<div class="inline-confirm" style="margin-left:14px">
+      <div class="msg">${exists
+        ? `切换到本地分支「${esc(local)}」？`
+        : `将远程分支 ${esc(p.name)} 检出为本地分支「${esc(local)}」？`}</div>
+      <div class="btn-row">
+        <button class="btn primary" type="button" data-act="confirm-switch" data-name="${esc(p.name)}">${exists ? '切换' : '检出'}</button>
+        <button class="btn plain" type="button" data-act="cancel-pending">取消</button>
+      </div>
+    </div>`;
+  }
+
+  // 同前缀归组：与 Swift `GitBranchTree` 同口径——至少两个分支共享前缀才建组，
+  // 单链挤压到最近分叉；组默认折叠，展开后子行缩进并显示相对短名。
+  function buildTree(names, scope, searching) {
+    const root = { seg: '', branch: null, children: [], bySeg: {} };
+    for (const name of names) {
+      const parts = name.split('/').filter(Boolean);
+      let cur = root;
+      for (const part of parts) {
+        if (!cur.bySeg[part]) {
+          const node = { seg: part, branch: null, children: [], bySeg: {} };
+          cur.bySeg[part] = node;
+          cur.children.push(node);
+        }
+        cur = cur.bySeg[part];
+      }
+      cur.branch = name;
+    }
+    function count(node) {
+      return (node.branch ? 1 : 0) + node.children.reduce((sum, c) => sum + count(c), 0);
+    }
+    function emit(node, prefix, depth) {
+      const chain = [];
+      let cur = node;
+      while (cur) {
+        chain.push(cur);
+        if (cur.children.length >= 2) {
+          const groupPrefix = chain.map((n) => n.seg).join('/');
+          const fullPrefix = prefix ? prefix + '/' + groupPrefix : groupPrefix;
+          const key = scope + ':' + fullPrefix;
+          const rows = [{
+            kind: 'group',
+            key,
+            name: fullPrefix,
+            display: fullPrefix,
+            depth,
+            count: cur.children.reduce((sum, c) => sum + count(c), 0),
+            hasBranch: !!cur.branch
+          }];
+          const open = searching || !!state.groups[key];
+          if (open) {
+            for (const child of cur.children) rows.push(...emit(child, fullPrefix, depth + 1));
+          }
+          return rows;
+        }
+        cur = cur.children.length === 1 ? cur.children[0] : null;
+      }
+      const rows = [];
+      for (const item of chain) {
+        if (!item.branch) continue;
+        let display = item.branch;
+        if (!searching && prefix && item.branch.startsWith(prefix + '/')) {
+          display = item.branch.slice(prefix.length + 1);
+        }
+        rows.push({ kind: 'branch', name: item.branch, display, depth });
+      }
+      return rows;
+    }
+    return root.children.flatMap((child) => emit(child, '', 0));
+  }
+
+  function groupRowHtml(row, searching) {
+    const open = searching || !!state.groups[row.key];
+    const indent = (row.depth || 0) * 14;
+    return `<div class="row group-row${open ? ' open' : ''}${row.depth ? ' child-row' : ''}" style="margin-left:${indent}px" data-row="group:${esc(row.key)}">
+      <button class="row-main" type="button" data-act="toggle-group" data-key="${esc(row.key)}">
+        <span class="g-chev${open ? ' open' : ''}">${ICON.chevron}</span>
+        <span class="r-ico">${ICON.folder}</span>
+        <span class="r-name" title="${esc(row.name)}">${esc(row.display)}</span>
+        <span class="g-count" title="${row.count} 个分支">${row.count}</span>
+      </button>
+    </div>`;
+  }
+
+  function leafRowHtml(row, entry, kind, showsPending = true) {
+    const isRemote = kind === 'remote';
+    const fullName = entry.name;
+    const isCur = !isRemote && row.name === state.current;
+    const indent = (row.depth || 0) * 14;
+    const display = row.display || fullName;
+    const mergeBtn = isCur ? '' : `<button class="merge-chip" type="button" data-act="open-merge" data-source="${esc(fullName)}">合并…</button>`;
+    let html = `<div class="row${isCur ? ' cur' : ''}${isRemote ? ' remote-row' : ''}${row.depth ? ' child-row' : ''}" style="margin-left:${indent}px" data-row="${kind}:${esc(fullName)}">
+      <button class="row-main" type="button" data-act="pick-branch" data-kind="${kind}" data-name="${esc(fullName)}">
+        <span class="r-ico">${isCur ? ICON.check : ICON.branch}</span>
+        <span class="r-name" title="${esc(fullName)}">${esc(display)}</span>
+        ${isCur ? `<span class="r-sync">${entry.ahead ? `<span>↑${entry.ahead}</span>` : ''}${entry.behind ? `<span class="down">↓${entry.behind}</span>` : ''}</span>` : ''}
+        <span class="r-when">${esc(entry.when)}</span>
+      </button>
+      ${mergeBtn}
+      <button class="more-btn" type="button" title="分支操作" data-act="open-merge" data-source="${esc(fullName)}" ${isCur ? 'disabled' : ''}>${ICON.more}</button>
+    </div>`;
+    if (showsPending && state.pendingSwitch && state.pendingSwitch.kind === kind && state.pendingSwitch.name === fullName) {
+      html += renderConfirm();
+    }
+    return html;
+  }
+
+  function worktreeRowHtml(w) {
+    return `<div class="wt-row">
+      <span class="wt-ico">${ICON.folder}</span>
+      <span class="wt-main"><span class="wt-name">${esc(w.branch)}</span><span class="wt-path">${esc(w.path)}</span></span>
+      <span class="wt-tag${w.cur ? ' cur' : ''}">${esc(w.tag)}</span>
+    </div>`;
+  }
+
+  function sectionHtml(key, title, icon, count, bodyHtml, showMoreHtml) {
+    const searching = !!state.query.trim();
+    const isOpen = searching || state.open[key];
+    return `<div class="sec" data-sec="${key}">
+      <button class="sec-head ${key}${isOpen ? ' open' : ''}" type="button" data-act="toggle-sec" data-sec="${key}">
+        <span class="chev">${ICON.chevron}</span>
+        <span class="sec-ico">${icon}</span>
+        <span class="sec-title">${esc(title)}</span>
+        <span class="sec-count">${count}</span>
+      </button>
+      ${isOpen ? `<div class="sec-list">${bodyHtml}${showMoreHtml || ''}</div>` : ''}
+    </div>`;
+  }
+
+  function mergeComposerHtml() {
+    if (!state.composer) return '';
+    const c = state.composer;
+    const localNames = LOCAL.map((b) => b.name);
+    const remoteNames = REMOTE.map((b) => b.name);
+    const sourceOptions = localNames.concat(remoteNames);
+    const targetOptions = localNames.filter((n) => n !== c.source);
+    const targetValid = c.target && c.target !== c.source && localNames.includes(c.target);
+    const willSwitch = targetValid && c.target !== state.current;
+    const sourceOpts = sourceOptions.map((n) => `<option value="${esc(n)}" ${n === c.source ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    const targetOpts = '<option value="">选择目标分支…</option>' + targetOptions.map((n) => `<option value="${esc(n)}" ${n === c.target ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    return `<div class="merge-card">
+      <div class="mc-head">
+        <span class="mc-ico">${ICON.merge}</span>
+        <span>合并分支</span>
+        <button class="mc-close" type="button" title="取消" data-act="close-merge">${ICON.close}</button>
+      </div>
+      <div class="mc-pickers">
+        <label class="mc-picker"><span class="cap">FROM</span>
+          <select id="mergeSource" data-merge="source">${sourceOpts}</select>
+        </label>
+        <span class="mc-arrow">${ICON.arrowRight}</span>
+        <label class="mc-picker"><span class="cap">INTO</span>
+          <select id="mergeTarget" data-merge="target">${targetOpts}</select>
+        </label>
+      </div>
+      ${willSwitch ? `<div class="mc-note">目标分支 <code>${esc(c.target)}</code> 尚未检出，合并时会先切换到它。</div>` : ''}
+      ${state.dirty ? `<div class="mc-note amber">${state.dirty && c.target !== state.current ? '' : ''}有未提交改动，可能影响合并。可以先去提交再合并。</div>` : ''}
+      ${c.source === c.target ? '<div class="mc-note amber">来源和目标不能是同一个分支。</div>' : ''}
+      <div class="mc-actions">
+        ${state.dirty ? '<button class="btn plain" type="button" data-act="goto-commit">先去提交</button>' : ''}
+        <span class="spacer"></span>
+        <button class="btn plain" type="button" data-act="close-merge">取消</button>
+        <button class="btn primary" type="button" data-act="run-merge" ${targetValid && !state.composer.running ? '' : 'disabled'}>${state.dirty ? '仍要合并' : '合并'}</button>
+      </div>
+    </div>`;
+  }
+
+  function branchBarHtml() {
+    return `<div class="branch-bar">
+        <div class="branch-capsule">
+          <span class="b-ico">${ICON.branch}</span>
+          <span class="b-name">${esc(state.current)}</span>
+          <span class="b-arrow">→</span>
+          <span class="b-ref">origin/${esc(state.current)}</span>
+          <span class="b-sync">${ICON.check}</span>
+        </div>
+        <div class="sync-group">
+          <button class="sync-btn soft" type="button">${ICON.down}拉取</button>
+          <button class="sync-btn" type="button">${ICON.up}推送</button>
+        </div>
+      </div>`;
+  }
+
+  function bpDynamicHtml() {
+    const q = state.query;
+    const searching = !!q.trim();
+    const local = localBranches();
+    const remote = remoteBranches();
+    const wts = worktrees();
+    const sections = [];
+
+    // 最上方「最近使用」分组：默认 3 条，点击「更多」最多展开到 6 条
+    const lowered = q.trim().toLowerCase();
+    const recentEntries = state.recent
+      .map((name) => LOCAL.find((b) => b.name === name))
+      .filter((b) => b && (!lowered || b.name.toLowerCase().includes(lowered)));
+    const recentLimit = searching
+      ? recentEntries.length
+      : (state.recentExpanded ? RECENT_MAX_COUNT : RECENT_DEFAULT_COUNT);
+    const recentShown = recentEntries.slice(0, recentLimit);
+    const recentRest = recentEntries.length - recentShown.length;
+    const recentOpen = searching || state.open.recent;
+    const recentShownNames = new Set(recentOpen ? recentShown.map((b) => b.name) : []);
+    if (recentEntries.length) {
+      const body = recentShown.map((entry) => leafRowHtml(
+        { kind: 'branch', name: entry.name, display: entry.name, depth: 0 },
+        entry,
+        'local',
+        true
+      )).join('');
+      const more = recentRest > 0
+        ? `<div class="sec-foot"><button class="show-more recent" type="button" data-act="more-recent">${ICON.down}更多 <span class="rest">· 还剩 ${recentRest} 个</span></button></div>`
+        : '';
+      sections.push(sectionHtml('recent', '最近使用', ICON.clock, recentEntries.length, body, more));
+    }
+
+    if (local.length) {
+      const localByName = new Map(local.map((b) => [b.name, b]));
+      const rows = buildTree(local.map((b) => b.name), 'local', searching);
+      const limit = searching ? rows.length : state.limits.local;
+      const shown = rows.slice(0, limit);
+      const rest = rows.length - shown.length;
+      const body = shown.map((row) => {
+        if (row.kind === 'group') return groupRowHtml(row, searching);
+        const entry = localByName.get(row.name);
+        return leafRowHtml(row, entry, 'local', !recentShownNames.has(row.name));
+      }).join('');
+      const more = rest > 0
+        ? `<div class="sec-foot"><button class="show-more" type="button" data-act="show-more" data-sec="local">${ICON.down}再显示 ${Math.min(PAGE_SIZE, rest)} 个 <span class="rest">· 还剩 ${rest} 个</span></button></div>`
+        : '';
+      sections.push(sectionHtml('local', '本地分支', ICON.branch, local.length, body, more));
+    }
+    if (remote.length) {
+      // 单远程时按去掉远程名前缀后的短名分组（origin/feat/x → feat 组）。
+      const remotes = new Set(remote.map((b) => b.name.split('/')[0]));
+      const groupName = (b) => remotes.size === 1 ? b.name.replace(/^[^/]+\//, '') : b.name;
+      const remoteByName = new Map(remote.map((b) => [groupName(b), b]));
+      const rows = buildTree(remote.map(groupName), 'remote', searching);
+      const limit = searching ? rows.length : state.limits.remote;
+      const shown = rows.slice(0, limit);
+      const rest = rows.length - shown.length;
+      const body = shown.map((row) => row.kind === 'group'
+        ? groupRowHtml(row, searching)
+        : leafRowHtml(row, remoteByName.get(row.name), 'remote')).join('');
+      const more = rest > 0
+        ? `<div class="sec-foot"><button class="show-more" type="button" data-act="show-more" data-sec="remote">${ICON.down}再显示 ${Math.min(PAGE_SIZE, rest)} 个 <span class="rest">· 还剩 ${rest} 个</span></button></div>`
+        : '';
+      sections.push(sectionHtml('remote', '远程分支', ICON.cloud, remote.length, body, more));
+    }
+    if (wts.length) {
+      const limit = searching ? wts.length : state.limits.worktrees;
+      const shown = wts.slice(0, limit);
+      const rest = wts.length - shown.length;
+      const body = shown.map(worktreeRowHtml).join('');
+      const more = rest > 0
+        ? `<div class="sec-foot"><button class="show-more" type="button" data-act="show-more" data-sec="worktrees">${ICON.down}再显示 ${Math.min(PAGE_SIZE, rest)} 个 <span class="rest">· 还剩 ${rest} 个</span></button></div>`
+        : '';
+      sections.push(sectionHtml('worktrees', 'Worktree', ICON.folder, wts.length, body, more));
+    }
+    if (!sections.length) {
+      sections.push('<div class="empty-hint">没有匹配的分支或 worktree</div>');
+    }
+    return `${mergeComposerHtml()}
+      <div class="bp-list">${sections.join('')}</div>
+      <div class="bp-foot">
+        <button class="foot-act" type="button" data-act="new-branch">${ICON.plus}新建分支</button>
+        <button class="foot-act quiet" type="button">获取</button>
+        <button class="foot-act quiet" type="button" data-act="open-merge" data-source="${esc(state.current)}">合并…</button>
+        <span class="kbd">Esc 收起</span>
+      </div>`;
+  }
+
+  function updateImeUi() {
+    const hint = document.getElementById('imeHint');
+    if (hint) {
+      hint.className = state.composing ? 'ime-hint live' : 'ime-hint';
+      hint.textContent = state.composing ? '输入法组字中… ↵ 只上屏' : '公共搜索框 · IME 安全';
+    }
+    const badge = document.getElementById('imeBadge');
+    if (badge) {
+      badge.innerHTML = state.composing
+        ? '<span class="l-local">组字中：Enter 只上屏</span>'
+        : '<span class="l-wt">非组字：Enter 触发确认</span>';
+    }
+  }
+
+  function render() {
+    const bar = document.getElementById('branchBar');
+    if (bar) bar.innerHTML = branchBarHtml();
+    const dyn = document.getElementById('bpDynamic');
+    if (dyn) dyn.innerHTML = bpDynamicHtml();
+    const toast = document.getElementById('toastHost');
+    if (toast) {
+      toast.innerHTML = state.toast
+        ? `<div class="toast"><span class="t-ico">${ICON.check}</span><span>${esc(state.toast)}</span></div>`
+        : '';
+    }
+    updateImeUi();
+  }
+
+  stage.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn || btn.disabled) return;
+    const act = btn.dataset.act;
+    if (act === 'toggle-sec') {
+      const key = btn.dataset.sec;
+      state.open[key] = !state.open[key];
+      if (key === 'local') state.pendingSwitch = null;
+      render();
+      return;
+    }
+    if (act === 'show-more') {
+      const key = btn.dataset.sec;
+      state.limits[key] = (state.limits[key] || PAGE_SIZE) + PAGE_SIZE;
+      render();
+      return;
+    }
+    if (act === 'toggle-group') {
+      const key = btn.dataset.key;
+      state.groups[key] = !state.groups[key];
+      render();
+      return;
+    }
+    if (act === 'more-recent') {
+      state.recentExpanded = true;
+      render();
+      return;
+    }
+    if (act === 'pick-branch') {
+      const kind = btn.dataset.kind;
+      const name = btn.dataset.name;
+      if (kind === 'local' && name === state.current) {
+        state.pendingSwitch = null;
+        state.composer = null;
+        return;
+      }
+      if (kind === 'remote') {
+        const local = name.replace(/^[^/]+\//, '');
+        if (local === state.current) {
+          state.pendingSwitch = null;
+          return;
+        }
+      }
+      state.composer = null;
+      state.pendingSwitch = { name, kind };
+      state.open[kind === 'remote' ? 'remote' : 'local'] = true;
+      render();
+      return;
+    }
+    if (act === 'confirm-switch') {
+      const p = state.pendingSwitch;
+      state.pendingSwitch = null;
+      if (!p) return;
+      const target = p.kind === 'remote' ? p.name.replace(/^[^/]+\//, '') : p.name;
+      state.current = target;
+      state.recent = [target, ...state.recent.filter((n) => n !== target)].slice(0, RECENT_MAX_COUNT);
+      state.recentExpanded = false;
+      showToast(`已切换到 ${target}`);
+      return;
+    }
+    if (act === 'cancel-pending') {
+      state.pendingSwitch = null;
+      render();
+      return;
+    }
+    if (act === 'open-merge') {
+      const source = btn.dataset.source;
+      state.pendingSwitch = null;
+      const target = source !== state.current ? state.current : LOCAL.map((b) => b.name).find((n) => n !== source);
+      state.composer = { source, target };
+      state.open.local = true;
+      const isRemote = REMOTE.some((b) => b.name === source);
+      if (isRemote) state.open.remote = true;
+      render();
+      return;
+    }
+    if (act === 'close-merge') {
+      state.composer = null;
+      render();
+      return;
+    }
+    if (act === 'goto-commit') {
+      showToast('已切到「更改」页，先提交未提交改动');
+      return;
+    }
+    if (act === 'run-merge') {
+      const c = state.composer;
+      if (!c) return;
+      const from = c.source;
+      const into = c.target;
+      if (!into || from === into) return;
+      const switched = into !== state.current;
+      state.current = into;
+      state.recent = [into, ...state.recent.filter((n) => n !== into)].slice(0, RECENT_MAX_COUNT);
+      state.recentExpanded = false;
+      state.composer = null;
+      state.dirty = false;
+      const dirtyInput = document.getElementById('dirtyToggle');
+      if (dirtyInput) dirtyInput.checked = false;
+      showToast(`已将 ${from} 合并到 ${into}（3 个提交）${switched ? ' · 已切换到 ' + into : ''}`);
+      return;
+    }
+    if (act === 'new-branch') {
+      showToast('新建分支输入框（沿用现有交互）');
+    }
+  });
+
+  stage.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-merge]');
+    if (!sel || !state.composer) return;
+    const which = sel.dataset.merge;
+    if (which === 'source') {
+      state.composer.source = sel.value;
+      if (state.composer.target === sel.value) state.composer.target = '';
+    } else {
+      state.composer.target = sel.value;
+    }
+    render();
+  });
+
+  // 固定骨架：搜索框 DOM 不随列表重渲染，避免打断输入法组字与焦点
+  stage.innerHTML = `
+    <div id="branchBar"></div>
+    <div class="panel">
+      <div class="bp-search">
+        <span class="search-ico">${ICON.search}</span>
+        <input id="branchSearch" type="text" placeholder="搜索分支 / worktree…" autocomplete="off" spellcheck="false">
+        <span class="ime-hint" id="imeHint">公共搜索框 · IME 安全</span>
+      </div>
+      <div id="bpDynamic"></div>
+    </div>
+    <div id="toastHost"></div>`;
+  const searchInput = document.getElementById('branchSearch');
+
+  // 搜索框：IME 组字期间 Enter 只上屏，不触发确认 / 不关闭
+  searchInput.addEventListener('compositionstart', () => {
+    state.composing = true;
+    updateImeUi();
+  });
+  searchInput.addEventListener('compositionend', () => {
+    state.composing = false;
+    state.query = searchInput.value;
+    render();
+  });
+  searchInput.addEventListener('input', () => {
+    state.query = searchInput.value;
+    render();
+  });
+  searchInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.query) {
+        state.query = '';
+        searchInput.value = '';
+        render();
+      } else if (state.composer) {
+        state.composer = null;
+        render();
+      } else if (state.pendingSwitch) {
+        state.pendingSwitch = null;
+        render();
+      }
+      return;
+    }
+    if (e.key !== 'Enter') return;
+    if (e.isComposing || state.composing) return;
+    const first = localBranches().find((b) => b.name !== state.current);
+    if (first) {
+      state.composer = null;
+      state.pendingSwitch = { name: first.name, kind: 'local' };
+      state.open.local = true;
+      render();
+    }
+  });
+
+  const dirtyToggle = document.getElementById('dirtyToggle');
+  if (dirtyToggle) {
+    dirtyToggle.addEventListener('change', () => {
+      state.dirty = dirtyToggle.checked;
+      render();
+    });
+  }
+
+  const themeToggle = document.getElementById('themeToggle');
+  function syncThemeButton() {
+    const light = document.documentElement.dataset.theme === 'light';
+    themeToggle.textContent = light ? '🌙 深色' : '☀ 浅色';
+  }
+  themeToggle.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('ygbx-proto-theme', next); } catch (e) {}
+    syncThemeButton();
+  });
+  syncThemeButton();
+
+  render();
+})();
+</script>
+</body>
+</html>

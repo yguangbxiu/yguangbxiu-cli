@@ -15,6 +15,9 @@ enum GitPending: Equatable, Sendable {
     case deleteBranch(name: String)
     case forceDeleteBranch(name: String, message: String)
     case deleteRemoteBranch(remote: String)
+    /// A branch-row click never switches immediately: the row asks first.
+    case confirmSwitch(target: String)
+    case confirmCheckoutRemote(remote: String, local: String)
     case mergeAborted(message: String)
 }
 
@@ -39,6 +42,7 @@ enum GitHistorySearchScope: Equatable, Sendable {
 
 /// Collapsible groups inside the branch list panel.
 enum GitBranchSection: Hashable, Sendable {
+    case recent
     case local
     case remote
     case worktrees
@@ -51,6 +55,9 @@ enum GitNoticeTone: Equatable, Sendable {
 struct GitNotice: Equatable, Sendable {
     var tone: GitNoticeTone
     var text: String
+    /// Full failure output (shown behind a “Show details” toggle instead of
+    /// being clipped to one line in the toast).
+    var detail: String? = nil
 }
 
 /// Chinese labels for the Git view. Keys are the English base strings;
@@ -106,6 +113,16 @@ enum GitCopy {
             return String(
                 format: localized("Delete remote branch %@? The deletion is pushed to the remote."),
                 remote
+            )
+        case .confirmSwitch(let target):
+            return String(
+                format: localized("Switch to branch \"%@\"?"),
+                target
+            )
+        case .confirmCheckoutRemote(let remote, let local):
+            return String(
+                format: localized("Check out remote branch %@ as local branch \"%@\"?"),
+                remote, local
             )
         case .mergeAborted(let message):
             return message
@@ -389,6 +406,53 @@ final class GitWorkspaceState {
             collapsedBranchSections.insert(section)
         }
     }
+    /// Shared-prefix branch groups opened inside the local / remote lists.
+    var expandedBranchGroups: Set<String> = []
+    func toggleBranchGroup(_ key: String) {
+        if expandedBranchGroups.contains(key) {
+            expandedBranchGroups.remove(key)
+        } else {
+            expandedBranchGroups.insert(key)
+        }
+    }
+    /// Expand or collapse a whole set of branch groups at once without
+    /// touching expansion state for groups outside `keys`.
+    func setBranchGroups(_ keys: Set<String>, expanded: Bool) {
+        if expanded {
+            expandedBranchGroups.formUnion(keys)
+        } else {
+            expandedBranchGroups.subtract(keys)
+        }
+    }
+    /// Section page size for the branch list: each local / remote / worktree
+    /// section shows only the first page even when expanded, with a trailing
+    /// "Show N more" row loading the next batch (search bypasses the limit).
+    /// Top "Recent branches" section shows 3 rows first; "More" expands it to
+    /// at most 6 records (mirrors `GitWorkspaceModel.recentBranchLimit`).
+    static let recentBranchDefaultCount = 3
+    static let recentBranchMaxCount = GitWorkspaceModel.recentBranchLimit
+    var recentBranchesExpanded = false
+    static let branchSectionPageSize = 6
+    var branchSectionLimits: [GitBranchSection: Int] = [:]
+    func branchVisibleLimit(for section: GitBranchSection) -> Int {
+        branchSectionLimits[section] ?? Self.branchSectionPageSize
+    }
+    func showMoreBranches(_ section: GitBranchSection) {
+        branchSectionLimits[section] = branchVisibleLimit(for: section) + Self.branchSectionPageSize
+    }
+    func resetBranchSectionLimits() {
+        branchSectionLimits.removeAll()
+        recentBranchesExpanded = false
+    }
+    /// Merge composer (`Merge source into target`). Non-nil `mergeSource`
+    /// opens the inline merge card above the branch list; `mergeTarget` is
+    /// always a local branch.
+    var mergeSource: String?
+    var mergeTarget: String?
+    func closeMergeComposer() {
+        mergeSource = nil
+        mergeTarget = nil
+    }
     var branchFilter = ""
     var highlightedBranch: String?
     var creatingBranch = false
@@ -416,10 +480,31 @@ final class GitWorkspaceState {
     /// means no check has landed yet.
     private(set) var checkedRepoPath: String?
     private(set) var hasUsableRepository = false
+    /// Branch from the cheap Files-page probe, paired with `checkedRepoPath`.
+    private(set) var probedBranch: String?
     private var probeToken = 0
     private var fetchToken = 0
 
     var snapshot: GitWorkspaceModel.Snapshot? { viewState?.snapshot }
+
+    /// Checked-out branch for the folder currently shown in the Files tree,
+    /// resolved by the cheap probe. Nil until a probe lands for this folder
+    /// (or when it found no repository).
+    var currentFolderBranch: String? {
+        guard checkedRepoPath == repoDir.path else { return nil }
+        return probedBranch
+    }
+
+    /// Branch from a full Git snapshot, only while that snapshot belongs to
+    /// the same repository as `repoDir` — a stale snapshot from another
+    /// project must never paint a wrong branch over the Files tree header.
+    var snapshotBranchForCurrentFolder: String? {
+        guard let snap = snapshot, snap.error == nil, !snap.branch.isEmpty else { return nil }
+        let rootPath = GitWatcher.worktreeRoot(near: repoDir)?.path
+        guard snap.repoPath == repoDir.path || (rootPath != nil && snap.repoPath == rootPath)
+        else { return nil }
+        return snap.branch
+    }
     var changes: [GitChangeTree.Change] { viewState?.changes ?? [] }
     var nodes: [GitChangeTree.Node] { cachedNodes }
     var rows: [GitChangeTree.Row] {
@@ -541,19 +626,30 @@ final class GitWorkspaceState {
         state.snapshot.error != nil
     }
 
-    /// Cheap check from the Files page: one `rev-parse` so the Git tab can be
-    /// disabled with an explanation before the user ever opens it.
-    func probeRepository() async {
-        guard !isLoading else { return }
+    /// Cheap check from the Files page: `rev-parse` answers both repository
+    /// availability (so the Git tab can be disabled with an explanation
+    /// before the user ever opens it) and the checked-out branch (for the
+    /// Files tree header chip). `force` lets a HEAD-change signal re-read
+    /// the branch even while a full fetch is in flight.
+    func probeRepository(force: Bool = false) async {
+        guard !isLoading || force else { return }
         let dir = repoDir
         probeToken += 1
         let token = probeToken
-        let available = await Task.detached(priority: .userInitiated) {
-            GitWorkspaceModel.hasRepository(near: dir)
+        let result = await Task.detached(priority: .userInitiated) {
+            GitWorkspaceModel.probeRepository(near: dir)
         }.value
         guard token == probeToken else { return }
-        checkedRepoPath = dir.path
+        applyProbeResult(path: dir.path, available: result.available, branch: result.branch)
+    }
+
+    /// Applies a finished cheap probe, dropping results for a folder that is
+    /// no longer shown (a slow probe must not overwrite the new project).
+    func applyProbeResult(path: String, available: Bool, branch: String?) {
+        guard path == repoDir.path else { return }
+        checkedRepoPath = path
         hasUsableRepository = available
+        probedBranch = branch
     }
 
     /// Leave the Git tab when the folder is not a usable repository: clear
@@ -573,6 +669,7 @@ final class GitWorkspaceState {
 
     private func clearForNonRepository() {
         viewState = nil
+        probedBranch = nil
         loadedRepoPath = nil
         expandedDirs.removeAll()
         selectedPaths.removeAll()
@@ -587,6 +684,10 @@ final class GitWorkspaceState {
         branchPickerOpen = false
         branchFilter = ""
         highlightedBranch = nil
+        mergeSource = nil
+        mergeTarget = nil
+        branchSectionLimits.removeAll()
+        recentBranchesExpanded = false
         creatingBranch = false
         newBranchName = ""
         newBranchStartPoint = nil
@@ -651,7 +752,7 @@ final class GitWorkspaceState {
         isBusy = true
         Task {
             let outcome = await Task.detached(priority: .userInitiated) { work(snap) }.value
-            notice = GitNotice(tone: outcome.ok ? .success : .error, text: outcome.message)
+            notice = GitNotice(tone: outcome.ok ? .success : .error, text: outcome.message, detail: outcome.detail)
             if outcome.ok || outcome.committed {
                 store?.refreshGitView()
                 await reload()
@@ -682,8 +783,10 @@ final class GitWorkspaceState {
             .sidebarWorktreeDetail?.branch ?? ""
         fetchToken += 1
         let token = fetchToken
-        // A full fetch is authoritative — drop any probe still in flight.
+        // Supersede probes started before this fetch; a forced probe started
+        // *after* it (e.g. a terminal branch switch) still wins on branch.
         probeToken += 1
+        let probeStamp = probeToken
         let state = await Task.detached(priority: .userInitiated) {
             GitWorkspaceModel.fetchGitViewState(near: dir, fallbackBranch: fallback)
         }.value
@@ -692,6 +795,9 @@ final class GitWorkspaceState {
         guard token == fetchToken, dir == repoDir else { return }
         checkedRepoPath = dir.path
         hasUsableRepository = state.snapshot.error == nil
+        if probeToken == probeStamp {
+            probedBranch = state.snapshot.error == nil ? state.snapshot.branch : nil
+        }
         guard !Self.shouldFallBackToFiles(on: state) else {
             if fallBackToFilesForMissingRepository() {
                 GitCopy.showRepositoryUnavailableNotice()
@@ -970,21 +1076,25 @@ struct GitWorkspaceView: View {
     }
     @State private var hoveredBranch: String?
     @State private var hoveredRemoteBranch: String?
+    @State private var hoveredGroup: String?
     @State private var hoveredCommitFile: String?
     @State private var detailOpen = false
     @State private var gitTreeDragStartWidth: CGFloat?
     @State private var isGitTreeResizeHovering = false
-    @FocusState private var branchFilterFocused: Bool
+    @State private var branchFilterFocused = false
     @FocusState private var newBranchFocused: Bool
     @FocusState private var renameBranchFocused: Bool
-    @FocusState private var historySearchFocused: Bool
-    @FocusState private var fileSearchFocused: Bool
+    @State private var historySearchFocused = false
+    @State private var fileSearchFocused = false
     @FocusState private var commitMessageFocused: Bool
     /// Inline rename for a working-tree change row (repo-relative path).
     @State private var renamingChangePath: String?
     @State private var renameChangeText = ""
     /// Pending inline danger confirmation (rollback / trash).
     @State private var pendingDanger: FileInlineConfirmation?
+    @State private var noticeExpanded = false
+    @State private var noticeCopied = false
+    @State private var hoveredSelectAll = false
 
     private var branch: String { git.snapshot?.branch ?? "" }
     private var dirty: Int { git.changes.count }
@@ -1023,7 +1133,15 @@ struct GitWorkspaceView: View {
             if !open {
                 hoveredBranch = nil
                 hoveredRemoteBranch = nil
+                hoveredGroup = nil
             }
+        }
+        .onChange(of: git.expandedBranchGroups) { _, _ in
+            git.highlightedBranch = nil
+        }
+        .onChange(of: git.notice) { _, _ in
+            noticeExpanded = false
+            noticeCopied = false
         }
         .task(id: git.notice) { await autoDismissNotice() }
         .overlay(alignment: .bottom) { noticeToast }
@@ -1082,7 +1200,9 @@ struct GitWorkspaceView: View {
 
     @MainActor
     private func autoDismissNotice() async {
-        guard git.notice != nil else { return }
+        // Success feedback fades on its own; failures stay until dismissed,
+        // expanded or copied so a long git message can be read in full.
+        guard let notice = git.notice, notice.tone == .success else { return }
         try? await Task.sleep(nanoseconds: 3_600_000_000)
         guard !Task.isCancelled else { return }
         if git.notice != nil { git.notice = nil }
@@ -1092,6 +1212,10 @@ struct GitWorkspaceView: View {
     /// dismiss an inline confirmation → return from diff detail to the change
     /// list (narrow) → return to the Files tab.
     private func handleEscape() -> KeyPress.Result {
+        // Never steal Escape from an active input-method composition (it
+        // cancels the candidate window, not the panel / list).
+        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+           editor.hasMarkedText() { return .ignored }
         if git.renamingBranch != nil {
             cancelRename()
             return .handled
@@ -1142,6 +1266,8 @@ struct GitWorkspaceView: View {
         }
         git.branchPickerOpen = true
         git.pending = nil
+        git.closeMergeComposer()
+        git.resetBranchSectionLimits()
         git.branchFilter = ""
         git.highlightedBranch = nil
         git.creatingBranch = false
@@ -1155,6 +1281,8 @@ struct GitWorkspaceView: View {
         git.branchPickerOpen = false
         git.branchFilter = ""
         git.highlightedBranch = nil
+        git.closeMergeComposer()
+        git.resetBranchSectionLimits()
         git.creatingBranch = false
         git.newBranchName = ""
         git.newBranchStartPoint = nil
@@ -1644,6 +1772,7 @@ struct GitWorkspaceView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(GitChrome.lineSoft).frame(height: 1)
         }
+        .onDisappear { historySearchFocused = false }
     }
 
     private var historySearchMeta: some View {
@@ -1829,7 +1958,7 @@ struct GitWorkspaceView: View {
     private func searchField(
         placeholder: String,
         text: Binding<String>,
-        focused: FocusState<Bool>.Binding,
+        focused: Binding<Bool>,
         escape: @escaping () -> Void,
         submit: (() -> Void)? = nil
     ) -> some View {
@@ -1838,16 +1967,18 @@ struct GitWorkspaceView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(GitChrome.faint)
-            TextField(placeholder, text: text)
-                .textFieldStyle(.plain)
-                .font(Theme.display(12))
-                .foregroundStyle(GitChrome.ink)
-                .focused(focused)
-                .onSubmit { submit?() }
-                .onKeyPress(.escape, phases: .down) { _ in
-                    escape()
-                    return .handled
-                }
+            YgbxSearchField(
+                placeholder: placeholder,
+                text: text,
+                font: YgbxSearchField.displayFont(12),
+                textColor: NSColor(GitChrome.ink),
+                placeholderColor: NSColor(GitChrome.faint),
+                isFocused: focused,
+                onSubmit: submit,
+                onEscape: escape
+            )
+            .frame(maxWidth: .infinity)
+            .frame(height: 18)
             if !text.wrappedValue.isEmpty {
                 Button {
                     text.wrappedValue = ""
@@ -2341,6 +2472,7 @@ struct GitWorkspaceView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(GitChrome.lineSoft).frame(height: 1)
         }
+        .onDisappear { fileSearchFocused = false }
     }
 
     @ViewBuilder
@@ -2467,6 +2599,11 @@ struct GitWorkspaceView: View {
             ? GitCopy.localized("Collapse all")
             : GitCopy.localized("Expand all")
         return HStack(spacing: 6) {
+            // Tabs always anchor the header: the select-all checkbox lives
+            // after them so switching tabs never shifts the History tab and
+            // never puts a checkbox in front of it.
+            gitLeftTabs
+
             Button {
                 if allSelected { git.selectedPaths.removeAll() }
                 else { git.selectedPaths = Set(git.allFiles) }
@@ -2474,13 +2611,18 @@ struct GitWorkspaceView: View {
                 Image(systemName: allSelected ? "checkmark.square.fill" : (partial ? "minus.square.fill" : "square"))
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(allSelected || partial ? GitChrome.accentStrong : GitChrome.faint)
-                    .frame(width: 20, height: 20)
+                    .frame(width: 24, height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(hoveredSelectAll && dirty > 0 ? GitChrome.hover : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(dirty == 0)
+            .onHover { hoveredSelectAll = dirty == 0 ? false : $0 }
             .help(GitCopy.localized("Select all"))
-
-            gitLeftTabs
+            .padding(.leading, 2)
 
             Spacer(minLength: 4)
 
@@ -2857,7 +2999,7 @@ struct GitWorkspaceView: View {
                     andPush: andPush, behind: behind, hasUpstream: hasUpstream
                 )
             }.value
-            git.notice = GitNotice(tone: outcome.ok ? .success : .error, text: outcome.message)
+            git.notice = GitNotice(tone: outcome.ok ? .success : .error, text: outcome.message, detail: outcome.detail)
             if outcome.ok || outcome.committed {
                 git.message = ""
                 git.selectedPaths.removeAll()
@@ -3167,34 +3309,64 @@ struct GitWorkspaceView: View {
     // MARK: Inline branch list (expands in flow under the branch row)
 
     private var branchPanel: some View {
-        VStack(spacing: 0) {
+        let localSection = GitBranchTree.limited(
+            localBranchRows,
+            rowLimit: branchSearchActive ? Int.max : git.branchVisibleLimit(for: .local)
+        )
+        let remoteSection = GitBranchTree.limited(
+            remoteBranchRows,
+            rowLimit: branchSearchActive ? Int.max : git.branchVisibleLimit(for: .remote)
+        )
+        let worktreeLimit = branchSearchActive
+            ? filteredWorktrees.count
+            : min(git.branchVisibleLimit(for: .worktrees), filteredWorktrees.count)
+        let visibleWorktrees = Array(filteredWorktrees.prefix(worktreeLimit))
+        let hiddenWorktrees = max(0, filteredWorktrees.count - visibleWorktrees.count)
+        let visibleRecent = recentVisibleEntries
+        let hiddenRecent = recentHiddenCount
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 12))
                     .foregroundStyle(GitChrome.faint)
-                TextField(GitCopy.localized("Search branches / worktrees…"), text: gitBinding(\.branchFilter))
-                    .textFieldStyle(.plain)
-                    .font(Theme.display(12.5))
-                    .foregroundStyle(GitChrome.ink)
-                    .focused($branchFilterFocused)
-                    .onAppear { branchFilterFocused = true }
-                    .onKeyPress(.escape, phases: .down) { _ in handleEscape() }
-                    .onKeyPress(.downArrow, phases: .down) { _ in moveBranchHighlight(1); return .handled }
-                    .onKeyPress(.upArrow, phases: .down) { _ in moveBranchHighlight(-1); return .handled }
-                    .onKeyPress(.return, phases: .down) { _ in
-                        if let name = git.highlightedBranch ?? filteredBranches.first?.name {
-                            tapBranch(name)
-                        }
-                        return .handled
-                    }
+                YgbxSearchField(
+                    placeholder: GitCopy.localized("Search branches / worktrees…"),
+                    text: gitBinding(\.branchFilter),
+                    font: YgbxSearchField.displayFont(12.5),
+                    textColor: NSColor(GitChrome.ink),
+                    placeholderColor: NSColor(GitChrome.faint),
+                    isFocused: $branchFilterFocused,
+                    onSubmit: {
+                        let leafRows = localBranchRows.filter { !$0.isGroup }
+                        let target = git.highlightedBranch
+                            ?? recentBranchEntries.first(where: { $0.name != branch })?.name
+                            ?? leafRows.first(where: { $0.name != branch })?.name
+                            ?? leafRows.first?.name
+                        if let name = target { tapBranch(name) }
+                    },
+                    onEscape: { _ = handleEscape() },
+                    onMoveUp: { moveBranchHighlight(-1) },
+                    onMoveDown: { moveBranchHighlight(1) }
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 18)
+                .onAppear { branchFilterFocused = true }
                 Text(verbatim: "↑↓↵")
                     .font(Theme.mono(10))
                     .foregroundStyle(GitChrome.faint)
+                if !branchSearchActive && !allBranchGroupKeys.isEmpty {
+                    branchFoldAllButton
+                }
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(GitChrome.lineSoft).frame(height: 1)
+            }
+
+            if git.mergeSource != nil {
+                mergeComposerCard
+                    .padding(10)
             }
 
             // A pending confirmation normally renders under its own branch row.
@@ -3215,6 +3387,23 @@ struct GitWorkspaceView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 24)
                     } else {
+                        if !visibleRecent.isEmpty {
+                            branchSectionHeader(
+                                .recent,
+                                title: GitCopy.localized("Recent branches"),
+                                count: recentBranchEntries.count
+                            )
+                            if isSectionExpanded(.recent) {
+                                branchSectionList {
+                                    ForEach(visibleRecent, id: \.name) { entry in
+                                        branchListRow(entry, displayName: entry.name, depth: 0)
+                                    }
+                                    if hiddenRecent > 0 {
+                                        recentBranchesMoreButton(remaining: hiddenRecent)
+                                    }
+                                }
+                            }
+                        }
                         if !filteredBranches.isEmpty {
                             branchSectionHeader(
                                 .local,
@@ -3222,8 +3411,22 @@ struct GitWorkspaceView: View {
                                 count: filteredBranches.count
                             )
                             if isSectionExpanded(.local) {
-                                ForEach(filteredBranches, id: \.name) { entry in
-                                    branchListRow(entry)
+                                branchSectionList {
+                                    ForEach(localSection.rows, id: \.name) { row in
+                                        if row.isGroup {
+                                            branchGroupRow(row, isRemote: false)
+                                        } else if let entry = localBranchByKey[row.name] {
+                                            branchListRow(
+                                                entry,
+                                                displayName: row.displayName,
+                                                depth: row.depth,
+                                                showsPending: !recentShowsPending(entry.name)
+                                            )
+                                        }
+                                    }
+                                    if localSection.hiddenRowCount > 0 {
+                                        branchShowMoreButton(.local, remaining: localSection.hiddenRowCount)
+                                    }
                                 }
                             }
                         }
@@ -3234,8 +3437,17 @@ struct GitWorkspaceView: View {
                                 count: filteredRemoteBranches.count
                             )
                             if isSectionExpanded(.remote) {
-                                ForEach(filteredRemoteBranches, id: \.name) { entry in
-                                    remoteBranchRow(entry)
+                                branchSectionList {
+                                    ForEach(remoteSection.rows, id: \.name) { row in
+                                        if row.isGroup {
+                                            branchGroupRow(row, isRemote: true)
+                                        } else if let entry = remoteBranchByKey[row.name] {
+                                            remoteBranchRow(entry, displayName: row.displayName, depth: row.depth)
+                                        }
+                                    }
+                                    if remoteSection.hiddenRowCount > 0 {
+                                        branchShowMoreButton(.remote, remaining: remoteSection.hiddenRowCount)
+                                    }
                                 }
                             }
                         }
@@ -3246,8 +3458,13 @@ struct GitWorkspaceView: View {
                                 count: filteredWorktrees.count
                             )
                             if isSectionExpanded(.worktrees) {
-                                ForEach(filteredWorktrees) { entry in
-                                    worktreeRow(entry)
+                                branchSectionList {
+                                    ForEach(visibleWorktrees) { entry in
+                                        worktreeRow(entry)
+                                    }
+                                    if hiddenWorktrees > 0 {
+                                        branchShowMoreButton(.worktrees, remaining: hiddenWorktrees)
+                                    }
                                 }
                             }
                         }
@@ -3304,6 +3521,7 @@ struct GitWorkspaceView: View {
                 HStack(spacing: 6) {
                     Button {
                         git.creatingBranch = true
+                        git.closeMergeComposer()
                         git.newBranchName = ""
                         git.newBranchStartPoint = nil
                         git.renamingBranch = nil
@@ -3334,6 +3552,22 @@ struct GitWorkspaceView: View {
                     .buttonStyle(.plain)
                     .disabled(git.isBusy || git.isRefreshing)
                     .help(GitCopy.localized("Fetch all remotes"))
+                    Button {
+                        openMergeComposer()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.triangle.merge")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text(GitCopy.localized("Merge…"))
+                                .font(Theme.display(12.5, weight: .medium))
+                        }
+                        .foregroundStyle(GitChrome.dim)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(git.isBusy || (git.snapshot?.branches.isEmpty ?? true)
+                        || ((git.snapshot?.branches.count ?? 0) + (git.snapshot?.remoteBranches.count ?? 0)) < 2)
+                    .help(GitCopy.localized("Merge branches"))
                     Spacer(minLength: 4)
                     Text(GitCopy.localized("Esc to collapse"))
                         .font(Theme.mono(10))
@@ -3359,9 +3593,56 @@ struct GitWorkspaceView: View {
 
     private var filteredBranches: [GitWorkspaceModel.BranchEntry] {
         let query = git.branchFilter.trimmingCharacters(in: .whitespaces).lowercased()
-        return (git.snapshot?.branches ?? []).filter { entry in
+        let entries = (git.snapshot?.branches ?? []).filter { entry in
             query.isEmpty || entry.name.lowercased().contains(query)
         }
+        // Pin the checked-out branch first so the first visible page always
+        // carries it and the current branch never hides behind "Show more".
+        guard let currentIndex = entries.firstIndex(where: \.isCurrent), currentIndex > 0 else {
+            return entries
+        }
+        var ordered = entries
+        let current = ordered.remove(at: currentIndex)
+        ordered.insert(current, at: 0)
+        return ordered
+    }
+
+    /// Recently used local branches, newest first (capped at 6 by the parser)
+    /// and filtered by the same branch search query as the other sections.
+    private var recentBranchEntries: [GitWorkspaceModel.BranchEntry] {
+        let query = git.branchFilter.trimmingCharacters(in: .whitespaces).lowercased()
+        let lookup = Dictionary(
+            uniqueKeysWithValues: (git.snapshot?.branches ?? []).map { ($0.name, $0) }
+        )
+        var seen = Set<String>()
+        let entries = (git.snapshot?.recentBranches ?? []).compactMap { name -> GitWorkspaceModel.BranchEntry? in
+            guard seen.insert(name).inserted, let entry = lookup[name] else { return nil }
+            guard query.isEmpty || name.lowercased().contains(query) else { return nil }
+            return entry
+        }
+        return Array(entries.prefix(GitWorkspaceState.recentBranchMaxCount))
+    }
+
+    /// Default 3 rows; "More" expands to at most 6; search reveals all matches.
+    private var recentVisibleEntries: [GitWorkspaceModel.BranchEntry] {
+        let all = recentBranchEntries
+        let limit: Int
+        if branchSearchActive {
+            limit = all.count
+        } else if git.recentBranchesExpanded {
+            limit = GitWorkspaceState.recentBranchMaxCount
+        } else {
+            limit = GitWorkspaceState.recentBranchDefaultCount
+        }
+        return Array(all.prefix(limit))
+    }
+
+    private var recentHiddenCount: Int {
+        max(0, recentBranchEntries.count - recentVisibleEntries.count)
+    }
+
+    private func recentShowsPending(_ name: String) -> Bool {
+        isSectionExpanded(.recent) && recentVisibleEntries.contains { $0.name == name }
     }
 
     private var filteredRemoteBranches: [GitWorkspaceModel.RemoteBranchEntry] {
@@ -3380,6 +3661,70 @@ struct GitWorkspaceView: View {
         }
     }
 
+    /// With a single remote, `origin/fix/1` groups as `fix/1` so the remote
+    /// name never becomes a catch-all group. With multiple remotes, keep the
+    /// qualifier to distinguish `origin/fix/1` from `upstream/fix/1`.
+    private var remoteBranchGroupNames: [String: String] {
+        let names = filteredRemoteBranches.map(\.name)
+        let remotes = Set(names.compactMap { GitWorkspaceModel.remoteName(forRemoteBranch: $0) })
+        var map: [String: String] = [:]
+        for name in names {
+            map[name] = remotes.count == 1
+                ? (GitWorkspaceModel.remoteBranchName(forRemoteBranch: name) ?? name)
+                : name
+        }
+        return map
+    }
+
+    /// Group keys inside the currently expanded sections. Remote / worktrees
+    /// start folded on purpose, so fold-all must not silently toggle groups
+    /// the user cannot see (or expand a folded section for them).
+    private var allBranchGroupKeys: Set<String> {
+        var keys: Set<String> = []
+        if isSectionExpanded(.local) {
+            keys.formUnion(GitBranchTree.groupKeys(for: filteredBranches.map(\.name), scope: "local"))
+        }
+        if isSectionExpanded(.remote) {
+            let remoteNames = filteredRemoteBranches.map { remoteBranchGroupNames[$0.name] ?? $0.name }
+            keys.formUnion(GitBranchTree.groupKeys(for: remoteNames, scope: "remote"))
+        }
+        return keys
+    }
+
+    private var localBranchRows: [GitBranchTree.Row] {
+        GitBranchTree.rows(
+            for: filteredBranches.map(\.name),
+            scope: "local",
+            expanded: git.expandedBranchGroups,
+            expandAll: branchSearchActive,
+            showFullNames: branchSearchActive
+        )
+    }
+
+    private var remoteBranchRows: [GitBranchTree.Row] {
+        GitBranchTree.rows(
+            for: filteredRemoteBranches.map { remoteBranchGroupNames[$0.name] ?? $0.name },
+            scope: "remote",
+            expanded: git.expandedBranchGroups,
+            expandAll: branchSearchActive,
+            showFullNames: branchSearchActive
+        )
+    }
+
+    private var localBranchByKey: [String: GitWorkspaceModel.BranchEntry] {
+        var map: [String: GitWorkspaceModel.BranchEntry] = [:]
+        for entry in filteredBranches { map[entry.name] = entry }
+        return map
+    }
+
+    private var remoteBranchByKey: [String: GitWorkspaceModel.RemoteBranchEntry] {
+        var map: [String: GitWorkspaceModel.RemoteBranchEntry] = [:]
+        for entry in filteredRemoteBranches {
+            map[remoteBranchGroupNames[entry.name] ?? entry.name] = entry
+        }
+        return map
+    }
+
     /// While a search query is active every matching group stays open so hits
     /// are never hidden behind a folded header.
     private var branchSearchActive: Bool {
@@ -3390,37 +3735,80 @@ struct GitWorkspaceView: View {
         branchSearchActive || !git.collapsedBranchSections.contains(section)
     }
 
+    /// One state-aware button at the trailing edge of the branch search row,
+    /// matching the Files panel's fold-all control: any open group collapses
+    /// all; all closed expands all. Hidden during search, where hits expand
+    /// automatically and a fold button would contradict that behavior.
+    private var branchFoldAllButton: some View {
+        let anyExpanded = !git.expandedBranchGroups.isDisjoint(with: allBranchGroupKeys)
+        return GitInlineIconButton(
+            systemName: anyExpanded ? "rectangle.compress.vertical" : "rectangle.expand.vertical",
+            help: GitCopy.localized(anyExpanded
+                ? "Collapse all branch groups"
+                : "Expand all branch groups")
+        ) {
+            withAnimation(.easeOut(duration: 0.14)) {
+                git.setBranchGroups(allBranchGroupKeys, expanded: !anyExpanded)
+            }
+        }
+    }
+
+    /// Tint / glyph per branch category so the three section headers read as
+    /// distinct classification cards instead of slightly larger list rows.
+    private func branchSectionStyle(_ section: GitBranchSection) -> (icon: String, tint: Color) {
+        switch section {
+        case .recent: return ("clock.arrow.circlepath", GitChrome.amber)
+        case .local: return ("arrow.triangle.branch", GitChrome.accent)
+        case .remote: return ("cloud", GitChrome.violet)
+        case .worktrees: return ("folder", GitChrome.mint)
+        }
+    }
+
     private func branchSectionHeader(
         _ section: GitBranchSection,
         title: String,
         count: Int
     ) -> some View {
         let expanded = isSectionExpanded(section)
+        let style = branchSectionStyle(section)
         return Button {
             withAnimation(.easeOut(duration: 0.14)) {
                 git.toggleBranchSection(section)
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(GitChrome.faint)
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(style.tint)
                     .frame(width: 10)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
+                Image(systemName: style.icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(style.tint)
+                    .frame(width: 14)
                 Text(verbatim: title)
-                    .font(Theme.display(10.5, weight: .semibold))
-                    .foregroundStyle(GitChrome.faint)
+                    .font(Theme.display(11, weight: .semibold))
+                    .foregroundStyle(GitChrome.ink.opacity(0.88))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
                 Text(verbatim: "\(count)")
                     .font(Theme.mono(10, weight: .semibold))
-                    .foregroundStyle(GitChrome.faint)
-                    .padding(.horizontal, 5)
+                    .foregroundStyle(style.tint)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(Capsule().fill(GitChrome.inset))
-                Spacer(minLength: 0)
+                    .background(Capsule().fill(style.tint.opacity(0.12)))
+                    .overlay(Capsule().strokeBorder(style.tint.opacity(0.24), lineWidth: 0.5))
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 9)
-            .padding(.bottom, 4)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(GitChrome.inset)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(GitChrome.lineSoft, lineWidth: 1)
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -3429,9 +3817,462 @@ struct GitWorkspaceView: View {
             ? GitCopy.localized("Collapse group")
             : GitCopy.localized("Expand group"))
         .accessibilityLabel(title)
+        .padding(.top, 8)
     }
 
-    private func remoteBranchRow(_ entry: GitWorkspaceModel.RemoteBranchEntry) -> some View {
+    /// Nested list under a section header: indented, hairline guide on the
+    /// leading edge and no card fill — visibly lighter than the header above.
+    private func branchSectionList<Content: View>(
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            content()
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 4)
+        .overlay(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 0.5, style: .continuous)
+                .fill(GitChrome.lineSoft)
+                .frame(width: 1)
+                .padding(.leading, 4)
+                .padding(.vertical, 6)
+        }
+    }
+
+    private func recentBranchesMoreButton(remaining: Int) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                git.recentBranchesExpanded = true
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(GitCopy.localized("More"))
+                    .font(Theme.display(11, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(verbatim: String(format: GitCopy.localized("%d remaining"), remaining))
+                    .font(Theme.mono(9.5))
+                    .foregroundStyle(GitChrome.faint)
+            }
+            .foregroundStyle(GitChrome.amber)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(GitChrome.hover)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .help(GitCopy.localized("Show more recent branches"))
+    }
+
+    private func branchShowMoreButton(_ section: GitBranchSection, remaining: Int) -> some View {
+        let step = min(GitWorkspaceState.branchSectionPageSize, remaining)
+        return Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                git.showMoreBranches(section)
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(verbatim: String(format: GitCopy.localized("Show %d more"), step))
+                    .font(Theme.display(11, weight: .semibold))
+                Spacer(minLength: 4)
+                Text(verbatim: String(format: GitCopy.localized("%d remaining"), remaining))
+                    .font(Theme.mono(9.5))
+                    .foregroundStyle(GitChrome.faint)
+            }
+            .foregroundStyle(GitChrome.accentStrong)
+            .padding(.horizontal, 9)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(GitChrome.hover)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .help(GitCopy.localized("Show more branches"))
+    }
+
+    // MARK: Merge composer (merge source into any local target)
+
+    private var mergeComposerCard: some View {
+        let snap = git.snapshot
+        let localNames = snap?.branches.map(\.name) ?? []
+        let remoteNames = snap?.remoteBranches.map(\.name) ?? []
+        let source = git.mergeSource ?? ""
+        let target = git.mergeTarget ?? ""
+        let sourceOptions = localNames + remoteNames.filter { !localNames.contains($0) }
+        let targetOptions = localNames.filter { $0 != source }
+        let targetValid = targetOptions.contains(target)
+        let willSwitch = targetValid && target != branch
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.triangle.merge")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(GitChrome.accentStrong)
+                Text(GitCopy.localized("Merge branches"))
+                    .font(Theme.display(11.5, weight: .semibold))
+                    .foregroundStyle(GitChrome.ink)
+                Spacer(minLength: 4)
+                Button {
+                    git.closeMergeComposer()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(GitChrome.dim)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(GitCopy.localized("Cancel"))
+            }
+            HStack(spacing: 6) {
+                mergePicker(
+                    title: GitCopy.localized("From"),
+                    selection: source,
+                    options: sourceOptions
+                ) { picked in
+                    git.mergeSource = picked
+                    if git.mergeTarget == picked {
+                        git.mergeTarget = localNames.first(where: { $0 != picked })
+                    }
+                }
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(GitChrome.accentStrong)
+                mergePicker(
+                    title: GitCopy.localized("Into"),
+                    selection: target,
+                    options: targetOptions
+                ) { picked in
+                    git.mergeTarget = picked
+                }
+            }
+            if source == target, !source.isEmpty {
+                Text(GitCopy.localized("Source and target branches must differ."))
+                    .font(Theme.display(11))
+                    .foregroundStyle(GitChrome.amber)
+            } else if willSwitch {
+                Text(verbatim: String(
+                    format: GitCopy.localized("Target %@ is not checked out — it will be checked out before merging."),
+                    target
+                ))
+                .font(Theme.display(11))
+                .foregroundStyle(GitChrome.dim)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if dirty > 0 {
+                Text(verbatim: String(
+                    format: GitCopy.localized("%d uncommitted changes may break the merge. Commit first?"),
+                    dirty
+                ))
+                .font(Theme.display(11))
+                .foregroundStyle(GitChrome.amber)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 6) {
+                if dirty > 0 {
+                    confirmButton(GitCopy.localized("Go to commit"), style: .plain) {
+                        git.selectLeftTab(.changes)
+                        collapseBranchList()
+                        commitMessageFocused = true
+                    }
+                }
+                Spacer(minLength: 0)
+                confirmButton(GitCopy.localized("Cancel"), style: .plain) {
+                    git.closeMergeComposer()
+                }
+                confirmButton(
+                    dirty > 0 ? GitCopy.localized("Merge anyway") : GitCopy.localized("Merge"),
+                    style: .primary
+                ) {
+                    runMergeComposer()
+                }
+                .disabled(!targetValid || source.isEmpty || git.isBusy)
+            }
+        }
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(GitChrome.inset)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(GitChrome.accentStrong.opacity(0.4), lineWidth: 1)
+        )
+    }
+
+    private func mergePicker(
+        title: String,
+        selection: String,
+        options: [String],
+        onSelect: @escaping (String) -> Void
+    ) -> some View {
+        Menu {
+            if options.isEmpty {
+                Text(GitCopy.localized("No branches available"))
+            } else {
+                ForEach(options, id: \.self) { name in
+                    Button {
+                        onSelect(name)
+                    } label: {
+                        if name == selection {
+                            Label(name, systemImage: "checkmark")
+                        } else {
+                            Text(verbatim: name)
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text(verbatim: title)
+                    .font(Theme.mono(9.5, weight: .semibold))
+                    .foregroundStyle(GitChrome.faint)
+                Text(verbatim: selection.isEmpty ? "—" : selection)
+                    .font(Theme.mono(11.5))
+                    .foregroundStyle(GitChrome.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(GitChrome.faint)
+            }
+            .padding(.horizontal, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(GitChrome.card)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(GitChrome.line, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(title)
+    }
+
+    /// Open the merge card with `source` preselected. Target defaults to the
+    /// checked-out branch when it differs; otherwise the first other local
+    /// branch so merging the current branch into another is one click away.
+    private func openMergeComposer(source explicitSource: String? = nil) {
+        guard let snap = git.snapshot, !git.isBusy else { return }
+        let locals = snap.branches.map(\.name)
+        guard let base = explicitSource ?? (locals.contains(snap.branch) ? snap.branch : locals.first) else {
+            return
+        }
+        let source = base
+        let target: String?
+        if source != snap.branch, locals.contains(snap.branch) {
+            target = snap.branch
+        } else {
+            target = locals.first(where: { $0 != source })
+        }
+        git.pending = nil
+        git.creatingBranch = false
+        git.renamingBranch = nil
+        git.mergeSource = source
+        git.mergeTarget = target
+        git.collapsedBranchSections.remove(.local)
+    }
+
+    private func runMergeComposer() {
+        guard let source = git.mergeSource,
+              let target = git.mergeTarget,
+              !source.isEmpty, !target.isEmpty, source != target,
+              !git.isBusy
+        else { return }
+        git.closeMergeComposer()
+        performMerge(source: source, into: target)
+    }
+
+    /// A shared-prefix row (`fix` for `fix/1` and `fix/2`). A virtual group
+    /// only folds/unfolds; when the prefix itself is a real branch the row
+    /// also carries the normal branch switch / merge / actions controls.
+    private func branchGroupRow(_ row: GitBranchTree.Row, isRemote: Bool) -> some View {
+        let key = row.groupKey ?? ""
+        let expanded = branchSearchActive || git.expandedBranchGroups.contains(key)
+        let count: Int
+        let hasBranch: Bool
+        if case .group(let descendantCount, let ownBranch) = row.kind {
+            count = descendantCount
+            hasBranch = ownBranch
+        } else {
+            count = 0
+            hasBranch = false
+        }
+        let localEntry = hasBranch && !isRemote ? localBranchByKey[row.name] : nil
+        let remoteEntry = hasBranch && isRemote ? remoteBranchByKey[row.name] : nil
+        // Remote rows are built from origin-stripped names, so `row.name` can
+        // differ from the real remote branch name the leaf rows store in the
+        // hover state. Match on the resolved entry's full name instead.
+        let hoverName = localEntry?.name ?? remoteEntry?.name ?? row.name
+        let isCurrent = localEntry?.name == branch
+        let hovering = hasBranch
+            ? (isRemote ? hoveredRemoteBranch == hoverName : hoveredBranch == hoverName)
+            : hoveredGroup == key
+        let collapseHelp = GitCopy.localized(expanded ? "Collapse group" : "Expand group")
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        git.toggleBranchGroup(key)
+                    }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(GitChrome.faint)
+                        .frame(width: 10)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+                .buttonStyle(.plain)
+                .help(collapseHelp)
+                .accessibilityLabel(collapseHelp)
+
+                Button {
+                    if !git.isBusy {
+                        if hasBranch {
+                            if let localEntry { tapBranch(localEntry.name) }
+                            else if let remoteEntry { tapRemoteBranch(remoteEntry.name) }
+                        } else {
+                            git.toggleBranchGroup(key)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: hasBranch
+                              ? (isCurrent ? "checkmark" : "arrow.triangle.branch")
+                              : "folder")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(isCurrent ? GitChrome.accentStrong
+                                : (hasBranch ? GitChrome.faint : GitChrome.accent))
+                            .frame(width: 15)
+                        Text(verbatim: row.displayName)
+                            .font(Theme.mono(12, weight: hasBranch ? (isCurrent ? .bold : .medium) : .semibold))
+                            .foregroundStyle(hasBranch ? GitChrome.ink : GitChrome.ink.opacity(0.88))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(verbatim: "\(count)")
+                            .font(Theme.mono(10, weight: .semibold))
+                            .foregroundStyle(GitChrome.faint)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(GitChrome.inset))
+                        if hasBranch && isCurrent {
+                            if syncCounts.ahead > 0 {
+                                Text(verbatim: "↑\(syncCounts.ahead)")
+                                    .font(Theme.mono(10.5, weight: .semibold))
+                                    .foregroundStyle(GitChrome.accent)
+                            }
+                            if syncCounts.behind > 0 {
+                                Text(verbatim: "↓\(syncCounts.behind)")
+                                    .font(Theme.mono(10.5, weight: .semibold))
+                                    .foregroundStyle(GitChrome.mint)
+                            }
+                        }
+                        Spacer(minLength: 4)
+                        if !hovering, let remoteEntry {
+                            Text(verbatim: remoteEntry.lastActivity)
+                                .font(Theme.mono(10.5))
+                                .foregroundStyle(GitChrome.faint)
+                                .lineLimit(1)
+                        } else if !hovering, let localEntry {
+                            Text(verbatim: localEntry.lastActivity)
+                                .font(Theme.mono(10.5))
+                                .foregroundStyle(GitChrome.faint)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 8)
+                    .frame(height: isRemote ? 34 : 38)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(git.isBusy && hasBranch)
+                .help(hasBranch
+                      ? (isRemote
+                         ? String(format: GitCopy.localized("Checkout %@ as a local branch"), remoteEntry?.name ?? row.name)
+                         : GitCopy.localized("Switch to this branch"))
+                      : collapseHelp)
+
+                if let localEntry, hovering && !isCurrent {
+                    Button {
+                        openMergeComposer(source: localEntry.name)
+                    } label: {
+                        Text(GitCopy.localized("Merge…"))
+                            .font(Theme.display(11, weight: .semibold))
+                            .foregroundStyle(GitChrome.accentStrong)
+                            .padding(.horizontal, 8)
+                            .frame(height: 24)
+                            .background(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .fill(GitChrome.accentSoft)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(git.isBusy)
+                }
+                if let localEntry {
+                    localBranchActionsMenu(localEntry)
+                        .padding(.trailing, 6)
+                } else if let remoteEntry {
+                    remoteBranchActionsMenu(remoteEntry)
+                        .padding(.trailing, 6)
+                }
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(hovering ? GitChrome.hover : Color.clear)
+            )
+            .onHover { inside in
+                if hasBranch {
+                    if isRemote {
+                        hoveredRemoteBranch = inside ? hoverName : (hoveredRemoteBranch == hoverName ? nil : hoveredRemoteBranch)
+                    } else {
+                        hoveredBranch = inside ? hoverName : (hoveredBranch == hoverName ? nil : hoveredBranch)
+                    }
+                } else {
+                    hoveredGroup = inside ? key : (hoveredGroup == key ? nil : hoveredGroup)
+                }
+            }
+            .contextMenu {
+                if let localEntry { localBranchMenuItems(localEntry) }
+                else if let remoteEntry { remoteBranchMenuItems(remoteEntry) }
+                else { Button(collapseHelp) { git.toggleBranchGroup(key) } }
+            }
+            .padding(.leading, CGFloat(row.depth) * 12)
+
+            if let pending = git.pending, let target = pendingTarget(pending),
+               (target == localEntry?.name || target == remoteEntry?.name),
+               !recentShowsPending(target) {
+                inlineConfirm(pending)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+            }
+        }
+    }
+
+    private func remoteBranchRow(
+        _ entry: GitWorkspaceModel.RemoteBranchEntry,
+        displayName: String? = nil,
+        depth: Int = 0
+    ) -> some View {
         let hovering = hoveredRemoteBranch == entry.name
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -3443,7 +4284,7 @@ struct GitWorkspaceView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(GitChrome.faint)
                             .frame(width: 15)
-                        Text(verbatim: entry.name)
+                        Text(verbatim: displayName ?? entry.name)
                             .font(Theme.mono(12, weight: .medium))
                             .foregroundStyle(GitChrome.dim)
                             .lineLimit(1)
@@ -3485,6 +4326,7 @@ struct GitWorkspaceView: View {
                     .padding(.vertical, 6)
             }
         }
+        .padding(.leading, CGFloat(depth) * 12)
     }
 
     private func branchMenuLabel() -> some View {
@@ -3532,11 +4374,11 @@ struct GitWorkspaceView: View {
         }
         .disabled(isCurrent || git.isBusy)
         Button {
-            tapMergeBranch(entry.name)
+            openMergeComposer(source: entry.name)
         } label: {
-            Label(GitCopy.localized("Merge into current branch"), systemImage: "arrow.triangle.merge")
+            Label(GitCopy.localized("Merge…"), systemImage: "arrow.triangle.merge")
         }
-        .disabled(isCurrent || git.isBusy)
+        .disabled(git.isBusy || (git.snapshot?.branches.count ?? 0) < 2)
         Button {
             tapRebaseBranch(entry.name)
         } label: {
@@ -3577,11 +4419,11 @@ struct GitWorkspaceView: View {
         }
         .disabled(git.isBusy)
         Button {
-            tapMergeBranch(entry.name)
+            openMergeComposer(source: entry.name)
         } label: {
-            Label(GitCopy.localized("Merge into current branch"), systemImage: "arrow.triangle.merge")
+            Label(GitCopy.localized("Merge…"), systemImage: "arrow.triangle.merge")
         }
-        .disabled(git.isBusy)
+        .disabled(git.isBusy || (git.snapshot?.branches.isEmpty ?? true))
         Button {
             copyToPasteboard(entry.name, label: entry.name)
         } label: {
@@ -3647,7 +4489,19 @@ struct GitWorkspaceView: View {
     }
 
     private func moveBranchHighlight(_ delta: Int) {
-        let names = filteredBranches.map(\.name)
+        // Only rows the list actually renders: a folded local section has
+        // none, and the page cut ("Show N more") / a folded group hides its
+        // children. Highlighting an invisible branch would make Return act on
+        // a row the user cannot see.
+        let names: [String]
+        if isSectionExpanded(.local) {
+            let limit = branchSearchActive ? Int.max : git.branchVisibleLimit(for: .local)
+            names = GitBranchTree.limited(localBranchRows, rowLimit: limit).rows
+                .filter { !$0.isGroup }
+                .map(\.name)
+        } else {
+            names = []
+        }
         guard !names.isEmpty else {
             git.highlightedBranch = nil
             return
@@ -3659,7 +4513,12 @@ struct GitWorkspaceView: View {
         }
     }
 
-    private func branchListRow(_ entry: GitWorkspaceModel.BranchEntry) -> some View {
+    private func branchListRow(
+        _ entry: GitWorkspaceModel.BranchEntry,
+        displayName: String? = nil,
+        depth: Int = 0,
+        showsPending: Bool = true
+    ) -> some View {
         let isCurrent = entry.name == branch
         let isActive = git.highlightedBranch == entry.name
         let hovering = hoveredBranch == entry.name
@@ -3724,7 +4583,7 @@ struct GitWorkspaceView: View {
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundStyle(isCurrent ? GitChrome.accentStrong : GitChrome.faint)
                                 .frame(width: 15)
-                            Text(verbatim: entry.name)
+                            Text(verbatim: displayName ?? entry.name)
                                 .font(Theme.mono(12, weight: isCurrent ? .bold : .medium))
                                 .foregroundStyle(GitChrome.ink)
                                 .lineLimit(1)
@@ -3756,12 +4615,13 @@ struct GitWorkspaceView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(git.isBusy)
+                    .help(entry.name)
 
                     if hovering && !isCurrent {
                         Button {
-                            tapMergeBranch(entry.name)
+                            openMergeComposer(source: entry.name)
                         } label: {
-                            Text(GitCopy.localized("Merge"))
+                            Text(GitCopy.localized("Merge…"))
                                 .font(Theme.display(11, weight: .semibold))
                                 .foregroundStyle(GitChrome.accentStrong)
                                 .padding(.horizontal, 8)
@@ -3787,12 +4647,13 @@ struct GitWorkspaceView: View {
             }
             .contextMenu { localBranchMenuItems(entry) }
 
-            if let pending = git.pending, pendingTarget(pending) == entry.name {
+            if showsPending, let pending = git.pending, pendingTarget(pending) == entry.name {
                 inlineConfirm(pending)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 6)
             }
         }
+        .padding(.leading, CGFloat(depth) * 12)
     }
 
     private func pendingTarget(_ pending: GitPending) -> String? {
@@ -3804,6 +4665,8 @@ struct GitWorkspaceView: View {
         case .deleteBranch(let name): return name
         case .forceDeleteBranch(let name, _): return name
         case .deleteRemoteBranch(let remote): return remote
+        case .confirmSwitch(let target): return target
+        case .confirmCheckoutRemote(let remote, _): return remote
         default: return nil
         }
     }
@@ -3812,22 +4675,19 @@ struct GitWorkspaceView: View {
     /// when the row is filtered out or folded away the panel shows it on top.
     private func pendingRowVisible(_ pending: GitPending) -> Bool {
         guard let target = pendingTarget(pending) else { return false }
-        if isSectionExpanded(.local), filteredBranches.contains(where: { $0.name == target }) {
-            return true
+        if recentShowsPending(target) { return true }
+        if isSectionExpanded(.local) {
+            let limit = branchSearchActive ? Int.max : git.branchVisibleLimit(for: .local)
+            let visible = GitBranchTree.limited(localBranchRows, rowLimit: limit).rows
+            if visible.contains(where: { !$0.isGroup && $0.name == target }) { return true }
         }
-        if isSectionExpanded(.remote), filteredRemoteBranches.contains(where: { $0.name == target }) {
-            return true
+        if isSectionExpanded(.remote),
+           let groupName = remoteBranchGroupNames[target] {
+            let limit = branchSearchActive ? Int.max : git.branchVisibleLimit(for: .remote)
+            let visible = GitBranchTree.limited(remoteBranchRows, rowLimit: limit).rows
+            if visible.contains(where: { !$0.isGroup && $0.name == groupName }) { return true }
         }
         return false
-    }
-
-    private func tapMergeBranch(_ source: String) {
-        guard git.snapshot != nil, !git.isBusy else { return }
-        if dirty > 0 {
-            git.pending = .mergeDirty(source: source, dirty: dirty)
-        } else {
-            performMerge(source: source)
-        }
     }
 
     private func tapBranch(_ name: String) {
@@ -3839,12 +4699,15 @@ struct GitWorkspaceView: View {
         if dirty > 0 {
             git.pending = .stashSwitch(target: name, dirty: dirty)
         } else {
-            performSwitch(name, stash: false)
+            // A branch click never switches immediately — the row asks for a
+            // second confirmation first (inline confirm under the row).
+            git.pending = .confirmSwitch(target: name)
         }
     }
 
     /// Clicking a remote branch checks it out: reuses the same-named local
     /// branch when it already exists, otherwise creates a tracking branch.
+    /// Either path asks for confirmation before touching the working tree.
     private func tapRemoteBranch(_ remote: String) {
         guard let snap = git.snapshot, !git.isBusy else { return }
         let local = GitWorkspaceModel.localBranchName(forRemoteBranch: remote)
@@ -3856,14 +4719,14 @@ struct GitWorkspaceView: View {
             if dirty > 0 {
                 git.pending = .stashSwitch(target: local, dirty: dirty)
             } else {
-                performSwitch(local, stash: false)
+                git.pending = .confirmSwitch(target: local)
             }
             return
         }
         if dirty > 0 {
             git.pending = .stashTrack(remote: remote, local: local, dirty: dirty)
         } else {
-            performCheckoutRemote(remote, local: local, stash: false)
+            git.pending = .confirmCheckoutRemote(remote: remote, local: local)
         }
     }
 
@@ -4109,7 +4972,7 @@ struct GitWorkspaceView: View {
                     )
                 git.notice = GitNotice(tone: .success, text: text)
             } else {
-                git.notice = GitNotice(tone: .error, text: outcome.message)
+                git.notice = GitNotice(tone: .error, text: outcome.message, detail: outcome.detail)
             }
             store.fileTree.refreshNow()
             store.refreshGitView()
@@ -4166,7 +5029,17 @@ struct GitWorkspaceView: View {
                     }
                     confirmButton(GitCopy.localized("Merge anyway"), style: .plain) {
                         git.pending = nil
-                        performMerge(source: source)
+                        performMerge(source: source, into: branch)
+                    }
+                case .confirmSwitch(let target):
+                    confirmButton(GitCopy.localized("Switch"), style: .primary) {
+                        git.pending = nil
+                        performSwitch(target, stash: false)
+                    }
+                case .confirmCheckoutRemote(let remote, let local):
+                    confirmButton(GitCopy.localized("Check out"), style: .primary) {
+                        git.pending = nil
+                        performCheckoutRemote(remote, local: local, stash: false)
                     }
                 case .rebaseDirty(let source, _):
                     confirmButton(GitCopy.localized("Go to commit"), style: .amber) {
@@ -4237,6 +5110,7 @@ struct GitWorkspaceView: View {
 
     private func confirmForeground(_ style: GitButtonStyle) -> Color {
         switch style {
+        case .primary: return GitChrome.onAccent
         case .amber: return Color(nsColor: CircuitPalette.onAmber)
         case .danger: return GitChrome.red
         case .plain: return GitChrome.ink
@@ -4245,37 +5119,118 @@ struct GitWorkspaceView: View {
 
     private func confirmFill(_ style: GitButtonStyle) -> Color {
         switch style {
+        case .primary: return GitChrome.accentStrong
         case .amber: return GitChrome.amber
         case .danger: return GitChrome.red.opacity(0.18)
         case .plain: return GitChrome.hover
         }
     }
 
-    private enum GitButtonStyle { case plain, amber, danger }
+    private enum GitButtonStyle { case plain, amber, danger, primary }
 
     @ViewBuilder
     private var noticeToast: some View {
         if let notice = git.notice {
-            HStack(spacing: 6) {
-                Image(systemName: notice.tone == .error ? "xmark.octagon.fill" : "checkmark.circle.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(notice.tone == .error ? GitChrome.red : GitChrome.mint)
-                Text(verbatim: notice.text)
-                    .font(Theme.display(11.5))
-                    .foregroundStyle(GitChrome.ink)
-                    .lineLimit(2)
+            let isError = notice.tone == .error
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: isError ? "xmark.octagon.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isError ? GitChrome.red : GitChrome.mint)
+                        .padding(.top, 2)
+                    Text(verbatim: notice.text)
+                        .font(Theme.display(11.5))
+                        .foregroundStyle(GitChrome.ink)
+                        .lineLimit(isError ? 4 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                    if isError {
+                        Spacer(minLength: 4)
+                        if notice.detail != nil {
+                            noticeActionButton(noticeCopied ? GitCopy.localized("Copied") : GitCopy.localized("Copy")) {
+                                copyNoticeDetails(notice)
+                            }
+                            noticeActionButton(
+                                noticeExpanded ? GitCopy.localized("Hide details") : GitCopy.localized("Show details")
+                            ) {
+                                withAnimation(.easeOut(duration: 0.14)) { noticeExpanded.toggle() }
+                            }
+                        }
+                        Button {
+                            git.notice = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(GitChrome.dim)
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(GitCopy.localized("Close"))
+                    }
+                }
+                if isError, noticeExpanded, let detail = notice.detail {
+                    ScrollView {
+                        Text(verbatim: detail)
+                            .font(Theme.mono(10.5))
+                            .foregroundStyle(GitChrome.dim)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 180)
+                    .padding(8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(GitChrome.inset)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(GitChrome.line, lineWidth: 1)
+                    )
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .frame(maxWidth: isError ? 520 : nil, alignment: .leading)
             .background(
-                Capsule(style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(GitChrome.card)
                     .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
             )
-            .overlay(Capsule(style: .continuous).strokeBorder(GitChrome.line, lineWidth: 1))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(GitChrome.line, lineWidth: 1)
+            )
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
             .transition(.opacity)
+        }
+    }
+
+    private func noticeActionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(Theme.display(10.5, weight: .medium))
+                .foregroundStyle(GitChrome.accentStrong)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(GitChrome.hover)
+                )
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private func copyNoticeDetails(_ notice: GitNotice) {
+        let text = notice.detail ?? notice.text
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        noticeCopied = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            noticeCopied = false
         }
     }
 
@@ -4335,15 +5290,14 @@ struct GitWorkspaceView: View {
         git.runOperation { GitWorkspaceModel.fetchAll(repo: $0.repoPath) }
     }
 
-    private func performMerge(source: String) {
+    private func performMerge(source: String, into target: String) {
         guard let snap = git.snapshot, !git.isBusy else { return }
         git.pending = nil
         git.isBusy = true
         let repo = snap.repoPath
-        let branch = snap.branch
         Task {
             let outcome = await Task.detached(priority: .userInitiated) {
-                GitWorkspaceModel.merge(repo: repo, into: branch, source: source)
+                GitWorkspaceModel.mergeBranches(repo: repo, source: source, into: target)
             }.value
             if outcome.ok {
                 git.notice = GitNotice(tone: .success, text: outcome.message)

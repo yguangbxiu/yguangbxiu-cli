@@ -344,6 +344,60 @@ final class GitWorkspaceTests: XCTestCase {
         let track = GitCopy.pendingMessage(.stashTrack(remote: "origin/feat/x", local: "feat/x", dirty: 3))
         XCTAssertTrue(track.contains("origin/feat/x"))
         XCTAssertTrue(track.contains("3"))
+        let switchConfirm = GitCopy.pendingMessage(.confirmSwitch(target: "feat/git-merge"))
+        XCTAssertTrue(switchConfirm.contains("feat/git-merge"))
+        let remoteConfirm = GitCopy.pendingMessage(.confirmCheckoutRemote(remote: "origin/feat/x", local: "feat/x"))
+        XCTAssertTrue(remoteConfirm.contains("origin/feat/x"))
+        XCTAssertTrue(remoteConfirm.contains("feat/x"))
+    }
+
+    func testBranchTreeGroupsFeatSiblingsUnderFeatRow() {
+        let names = ["main", "feat/1", "feat/2"]
+        let folded = GitBranchTree.rows(for: names, scope: "local")
+        XCTAssertEqual(folded.map(\.displayName), ["main", "feat"])
+        XCTAssertEqual(folded[1].kind, .group(count: 2, hasBranch: false))
+        XCTAssertEqual(folded[1].groupKey, "local:feat")
+
+        let expanded = GitBranchTree.rows(for: names, scope: "local", expanded: ["local:feat"])
+        XCTAssertEqual(expanded.map(\.displayName), ["main", "feat", "1", "2"])
+        XCTAssertEqual(expanded.filter { !$0.isGroup }.map(\.name), ["main", "feat/1", "feat/2"])
+        XCTAssertEqual(expanded.filter { !$0.isGroup }.map(\.depth), [0, 1, 1])
+    }
+
+    func testBranchTreeLimitedCapsRowsAndReportsRemaining() {
+        let rows = GitBranchTree.rows(
+            for: ["main", "b", "c", "d", "e", "f", "g"],
+            scope: "local"
+        )
+        let first = GitBranchTree.limited(rows, rowLimit: 6)
+        XCTAssertEqual(first.rows.map(\.name), ["main", "b", "c", "d", "e", "f"])
+        XCTAssertEqual(first.hiddenRowCount, 1)
+
+        let all = GitBranchTree.limited(rows, rowLimit: 20)
+        XCTAssertEqual(all.rows, rows)
+        XCTAssertEqual(all.hiddenRowCount, 0)
+
+        let none = GitBranchTree.limited(rows, rowLimit: 0)
+        XCTAssertTrue(none.rows.isEmpty)
+        XCTAssertEqual(none.hiddenRowCount, rows.count)
+    }
+
+    @MainActor
+    func testBranchSectionPaginationAddsOneBatchPerTapAndResets() {
+        let state = GitWorkspaceState()
+        XCTAssertEqual(state.branchVisibleLimit(for: .local), GitWorkspaceState.branchSectionPageSize)
+        state.showMoreBranches(.local)
+        XCTAssertEqual(
+            state.branchVisibleLimit(for: .local),
+            GitWorkspaceState.branchSectionPageSize * 2
+        )
+        XCTAssertEqual(state.branchVisibleLimit(for: .remote), GitWorkspaceState.branchSectionPageSize)
+        XCTAssertEqual(GitWorkspaceState.recentBranchDefaultCount, 3)
+        XCTAssertEqual(GitWorkspaceState.recentBranchMaxCount, 6)
+        state.recentBranchesExpanded = true
+        state.resetBranchSectionLimits()
+        XCTAssertEqual(state.branchVisibleLimit(for: .local), GitWorkspaceState.branchSectionPageSize)
+        XCTAssertFalse(state.recentBranchesExpanded)
     }
 
     @MainActor
@@ -600,5 +654,229 @@ final class GitWorkspaceTests: XCTestCase {
         XCTAssertTrue(git.message.isEmpty)
         XCTAssertFalse(git.selectionInitialized)
         XCTAssertTrue(git.isGitUnavailableForCurrentFolder)
+    }
+
+    func testBranchTreeCollapsesSharedPrefixIntoOneGroup() {
+        let names = ["fix/1", "fix/2"]
+        let folded = GitBranchTree.rows(for: names, scope: "local")
+        XCTAssertEqual(folded.count, 1)
+        XCTAssertEqual(folded[0].name, "fix")
+        XCTAssertEqual(folded[0].displayName, "fix")
+        XCTAssertEqual(folded[0].groupKey, "local:fix")
+        XCTAssertEqual(folded[0].kind, .group(count: 2, hasBranch: false))
+
+        let expanded = GitBranchTree.rows(for: names, scope: "local", expandAll: true)
+        XCTAssertEqual(expanded.map(\.displayName), ["fix", "1", "2"])
+        XCTAssertEqual(expanded.dropFirst().map(\.name), ["fix/1", "fix/2"])
+        XCTAssertEqual(expanded.dropFirst().map(\.depth), [1, 1])
+        XCTAssertTrue(expanded.dropFirst().allSatisfy { !$0.isGroup })
+    }
+
+    func testBranchTreeKeepsUniquePrefixesFlat() {
+        let rows = GitBranchTree.rows(for: ["main", "fix/login", "dev"], scope: "local")
+        XCTAssertEqual(rows.map(\.name), ["main", "fix/login", "dev"])
+        XCTAssertEqual(rows.map(\.displayName), ["main", "fix/login", "dev"])
+        XCTAssertTrue(rows.allSatisfy { !$0.isGroup && $0.groupKey == nil })
+    }
+
+    func testBranchTreeGroupRowCarriesRealBranchWithoutDuplicatingIt() {
+        let rows = GitBranchTree.rows(for: ["fix", "fix/1", "fix/2"], scope: "local", expandAll: true)
+        XCTAssertEqual(rows.map(\.displayName), ["fix", "1", "2"])
+        XCTAssertEqual(rows[0].kind, .group(count: 2, hasBranch: true))
+        XCTAssertEqual(rows[0].name, "fix")
+        XCTAssertEqual(rows.dropFirst().map(\.name), ["fix/1", "fix/2"])
+    }
+
+    func testBranchTreeCompressesSingleChildChainsToNearestFork() {
+        let rows = GitBranchTree.rows(
+            for: ["feat/git/history", "feat/git/flatlist"],
+            scope: "local",
+            expandAll: true
+        )
+        XCTAssertEqual(rows.map(\.displayName), ["feat/git", "history", "flatlist"])
+        XCTAssertEqual(rows[0].groupKey, "local:feat/git")
+        XCTAssertEqual(rows.dropFirst().map(\.name), ["feat/git/history", "feat/git/flatlist"])
+    }
+
+    func testBranchTreePreservesInputOrderAndNestedGroups() {
+        let rows = GitBranchTree.rows(
+            for: ["main", "fix/1", "fix/2", "fix/a/x", "fix/a/y", "dev"],
+            scope: "local",
+            expandAll: true
+        )
+        XCTAssertEqual(rows.map(\.displayName), ["main", "fix", "1", "2", "fix/a", "x", "y", "dev"])
+        XCTAssertEqual(rows[1].kind, .group(count: 4, hasBranch: false))
+        XCTAssertEqual(rows[4].kind, .group(count: 2, hasBranch: false))
+        XCTAssertEqual(rows[4].groupKey, "local:fix/a")
+        XCTAssertEqual(rows[4].depth, 1)
+        XCTAssertEqual(rows[5].name, "fix/a/x")
+    }
+
+    func testBranchTreeGroupKeysAreScopedAndSearchShowsFullNames() {
+        let names = ["fix/1", "fix/2"]
+        let local = GitBranchTree.rows(for: names, scope: "local", expanded: ["local:fix"])
+        XCTAssertEqual(local.map(\.displayName), ["fix", "1", "2"])
+        let remote = GitBranchTree.rows(for: names, scope: "remote", expanded: ["local:fix"])
+        XCTAssertEqual(remote.map(\.displayName), ["fix"])
+        let searching = GitBranchTree.rows(
+            for: names,
+            scope: "local",
+            expandAll: true,
+            showFullNames: true
+        )
+        XCTAssertEqual(searching.map(\.displayName), ["fix", "fix/1", "fix/2"])
+    }
+
+    func testBranchTreeGroupKeysIncludeNestedGroups() {
+        let names = ["main", "fix/1", "fix/2", "fix/a/x", "fix/a/y", "feat/git/history", "feat/git/flatlist"]
+        XCTAssertEqual(
+            GitBranchTree.groupKeys(for: names, scope: "local"),
+            ["local:fix", "local:fix/a", "local:feat/git"]
+        )
+        XCTAssertEqual(GitBranchTree.groupKeys(for: ["main", "dev"], scope: "local"), [])
+    }
+
+    @MainActor
+    func testBranchGroupsExpandAndCollapseAllWithoutTouchingOtherKeys() {
+        let state = GitWorkspaceState()
+        state.expandedBranchGroups = ["remote:fix", "local:stale"]
+        let keys = Set(GitBranchTree.groupKeys(
+            for: ["fix/1", "fix/2", "feat/git/history", "feat/git/flatlist"],
+            scope: "local"
+        ))
+        state.setBranchGroups(keys, expanded: true)
+        XCTAssertEqual(state.expandedBranchGroups, ["remote:fix", "local:stale", "local:fix", "local:feat/git"])
+        state.setBranchGroups(keys, expanded: false)
+        XCTAssertEqual(state.expandedBranchGroups, ["remote:fix", "local:stale"])
+    }
+
+    @MainActor
+    func testBranchGroupExpandStateTogglesIndependently() {
+        let state = GitWorkspaceState()
+        XCTAssertTrue(state.expandedBranchGroups.isEmpty)
+        state.toggleBranchGroup("local:fix")
+        XCTAssertEqual(state.expandedBranchGroups, ["local:fix"])
+        state.toggleBranchGroup("remote:fix")
+        XCTAssertEqual(state.expandedBranchGroups, ["local:fix", "remote:fix"])
+        state.toggleBranchGroup("local:fix")
+        XCTAssertEqual(state.expandedBranchGroups, ["remote:fix"])
+    }
+
+    func testPushRejectionSurfacesActionableReasonAndKeepsFullOutput() {
+        let stderr = """
+        To codeup.aliyun.com:64b8aa3c77915b977f7b6c92/qingqi-dsh-enterprise.git
+         !\trefs/heads/main:refs/heads/main\t[rejected] (fetch first)
+        error: failed to push some refs to 'codeup.aliyun.com:64b8aa3c77915b977f7b6c92/qingqi-dsh-enterprise.git'
+        hint: Updates were rejected because the remote contains work that you do not
+        hint: have locally. This is usually caused by another repository pushing to
+        hint: the same ref. If you want to integrate the remote changes, use
+        hint: 'git pull' before pushing again.
+        hint: See the 'Note about fast-forwards' in 'git push --help' for details.
+        """
+        let failure = GitWorkspaceModel.PushFailure.parse(stderr: stderr, exitCode: 1)
+        XCTAssertEqual(failure.kind, .nonFastForward)
+        XCTAssertTrue(failure.reasons.contains { $0.contains("[rejected]") && $0.contains("fetch first") })
+        XCTAssertFalse(failure.reasons.contains { $0.hasPrefix("To codeup") })
+        XCTAssertTrue(failure.message.contains("fetch first"))
+        let detail = failure.detail(
+            repo: "/Users/ygliu/IdeaProjects/qingqi-dsh-enterprise",
+            branch: "main",
+            hasUpstream: true
+        )
+        XCTAssertTrue(detail.contains("git -C /Users/ygliu/IdeaProjects/qingqi-dsh-enterprise push"))
+        XCTAssertTrue(detail.contains("exit status: 1"))
+        XCTAssertTrue(detail.contains("hint: Updates were rejected"))
+        XCTAssertTrue(detail.contains("To codeup.aliyun.com"))
+    }
+
+    func testPushFailureIgnoresRemoteProgressLines() {
+        let stderr = """
+        remote: Resolving deltas: 100% (1/1), completed with 1 local object.
+        remote: error: protected branch: main
+        ! [remote rejected] main -> main (pre-receive hook declined)
+        error: failed to push some refs to 'git@example.com:team/repo.git'
+        """
+        let failure = GitWorkspaceModel.PushFailure.parse(stderr: stderr, exitCode: 1)
+        XCTAssertEqual(failure.kind, .rejected)
+        XCTAssertFalse(failure.reasons.contains { $0.contains("Resolving deltas") })
+        XCTAssertTrue(failure.message.contains("protected branch: main"))
+    }
+
+    func testPushHookRejectionIsNotMisclassifiedAsNonFastForward() {
+        let stderr = """
+        remote: error: protected branch: main
+        ! [remote rejected] main -> main (pre-receive hook declined)
+        error: failed to push some refs to 'git@example.com:team/repo.git'
+        """
+        let failure = GitWorkspaceModel.PushFailure.parse(stderr: stderr, exitCode: 1)
+        XCTAssertEqual(failure.kind, .rejected)
+        XCTAssertTrue(failure.reasons.contains { $0.contains("protected branch: main") })
+        XCTAssertTrue(failure.reasons.contains { $0.contains("pre-receive hook declined") })
+        XCTAssertTrue(failure.message.contains("protected branch: main"))
+        XCTAssertFalse(failure.message.contains("non-fast-forward"))
+    }
+
+    func testPushAuthenticationFailureKeepsRawOutputAndReason() {
+        let stderr = """
+        git@codeup.aliyun.com: Permission denied (publickey).
+        fatal: Could not read from remote repository.
+
+        Please make sure you have the correct access rights
+        and the repository exists.
+        """
+        let failure = GitWorkspaceModel.PushFailure.parse(stderr: stderr, exitCode: 128)
+        XCTAssertEqual(failure.kind, .authentication)
+        XCTAssertTrue(failure.reasons.contains { $0.contains("Permission denied") })
+        XCTAssertTrue(failure.message.contains("Permission denied"))
+        XCTAssertTrue(failure.raw.contains("Please make sure you have the correct access rights"))
+    }
+
+    func testPushFailureWithNoStderrStillReportsExitStatus() {
+        let failure = GitWorkspaceModel.PushFailure.parse(stderr: "", exitCode: 1)
+        XCTAssertEqual(failure.kind, .other)
+        XCTAssertEqual(failure.reasons, ["git exited with status 1"])
+        XCTAssertTrue(failure.message.contains("git exited with status 1"))
+    }
+
+    // MARK: - Files tree header branch resolution
+
+    @MainActor
+    func testCurrentFolderBranchUsesProbeOnlyForMatchingFolder() {
+        let state = GitWorkspaceState()
+        let path = state.repoDir.path
+        XCTAssertNil(state.currentFolderBranch)
+
+        state.applyProbeResult(path: path + "-other", available: true, branch: "stale")
+        XCTAssertNil(state.currentFolderBranch)
+
+        state.applyProbeResult(path: path, available: true, branch: "feat/branch-chip")
+        XCTAssertEqual(state.currentFolderBranch, "feat/branch-chip")
+
+        state.applyProbeResult(path: path, available: false, branch: nil)
+        XCTAssertNil(state.currentFolderBranch)
+        XCTAssertFalse(state.hasUsableRepository)
+    }
+
+    @MainActor
+    func testSnapshotBranchForCurrentFolderIsRepoScoped() {
+        let state = GitWorkspaceState()
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main", repoPath: "/tmp/not-this-repo"),
+            changes: []
+        )
+        XCTAssertNil(state.snapshotBranchForCurrentFolder)
+
+        let root = GitWatcher.worktreeRoot(near: state.repoDir)?.path ?? state.repoDir.path
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "feat/branch-chip", repoPath: root),
+            changes: []
+        )
+        XCTAssertEqual(state.snapshotBranchForCurrentFolder, "feat/branch-chip")
+
+        state.viewState = GitWorkspaceModel.GitViewState(
+            snapshot: GitWorkspaceModel.Snapshot(branch: "main", repoPath: root, error: "Not a git repository"),
+            changes: []
+        )
+        XCTAssertNil(state.snapshotBranchForCurrentFolder)
     }
 }

@@ -528,9 +528,9 @@ private struct TaskRowView: View {
 
     private var isSelected: Bool {
         guard !isNarrowing else { return false }
-        // The center file tree is its folder's turn to hold the single
-        // highlight — task rows go quiet until a task click returns to the
-        // terminal.
+        // The center Files / Git tab view is its folder's turn to hold the
+        // single highlight — task rows go quiet until a task click returns
+        // to the terminal.
         guard store.centerFilesFolderId == nil else { return false }
         guard store.activeWorkspaceId == workspace.id else { return false }
         guard workspace.activePaneId == row.paneId else { return false }
@@ -639,7 +639,13 @@ private struct TaskRowView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .layoutPriority(0)
 
-            CircuitStatePill(presentation: pres)
+            // `.task-time` — one fixed column at the trailing edge: the
+            // 已运行 stopwatch for a live row, 结束多久 otherwise (idle rows
+            // included: 刚刚 / 昨天 / 前天 / 3天前 / 12/5). Selection trades it
+            // for the action cluster to the right of the row.
+            if !(isSelected && !isBulkSelecting), !showsKeyHint {
+                timeSlot
+            }
         }
     }
 
@@ -655,18 +661,27 @@ private struct TaskRowView: View {
                 .layoutPriority(0)
             CircuitEffortLabel(effort: session.modelReadout?.effort)
                 .padding(.leading, 1)
-            Spacer(minLength: 0)
-            if !isSelected {
-                TimelineView(.periodic(from: .now, by: 30)) { context in
-                    CircuitRowTimeLabel(
-                        text: SidebarCircuitModel.rowTimeText(for: session, now: context.date),
-                        isRunning: circuitProfile == .running
-                    )
-                }
-                .padding(.leading, 4)
-            }
         }
         .frame(minHeight: 18)
+    }
+
+    /// One column, two states. Both are mono digits in a fixed 50pt frame so
+    /// the right edge lines up down the whole list; a live run and a quiet row
+    /// never change the column's geometry.
+    @ViewBuilder
+    private var timeSlot: some View {
+        if activity.isRunning, let since = session.runningSince {
+            RunningClock(since: since, size: 10.5)
+                .frame(width: Theme.sidebarMetaColumnWidth, alignment: .trailing)
+                .help(activity.label)
+        } else {
+            RelativeTimeLabel(
+                date: SidebarListRules.endTime(of: session),
+                width: Theme.sidebarMetaColumnWidth,
+                size: 10.5
+            )
+            .help(timeHelp)
+        }
     }
 
     /// Selected-row actions (pin / archive / delete), matching the prototype's right-side action cluster.
@@ -845,6 +860,12 @@ private struct TaskRowView: View {
                 animated: markAnimated,
                 light: colorScheme == .light
             )
+            // The mark is the row's only status affordance now; hovering it spells the state out.
+            .overlay {
+                Color.clear
+                    .contentShape(Circle())
+                    .help(presentation.stateText)
+            }
             VStack(alignment: .leading, spacing: 3) {
                 lineOne
                 lineTwo
@@ -895,8 +916,8 @@ private struct TaskRowView: View {
         .locateHighlight(active: isFlashing, pulse: locatePulse, cornerRadius: 9)
         .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 9)
         .opacity(isContext ? 0.62 : 1)
-        // Status flips (approval → running → quiet) repaint the card fill, stroke,
-        // pill and mark colour. Cross-fade them so a state change reads as a
+        // Status flips (approval → running → quiet) repaint the card fill,
+        // stroke and mark colour. Cross-fade them so a state change reads as a
         // transition instead of a hard colour snap.
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: presentation)
         .contentShape(Rectangle())

@@ -4,11 +4,13 @@ import SwiftUI
 // MARK: - Model
 
 /// App-level (cross-window) live view of every running agent — the data behind
-/// the right-side agent overview sidebar. Mirrors `NotificationInbox`: a
-/// `@MainActor @Observable` singleton. But it's a *derived* view, not a store —
-/// `entries` aggregates the agent sessions across every window's
-/// `WorkspaceStore` on read, so SwiftUI's observation of each `Session`'s
-/// `activityState` / `lastCommandExit` drives the re-render with no manual push.
+/// the menu-bar notification center's Unread / All lists. Mirrors
+/// `NotificationInbox`: a `@MainActor @Observable` singleton. But it's a
+/// *derived* view, not a store — `entries` aggregates the agent sessions
+/// across every window's `WorkspaceStore` on read, so SwiftUI's observation
+/// of each `Session`'s `activityState` / `lastCommandExit` drives the re-render
+/// with no manual push. The right sidebar now shows on-disk session history
+/// only; live tasks are managed from the left sidebar's 会话 view.
 @MainActor
 @Observable
 final class AgentMonitor {
@@ -359,10 +361,6 @@ struct AgentOverviewSidebar: View {
     }
 
     let store: WorkspaceStore
-    var monitor = AgentMonitor.shared
-    /// Reading the model here registers the observation, so flipping the
-    /// setting re-renders the panel live.
-    private var showTags: Bool { YgbxSettingsModel.shared.showAgentPanelTag }
 
     var body: some View {
         // The resize affordance lives in the window (`ContentView`'s
@@ -374,118 +372,12 @@ struct AgentOverviewSidebar: View {
             .glassChromeBackground()
     }
 
-    // Selected page + the footer toggle.
+    /// Single-page history panel: no footer switcher, no tab bar. Its × button
+    /// closes the whole right sidebar; `sidebar.right` in the top strip reopens.
     private var fullBody: some View {
-        VStack(spacing: 0) {
-            switch store.rightSidebarContent {
-            case .agents:
-                agentsBody
-            case .history:
-                SessionHistoryView(store: store)
-            case .info:
-                SessionInfoView(store: store)
-            case .files:
-                // The same tree the diff pill can root at a repo: this panel
-                // is its only home now, and it follows `store.fileTreeRoot`
-                // (project folder, or the pill's temporary override).
-                FileTreeView(store: store, model: store.fileTree, presentation: .compact)
-            }
-            footer
+        SessionHistoryView(store: store) {
+            store.setRightSidebarMode(.hidden)
         }
         .frame(width: store.rightSidebarWidth)
     }
-
-    private var agentsBody: some View {
-        let entries = monitor.entries   // aggregate once per render, not per read
-        return VStack(spacing: 0) {
-            RightPanelHeader(title: "agents", count: entries.count)
-            if entries.isEmpty {
-                PanelEmptyState(symbol: "sparkles", message: "no agents running")
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(entries) { entry in
-                            AgentOverviewRow(entry: entry, showTags: showTags)
-                                .onTapGesture { monitor.onActivate(entry.id) }
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
-        HStack(spacing: Theme.chromeControlSpacing) {
-            footerSegment(.agents, systemName: "sparkles", help: "Agents")
-            footerSegment(.history, systemName: "clock", help: "Session History")
-            footerSegment(.info, systemName: "info.circle", help: "Session Info")
-            // Appended rather than prepended: the three existing slots keep
-            // their positions, and the top strip's folder button is still the
-            // fast door to this one.
-            footerSegment(.files, systemName: "folder", help: "Files")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, Theme.chromeBarEdgeInset)
-        .padding(.vertical, Theme.chromeBottomBarVerticalPadding)
-    }
-
-    private func footerSegment(_ content: RightSidebarContent, systemName: String, help: String) -> some View {
-        FooterSegment(
-            systemName: systemName,
-            isActive: store.rightSidebarContent == content,
-            help: help
-        ) {
-            withAnimation(Theme.chromeTransition) {
-                store.setRightSidebarContent(content)
-            }
-        }
-    }
-}
-
-private struct AgentOverviewRow: View {
-    let entry: AgentMonitor.Entry
-    let showTags: Bool
-    @State private var isHovered = false
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AgentIconView(asset: entry.agent.iconAsset, fallbackSymbol: entry.agent.symbol, size: 16)
-            VStack(alignment: .leading, spacing: 1) {
-                // What this agent is working on leads: with several sessions of
-                // the same agent running, it's the only line that differs.
-                Text(entry.tabTitle)
-                    .font(Theme.display(12.5, weight: .medium))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .lineLimit(1)
-                // Head truncation, matching the sidebar's own path subtitle:
-                // the tail holds the project name.
-                Text(entry.locationLabel)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.chromeMuted.opacity(0.75))
-                    .lineLimit(1)
-                    .truncationMode(.head)
-            }
-            Spacer(minLength: 6)
-            // The colored state word does the work the left accent bar used to.
-            Text(entry.state.label)
-                .font(Theme.display(10, weight: .medium))
-                .foregroundStyle(agentStateWordColor(entry.state))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, Theme.sidebarRowVerticalPadding)
-        .background((isHovered ? Theme.chromeHover : Color.clear).workspaceTagStripe(shownTag))
-        .clipShape(Theme.chromeSelectionShape)
-        .padding(.horizontal, Theme.space2)
-        .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
-        .help(entry.hoverText(tag: shownTag))
-    }
-
-    /// The tag this row actually displays — nil once the panel's tag display is
-    /// switched off, so the stripe and the tooltip can't disagree about it.
-    private var shownTag: WorkspaceTag? { showTags ? entry.tag : nil }
 }

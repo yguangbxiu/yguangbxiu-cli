@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The sidebar's header strip — everything above the tree in
@@ -177,7 +178,7 @@ struct SidebarHeader: View {
                 systemName: "folder.badge.plus",
                 fontSize: 13,
                 size: 26,
-                help: String(localized: "Open a local folder", bundle: .ygbxResources),
+                help: String(localized: "Add a project (open, create, clone, or virtual workspace)", bundle: .ygbxResources),
                 action: onOpenFolder
             )
             // 批量选择's one permanent entry point. It lives here rather than
@@ -300,7 +301,7 @@ private struct SidebarSegmentButton: View {
 /// asked for the keyboard — only that a new request arrived.
 private struct SidebarSearchField: View {
     @Bindable var store: WorkspaceStore
-    @FocusState private var isFocused: Bool
+    @State private var isFocused = false
     /// The last focus request this field acted on; requests are a counter so
     /// pressing ⌘F twice with no typing in between still re-focuses.
     @State private var handledFocusRequest = 0
@@ -327,11 +328,18 @@ private struct SidebarSearchField: View {
     }
 
     private var field: some View {
-        TextField(placeholder, text: $store.sidebarQuery)
-            .textFieldStyle(.plain)
-            .font(Theme.sidebarDisplay(11.5))
-            .foregroundStyle(Theme.chromeForeground)
-            .focused($isFocused)
+        YgbxSearchField(
+            placeholder: placeholder,
+            text: $store.sidebarQuery,
+            font: YgbxSearchField.displayFont(11.5 * Theme.sidebarFontScale, weight: .medium),
+            textColor: NSColor(Theme.chromeForeground),
+            placeholderColor: NSColor(Theme.chromeFaint),
+            isFocused: $isFocused,
+            onSubmit: { jumpToFirstHit() },
+            onEscape: { escape() }
+        )
+            .frame(maxWidth: .infinity)
+            .frame(height: 20)
             .padding(.leading, 10)
             .padding(.trailing, 26)
             .frame(height: 28)
@@ -367,8 +375,6 @@ private struct SidebarSearchField: View {
                     .padding(.trailing, 5)
                 }
             }
-            .onExitCommand { escape() }
-            .onSubmit { jumpToFirstHit() }
             .onChange(of: store.sidebarSearchFocusRequest) { _, request in
                 requestFocus(request)
             }

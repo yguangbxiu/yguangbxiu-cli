@@ -372,16 +372,11 @@ enum CircuitProfile: String, CaseIterable, Equatable, Hashable, Sendable {
     var markSpinsContinuously: Bool { self == .running }
 }
 
-enum CircuitPillStyle: Equatable {
-    case solidAmber, outlinedViolet, softRed, softMint, plainRunning, plainQuiet
-}
-
 struct CircuitRowPresentation: Equatable {
     let profile: CircuitProfile?
     let isFocus: Bool
     let stateText: String
     let tone: CircuitTone
-    let pillStyle: CircuitPillStyle
     let accentBarWidth: CGFloat
     let showsUnreadDot: Bool
     let markSymbol: String
@@ -421,15 +416,14 @@ struct CircuitRowPresentation: Equatable {
             }
         }
 
-        let pillStyle: CircuitPillStyle
         let barWidth: CGFloat
         switch resolvedProfile {
-        case .approval: pillStyle = .solidAmber; barWidth = 3
-        case .question: pillStyle = .outlinedViolet; barWidth = 2
-        case .fail: pillStyle = .softRed; barWidth = 3
-        case .unread: pillStyle = .softMint; barWidth = 2
-        case .running: pillStyle = .plainRunning; barWidth = 0
-        case .none: pillStyle = .plainQuiet; barWidth = 0
+        case .approval: barWidth = 3
+        case .question: barWidth = 2
+        case .fail: barWidth = 3
+        case .unread: barWidth = 2
+        case .running: barWidth = 0
+        case .none: barWidth = 0
         }
 
         return CircuitRowPresentation(
@@ -437,7 +431,6 @@ struct CircuitRowPresentation: Equatable {
             isFocus: isFocus && (resolvedProfile?.focusRank ?? -1) >= 0,
             stateText: label,
             tone: tone,
-            pillStyle: pillStyle,
             accentBarWidth: barWidth,
             showsUnreadDot: hasUnread && resolvedProfile != nil,
             markSymbol: markSymbol,
@@ -641,89 +634,6 @@ enum SidebarCircuitModel {
                 tone: .cyan,
                 isSolidAmber: false,
                 tooltip: "\(String(localized: "Running", bundle: .ygbxResources)) \(running)"
-            )
-        }
-        return nil
-    }
-
-    // MARK: Row time text (running duration / waiting / finished ago)
-
-    enum RowTimeKind {
-        case running, waiting, finished
-    }
-
-    static func durationText(_ interval: TimeInterval) -> String {
-        let totalMinutes = max(1, Int(interval / 60))
-        if totalMinutes < 60 {
-            return String.localizedStringWithFormat(String(localized: "%d min", bundle: .ygbxResources), totalMinutes)
-        }
-        let hours = totalMinutes / 60
-        let minutes = totalMinutes % 60
-        if hours < 24 {
-            return minutes > 0
-                ? String.localizedStringWithFormat(String(localized: "%d hr %d min", bundle: .ygbxResources), hours, minutes)
-                : String.localizedStringWithFormat(String(localized: "%d hr", bundle: .ygbxResources), hours)
-        }
-        let days = hours / 24
-        let remainingHours = hours % 24
-        return remainingHours > 0
-            ? String.localizedStringWithFormat(String(localized: "%d d %d hr", bundle: .ygbxResources), days, remainingHours)
-            : String.localizedStringWithFormat(String(localized: "%d d", bundle: .ygbxResources), days)
-    }
-
-    static func agoText(since date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let diff = max(0, now.timeIntervalSince(date))
-        if diff < 60 { return String(localized: "now", bundle: .ygbxResources) }
-        let minutes = Int(diff / 60)
-        let today = calendar.startOfDay(for: now)
-        let day = calendar.startOfDay(for: date)
-        let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-        if days <= 0 {
-            if minutes < 60 {
-                return String.localizedStringWithFormat(String(localized: "%d min ago", bundle: .ygbxResources), minutes)
-            }
-            return String.localizedStringWithFormat(String(localized: "%d hr ago", bundle: .ygbxResources), minutes / 60)
-        }
-        if days == 1 { return String(localized: "Yesterday", bundle: .ygbxResources) }
-        if days < 30 {
-            return String.localizedStringWithFormat(String(localized: "%d d ago", bundle: .ygbxResources), days)
-        }
-        return String.localizedStringWithFormat(String(localized: "%d mo ago", bundle: .ygbxResources), days / 30)
-    }
-
-    static func rowTimeText(kind: RowTimeKind, since date: Date, now: Date = Date(), calendar: Calendar = .current) -> String? {
-        switch kind {
-        case .running:
-            return String.localizedStringWithFormat(
-                String(localized: "Ongoing %@", bundle: .ygbxResources),
-                durationText(now.timeIntervalSince(date))
-            )
-        case .waiting:
-            return String.localizedStringWithFormat(
-                String(localized: "Waiting %@", bundle: .ygbxResources),
-                durationText(now.timeIntervalSince(date))
-            )
-        case .finished:
-            return agoText(since: date, now: now, calendar: calendar)
-        }
-    }
-
-    @MainActor
-    static func rowTimeText(for session: Session, now: Date = Date(), calendar: Calendar = .current) -> String? {
-        let activity = SessionActivityReadout(session: session)
-        if activity.isRunning || activity.isServing {
-            guard let since = session.runningSince else { return nil }
-            return rowTimeText(kind: .running, since: since, now: now, calendar: calendar)
-        }
-        if activity.state == .attention {
-            return rowTimeText(kind: .waiting, since: session.runningSince ?? session.lastActivityAt, now: now, calendar: calendar)
-        }
-        if activity.hasFailure || activity.isDone {
-            return rowTimeText(
-                kind: .finished,
-                since: session.lastTurnEndedAt ?? activity.completedAt ?? session.lastActivityAt,
-                now: now,
-                calendar: calendar
             )
         }
         return nil

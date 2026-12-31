@@ -79,6 +79,24 @@ final class SidebarSheetRequestTests: XCTestCase {
         )
     }
 
+    /// ⌘O / sidebar ＋ both park the same Add Project request; Esc must clear
+    /// the slot so the next press presents the sheet again.
+    func testAddProjectSheetReopensAfterEscape() throws {
+        let store = makeTestStore()
+        let window = mountSidebar(store)
+
+        store.requestAddProject()
+        XCTAssertTrue(waitUntil { window.attachedSheet != nil }, "the request presents the sheet")
+        XCTAssertNil(store.pendingAddProjectRequest, "nothing stays parked after presentation")
+        try pressEscape(in: XCTUnwrap(window.attachedSheet))
+        XCTAssertTrue(waitUntil { window.attachedSheet == nil }, "Esc dismisses the sheet")
+
+        store.requestAddProject()
+        XCTAssertTrue(waitUntil { window.attachedSheet != nil }, "the next request presents the sheet again")
+        store.requestDismissActiveSheet()
+        XCTAssertTrue(waitUntil { window.attachedSheet == nil }, "⌘W cancels the sheet")
+    }
+
     func testSSHSheetReopensAfterEscape() throws {
         let store = makeTestStore()
         let window = mountSidebar(store)

@@ -54,7 +54,6 @@
 "liquid-glass" = "液态玻璃";
 "background-opacity" = "背景透明度";
 "show-search-pill" = "显示搜索入口";
-"show-agent-panel-tag" = "显示智能体面板标签";
 "default-new-tab" = "新标签页默认项";
 "default-new-task" = "新建任务默认项";
 "The app / keyboard shortcut opens this by default." = "应用内快捷键（⌘N / ⌘T）默认新建此类任务。";
@@ -299,10 +298,11 @@
 "Split Right (⌘D)" = "向右拆分（⌘D）";
 "Split Down (⌘⇧D)" = "向下拆分（⌘⇧D）";
 "Close tab" = "关闭标签页";
-"Agent Panel" = "智能体面板";
+"Close Right Panel" = "关闭右侧面板";
 "Workspaces" = "工作区";
 "Files" = "文件";
 "Show Project Files" = "显示本项目的文件树";
+"Hide Project Files" = "隐藏本项目的文件树";
 "Back to Project List" = "返回项目列表";
 "Toggle Project Files" = "切换项目文件树";
 "Keyboard Shortcuts" = "快捷键";
@@ -316,6 +316,7 @@
 "Reset all" = "全部恢复默认";
 "Session History" = "会话历史";
 "Session Info" = "会话信息";
+"Close Session Info" = "关闭会话详情";
 "Rescan sessions" = "重新扫描会话";
 "Compose (⌘L)" = "编写（⌘L）";
 "Open" = "打开";
@@ -324,7 +325,6 @@
 "No remote configured" = "未配置远程仓库";
 "No changes found" = "未发现变更";
 "Unable to load changes" = "无法载入变更";
-"Show in File Tree" = "在文件树中显示";
 "Clear" = "清除";
 "Exit Zoom" = "退出缩放";
 "Tool calls" = "工具调用";
@@ -646,6 +646,7 @@
 "%dm" = "%d分前";
 "%dh" = "%d小时前";
 "1d" = "昨天";
+"2d" = "前天";
 "%dd" = "%d天前";
 "Today" = "今天";
 "Yesterday" = "昨天";
@@ -997,6 +998,11 @@
 "Merge anyway" = "仍要合并";
 "Got it" = "知道了";
 "origin/%@ has %d new commits — a plain push would be rejected (non-fast-forward)." = "origin/%@ 有 %d 个新提交，直接推送会被拒绝（非快进）。";
+"Push rejected: the remote has new commits — pull first, then push again. (%@)" = "推送被拒绝：远端存在本地没有的新提交，请先拉取更新后再推送。（%@）";
+"Push failed: authentication failed — check your SSH key or git credentials. (%@)" = "推送失败：身份验证失败，请检查 SSH 密钥或 git 凭据。（%@）";
+"Push failed: network error — check your connection or remote URL. (%@)" = "推送失败：网络错误，请检查网络或远程仓库地址。（%@）";
+"Push rejected by the remote: %@" = "远端拒绝了推送：%@";
+"Push failed: %@" = "推送失败：%@";
 "%d uncommitted changes block switching to %@. Stash them and switch?" = "%d 处未提交改动会阻止切换到 %@。暂存并切换？";
 "%d uncommitted changes block creating %@. Stash them and create?" = "%d 处未提交改动会阻止创建 %@。暂存并创建？";
 "%d uncommitted changes may break the merge. Commit first?" = "%d 处未提交改动可能影响合并。先去提交？";
@@ -1024,6 +1030,9 @@
 "Search branches / worktrees…" = "搜索分支 / worktree…";
 "No matching branches or worktrees" = "没有匹配的分支或 worktree";
 "Local branches" = "本地分支";
+"Recent branches" = "最近使用";
+"More" = "更多";
+"Show more recent branches" = "展开更多最近使用的分支";
 "Remote branches" = "远程分支";
 "Worktrees" = "Worktree";
 "Main" = "主仓库";
@@ -1032,12 +1041,27 @@
 "Load more commits" = "加载更多提交";
 "Collapse group" = "收起分组";
 "Expand group" = "展开分组";
+"Collapse all branch groups" = "收起全部分支分组";
+"Expand all branch groups" = "展开全部分支分组";
 
 /* Git — commit graph + branch operations */
 "Fetch" = "获取";
 "Fetch all remotes" = "获取全部远程更新";
 "Branch actions" = "分支操作";
 "Switch to this branch" = "切换到此分支";
+"Switch to branch \"%@\"?" = "切换到分支「%@」？";
+"Check out" = "检出";
+"Check out remote branch %@ as local branch \"%@\"?" = "将远程分支 %@ 检出为本地分支「%@」？";
+"Merge…" = "合并…";
+"Merge branches" = "合并分支";
+"From" = "从";
+"Into" = "到";
+"Source and target branches must differ." = "来源分支和目标分支不能相同。";
+"Target %@ is not checked out — it will be checked out before merging." = "目标分支 %@ 尚未检出，合并时会先切换到它。";
+"No branches available" = "没有可用分支";
+"Show %d more" = "再显示 %d 个";
+"%d remaining" = "还剩 %d 个";
+"Show more branches" = "显示更多分支";
 "Merge into current branch" = "合并到当前分支";
 "Rebase current onto this" = "将当前分支变基到此分支";
 "Rebase anyway" = "仍要变基";
@@ -1548,3 +1572,179 @@
 "No tasks in this window" = "此时间范围内没有任务";
 "%d older tasks · View all time" = "%d 个更早的任务 · 查看全部时间";
 "Only tasks active within this window appear in the menu bar's All and Unread tabs." = "菜单栏的「全部」与「未读」只显示此时间范围内有活动的任务。";
+
+// MARK: - Add Project (open / create / clone)
+
+"ADD-PROJECT" = "添加项目";
+"Open / Create / Clone Folder…" = "打开 / 新建 / 克隆文件夹…";
+"Add a project (open, create, or clone)" = "添加项目（打开、新建或克隆）";
+"Add a project" = "添加项目";
+"All three paths end at addWorkspace — already-open folders just focus." = "三种方式最终都打开为工作区；已打开的目录只聚焦，不会重复添加。";
+"Choose one or more existing folders (original behavior)." = "选择一个或多个已有目录（沿用原行为）。";
+"Create a new folder" = "新建文件夹";
+"Create an empty folder and open it as a workspace." = "创建空目录并作为工作区打开。";
+"Clone a Git repository" = "从 Git 克隆";
+"Enter a repository URL to clone it locally and open." = "输入仓库地址，拉取到本地并打开。";
+"Save location" = "保存位置";
+"Change…" = "更改…";
+"Default: the parent of the active workspace." = "默认取当前活动工作区的父目录。";
+"Folder name" = "文件夹名称";
+"my-new-project" = "例如：my-new-project";
+"repo" = "例如：repo";
+"Will create" = "将创建";
+"Will clone to" = "将克隆到";
+"Enter a folder name" = "请输入文件夹名称";
+"Use a name other than . or .." = "不能使用 . 或 .. 作为目录名";
+"Names cannot contain / or control characters" = "名称不能包含路径分隔符或控制字符";
+"Names cannot start or end with spaces" = "名称首尾不能包含空格";
+"A folder already exists here — nothing will be overwritten" = "该目录已存在，不会覆盖";
+"Open it instead" = "改为打开它";
+"Create and open" = "创建并打开";
+"Repository URL" = "仓库地址";
+"https://github.com/org/repo.git or git@host:org/repo.git" = "https://github.com/org/repo.git 或 git@host:org/repo.git";
+"HTTPS / SSH / self-hosted URLs. Authentication uses your git credential helper or SSH agent; no password is collected here." = "支持 HTTPS / SSH / 自托管地址；鉴权走系统 credential helper 或 SSH Agent，不在此收集密码或 Token。";
+"Local directory name" = "本地目录名";
+"Branch (optional)" = "指定分支（可选）";
+"Default branch" = "留空 = 默认分支";
+"Shallow clone (--depth 1)" = "浅克隆（--depth 1）";
+"Include submodules" = "递归子模块";
+"Start clone" = "开始克隆";
+"Cloning repository" = "正在克隆仓库";
+"Connecting to remote…" = "正在连接远程仓库…";
+"Receiving objects…" = "正在接收对象…";
+"Resolving deltas…" = "正在解析增量…";
+"Checking out files…" = "正在检出文件…";
+"Finishing…" = "正在完成…";
+"Canceling stops git and removes only the directory created for this clone." = "取消会终止 git 并仅清理本次新建的目录。";
+"Clone failed" = "克隆失败";
+"Edit and retry" = "修改后重试";
+"Fill command in terminal (do not run)" = "在终端中填入命令（只填不跑）";
+"Terminal is not ready to accept the command." = "终端当前无法接收命令。";
+"Authentication failed? Configure an SSH key or git credential helper, or fill the command into the terminal to run it yourself." = "私有仓库请先配置 SSH Key 或 git credential helper，也可把命令填入终端后自行执行。";
+
+// MARK: - Virtual Workspaces
+
+"Virtual Workspaces" = "虚拟工作区";
+"Virtual Workspace" = "虚拟工作区";
+"New Virtual Workspace" = "新建虚拟工作区";
+"Move to Virtual Workspace…" = "移入虚拟工作区…";
+"Move to “%@”" = "移入「%@」";
+"Move Out to Ungrouped" = "移出到「不分组」";
+"Dissolve Virtual Workspace" = "解散（项目回到侧栏）";
+"Rename Virtual Workspace…" = "重命名虚拟工作区…";
+"Add Projects to “%@”…" = "移入更多项目到「%@」…";
+"%d project(s)" = "%d 个项目";
+"Already in “%@”" = "已在「%@」";
+"Create and Move (%d)" = "创建并收纳（%d）";
+"Move (%d)" = "移入（%d）";
+"Only a sidebar group — no folder is created or moved." = "仅侧栏分组，不改动磁盘目录与任务";
+"A project can belong to only one virtual workspace." = "一个项目只归属一个虚拟工作区";
+"Name cannot be empty" = "请输入虚拟工作区名称";
+"A virtual workspace with this name already exists" = "已存在同名虚拟工作区";
+"Moved %d project(s) to “%@”" = "已收纳 %d 个项目到「%@」";
+"Moved “%@” to ungrouped projects" = "已将「%@」移出到「不分组」";
+"Dissolved “%@” — %d project(s) returned" = "已解散「%@」，%d 个项目回到侧栏";
+"Smart Cleanup Suggestions" = "智能收纳建议";
+"%d day(s) unused" = "%d 天未打开";
+"Suggestions are never applied automatically." = "不会自动收纳，请确认清单后执行";
+"Contains %d needs-you · %d running" = "含 %d 个待处理 · %d 个运行中";
+"Expand virtual workspace" = "展开虚拟工作区";
+"Collapse virtual workspace" = "折叠虚拟工作区";
+"Move out of virtual workspace" = "移出到侧栏";
+"%d task(s)" = "%d 个任务";
+"Renamed to “%@”" = "已重命名为「%@」";
+"%d needs-you" = "%d 个待处理";
+"%d failed tasks" = "%d 个失败";
+"%d running" = "%d 个运行中";
+"%d unread" = "%d 个未读";
+"%d done" = "%d 个已完成";
+"All idle" = "全部空闲";
+"Violet" = "紫";
+"Blue" = "蓝";
+"Green" = "绿";
+"Orange" = "橙";
+"Place in" = "放入位置";
+"Virtual Workspace Name" = "虚拟工作区名称";
+"e.g. Rarely Used Projects / Endless series" = "例如：不常用项目 / Endless 系列";
+"Rarely Used Projects" = "不常用项目";
+"Move Selected (%d)" = "收纳选中项（%d）";
+"Not now" = "暂不处理";
+"No projects have been unused for 30+ days." = "没有 30 天以上未打开的项目";
+"Undo (%d s)" = "撤销（%d 秒）";
+"Every project already belongs to a virtual workspace." = "所有项目都已在虚拟工作区中";
+
+// MARK: - Add Project: virtual workspace entry
+
+"Open, create, or clone a folder — or create a sidebar-only virtual workspace." = "打开、新建或克隆文件夹，也可以创建仅用于侧栏分组的虚拟工作区。";
+"Add a project (open, create, clone, or virtual workspace)" = "添加项目（打开、新建、克隆或虚拟工作区）";
+"Add Project…" = "添加项目…";
+
+"Add folders or projects to this virtual workspace" = "添加磁盘文件夹或侧栏项目到本虚拟工作区";
+
+// MARK: - Virtual workspace: add folders from disk / destination
+
+"Virtual workspace no longer exists" = "虚拟工作区已不存在";
+"New folders will open as real projects; grouping only changes the sidebar, not disk folders or tasks." = "新文件夹将作为真实项目打开；分组仅调整侧栏归属，不移动磁盘目录与任务";
+"Add folders from disk…" = "从磁盘添加未打开的文件夹…";
+"Or drop folders here" = "或将文件夹拖到这里";
+"NEW" = "新";
+"Remove folder" = "移出待打开的文件夹";
+"Add folders from disk" = "从磁盘添加文件夹";
+"Choose one or more folders. Already-open folders are grouped without reopening." = "可选择多个文件夹；已在侧栏打开的文件夹只加入分组，不重复打开";
+"%d folder(s) will be opened" = "将打开 %d 个文件夹";
+"Already-open folders added to selection" = "已打开的文件夹已加入勾选";
+"Some selected paths are not folders and were skipped." = "部分所选路径不是文件夹，已跳过";
+"Place opened projects in" = "打开后放入";
+"No group" = "不分组";
+"Shown directly in the project list, not in a virtual workspace" = "直接显示在项目列表中，不归入任何虚拟工作区";
+
+// MARK: - Unified add / file projects sheet
+
+"ADD / FILE PROJECT" = "ADD / FILE PROJECT";
+"Add / File Projects" = "添加 / 收纳项目";
+"Destination: %@ · mix sources into one basket and commit once." = "落点：%@ · 五种来源可混合加入清单，一次提交";
+"Where it lands" = "放哪里（落点）";
+"Exclusive membership · sidebar only, disk folders untouched" = "归属互斥 · 仅改侧栏，不改动磁盘目录与任务";
+"Where it comes from" = "从哪里来（来源）";
+"Switch tabs without losing staged items" = "切换来源不清空待加入清单";
+"Existing projects" = "已有项目";
+"Local folders" = "本地文件夹";
+"New folder" = "新建文件夹";
+"Clone Git" = "克隆 Git";
+"SSH remote" = "SSH 远程";
+"File only" = "仅归属";
+"File project" = "归属";
+"Clone" = "克隆";
+"SSH" = "SSH";
+"Staged to add" = "待加入清单";
+"Basket is empty — add from any source above; they accumulate across tabs." = "清单为空 — 可从上方任一来源加入，支持跨来源累积";
+"Add to basket" = "加入清单";
+"Add checked to basket" = "将勾选加入清单";
+"%d added to basket" = "已加入清单 %d 项";
+"%d folder(s) selected" = "已选择 %d 个文件夹";
+"Already-open folders will only be filed" = "已打开的文件夹将仅变更归属";
+"Duplicate paths were skipped" = "重复路径已跳过";
+"Already in the basket" = "清单中已有相同项目";
+"Remove from basket" = "从清单移除";
+"Check open projects to file (exclusive ownership)." = "勾选要归入的已打开项目（归属互斥）";
+"Choose folders from disk or drop them here. Already-open folders are filed without reopening." = "从磁盘选择文件夹或拖到这里；已打开的文件夹只归入分组，不重复打开";
+"Defaults to destination" = "默认同主机";
+"Enter a valid SSH destination" = "请输入有效的 SSH 主机";
+"Enter a valid repository URL" = "请输入有效的仓库 URL";
+"Add directly (%d)" = "直接添加（%d）";
+"Add and file into “%@” (%d)" = "添加并归入「%@」（%d）";
+"Cloning %@" = "正在克隆 %@";
+"Cloning runs in the background — you can keep working; you'll be notified when it finishes." = "克隆将在后台执行，期间可继续其他操作，完成后会提醒你。";
+"Cloning %@ in the background…" = "正在后台克隆 %@…";
+"Cloning %d repositories in the background…" = "正在后台克隆 %d 个仓库…";
+"Cloned “%@”" = "已克隆「%@」";
+"Clone complete" = "克隆完成";
+"“%@” was added to projects." = "「%@」已加入项目列表。";
+"Clone failed: %@" = "克隆失败：%@";
+"Could not clone “%@”: %@" = "无法克隆「%@」：%@";
+"Clone failed: %@. Other staged items were kept." = "克隆失败：%@。其余已加入项已保留。";
+"Subfolders" = "个子目录";
+"Recently modified" = "个近期修改";
+"No changes" = "无文件变动";
+"View details" = "查看详情";
+"Viewing" = "查看中";

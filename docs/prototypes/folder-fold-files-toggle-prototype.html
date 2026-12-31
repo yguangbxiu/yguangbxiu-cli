@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文件夹折叠 + 中间 Files / Git tab 切换 · 简略原型</title>
+<script>try{var t=localStorage.getItem("ygbx-proto-theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: var(--lt-0d1118, #0d1118);
+  --side: var(--lt-11161f, #11161f);
+  --card: var(--lt-151b25, #151b25);
+  --head: var(--lt-253045, #253045);
+  --ink: var(--lt-e9edf4, #e9edf4);
+  --dim: var(--lt-9aa4b6, #9aa4b6);
+  --faint: var(--lt-6b768a, #6b768a);
+  --accent: var(--lt-82aad2, #82aad2);
+  --accent-strong: var(--lt-9cc0e4, #9cc0e4);
+  --amber: var(--lt-eab35c, #eab35c);
+  --mint: var(--lt-4fd1a5, #4fd1a5);
+  --line: var(--ltw-08, rgba(255,255,255,.08));
+  --line-soft: var(--ltw-05, rgba(255,255,255,.05));
+  --hover: var(--ltw-06, rgba(255,255,255,.06));
+  --sel: var(--ltw-10, rgba(255,255,255,.10));
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-ring: color-mix(in srgb, var(--accent) 42%, transparent);
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas); color: var(--ink);
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, .head:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.grow { flex: 1; min-width: 0; }
+.kbd { padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); font: 600 10px/1.45 var(--mono); color: var(--dim); white-space: nowrap; }
+
+.page { max-width: 1000px; margin: 0 auto; padding: 24px 20px 36px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.page-head h1 { margin: 0 0 4px; font-size: 18px; font-weight: 680; }
+.page-head p { margin: 0; font-size: 12px; color: var(--dim); }
+.tools { display: flex; gap: 6px; align-items: center; }
+.tool-btn { height: 27px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--dim); font-size: 11.5px; }
+.tool-btn:hover, .tool-btn.on { color: var(--accent-strong); border-color: var(--accent-ring); }
+.icon-btn { width: 27px; height: 27px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.icon-btn:hover { background: var(--hover); color: var(--ink); }
+.icon-btn .sun, .icon-btn .moon { display: none; }
+[data-theme="dark"] .icon-btn .sun { display: block; }
+[data-theme="light"] .icon-btn .moon { display: block; }
+
+.window { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); box-shadow: 0 22px 54px rgba(0,0,0,.22), 0 3px 10px rgba(0,0,0,.10); }
+.titlebar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 11px; background: var(--side); border-bottom: 1px solid var(--line); }
+.dots { display: flex; gap: 6px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+.dots i:nth-child(1) { background: var(--lt-ff5f57, #ff5f57); }
+.dots i:nth-child(2) { background: var(--lt-febc2e, #febc2e); }
+.dots i:nth-child(3) { background: var(--lt-28c840, #28c840); }
+.wordmark { margin-left: 6px; font: 600 11.5px/1 var(--mono); color: var(--dim); }
+.wordmark b { color: var(--accent); }
+.tb-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+.tb-btn { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.tb-btn:hover { background: var(--hover); color: var(--ink); }
+.tb-btn.on { color: var(--accent-strong); background: var(--accent-soft); }
+.tb-btn svg { width: 13px; height: 13px; }
+
+.stage { display: flex; min-height: 410px; }
+/* ---------- 左栏 ---------- */
+.sidebar { width: 320px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.sb-head { display: flex; align-items: center; gap: 4px; padding: 8px 9px; }
+.seg { display: inline-flex; gap: 1px; padding: 2px; border-radius: 7px; background: var(--card); border: 1px solid var(--line-soft); }
+.seg span { padding: 2px 9px; border-radius: 5px; font-size: 11px; color: var(--faint); }
+.seg span.on { background: var(--sel); color: var(--ink); }
+.sb-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.sbtn { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.sbtn:hover { background: var(--hover); color: var(--ink); }
+.sbtn.plus { color: var(--accent); }
+.sbtn svg { width: 13px; height: 13px; }
+.search { margin: 0 9px 9px; height: 27px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--faint); font-size: 11.5px; }
+.search svg { width: 11px; height: 11px; }
+.search .kbd { margin-left: auto; }
+.sb-list { flex: 1; padding: 0 8px; overflow: auto; }
+.proj { border-radius: 9px; background: var(--card); border: 1px solid var(--line-soft); overflow: hidden; margin-bottom: 7px; }
+.proj.collapsed .tasks { display: none; }
+.head { position: relative; display: flex; align-items: center; gap: 5px; min-height: 42px; padding: 6px 8px 6px 3px; background: var(--head); cursor: pointer; }
+.head:hover { background: color-mix(in srgb, var(--ink) 6%, var(--head)); }
+.head-rail { position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); opacity: .8; }
+.proj.collapsed .head-rail { top: 16px; bottom: 16px; background: var(--faint); opacity: .45; }
+.fold-btn { width: 16px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.head:hover .fold-btn { color: var(--ink); }
+.fold-btn svg { width: 11px; height: 11px; transition: transform .16s ease; }
+.proj.collapsed .fold-btn svg { transform: rotate(-90deg); }
+/* > 后面的文件夹砖：项目身份色标兼作「在中间切换本文件夹 Files / Git tab」的按钮 */
+.brick { width: 25px; height: 25px; flex: none; padding: 0; border: 0; border-radius: 7px; display: grid; place-items: center; color: var(--dim); background: color-mix(in srgb, currentColor 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 26%, transparent); }
+.brick:hover { color: var(--ink); background: color-mix(in srgb, currentColor 22%, transparent); }
+.brick.on { color: var(--accent-strong); background: color-mix(in srgb, var(--accent) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+.brick svg { width: 14px; height: 14px; }
+.title-group { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; }
+.pname { font-size: 13px; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.branch { flex: none; display: inline-flex; align-items: center; gap: 3px; font: 550 10px/1 var(--mono); color: var(--accent); opacity: .85; }
+.branch svg { width: 10px; height: 10px; }
+.count { font: 550 10.5px/1 var(--mono); color: var(--faint); }
+.head-plus { width: 21px; height: 21px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.head-plus:hover { background: var(--hover); color: var(--ink); }
+.head-plus svg { width: 11px; height: 11px; }
+.tasks { padding: 3px 5px 6px; }
+.task { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 12px; color: var(--dim); }
+.task:hover { background: var(--hover); color: var(--ink); }
+.task.on { background: var(--sel); color: var(--ink); }
+.task.dimmed, .task.dimmed.on { background: transparent; color: var(--faint); }
+.task .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); flex: none; }
+.task .dot.busy { background: var(--amber); }
+.task .dot.idle { background: var(--faint); }
+.task .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task .age { font: 500 10px/1 var(--mono); color: var(--faint); }
+.sb-foot { padding: 7px 11px; border-top: 1px solid var(--line); font-size: 10.5px; color: var(--faint); }
+
+/* ---------- 中栏 ---------- */
+.center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tabbar { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--side); border-bottom: 1px solid var(--line); }
+.tab { padding: 3px 10px; border-radius: 6px; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.tab.on { background: var(--card); color: var(--ink); }
+.plus-tab { width: 22px; height: 22px; border: 0; border-radius: 5px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.plus-tab:hover { background: var(--hover); color: var(--ink); }
+.plus-tab svg { width: 12px; height: 12px; }
+.term { flex: 1; padding: 16px 18px; font: 12px/1.85 var(--mono); color: var(--dim); }
+.term .p { color: var(--mint); }
+.term .cmd { color: var(--ink); }
+.term .out { color: var(--faint); }
+.cursor { display: inline-block; width: 7px; height: 13px; vertical-align: -2px; background: var(--accent); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* 中间 Files / Git tab 视图（.full）：与终端互斥覆盖中栏 */
+.center-files { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--canvas); }
+.cf-head { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.cf-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--card); border: 1px solid var(--line-soft); }
+.cf-tab { padding: 3px 12px; border: 0; border-radius: 5px; background: transparent; color: var(--faint); font: 600 11px/1.4 var(--mono); }
+.cf-tab:hover { color: var(--ink); }
+.cf-tab.on { background: var(--sel); color: var(--accent-strong); }
+.cf-hint { font-size: 10.5px; color: var(--faint); }
+.cf-body { flex: 1; display: flex; min-height: 0; }
+.cf-tree { width: 52%; flex: none; padding: 10px 12px; overflow: auto; border-right: 1px solid var(--line); font: 11.5px/1.75 var(--mono); }
+.cf-preview { flex: 1; padding: 12px 16px; color: var(--faint); font: 11.5px/1.8 var(--mono); }
+.cf-preview b { display: block; margin-bottom: 6px; color: var(--ink); font-size: 12.5px; }
+.cf-git-row { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: 5px; color: var(--dim); }
+.cf-git-row:hover { background: var(--hover); }
+.cf-git-row .g { margin-left: auto; font: 600 10px/1 var(--mono); }
+.cf-git-row .g.add { color: var(--mint); }
+.cf-git-row .g.mod { color: var(--amber); }
+.tree-row { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px; color: var(--dim); }
+.tree-row:hover { background: var(--hover); }
+.tree-row svg { width: 11px; height: 11px; color: var(--faint); }
+.tree-row.dir { color: var(--ink); }
+.tree-row .m { margin-left: auto; font-size: 10px; color: var(--faint); }
+.tree-row .m.mod { color: var(--amber); }
+
+/* ---------- 右栏 ---------- */
+.right { width: 230px; flex: none; display: flex; flex-direction: column; background: var(--side); border-left: 1px solid var(--line); }
+.r-head { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 11px; border-bottom: 1px solid var(--line); font-size: 11px; color: var(--dim); }
+.r-body { flex: 1; padding: 8px 10px; overflow: auto; font: 11.5px/1.7 var(--mono); }
+.agent-row { display: flex; align-items: center; gap: 7px; padding: 6px 4px; font-size: 12px; color: var(--dim); }
+.agent-row i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); flex: none; }
+.footer { height: 32px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 8px; border-top: 1px solid var(--line); }
+.fseg { width: 30px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--faint); display: grid; place-items: center; }
+.fseg:hover { background: var(--hover); color: var(--ink); }
+.fseg.on { background: var(--sel); color: var(--accent-strong); }
+.fseg svg { width: 12px; height: 12px; }
+
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 18px; margin-top: 14px; font-size: 11.5px; color: var(--dim); }
+.notes b { color: var(--ink); font-weight: 620; }
+.notes code { font: 11px/1 var(--mono); color: var(--accent); }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --lt-0d1118: #f7f8fa; --lt-11161f: #eef1f6; --lt-151b25: #ffffff;
+  --lt-253045: #dce5f2;
+  --lt-e9edf4: #1b2434; --lt-9aa4b6: #55637a; --lt-6b768a: #7d889b;
+  --lt-82aad2: #2c6aa6; --lt-9cc0e4: #1d588f; --lt-eab35c: #a5660e; --lt-4fd1a5: #137d5d;
+  --ltw-05: rgba(15,25,48,.05); --ltw-06: rgba(15,25,48,.055);
+  --ltw-08: rgba(15,25,48,.08); --ltw-10: rgba(15,25,48,.10);
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="page-head">
+    <div>
+      <h1>点文件夹 = 展开 / 收起 · 复用「&gt;」后的文件夹砖切换中间 Files / Git tab</h1>
+      <p>不新增第二个文件夹图标：直接把 <b>&gt; 后面原有的文件夹砖</b>兼作中间文件树开关；点文件夹头其余区域只开合任务树</p>
+    </div>
+    <div class="tools">
+      <button class="tool-btn" id="demoOpen" type="button">演示：中间文件树</button>
+      <button class="tool-btn" id="demoFold" type="button">演示：收起文件夹</button>
+      <button class="icon-btn" id="themeToggle" type="button" title="切换深浅主题" aria-label="切换深浅主题">
+        <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.6 6.6 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div class="window">
+    <div class="titlebar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <span class="wordmark"><b>&gt;_</b> YguangbxiuCli</span>
+      <div class="tb-actions">
+        <button class="tb-btn" id="tbSidebar" type="button" title="隐藏侧栏"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+        <button class="tb-btn" id="tbPanel" type="button" title="切换右侧面板"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <aside class="sidebar" id="sidebar">
+        <div class="sb-head">
+          <div class="seg"><span class="on">项目</span><span>会话</span></div>
+          <div class="sb-actions">
+            <button class="sbtn" type="button" title="回到当前任务 ⌘L"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.5"/></svg></button>
+            <button class="sbtn" type="button" title="排序"><svg viewBox="0 0 24 24"><path d="M4 4v13M4 17l-2-2M4 17l2-2M10 6h10M10 11h7M10 16h4"/></svg></button>
+            <button class="sbtn plus" type="button" title="添加项目（打开 / 新建 / 克隆）"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+            <button class="sbtn" type="button" title="批量选择"><svg viewBox="0 0 24 24"><path d="m4 7 2 2 3-3M12 8h8M4 16l2 2 3-3M12 17h8"/></svg></button>
+          </div>
+        </div>
+        <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.3-4.3"/></svg>搜索项目与任务…<span class="kbd">⌘F</span></div>
+
+        <div class="sb-list">
+          <div class="proj" data-proj="1">
+            <div class="head" data-fold="1" role="button" tabindex="0" title="点击展开 / 收起任务">
+              <i class="head-rail"></i>
+              <span class="fold-btn"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+              <button class="brick" data-files="1" type="button" title="在中间查看该文件夹的 Files / Git tab"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
+              <div class="title-group"><span class="pname">yguangbxiu-cli</span><span class="branch"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10a6 6 0 0 1-6 6H6"/></svg>main</span></div>
+              <div class="title-group" style="flex:none"><span class="count">3</span><span class="head-plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></div>
+            </div>
+            <div class="tasks">
+              <button class="task on" data-id="t1" type="button"><i class="dot busy"></i><span class="t">文件夹折叠与文件树入口解耦</span><span class="age">now</span></button>
+              <button class="task" data-id="t2" type="button"><i class="dot"></i><span class="t">补全侧栏搜索光标断言</span><span class="age">18m</span></button>
+              <button class="task" data-id="t3" type="button"><i class="dot idle"></i><span class="t">整理发布说明与截图</span><span class="age">1h</span></button>
+            </div>
+          </div>
+
+          <div class="proj collapsed" data-proj="2">
+            <div class="head" data-fold="2" role="button" tabindex="0" title="点击展开 / 收起任务">
+              <i class="head-rail"></i>
+              <span class="fold-btn"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+              <button class="brick" data-files="2" type="button" title="在中间查看该文件夹的 Files / Git tab"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></button>
+              <div class="title-group"><span class="pname">qingqi-dsh-enterprise</span><span class="branch"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="8" r="2"/><path d="M6 8v8M18 10a6 6 0 0 1-6 6H6"/></svg>main</span></div>
+              <div class="title-group" style="flex:none"><span class="count">2</span><span class="head-plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span></div>
+            </div>
+            <div class="tasks">
+              <button class="task" data-id="t4" type="button"><i class="dot idle"></i><span class="t">重构会话挂载账本</span><span class="age">3h</span></button>
+              <button class="task" data-id="t5" type="button"><i class="dot idle"></i><span class="t">定时任务 launchd 同步</span><span class="age">1d</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="sb-foot">点文件夹头开合任务 · 点 &gt; 后文件夹砖切换中间文件树</div>
+      </aside>
+
+      <main class="center">
+        <div class="tabbar">
+          <span class="tab on">⌘Z 文件夹折叠与文件树入口解耦</span>
+          <span class="tab">终端</span>
+          <button class="plus-tab" type="button" title="新建标签"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+          <span class="grow"></span>
+          <span class="kbd">⌘D</span><span class="kbd">⌘⇧D</span>
+        </div>
+        <div class="term" id="term">
+          <div><span class="p">~/IdeaProjects/yguangbxiu-cli</span> <span class="cmd">swift test --disable-sandbox</span></div>
+          <div class="out">Test Suite 'All tests' passed · 2133 tests, 5 skipped, 0 failures</div>
+          <div style="height:10px"></div>
+          <div><span class="p">~/IdeaProjects/yguangbxiu-cli</span> <span class="cursor"></span></div>
+        </div>
+        <div class="center-files" id="centerFiles" hidden>
+          <div class="cf-head">
+            <div class="cf-tabs">
+              <button class="cf-tab on" data-cf="files" type="button">Files</button>
+              <button class="cf-tab" data-cf="git" type="button">Git</button>
+            </div>
+            <span class="grow"></span>
+            <span class="kbd">⌃⌘E / Esc</span><span class="cf-hint">返回终端</span>
+          </div>
+          <div class="cf-body" id="cfFiles">
+            <div class="cf-tree" id="cfTree"></div>
+            <div class="cf-preview" id="cfPreview"></div>
+          </div>
+          <div class="cf-body" id="cfGit" hidden>
+            <div class="cf-tree" id="cfGitTree"></div>
+            <div class="cf-preview"><b>Git 变更预览</b>选择左侧变更文件查看 diff…</div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="right" id="rightPanel" hidden>
+        <div class="r-head"><span>agents · 2</span></div>
+        <div class="r-body" id="rAgents">
+          <div class="agent-row"><i></i><span>重构 dsh-tui 会话挂载账本</span></div>
+          <div class="agent-row"><i></i><span>补全侧栏搜索光标断言</span></div>
+        </div>
+        <div class="footer">
+          <button class="fseg on" data-page="agents" type="button" title="Agents"><svg viewBox="0 0 24 24"><path d="m12 3 1.6 5.2L19 10l-5.4 1.8L12 17l-1.6-5.2L5 10l5.4-1.8Z"/></svg></button>
+          <button class="fseg" data-page="history" type="button" title="History"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></button>
+          <button class="fseg" data-page="info" type="button" title="Info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8h.01"/></svg></button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div><b>文件夹头</b>：除文件夹砖外整行点击只切换展开 / 收起，`&gt;` 同步；不打开文件树、不改选中任务。</div>
+    <div><b>复用文件夹砖</b>：点 `&gt;` 后的砖把<b>中间列</b>切到该文件夹的 Files / Git tab 并提亮砖；在 Files 再点同一砖回终端，在 Git 点它回 Files，点别的砖改锚定它。</div>
+    <div><b>热区与高亮</b>：砖 / `&gt;` / 整行 / `＋` 四者互不串扰；砖只做项目色提亮，中间文件树打开时任务行取消高亮（一次只亮一处）。</div>
+    <div><b>键盘</b>：<code>⌃⌘E</code> / <code>Esc</code> 回终端，未打开时 <code>⌃⌘E</code> 按当前锚定文件夹打开中间文件树；最右侧面板已收敛为单页 history + 中栏 ⓘ 按需详情浮层，无文件入口。</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var themeToggle = document.getElementById('themeToggle');
+  themeToggle.addEventListener('click', function () {
+    var next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    try { localStorage.setItem('ygbx-proto-theme', next); } catch (e) {}
+  });
+
+  var term = document.getElementById('term');
+  var centerFiles = document.getElementById('centerFiles');
+  var cfFiles = document.getElementById('cfFiles');
+  var cfGit = document.getElementById('cfGit');
+  var cfTree = document.getElementById('cfTree');
+  var cfGitTree = document.getElementById('cfGitTree');
+  var cfPreview = document.getElementById('cfPreview');
+  var cfTabs = Array.prototype.slice.call(document.querySelectorAll('.cf-tab'));
+  var bricks = Array.prototype.slice.call(document.querySelectorAll('.brick[data-files]'));
+  var sidebar = document.getElementById('sidebar');
+  var tbSidebar = document.getElementById('tbSidebar');
+  var panel = document.getElementById('rightPanel');
+  var tbPanel = document.getElementById('tbPanel');
+  var segs = Array.prototype.slice.call(document.querySelectorAll('.fseg'));
+  var centerTab = 'files';
+  var activeFolder = '1';
+
+  var folders = {
+    '1': { name: 'yguangbxiu-cli', tree:
+      '<div class="tree-row dir"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Sources</div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>YgbxKit<span class="m">dir</span></div>' +
+      '<div class="tree-row dir"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Tests</div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>WorkspaceStoreTests.swift<span class="m mod">M</span></div>' +
+      '<div class="tree-row dir"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>docs</div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>Package.swift</div>',
+      git:
+      '<div class="cf-git-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>SidebarWorkspaceRow.swift<span class="g mod">M</span></div>' +
+      '<div class="cf-git-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>WorkspaceStore.swift<span class="g mod">M</span></div>' +
+      '<div class="cf-git-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>folder-fold-files-toggle-prototype.html<span class="g add">A</span></div>' },
+    '2': { name: 'qingqi-dsh-enterprise', tree:
+      '<div class="tree-row dir"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Sources</div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>dsh<span class="m">dir</span></div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>session_mounts.swift<span class="m mod">M</span></div>' +
+      '<div class="tree-row dir"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Tests</div>' +
+      '<div class="tree-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>README.md</div>',
+      git:
+      '<div class="cf-git-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>session_mounts.swift<span class="g mod">M</span></div>' +
+      '<div class="cf-git-row"><svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/></svg>README.md<span class="g mod">M</span></div>' }
+  };
+
+  function render() {
+    var open = !centerFiles.hidden;
+    bricks.forEach(function (b) {
+      b.classList.toggle('on', open && b.dataset.files === activeFolder);
+    });
+    document.querySelectorAll('.task').forEach(function (t) {
+      t.classList.toggle('dimmed', open);
+    });
+    cfTabs.forEach(function (t) { t.classList.toggle('on', centerTab === t.dataset.cf); });
+    cfFiles.hidden = centerTab !== 'files';
+    cfGit.hidden = centerTab !== 'git';
+    cfTree.innerHTML = folders[activeFolder].tree;
+    cfGitTree.innerHTML = folders[activeFolder].git;
+    cfPreview.innerHTML = '<b>' + folders[activeFolder].name + ' · 文件预览</b>选择文件查看预览…';
+  }
+  function backToTerminal() {
+    centerFiles.hidden = true;
+    term.hidden = false;
+    render();
+  }
+  // 文件夹砖（> 后面）：打开中间列该文件夹的 Files tab；同砖 Files 再点回终端，Git 点它回 Files
+  function toggleFolderFiles(folderId) {
+    if (!centerFiles.hidden && activeFolder === folderId) {
+      if (centerTab === 'files') { backToTerminal(); return; }
+      centerTab = 'files';
+    } else {
+      activeFolder = folderId;
+      centerTab = 'files';
+      centerFiles.hidden = false;
+      term.hidden = true;
+    }
+    render();
+  }
+  bricks.forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      toggleFolderFiles(b.dataset.files);
+    });
+  });
+  cfTabs.forEach(function (t) {
+    t.addEventListener('click', function () {
+      centerTab = t.dataset.cf;
+      render();
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    var k = e.key.toLowerCase();
+    if ((e.ctrlKey && e.metaKey && k === 'e') || e.key === 'Escape') {
+      e.preventDefault();
+      if (!centerFiles.hidden) backToTerminal();
+      else {
+        activeFolder = activeFolder || '1';
+        centerTab = 'files';
+        centerFiles.hidden = false;
+        term.hidden = true;
+        render();
+      }
+    }
+  });
+
+  // 文件夹头：除文件夹砖外，整行点击 = 展开 / 收起（小箭头同效）
+  function toggleFold(head) {
+    var proj = head.closest('.proj');
+    if (proj) proj.classList.toggle('collapsed');
+  }
+  document.querySelectorAll('.head[data-fold]').forEach(function (head) {
+    head.addEventListener('click', function (e) {
+      if (e.target.closest('.brick') || e.target.closest('.head-plus')) return;
+      toggleFold(head);
+    });
+    head.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleFold(head); }
+    });
+  });
+  document.querySelectorAll('.task').forEach(function (t) {
+    t.addEventListener('click', function () {
+      document.querySelectorAll('.task').forEach(function (x) { x.classList.remove('on'); });
+      t.classList.add('on');
+      if (!centerFiles.hidden) backToTerminal();
+    });
+  });
+
+  // 右侧独立面板与左侧栏的显示开关（与中间文件树无关）
+  tbPanel.addEventListener('click', function () { panel.hidden = !panel.hidden; });
+  tbSidebar.addEventListener('click', function () { sidebar.hidden = !sidebar.hidden; });
+  segs.forEach(function (s) {
+    s.addEventListener('click', function () {
+      segs.forEach(function (x) { x.classList.remove('on'); });
+      s.classList.add('on');
+    });
+  });
+
+  document.getElementById('demoOpen').addEventListener('click', function () {
+    activeFolder = '1'; centerTab = 'files'; centerFiles.hidden = false; term.hidden = true; render();
+  });
+  document.getElementById('demoFold').addEventListener('click', function () {
+    document.querySelectorAll('.proj').forEach(function (p) { p.classList.add('collapsed'); });
+  });
+  render();
+})();
+</script>
+</body>
+</html>

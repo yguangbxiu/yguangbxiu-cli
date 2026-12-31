@@ -239,7 +239,8 @@ final class YgbxCLIController {
             return refuse("that tab is the last one of a worktree workspace — closing it removes the worktree, which needs in-app confirmation")
         }
         // Same semantics as the tab's own ✕ / ⌘W: the shared ConfirmCloseTab
-        // entry honors `terminal.confirm-close-surface`. When it will ask,
+        // entry honors `terminal.confirm-close-surface`, and closes a tab in
+        // a multi-tab pane as a plain tab close. When it will ask,
         // bring the tab on screen first so the sheet lands somewhere visible
         // (and pass the window explicitly — with ygbx in the background a
         // detached engine view plus no key window would otherwise skip the

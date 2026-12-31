@@ -7,6 +7,7 @@ struct TabBarView: View {
     @Bindable var pane: Pane
     @Bindable var workspace: Workspace
     let store: WorkspaceStore
+    let isFocused: Bool
 
     @State private var isAddMenuOpen = false
 
@@ -32,6 +33,10 @@ struct TabBarView: View {
             // Split controls pinned to the trailing edge — outside the
             // ScrollView so they stay put while the tabs scroll.
             splitButtons
+            if isFocused {
+                SessionInfoTrigger(store: store, isFocused: isFocused)
+                    .padding(.trailing, Theme.space2)
+            }
         }
         .frame(height: Theme.contentHeaderHeight)
         .background {

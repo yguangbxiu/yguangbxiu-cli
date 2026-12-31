@@ -11,8 +11,11 @@ import SwiftUI
 /// USER-initiated single-tab closes route here (⌘W, the tab's ✕, right-click
 /// Close) — workspace/window cascades and process-exit auto-close call
 /// `closeTab`/`archiveTask` directly, so closing a window can't stack N
-/// confirmations. The process judgment is the core's own (`needsConfirmQuit`
-/// = config × live child process; a dead child never confirms).
+/// confirmations. A tab that shares its pane with other live tabs is the
+/// exception: closing it is an ordinary tab close (`closeTab`, no sheet, no
+/// record) because the block stays standing. The process judgment is the
+/// core's own (`needsConfirmQuit` = config × live child process; a dead child
+/// never confirms).
 @MainActor
 enum ConfirmCloseTab {
     /// What `request` actually did — the CLI answers its caller from this,
@@ -58,6 +61,14 @@ enum ConfirmCloseTab {
         anchorWindow: NSWindow? = nil,
         willPresent: (() -> Void)? = nil
     ) -> Outcome {
+        // A pane showing several tabs is an ordinary multi-tab strip:
+        // closing one tab there leaves the block alive, so it is a normal
+        // tab close (reopen history keeps ⌘⇧T working) with no archive
+        // record and no sheet, regardless of content or a live process.
+        if store.hasSiblingTabs(session, in: workspace) {
+            store.closeTab(session, in: workspace)
+            return .closed
+        }
         // The tab bar's ✕ can target a background tab whose engine view is
         // detached (window nil) — anchor on the key window then.
         let archivable = session.hasMeaningfulActivity

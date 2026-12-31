@@ -259,24 +259,6 @@ enum SidebarListRules {
         )
     }
 
-    /// A project counts as running when any task in it runs; its anchor is the
-    /// newest run start, so a quiet task finishing cannot drag a running
-    /// project down the list.
-    static func recencyKey(of project: Workspace) -> RecencyKey {
-        var newestRun: Date?
-        var newestQuiet: Date?
-        for row in project.taskRows {
-            let key = recencyKey(of: row.session)
-            if key.tier == 1 {
-                newestRun = max(newestRun ?? .distantPast, key.anchor)
-            } else {
-                newestQuiet = max(newestQuiet ?? .distantPast, key.anchor)
-            }
-        }
-        if let newestRun { return RecencyKey(tier: 1, anchor: newestRun) }
-        return RecencyKey(tier: 0, anchor: newestQuiet ?? project.createdAt)
-    }
-
     /// Tier first, then the stable anchor, then the caller's original order.
     /// The tie-break never flips with direction, so toggling the sort arrow
     /// on equal keys cannot reshuffle the rows either.
@@ -316,23 +298,11 @@ enum SidebarListRules {
         }
     }
 
-    /// Sort projects inside one already-chosen group (已置顶 / 全部项目).
-    /// Manual leaves the drag order alone; the other keys move rows by the
-    /// project's creation or its stable recency key.
-    static func sortProjects(_ list: [Workspace], sort: SidebarSort) -> [Workspace] {
-        switch sort.key {
-        case .manual:
-            return list
-        case .created:
-            return ordered(list, date: \.createdAt, ascending: sort.ascending)
-        case .updated:
-            return orderedByRecency(list, key: { recencyKey(of: $0) }, ascending: sort.ascending)
-        }
-    }
-
-    /// The folder list as the sidebar draws it: 已置顶 first, then 全部项目,
-    /// each group sorted on its own. `index` is the workspace's position in
-    /// `store.workspaces`, which is what a drag reorders.
+    /// The folder list as the sidebar draws it: 已置顶 first, then 全部项目.
+    /// Folder order is always the caller's order (the shared manual drag
+    /// order) — task activity must never reshuffle folders. `index` is the
+    /// workspace's position in `store.workspaces`, which is what a drag
+    /// reorders.
     ///
     /// One function for both readers: the tree renders these groups, and the
     /// `⌥⌘N` menu command counts them, so "folder 2" cannot mean one row on
@@ -351,7 +321,6 @@ enum SidebarListRules {
 
     static func folderGroups(
         workspaces: [Workspace],
-        sort: SidebarSort,
         filter: SidebarTaskFilter,
         query: String,
         scope: SidebarSearchScope = .all
@@ -381,11 +350,9 @@ enum SidebarListRules {
         }
 
         func group(_ pinned: Bool) -> [(index: Int, workspace: Workspace)] {
-            let entries = visible.filter { $0.element.isPinned == pinned }
-            let sorted = sortProjects(entries.map(\.element), sort: sort)
-            var indexById: [UUID: Int] = [:]
-            for entry in entries { indexById[entry.element.id] = entry.offset }
-            return sorted.map { (indexById[$0.id] ?? 0, $0) }
+            visible
+                .filter { $0.element.isPinned == pinned }
+                .map { (index: $0.offset, workspace: $0.element) }
         }
 
         return FolderGroups(
@@ -530,7 +497,6 @@ enum SidebarListRules {
         guard !needle.isEmpty else { return nil }
         let folders = folderGroups(
             workspaces: workspaces,
-            sort: sort,
             filter: filter,
             query: query,
             scope: scope
@@ -636,12 +602,12 @@ enum SidebarListRules {
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
-    /// The row tail's time: now / 12m / 2h / 1d / 3d / 12/5 / 2025/12. The unit
-    /// changes at midnight instead of counting hours forever — nobody converts
-    /// "23h" in their head, and a column mixing 1h with 23h reads as noise.
-    /// English stays at three characters because the label's column is 46pt
-    /// wide (`RelativeTimeLabel`), so the translations are the compact forms,
-    /// not the long ones.
+    /// The row tail's time: now / 12m / 2h / 1d / 2d / 3d / 12/5 / 2025/12.
+    /// The unit changes at midnight instead of counting hours forever — nobody
+    /// converts "23h" in their head, and a column mixing 1h with 23h reads as
+    /// noise. English stays at three characters because the label's column is
+    /// 50pt wide (`RelativeTimeLabel`), so the translations are the compact
+    /// forms, not the long ones.
     static func shortTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let diff = max(0, now.timeIntervalSince(date))
         let minutes = Int(diff / 60)
@@ -657,11 +623,14 @@ enum SidebarListRules {
                 String(localized: "%dh", bundle: .ygbxResources), Int(diff / 3600)
             )
         }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), date >= yesterday {
+        let start = calendar.startOfDay(for: date)
+        let days = max(1, calendar.dateComponents([.day], from: start, to: today).day ?? 1)
+        if days == 1 {
             return String(localized: "1d", bundle: .ygbxResources)
         }
-        let start = calendar.startOfDay(for: date)
-        let days = calendar.dateComponents([.day], from: start, to: today).day ?? 0
+        if days == 2 {
+            return String(localized: "2d", bundle: .ygbxResources)
+        }
         if days < 7 {
             return String.localizedStringWithFormat(
                 String(localized: "%dd", bundle: .ygbxResources), days
@@ -692,5 +661,203 @@ enum SidebarListRules {
             return String(localized: "Yesterday", bundle: .ygbxResources)
         }
         return String(localized: "Earlier", bundle: .ygbxResources)
+    }
+
+    // MARK: - Virtual workspaces (pure list projections)
+
+    /// Every project id claimed by any virtual workspace. Ownership is
+    /// exclusive; this is the set the regular 已置顶 / 全部项目 list hides.
+    static func ownedWorkspaceIds(in groups: [VirtualWorkspace]) -> Set<UUID> {
+        var out = Set<UUID>()
+        for group in groups { out.formUnion(group.workspaceIds) }
+        return out
+    }
+
+    /// Workspaces not owned by any virtual workspace, preserving input order.
+    static func unownedWorkspaces(
+        _ workspaces: [Workspace],
+        groups: [VirtualWorkspace]
+    ) -> [Workspace] {
+        let owned = ownedWorkspaceIds(in: groups)
+        return workspaces.filter { !owned.contains($0.id) }
+    }
+
+    /// Member folders in display order: pinned members lead, and each bucket
+    /// keeps the group's manual drag order. Mirrors top-level semantics —
+    /// 已置顶 sits above 全部项目, and unpinning returns a folder to the slot
+    /// it held — without touching the persisted `workspaceIds` order.
+    static func orderedMembers(_ members: [Workspace]) -> [Workspace] {
+        let pinned = members.filter(\.isPinned)
+        guard !pinned.isEmpty else { return members }
+        return pinned + members.filter { !$0.isPinned }
+    }
+
+    /// Projects inside one virtual workspace, narrowed by the same
+    /// `projectMatches` rule the regular folder list uses (project name /
+    /// task title / filter chip), in display order (pinned members first,
+    /// then the group's own manual order). Used both by the visible card
+    /// list and by search auto-expansion so they cannot drift.
+    static func matchingWorkspaces(
+        in group: VirtualWorkspace,
+        workspaces: [Workspace],
+        filter: SidebarTaskFilter,
+        query: String
+    ) -> [Workspace] {
+        let byId = Dictionary(uniqueKeysWithValues: workspaces.map { ($0.id, $0) })
+        let matched = group.workspaceIds.compactMap { byId[$0] }.filter {
+            projectMatches(workspace: $0, filter: filter, query: query)
+        }
+        return orderedMembers(matched)
+    }
+}
+
+// MARK: - Unified project list (folders + virtual workspaces)
+
+/// One row / block in the project dimension's top-level list. Real folders
+/// and virtual workspaces share this type so pinning, sorting, search
+/// filtering and manual drag order treat them as the same kind of entry.
+@MainActor
+enum SidebarProjectEntry {
+    case workspace(index: Int, workspace: Workspace)
+    case virtualWorkspace(VirtualWorkspace)
+
+    var id: UUID {
+        switch self {
+        case .workspace(_, let workspace): return workspace.id
+        case .virtualWorkspace(let group): return group.id
+        }
+    }
+
+    var isPinned: Bool {
+        switch self {
+        case .workspace(_, let workspace): return workspace.isPinned
+        case .virtualWorkspace(let group): return group.isPinned
+        }
+    }
+
+    var createdAt: Date {
+        switch self {
+        case .workspace(_, let workspace): return workspace.createdAt
+        case .virtualWorkspace(let group): return group.createdAt
+        }
+    }
+
+    var workspace: Workspace? {
+        if case .workspace(_, let workspace) = self { return workspace }
+        return nil
+    }
+
+    var virtualWorkspace: VirtualWorkspace? {
+        if case .virtualWorkspace(let group) = self { return group }
+        return nil
+    }
+}
+
+@MainActor
+struct SidebarProjectGroups {
+    var pinned: [SidebarProjectEntry]
+    var others: [SidebarProjectEntry]
+    var topLevelCount: Int
+    var isNarrowing: Bool
+
+    var visibleIsEmpty: Bool { pinned.isEmpty && others.isEmpty }
+
+    var ordered: [SidebarProjectEntry] { pinned + others }
+}
+
+extension SidebarListRules {
+    /// The single project-list read used by the tree, shortcut hints and
+    /// `⌥⌘1…9`. Virtual workspaces are aggregate folders: they sit in the
+    /// same pinned / all-projects groups and are filtered by the same search
+    /// scope. Member folders do not also appear at the root — they render
+    /// inside their aggregate folder instead.
+    ///
+    /// Top-level order is always `manualOrder` (the shared drag order); the
+    /// header sort key only orders tasks inside folders and the 会话 list.
+    static func projectEntries(
+        workspaces: [Workspace],
+        virtualWorkspaces: [VirtualWorkspace],
+        manualOrder: [UUID],
+        filter: SidebarTaskFilter,
+        query: String,
+        scope: SidebarSearchScope = .all
+    ) -> SidebarProjectGroups {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let narrowing = !needle.isEmpty || filter != .all
+        let allIds = Set(workspaces.map(\.id))
+        let topLevelReal = workspaces.enumerated().filter { _, workspace in
+            guard let parent = workspace.worktreeParentId else { return true }
+            return !allIds.contains(parent)
+        }
+        let owned = ownedWorkspaceIds(in: virtualWorkspaces)
+        let realById = Dictionary(
+            uniqueKeysWithValues: topLevelReal
+                .filter { !owned.contains($0.element.id) }
+                .map { ($0.element.id, (index: $0.offset, workspace: $0.element)) }
+        )
+        let groupById = Dictionary(uniqueKeysWithValues: virtualWorkspaces.map { ($0.id, $0) })
+
+        // Build in the shared manual order first; append anything the caller's
+        // order has not learned about yet in its natural order.
+        var entries: [SidebarProjectEntry] = []
+        var seen = Set<UUID>()
+        for id in manualOrder {
+            if let real = realById[id] {
+                entries.append(.workspace(index: real.index, workspace: real.workspace))
+                seen.insert(id)
+            } else if let group = groupById[id] {
+                entries.append(.virtualWorkspace(group))
+                seen.insert(id)
+            }
+        }
+        for (index, workspace) in topLevelReal where !owned.contains(workspace.id) {
+            if seen.insert(workspace.id).inserted {
+                entries.append(.workspace(index: index, workspace: workspace))
+            }
+        }
+        for group in virtualWorkspaces where seen.insert(group.id).inserted {
+            entries.append(.virtualWorkspace(group))
+        }
+
+        let visible: [SidebarProjectEntry]
+        if !narrowing {
+            visible = entries
+        } else {
+            let needleLower = needle.lowercased()
+            let scopedId = scope.folderId
+            visible = entries.filter { entry in
+                switch entry {
+                case .workspace(_, let workspace):
+                    guard projectMatches(workspace: workspace, filter: filter, query: needle) else {
+                        return false
+                    }
+                    if let scopedId { return workspace.id == scopedId }
+                    return true
+                case .virtualWorkspace(let group):
+                    let members = matchingWorkspaces(
+                        in: group,
+                        workspaces: workspaces,
+                        filter: filter,
+                        query: needle
+                    )
+                    let groupNameHit = !needleLower.isEmpty
+                        && group.name.lowercased().contains(needleLower)
+                    if let scopedId {
+                        guard group.workspaceIds.contains(scopedId) else { return false }
+                        return members.contains { $0.id == scopedId } || groupNameHit
+                    }
+                    return groupNameHit || !members.isEmpty
+                }
+            }
+        }
+
+        let pinned = visible.filter(\.isPinned)
+        let others = visible.filter { !$0.isPinned }
+        return SidebarProjectGroups(
+            pinned: pinned,
+            others: others,
+            topLevelCount: topLevelReal.count + virtualWorkspaces.count,
+            isNarrowing: narrowing
+        )
     }
 }

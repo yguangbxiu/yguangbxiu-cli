@@ -249,7 +249,12 @@ final class CLIControllerTests: XCTestCase {
         let store = makeStore()
         let workspace = store.workspaces[0]
         let first = try XCTUnwrap(workspace.activeSession)
-        let second = store.addTab(in: workspace)
+        // Each tab in its own single-tab pane: sibling tabs close plainly
+        // without ever reaching the confirmation (and window-busy) path.
+        let secondPane = try XCTUnwrap(store.splitPane(
+            try XCTUnwrap(workspace.root.firstPane), orientation: .horizontal, in: workspace
+        ))
+        let second = try XCTUnwrap(secondPane.activeTab)
         first.hasMeaningfulActivity = true
         second.hasMeaningfulActivity = true
         engine(first).needsConfirmQuit = true
@@ -729,7 +734,12 @@ final class CLIControllerTests: XCTestCase {
         try XCTSkipIf(NSApp?.keyWindow != nil, "a key window would host a real confirm sheet")
         let store = makeStore()
         let workspace = store.workspaces[0]
-        let extra = store.addTab(in: workspace)
+        // A solo tab in its own pane: a sibling tab would make this a plain
+        // multi-tab close, skipping the confirmation path this test probes.
+        let extraPane = try XCTUnwrap(store.splitPane(
+            try XCTUnwrap(workspace.root.firstPane), orientation: .vertical, in: workspace
+        ))
+        let extra = try XCTUnwrap(extraPane.activeTab)
         engine(extra).needsConfirmQuit = true
         let controller = makeController(stores: [store])
         let response = await respond(controller, YgbxCLIRequest(verb: .close, tab: extra.id.uuidString))
@@ -764,6 +774,34 @@ final class CLIControllerTests: XCTestCase {
         XCTAssertFalse(store.canReopenClosedTab)
     }
 
+    /// A tab in a pane that shows several tabs is a normal page-tab close: no
+    /// archive prompt and no 已归档 record, even with real content and a live
+    /// process — and the close still lands in the reopen history.
+    func testConfirmCloseInMultiTabPaneClosesNormallyWithoutArchivePrompt() throws {
+        _ = NSApplication.shared
+        let store = makeStore()
+        let workspace = store.workspaces[0]
+        let first = try XCTUnwrap(workspace.activeSession)
+        let second = store.addTab(in: workspace)
+        second.hasMeaningfulActivity = true
+        engine(second).needsConfirmQuit = true
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: true
+        )
+        XCTAssertEqual(
+            ConfirmCloseTab.request(second, in: workspace, store: store, anchorWindow: window),
+            .closed
+        )
+        let live = workspace.root.allPanes.flatMap(\.tabs)
+        XCTAssertFalse(live.contains { $0.id == second.id })
+        XCTAssertTrue(live.contains { $0.id == first.id }, "the sibling tab and the block stay")
+        XCTAssertTrue(workspace.archivedTasks.isEmpty, "a plain tab close never mints an archive record")
+        XCTAssertTrue(store.canReopenClosedTab, "⌘⇧T can still bring the closed tab back")
+    }
+
     /// A close refused because the window is already confirming ANOTHER tab
     /// changed nothing — so it must not change what the user is looking at
     /// either. Revealing B underneath a sheet that asks about A is worse
@@ -773,7 +811,12 @@ final class CLIControllerTests: XCTestCase {
         let store = makeStore()
         let workspace = store.workspaces[0]
         let first = try XCTUnwrap(workspace.activeSession)
-        let second = store.addTab(in: workspace)
+        // Each tab in its own single-tab pane: sibling tabs close plainly
+        // without ever reaching the confirmation (and window-busy) path.
+        let secondPane = try XCTUnwrap(store.splitPane(
+            try XCTUnwrap(workspace.root.firstPane), orientation: .horizontal, in: workspace
+        ))
+        let second = try XCTUnwrap(secondPane.activeTab)
         first.hasMeaningfulActivity = true
         second.hasMeaningfulActivity = true
         engine(first).needsConfirmQuit = true

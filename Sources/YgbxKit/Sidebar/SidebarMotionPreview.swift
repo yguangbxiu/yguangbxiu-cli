@@ -139,7 +139,6 @@ struct SidebarMotionPreview: View {
             }
             .lineLimit(1)
             Spacer(minLength: 0)
-            CircuitStatePill(presentation: status)
         }
         .padding(.leading, SidebarCircuitModel.rowLeadingPad)
         .padding(.trailing, 9)

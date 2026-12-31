@@ -41,8 +41,8 @@ struct SidebarConversationList: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            // Same glide contract as the folder tree: armed moves commit after
-            // the settle window, then rows slide instead of teleporting.
+            // Recency reorders glide: armed moves commit after the settle
+            // window, then rows slide instead of teleporting.
             .animation(
                 isStabilizing ? .easeInOut(duration: 0.3) : nil,
                 value: groups.flatMap { $0.entries.map { $0.row.id } }
