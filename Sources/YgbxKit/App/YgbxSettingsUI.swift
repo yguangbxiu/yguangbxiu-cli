@@ -1715,6 +1715,8 @@ struct YgbxSettingsView: View {
             .padding(.bottom, 10)
 
             SettingsSection(title: "Startup") {
+                LaunchAtLoginSettingsRow()
+                SettingsHairline()
                 SettingsRow(label: "default-new-tab") {
                     Picker("", selection: $model.defaultAgentId) {
                         Text(String(localized: "Ask each time", bundle: .ygbxResources)).tag(String?.none)

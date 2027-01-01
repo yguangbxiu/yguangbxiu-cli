@@ -54,6 +54,12 @@
 "liquid-glass" = "液态玻璃";
 "background-opacity" = "背景透明度";
 "show-search-pill" = "显示搜索入口";
+"launch-at-login" = "开机启动";
+"Starts %@ automatically after you log in to macOS." = "登录 macOS 后自动启动 %@。";
+"Turned off in System Settings → Login Items." = "已在系统设置的“登录项”中关闭。";
+"Open Login Items" = "打开登录项";
+"Only the packaged app can start at login." = "仅打包的应用可设置开机启动。";
+"Couldn't update launch at login: %@" = "无法更新开机启动：%@";
 "default-new-tab" = "新标签页默认项";
 "default-new-task" = "新建任务默认项";
 "The app / keyboard shortcut opens this by default." = "应用内快捷键（⌘N / ⌘T）默认新建此类任务。";
