@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Observation
 import os
 
 extension Array {
@@ -268,37 +269,30 @@ final class WorkspaceStore {
     /// folded project's tasks are still "in the list", and a user who filtered
     /// to 已完成 then hit 全选 means the whole filtered set, not just the rows
     /// that happen to be unfolded.
+    /// Memo for `bulkSelectableIds` (S-6). Cleared the moment any observable
+    /// the last computation read changes — filter, query, workspace list,
+    /// pane trees, session titles / pin / archive state — so repeated reads
+    /// (⇧-click ranges, 全选 / 反选, the header's membership probe) never
+    /// re-walk every folder.
+    @ObservationIgnored private var bulkSelectableMemo: [UUID]?
+
     var bulkSelectableIds: [UUID] {
-        var out: [UUID] = []
-        let needle = sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        for workspace in workspaces {
-            let rows = workspace.taskRows
-            let titles = TaskTitles.titles(for: rows, in: workspace)
-            for row in rows where rowMatchesSidebar(row, in: workspace, titles: titles, needle: needle) {
-                out.append(row.id)
-            }
+        if let memo = bulkSelectableMemo { return memo }
+        var computed: [UUID] = []
+        withObservationTracking {
+            computed = SidebarSnapshot(store: self).selectableIds(in: workspaces)
+        } onChange: { [weak self] in
+            // Every observable read above is @MainActor, so willSet lands on
+            // main by construction (same assumption as `PaneTreeHostView`).
+            MainActor.assumeIsolated { self?.bulkSelectableMemo = nil }
         }
-        return out
+        bulkSelectableMemo = computed
+        return computed
     }
 
     /// What the header bar's 已选 shows: gathered tasks plus gathered empty
     /// folders.
     var bulkSelectionCount: Int { bulkSelection.count + bulkEmptyFolders.count }
-
-    private func rowMatchesSidebar(
-        _ row: TaskRow,
-        in workspace: Workspace,
-        titles: [UUID: String],
-        needle: String
-    ) -> Bool {
-        let title = titles[row.id] ?? row.session.title
-        return SidebarListRules.matchesRow(
-            filter: sidebarFilter,
-            needle: needle,
-            title: title,
-            session: row.session
-        )
-    }
 
     /// The (session, workspace) pair behind a row id, for acting on a selection
     /// that spans folders.

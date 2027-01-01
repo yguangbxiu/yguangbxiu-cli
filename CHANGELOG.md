@@ -9,6 +9,20 @@ Notable changes per release. Tagged commits use `vX.Y.Z` shortform.
 > that upstream did. Entries from the first fork release onward describe this
 > repository.
 
+## Unreleased — 2027-01-01
+
+- Performance: main-thread probe & polling cleanup — `ForegroundActivityMonitor` now only schedules on the main thread while `Session.beginForegroundProbe` / `sampleForegroundProbe` (nonisolated syscalls on a serial utility queue) / `finishForegroundProbe` (main-actor commit, out-of-order samples dropped) split the foreground probe (S-1); `ForegroundActivityProbe` drops `@MainActor` and guards its CPU samples with a lock
+- Performance: `GitStatusFetcher` / `WorktreeManager` / `AddProjectModel` share one `GitRunner` (concurrent stdout+stderr drain, terminate → SIGKILL escalation, shared PATH)
+- Performance: `CodexUsageMonitor` runs its launch rollout snapshot on a serial work queue and only commits `preexisting` under the generation check, so a stop → start race can never adopt a stale snapshot
+- Performance: `gitRepoAvailability` / `linkedWorktreeProbes` answers expire after a 30s TTL (`SidebarRenderCache.probeTTL`); stale values keep showing while a fresh probe runs (S-2)
+- Performance: pure-UI polling pauses while its window is minimized, hidden, closed into the background, or fully occluded — new `WindowVisibilityRules` / `WindowVisibilityReader` / `onWindowVisibilityChange` drive `SessionInfoView`'s 2s process poll and the 30s "next run" clocks of `ScheduledTasksPanel` / `ScheduledTaskRunsWindow`, refreshing immediately on return; foreground probe, scheduler, orphan tool-call check, `SleepGuard` and `PerfMonitor` stay on (S-4)
+- Performance: `bulkSelectableIds` is memoized until an observed input (filter, query, workspace list, pane tree, session title / pin) changes, via the new `SidebarSnapshot` (S-6 / S-5 phase 1)
+- Changed: `HookServer` reads connections on a dedicated serial queue so processing order matches accept order (S-7); `AppPersistence.flush()` waits at most 2s and logs on timeout
+- Added: ⇧⌘L "New Task from List…" (`FolderPlusLaunchList`) and ⇧⌘K "New Task Wheel…" (`LaunchWheel`) — list and wheel forms of the folder `+` launch options; `FileTreeView` file-type glyph tints (`FileTypeTint`), active indent guides, selected-row accent bar
+- Fixed: window-level overlays (`SidebarTitleHintLayer`, folder `+` wheel) were pinned to the `.offset` children's bounds instead of the full container, so the right ~395pt of the scrim swallowed no clicks
+- Removed: dead sidebar contracts (`SidebarFlowMotion.rowBorderStyle` / `rowScanCycle` / `flowProgress`, `TaskTreeView.displayTitles`)
+- Docs: new `docs/2027-01-01-主线程定时器暂停语义确定.md`; `docs/2027-01-01-架构与性能问题排查.md` S-1 / S-2 / S-4 / S-6 / S-7 marked done; `docs/2026-12-25-性能与重构待办.md` items 1–4 marked done; prototype registry updated for the three landed prototypes
+
 ## v0.63.0 — 2026-12-31
 
 - Added: virtual workspaces as aggregate sidebar folders (`VirtualWorkspaceModel`, `VirtualWorkspaceFolderView`, `PersistedState.virtualWorkspaces` + `sidebarFolderOrder`) — pure view containers that hold no folder and never touch workspaces or sessions; same pinned / all-projects groups and shared manual drag order as real folders, expandable to full member folder blocks (tasks, worktrees, menus, drag/drop intact), aggregate status dot with attention > failure > running > unread > done > idle precedence, inline rename, pin, dissolve / move out, 5-second undo that restores only membership and folder order (close-undo hands back the member's slot; closing a folder drops its membership), search auto-expansion plus folder-scoped search, `⌥⌘1…9` entries, and a P1 smart-cleanup suggestion sheet for projects unused 30+ days (never applied automatically). Top-level folder order is always the user's drag order — task activity never reshuffles folders (`sidebarSortKey` now orders tasks inside a folder and the 会话 list only).
