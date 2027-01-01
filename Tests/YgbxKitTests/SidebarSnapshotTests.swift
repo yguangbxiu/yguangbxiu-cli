@@ -87,4 +87,50 @@ final class SidebarSnapshotTests: XCTestCase {
         XCTAssertFalse(store.bulkSelectableIds.isEmpty)
         _ = ws
     }
+
+    // MARK: - 渲染路径读取的快照字段（S-5 阶段 1 余项）
+
+    func testSnapshotCapturesFilterCountsScopeAndViewDimension() {
+        let store = makeTestStore()
+        let a = store.addWorkspace(workingDirectory: project)
+        let b = store.addWorkspace(workingDirectory: URL(fileURLWithPath: "/tmp/sidebar-snapshot-project-d-\(UUID().uuidString)"))
+
+        let snapshot = SidebarSnapshot(store: store)
+        XCTAssertEqual(snapshot.workspaces.map(\.id), store.workspaces.map(\.id))
+        XCTAssertEqual(snapshot.viewDimension, store.sidebarViewDimension)
+
+        let all = snapshot.filterCounts(scopedFolderId: nil)
+        let expectedTotal = store.workspaces.reduce(0) { $0 + $1.taskRows.count }
+        XCTAssertEqual(all.values.reduce(0, +), expectedTotal)
+
+        let scoped = snapshot.filterCounts(scopedFolderId: a.id)
+        XCTAssertEqual(scoped.values.reduce(0, +), a.taskRows.count)
+        XCTAssertEqual(
+            snapshot.filterCounts(scopedFolderId: b.id).values.reduce(0, +),
+            b.taskRows.count
+        )
+    }
+
+    func testSnapshotIsNarrowingMirrorsStore() {
+        let store = makeTestStore()
+        _ = store.addWorkspace(workingDirectory: project)
+
+        XCTAssertEqual(SidebarSnapshot(store: store).isNarrowing, store.isSidebarNarrowing)
+        XCTAssertFalse(SidebarSnapshot(store: store).isNarrowing)
+
+        store.sidebarQuery = "   "
+        XCTAssertFalse(SidebarSnapshot(store: store).isNarrowing, "whitespace-only query does not narrow")
+
+        store.sidebarQuery = "  Foo "
+        let querying = SidebarSnapshot(store: store)
+        XCTAssertEqual(querying.query, "Foo")
+        XCTAssertEqual(querying.needle, "foo")
+        XCTAssertTrue(querying.isNarrowing)
+        XCTAssertEqual(querying.isNarrowing, store.isSidebarNarrowing)
+
+        store.sidebarQuery = ""
+        store.setSidebarFilter(.running)
+        XCTAssertEqual(SidebarSnapshot(store: store).isNarrowing, store.isSidebarNarrowing)
+        XCTAssertTrue(SidebarSnapshot(store: store).isNarrowing)
+    }
 }

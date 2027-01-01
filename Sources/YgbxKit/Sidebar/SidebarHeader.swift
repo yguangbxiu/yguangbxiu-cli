@@ -23,9 +23,10 @@ struct SidebarHeader: View {
     @State private var segmentWidth: CGFloat = 0
 
     var body: some View {
+        let snapshot = SidebarSnapshot(store: store)
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                SidebarDimensionSwitch(selection: store.sidebarViewDimension) { view in
+                SidebarDimensionSwitch(selection: snapshot.viewDimension) { view in
                     withAnimation(.easeOut(duration: 0.12)) {
                         store.setSidebarViewDimension(view)
                     }
@@ -46,8 +47,8 @@ struct SidebarHeader: View {
             // 批量选择 takes the tabs' place rather than pushing them down.
             ZStack(alignment: .center) {
                 SidebarFilterChips(
-                    selection: store.sidebarFilter,
-                    counts: filterCounts
+                    selection: snapshot.filter,
+                    counts: snapshot.filterCounts(scopedFolderId: store.sidebarSearchScope.folderId)
                 ) { filter in
                     store.setSidebarFilter(filter)
                 }
@@ -127,23 +128,6 @@ struct SidebarHeader: View {
         ) {
             store.bulkDeleteSelection()
         }
-    }
-
-    /// Live counts for the two chips that report work in flight — 运行中 and
-    /// 待处理 (attention + failed command). 全部 / 已完成 stay unnumbered: once
-    /// the two actionable counts are known, a total and a remainder are noise.
-    private var filterCounts: [SidebarTaskFilter: Int] {
-        var counts: [SidebarTaskFilter: Int] = [:]
-        // 当前文件夹范围下，chips 报的也必须是这个文件夹的数——否则筛选
-        // 一按就空，而芯片上的数字还在说别处有活。
-        let scopedId = store.sidebarSearchScope.folderId
-        for workspace in store.workspaces {
-            if let scopedId, workspace.id != scopedId { continue }
-            for row in workspace.taskRows {
-                counts[SidebarListRules.filterState(of: row.session), default: 0] += 1
-            }
-        }
-        return counts
     }
 
     /// Width the trailing action cluster may occupy: the measured row minus

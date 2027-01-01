@@ -426,15 +426,11 @@ struct SidebarView: View, @MainActor Equatable {
     /// True while the header is narrowing the list — search text or a status
     /// chip. Projects force-expand and worktrees step aside, like the
     /// prototype's `openByQuery`.
-    private var isNarrowing: Bool {
-        !store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || store.sidebarFilter != .all
-    }
-
     private func list(proxy: ScrollViewProxy) -> some View {
-        ScrollView(showsIndicators: false) {
+        let snapshot = SidebarSnapshot(store: store)
+        return ScrollView(showsIndicators: false) {
             LazyVStack(spacing: 3) {
-                if store.sidebarViewDimension == .conversation {
+                if snapshot.viewDimension == .conversation {
                     SidebarConversationList(
                         store: store,
                         flashingId: flashTaskId,
@@ -442,7 +438,7 @@ struct SidebarView: View, @MainActor Equatable {
                     )
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    projectRows
+                    projectRows(snapshot: snapshot)
                 }
                 // One 已归档 fold for the whole window, below whichever list
                 // is showing — not one inside every project.
@@ -531,7 +527,7 @@ struct SidebarView: View, @MainActor Equatable {
     /// order — so one read (`store.projectGroups()`) feeds the tree, key
     /// hints, and shortcuts. Folder order never follows task activity.
     @ViewBuilder
-    private var projectRows: some View {
+    private func projectRows(snapshot: SidebarSnapshot) -> some View {
         let groups = store.projectGroups()
         let pinnedShown = groups.pinned
         let othersShown = groups.others
@@ -552,7 +548,7 @@ struct SidebarView: View, @MainActor Equatable {
         // One pass over every workspace and over the scheduled task store
         // (P2-3): each folder row used to re-filter `store.workspaces` for
         // its worktrees and the whole task/alert lists for its badge.
-        let worktreesByParent = Self.worktreesByParent(in: store.workspaces)
+        let worktreesByParent = Self.worktreesByParent(in: snapshot.workspaces)
         let scheduledStore = ScheduledTaskStore.shared
         let scheduledSnapshot = SidebarScheduledSnapshot(
             tasks: scheduledStore.tasks,
@@ -568,6 +564,7 @@ struct SidebarView: View, @MainActor Equatable {
                     ForEach(pinnedShown, id: \.id) { entry in
                         projectEntryRow(
                             entry,
+                            snapshot: snapshot,
                             keyLabel: folderLabels[entry.id],
                             searchPick: searchPick,
                             openDshIds: openDshIds,
@@ -581,6 +578,7 @@ struct SidebarView: View, @MainActor Equatable {
                     ForEach(othersShown, id: \.id) { entry in
                         projectEntryRow(
                             entry,
+                            snapshot: snapshot,
                             keyLabel: folderLabels[entry.id],
                             searchPick: searchPick,
                             openDshIds: openDshIds,
@@ -596,6 +594,7 @@ struct SidebarView: View, @MainActor Equatable {
     @ViewBuilder
     private func projectEntryRow(
         _ entry: SidebarProjectEntry,
+        snapshot: SidebarSnapshot,
         keyLabel: String?,
         searchPick: UUID?,
         openDshIds: Set<String>,
@@ -606,6 +605,7 @@ struct SidebarView: View, @MainActor Equatable {
         case .workspace(_, let workspace):
             workspaceTree(
                 parent: workspace,
+                snapshot: snapshot,
                 keyLabel: keyLabel,
                 searchPick: searchPick,
                 virtualGroupId: nil,
@@ -616,6 +616,7 @@ struct SidebarView: View, @MainActor Equatable {
         case .virtualWorkspace(let group):
             virtualWorkspaceTree(
                 group: group,
+                snapshot: snapshot,
                 keyLabel: keyLabel,
                 searchPick: searchPick,
                 openDshIds: openDshIds,
@@ -720,22 +721,23 @@ struct SidebarView: View, @MainActor Equatable {
     @ViewBuilder
     private func virtualWorkspaceTree(
         group: VirtualWorkspace,
+        snapshot: SidebarSnapshot,
         keyLabel: String?,
         searchPick: UUID?,
         openDshIds: Set<String>,
         worktreesByParent: [UUID: [Workspace]],
         scheduledSnapshot: SidebarScheduledSnapshot
     ) -> some View {
-        let query = store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let narrowing = store.isSidebarNarrowing
-        let needleLower = query.lowercased()
-        let byId = Dictionary(uniqueKeysWithValues: store.workspaces.map { ($0.id, $0) })
+        let query = snapshot.query
+        let narrowing = snapshot.isNarrowing
+        let needleLower = snapshot.needle
+        let byId = Dictionary(uniqueKeysWithValues: snapshot.workspaces.map { ($0.id, $0) })
         let allMembers = SidebarListRules.orderedMembers(group.workspaceIds.compactMap { byId[$0] })
         let matching = narrowing
             ? SidebarListRules.matchingWorkspaces(
                 in: group,
-                workspaces: store.workspaces,
-                filter: store.sidebarFilter,
+                workspaces: snapshot.workspaces,
+                filter: snapshot.filter,
                 query: query
             )
             : allMembers
@@ -782,6 +784,7 @@ struct SidebarView: View, @MainActor Equatable {
                 ForEach(sortedMembers) { member in
                     workspaceTree(
                         parent: member,
+                        snapshot: snapshot,
                         keyLabel: nil,
                         searchPick: searchPick,
                         virtualGroupId: group.id,
@@ -797,6 +800,7 @@ struct SidebarView: View, @MainActor Equatable {
     @ViewBuilder
     private func workspaceTree(
         parent: Workspace,
+        snapshot: SidebarSnapshot,
         keyLabel: String?,
         searchPick: UUID?,
         virtualGroupId: UUID?,
@@ -809,7 +813,7 @@ struct SidebarView: View, @MainActor Equatable {
         // Search / filter force the project open (`openByQuery`), and the
         // worktree rows step aside: the prototype has no worktree rows, and a
         // filtered tree must not show nested projects that matched nothing.
-        let isCollapsed = store.sidebarCollapsedFolderIds.contains(parent.id) && !isNarrowing
+        let isCollapsed = store.sidebarCollapsedFolderIds.contains(parent.id) && !snapshot.isNarrowing
         // Tasks are the project's primary children now, so the disclosure has
         // to exist for them too — a project with one task and no worktree used
         // to show no chevron at all, which made its task row look like part of
@@ -907,14 +911,14 @@ struct SidebarView: View, @MainActor Equatable {
                 .equatable()
                 .opacity(store.centerFilesFolderId == parent.id ? 0.62 : 1)
 
-                if hasWorktrees && !isNarrowing {
+                if hasWorktrees && !snapshot.isNarrowing {
                     ForEach(worktrees) { worktree in
                         let worktreeScheduled = scheduledInfo(for: worktree, snapshot: scheduledSnapshot)
                         let worktreePath = worktree.diskPath.path
                         SidebarWorkspaceRow(
                             workspace: worktree,
                             isActive: worktree.id == store.activeWorkspaceId,
-                            canCloseOthers: store.workspaces.count > 1,
+                            canCloseOthers: snapshot.workspaces.count > 1,
                             onActivate: { store.activateWorkspace(worktree) },
                             onClose: { store.requestCloseWorkspace(worktree) },
                             onCloseOthers: { store.closeOtherWorkspaces(keeping: worktree) },

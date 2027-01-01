@@ -12,14 +12,52 @@ struct SidebarSnapshot {
     let filter: SidebarTaskFilter
     /// Query trimmed + lowercased once, matching `SidebarListRules.matchesRow(query:)`.
     let needle: String
+    /// Query trimmed (original case) — for rules that fold case themselves.
+    let query: String
+    /// Which sidebar dimension is showing (项目 / 会话).
+    let viewDimension: SidebarViewDimension
+    /// The folders as captured when the snapshot was built.
+    let workspaces: [Workspace]
 
     init(store: WorkspaceStore) {
-        self.init(filter: store.sidebarFilter, query: store.sidebarQuery)
+        self.init(
+            filter: store.sidebarFilter,
+            query: store.sidebarQuery,
+            viewDimension: store.sidebarViewDimension,
+            workspaces: store.workspaces
+        )
     }
 
-    init(filter: SidebarTaskFilter, query: String) {
+    init(
+        filter: SidebarTaskFilter,
+        query: String,
+        viewDimension: SidebarViewDimension = .project,
+        workspaces: [Workspace] = []
+    ) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         self.filter = filter
-        self.needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.query = trimmed
+        self.needle = trimmed.lowercased()
+        self.viewDimension = viewDimension
+        self.workspaces = workspaces
+    }
+
+    /// Same answer as `WorkspaceStore.isSidebarNarrowing`.
+    var isNarrowing: Bool { !needle.isEmpty || filter != .all }
+
+    /// Live counts for the two status chips that report work in flight —
+    /// 运行中 and 待处理. `scopedFolderId` is `store.sidebarSearchScope.folderId`:
+    /// in folder scope the chips must count only that folder, or a filter tap
+    /// lands on an empty list while the chip still reports work elsewhere.
+    func filterCounts(scopedFolderId: UUID?) -> [SidebarTaskFilter: Int] {
+        var counts: [SidebarTaskFilter: Int] = [:]
+        for workspace in workspaces {
+            if let scopedFolderId, workspace.id != scopedFolderId { continue }
+            for row in workspace.taskRows {
+                counts[SidebarListRules.filterState(of: row.session), default: 0] += 1
+            }
+        }
+        return counts
     }
 
     /// One folder's rows that the current filter + query would list, in tree
