@@ -9,7 +9,20 @@ enum WorktreeDiskProbe {
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: path.path, isDirectory: &isDirectory),
               isDirectory.boolValue else { return false }
-        return fileManager.fileExists(atPath: path.appendingPathComponent(".git").path)
+        let dotGit = path.appendingPathComponent(".git")
+        var gitIsDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: dotGit.path, isDirectory: &gitIsDirectory) else { return false }
+        // A plain `.git` directory is a main working tree, not a linked
+        // worktree — but presence only asks "is the marker still there".
+        if gitIsDirectory.boolValue { return true }
+        // A linked worktree's `.git` is a pointer file into the main repo's
+        // `.git/worktrees/<name>`. A dangling pointer (main repo moved or
+        // deleted) means git no longer treats this directory as a worktree,
+        // so a leftover file alone must not keep the sidebar row alive.
+        guard let gitDir = resolveGitDir(pointerFile: dotGit, relativeTo: path) else { return false }
+        var targetIsDirectory: ObjCBool = false
+        return fileManager.fileExists(atPath: gitDir.path, isDirectory: &targetIsDirectory)
+            && targetIsDirectory.boolValue
     }
 
     /// What `linkedWorktree(near:)` reports about a directory that sits in a
@@ -93,15 +106,26 @@ enum WorktreeDiskProbe {
     }
 
     /// `<main>/.git/worktrees/<name>` ⇔ linked worktree; returns `<main>`.
-    /// Anything else (submodule `modules/<path>` trees, relocated pointers)
-    /// returns nil.
-    static func mainRepoDir(forLinkedGitDir gitDir: URL) -> URL? {
+    /// Bare repositories put the same directory directly under the git dir
+    /// (`<bare>.git/worktrees/<name>`), where the git dir itself is the main
+    /// repo. Anything else (submodule `modules/<path>` trees, relocated
+    /// pointers) returns nil.
+    static func mainRepoDir(forLinkedGitDir gitDir: URL, fileManager: FileManager = .default) -> URL? {
         let worktreesDir = gitDir.deletingLastPathComponent()
         guard worktreesDir.lastPathComponent == "worktrees" else { return nil }
-        let mainDotGit = worktreesDir.deletingLastPathComponent()
-        guard mainDotGit.lastPathComponent == ".git" else { return nil }
-        let main = mainDotGit.deletingLastPathComponent()
-        return main.path == "/" ? nil : main
+        let mainGitDir = worktreesDir.deletingLastPathComponent()
+        if mainGitDir.lastPathComponent == ".git" {
+            let main = mainGitDir.deletingLastPathComponent()
+            return main.path == "/" ? nil : main
+        }
+        // Bare repository: its git dir is the repo folder itself.
+        let head = mainGitDir.appendingPathComponent("HEAD").path
+        let objects = mainGitDir.appendingPathComponent("objects").path
+        if fileManager.fileExists(atPath: head),
+           fileManager.fileExists(atPath: objects) {
+            return mainGitDir
+        }
+        return nil
     }
 
     /// Branch name from `<gitdir>/HEAD` — `ref: refs/heads/<branch>` → the
@@ -276,7 +300,9 @@ enum SidebarWorktreeHover {
                       store.workspaces.contains(where: { $0.id == workspace.id })
                 else { return }
                 let label: String = {
-                    if let branch = workspace.worktreeBranch, !branch.isEmpty { return branch }
+                    if let branch = workspace.sidebarWorktreeDetail?.branch, !branch.isEmpty {
+                        return branch
+                    }
                     return workspace.title
                 }()
                 store.closeWorkspace(workspace)

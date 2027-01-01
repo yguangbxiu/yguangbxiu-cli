@@ -187,6 +187,25 @@ final class GitWorkspaceModelTests: XCTestCase {
         XCTAssertTrue(entries[2].isDetached)
     }
 
+    func testParseWorktreeListSkipsPrunableAndBareRecords() {
+        let output = """
+        worktree /tmp/repo
+        HEAD abc123
+        branch refs/heads/main
+
+        worktree /tmp/repo-gone
+        HEAD def456
+        branch refs/heads/gone
+        prunable gitdir file points to non-existent location
+
+        worktree /tmp/bare.git
+        bare
+        """
+        let entries = GitWorkspaceModel.parseWorktreeList(output, currentPath: "/tmp/repo")
+        XCTAssertEqual(entries.map(\.path), ["/tmp/repo"])
+        XCTAssertTrue(entries[0].isMain)
+    }
+
     func testParseLogDecodesRefsParentsAndMerge() {
         let output = """
         aaa\t aaa \tygliu\t2 hours ago\taaa bbb\tHEAD -> main, origin/main\tFix the thing

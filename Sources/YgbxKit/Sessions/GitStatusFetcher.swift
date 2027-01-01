@@ -12,6 +12,16 @@ struct GitStatus: Equatable {
     var filesChanged: Int
     var insertions: Int
     var deletions: Int
+    /// Untracked (`??`) entries from `git status --porcelain`. The shortstat
+    /// above only counts tracked modifications (`git diff --shortstat HEAD`
+    /// ignores untracked files), so a folder holding only new files would
+    /// otherwise read as clean. Defaulted so existing memberwise callers
+    /// keep compiling.
+    var untrackedFiles: Int = 0
+
+    /// Everything a sidebar dirty dot should count: tracked changes plus
+    /// untracked files.
+    var uncommittedCount: Int { filesChanged + untrackedFiles }
 
     static let empty = GitStatus(branch: nil, repoRoot: nil, filesChanged: 0, insertions: 0, deletions: 0)
 }
@@ -269,7 +279,23 @@ final class GitStatusFetcher {
         }
         let stat = runGit(["-C", cwd, "--no-optional-locks", "diff", "--shortstat", "HEAD"]) ?? ""
         let (files, ins, del) = parseShortstat(stat)
-        return GitStatus(branch: branch, repoRoot: repoRoot, filesChanged: files, insertions: ins, deletions: del)
+        let status = runGit([
+            "-C", cwd, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal",
+        ]) ?? ""
+        let untracked = parseUntrackedCount(status)
+        return GitStatus(
+            branch: branch, repoRoot: repoRoot, filesChanged: files,
+            insertions: ins, deletions: del, untrackedFiles: untracked
+        )
+    }
+
+    /// Counts untracked entries (`?? `) in `git status --porcelain` output.
+    /// One `??` line per untracked file, or per untracked directory when the
+    /// directory holds only untracked files — either way the folder is dirty.
+    nonisolated static func parseUntrackedCount(_ status: String) -> Int {
+        status.split(whereSeparator: \.isNewline).reduce(into: 0) { count, line in
+            if line.hasPrefix("?? ") { count += 1 }
+        }
     }
 
     /// Runs `git <args>` with a 1-second timeout; returns trimmed stdout on

@@ -415,7 +415,7 @@ private struct SidebarConversationRow: View {
             // v5: the state moved to the avatar tile's border; the meta line
             // leads with the worktree mark (has / has-not) before the project.
             SidebarWorktreeMark(
-                detail: entry.workspace.sidebarWorktreeDetail,
+                detail: store.worktreeDetail(for: session, in: entry.workspace),
                 onTap: entry.workspace.worktreeParentId != nil && !isBulkSelecting
                     ? { suppressRowTap(); store.requestCloseWorkspace(entry.workspace) }
                     : nil,

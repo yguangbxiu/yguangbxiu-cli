@@ -24,14 +24,21 @@ final class WorktreeHoverMonitorTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("ygbx-worktree-probe-\(UUID().uuidString)", isDirectory: true)
         let worktree = root.appendingPathComponent("wt", isDirectory: true)
+        let main = root.appendingPathComponent("repo", isDirectory: true)
+        let gitDir = main.appendingPathComponent(".git/worktrees/wt", isDirectory: true)
         try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         // No `.git` marker yet — not an attached worktree.
         XCTAssertFalse(WorktreeDiskProbe.isPresent(at: worktree))
-        try Data("gitdir: /tmp/repo/.git/worktrees/wt\n".utf8)
+        try Data("gitdir: \(gitDir.path)\n".utf8)
             .write(to: worktree.appendingPathComponent(".git"))
         XCTAssertTrue(WorktreeDiskProbe.isPresent(at: worktree))
+
+        // A dangling pointer (main repo's gitdir gone) no longer counts.
+        try FileManager.default.removeItem(at: main)
+        XCTAssertFalse(WorktreeDiskProbe.isPresent(at: worktree))
 
         // `git worktree remove` deletes the whole directory.
         try FileManager.default.removeItem(at: worktree)
@@ -288,6 +295,27 @@ final class WorktreeHoverMonitorTests: XCTestCase {
         let info = WorktreeDiskProbe.linkedWorktree(near: worktree)
         XCTAssertNotNil(info)
         XCTAssertNil(info?.branch)
+    }
+
+    func testLinkedWorktreeProbeSupportsBareMainRepoLayout() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-wt-bare-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Bare repo: the git dir itself holds HEAD + objects and worktrees/.
+        let bare = root.appendingPathComponent("repo.git", isDirectory: true)
+        let gitDir = bare.appendingPathComponent("worktrees/feat", isDirectory: true)
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bare.appendingPathComponent("objects"), withIntermediateDirectories: true)
+        try Data("ref: refs/heads/main\n".utf8).write(to: bare.appendingPathComponent("HEAD"))
+        try Data("ref: refs/heads/feat/bare\n".utf8).write(to: gitDir.appendingPathComponent("HEAD"))
+        let worktree = root.appendingPathComponent("repo-feat", isDirectory: true)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        try Data("gitdir: \(gitDir.path)\n".utf8).write(to: worktree.appendingPathComponent(".git"))
+
+        let info = WorktreeDiskProbe.linkedWorktree(near: worktree)
+        XCTAssertEqual(info?.mainRepo.standardizedFileURL.path, bare.standardizedFileURL.path)
+        XCTAssertEqual(info?.branch, "feat/bare")
     }
 
     func testLinkedWorktreeProbeRejectsMainRepoAndSubmoduleShapes() throws {

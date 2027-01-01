@@ -569,14 +569,40 @@ extension Workspace {
     /// answers has / has-not; the branch + path live in the hover tooltip.
     /// A source (main working tree) folder never has one.
     var sidebarWorktreeDetail: SidebarWorktreeDetail? {
-        if worktreeParentId != nil {
-            return SidebarWorktreeDetail(
-                branch: worktreeBranch ?? "",
-                path: diskPath.path
-            )
+        if worktreeParentId != nil || worktreeBranch?.isEmpty == false {
+            let path = diskPath
+            // Prefer the live branch a tab in this worktree reported (the
+            // creation-time `worktreeBranch` goes stale after `git switch`);
+            // fall back to the stored capture when no tab has reported yet.
+            let live = liveGitStatus(covering: path)?.branch
+            let branch = (live?.isEmpty == false ? live : nil) ?? worktreeBranch ?? ""
+            return SidebarWorktreeDetail(branch: branch, path: path.path)
         }
         guard let detected = detectedWorktree else { return nil }
-        return SidebarWorktreeDetail(branch: detected.branch ?? "", path: detected.root.path)
+        let live = liveGitStatus(covering: detected.root)?.branch
+        let branch = (live?.isEmpty == false ? live : nil) ?? detected.branch ?? ""
+        return SidebarWorktreeDetail(branch: branch, path: detected.root.path)
+    }
+}
+
+extension SidebarWorktreeDetail {
+    /// Shared hover/accessibility text for the worktree mark and task-row
+    /// slot. `removable` appends the click-to-remove hint when the mark is
+    /// an action button.
+    func tooltip(removable: Bool = false) -> String {
+        let trimmed = branch.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base: String = trimmed.isEmpty
+            ? String.localizedStringWithFormat(
+                String(localized: "Worktree · %@", bundle: .ygbxResources),
+                path
+            )
+            : String.localizedStringWithFormat(
+                String(localized: "Worktree · branch %@ · %@", bundle: .ygbxResources),
+                trimmed,
+                path
+            )
+        guard removable else { return base }
+        return base + " · " + String(localized: "Click to remove worktree", bundle: .ygbxResources)
     }
 }
 
@@ -654,19 +680,7 @@ struct SidebarWorktreeMark: View {
         guard let detail else {
             return String(localized: "No worktree", bundle: .ygbxResources)
         }
-        let branch = detail.branch.trimmingCharacters(in: .whitespacesAndNewlines)
-        let base: String = branch.isEmpty
-            ? String.localizedStringWithFormat(
-                String(localized: "Worktree · %@", bundle: .ygbxResources),
-                detail.path
-            )
-            : String.localizedStringWithFormat(
-                String(localized: "Worktree · branch %@ · %@", bundle: .ygbxResources),
-                branch,
-                detail.path
-            )
-        guard onTap != nil else { return base }
-        return base + " · " + String(localized: "Click to remove worktree", bundle: .ygbxResources)
+        return detail.tooltip(removable: onTap != nil)
     }
 }
 

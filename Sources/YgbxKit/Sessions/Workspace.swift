@@ -190,15 +190,14 @@ final class Workspace: Identifiable {
         // (issue #43).
         var titleLine = singleLine(activeSession?.terminalTitle ?? title)
         var locationLines: [String] = []
-        if let branch = worktreeBranch, !branch.isEmpty {
-            locationLines = ["branch \(singleLine(branch))", diskPath.path]
-        } else if let detected = detectedWorktree {
-            // A worktree the app didn't create: same branch + root lines the
-            // created ones get, from the live on-disk read instead of the
-            // at-creation capture. Detached HEADs lose the branch line only.
-            var lines: [String] = [detected.root.path]
-            if let branch = detected.branch, !branch.isEmpty {
-                lines.insert("branch \(singleLine(branch))", at: 0)
+        if let detail = sidebarWorktreeDetail {
+            // Created and detected worktrees share the live detail: the
+            // branch comes from the newest git status read when one matches
+            // the worktree root, falling back to the stored/creation value.
+            // Detached HEADs lose the branch line only.
+            var lines: [String] = [detail.path]
+            if !detail.branch.isEmpty {
+                lines.insert("branch \(singleLine(detail.branch))", at: 0)
             }
             locationLines = lines
         } else if let host = sshRemoteHost {
@@ -225,6 +224,41 @@ final class Workspace: Identifiable {
                     String(localized: "%d results to review", bundle: .ygbxResources), unseen)]
             : []
         return ([titleLine] + tagLine + agentLine + unreadLine + locationLines).joined(separator: "\n")
+    }
+
+    /// Newest git status read for any tab in this workspace whose repository
+    /// root covers `directory`. Prefers the active tab so the visible shell
+    /// wins, then any sibling tab that reported the same repository. Matching
+    /// on git's own `repoRoot` keeps a tab that `cd`-ed into a different repo
+    /// from painting its branch/dirty count onto this workspace's row.
+    func liveGitStatus(covering directory: URL) -> GitStatus? {
+        var ordered: [Session] = []
+        if let active = activeSession { ordered.append(active) }
+        for pane in root.allPanes {
+            for tab in pane.tabs where !ordered.contains(where: { $0.id == tab.id }) {
+                ordered.append(tab)
+            }
+        }
+        // Fast path: identical spelling — no symlink resolution (`canonicalDiskPath`
+        // is a filesystem call, and this runs in row bodies). The canonical
+        // pass below still handles `/tmp` vs `/private/tmp` style drift.
+        let direct = directory.standardizedFileURL.path
+        for session in ordered {
+            guard let repoRoot = session.gitStatus.repoRoot, !repoRoot.isEmpty else { continue }
+            let rootPath = URL(fileURLWithPath: repoRoot).standardizedFileURL.path
+            if rootPath == direct || pathIsInside(direct, root: rootPath) {
+                return session.gitStatus
+            }
+        }
+        let target = canonicalDiskPath(directory).path
+        for session in ordered {
+            guard let repoRoot = session.gitStatus.repoRoot, !repoRoot.isEmpty else { continue }
+            let rootPath = canonicalDiskPath(URL(fileURLWithPath: repoRoot)).path
+            if rootPath == target || pathIsInside(target, root: rootPath) {
+                return session.gitStatus
+            }
+        }
+        return nil
     }
 
     var activePane: Pane? {

@@ -77,6 +77,32 @@ final class WorktreeManagerTests: XCTestCase {
         XCTAssertNil(infos[0].branch)
     }
 
+    func testParseListSkipsPrunableAndBareRecords() {
+        // `rm -rf` on a worktree leaves git's admin entry behind (with a
+        // `prunable` marker) until `git worktree prune`; that path must not
+        // be reported as a live worktree or reconcile keeps the zombie row.
+        let output = """
+        worktree /Users/test/repo
+        HEAD abc123
+        branch refs/heads/main
+
+        worktree /Users/test/repo-gone
+        HEAD def456
+        branch refs/heads/gone
+        prunable gitdir file points to non-existent location
+
+        worktree /Users/test/bare.git
+        bare
+
+        worktree /Users/test/repo-feat
+        HEAD 789abc
+        branch refs/heads/feat
+        """
+        let infos = WorktreeManager.parseList(output)
+        XCTAssertEqual(infos.map(\.path.path), ["/Users/test/repo", "/Users/test/repo-feat"])
+        XCTAssertEqual(infos.map(\.branch), ["main", "feat"])
+    }
+
     func testCheckedOutBranchesDropsDetachedRecords() {
         let infos = [
             WorktreeManager.Info(path: URL(fileURLWithPath: "/tmp/repo"), branch: "main"),

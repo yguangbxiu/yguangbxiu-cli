@@ -141,7 +141,10 @@ struct CreateWorktreeSheet: View {
             // sheet starts on `.newBranch` mode so most users never
             // wait on this.
             guard !branchesLoaded else { return }
-            let cwd = source.workingDirectory
+            // The project's pinned root, not the active tab's cwd: a shell
+            // that `cd`-ed into another repository must not point Create
+            // Worktree at that wrong repo.
+            let cwd = source.rootDirectory
             // `repoRoot` is the gate; `list` and `localBranches` are
             // independent once it resolves, so kick them off in parallel
             // child tasks. Cuts sheet-open time from ~150-450ms to the
@@ -172,10 +175,14 @@ struct CreateWorktreeSheet: View {
             // Precompute adopt rows: standardize each disk path once, drop
             // the source root and anything already on sidebar. Cached so
             // SwiftUI body re-evals (on every keystroke) don't re-walk.
-            let sourceRootKey = (loaded.root ?? source.workingDirectory).standardizedFileURL.path
+            let sourceRootKey = (loaded.root ?? source.rootDirectory).standardizedFileURL.path
             adoptableRows = loaded.infos.compactMap { info in
                 let key = info.path.standardizedFileURL.path
                 if key == sourceRootKey || alreadyAdoptedPaths.contains(key) { return nil }
+                var isDirectory: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: info.path.path, isDirectory: &isDirectory),
+                      isDirectory.boolValue
+                else { return nil }
                 return AdoptRow(info: info, key: key)
             }
             if existingBranch.isEmpty || loaded.checkedOut.contains(existingBranch) {
@@ -580,7 +587,7 @@ struct CreateWorktreeSheet: View {
     /// Falls back to `<repo-name>-` when no branch has been typed yet so
     /// the placeholder still hints at the path's shape.
     private var defaultPath: String {
-        let root = sourceRoot ?? source.workingDirectory
+        let root = sourceRoot ?? source.rootDirectory
         let parentDir = root.deletingLastPathComponent()
         let base = root.lastPathComponent
         let name = WorktreeManager.defaultDirectoryName(sourceName: base, branch: currentBranchName)
@@ -594,7 +601,7 @@ struct CreateWorktreeSheet: View {
     }
 
     private var sourcePathForDisplay: URL {
-        sourceRoot ?? source.workingDirectory
+        sourceRoot ?? source.rootDirectory
     }
 
     private var submitButtonLabel: String {

@@ -210,12 +210,19 @@ final class WorkspaceStoreTests: XCTestCase {
         // v0.19.0 "Create Worktree → adopt existing worktree" path —
         // sheet emits Request(.adopt(...)), store materializes one
         // workspace per picked Info without running git.
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-adopt-\(UUID().uuidString)", isDirectory: true)
+        let adoptA = root.appendingPathComponent("adopt-a", isDirectory: true)
+        let adoptB = root.appendingPathComponent("adopt-b", isDirectory: true)
+        try? FileManager.default.createDirectory(at: adoptA, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: adoptB, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
         let store = makeStore()
         let source = store.workspaces[0]
         let before = store.workspaces.count
         let picked: [WorktreeManager.Info] = [
-            WorktreeManager.Info(path: URL(fileURLWithPath: "/tmp/adopt-a"), branch: "feat-a"),
-            WorktreeManager.Info(path: URL(fileURLWithPath: "/tmp/adopt-b"), branch: "feat-b"),
+            WorktreeManager.Info(path: adoptA, branch: "feat-a"),
+            WorktreeManager.Info(path: adoptB, branch: "feat-b"),
         ]
         let request = CreateWorktreeSheet.Request(
             kind: .adopt(worktrees: picked),
@@ -227,6 +234,70 @@ final class WorkspaceStoreTests: XCTestCase {
         let adopted = store.workspaces.filter { $0.worktreeParentId == source.id }
         XCTAssertEqual(adopted.count, 2)
         XCTAssertEqual(adopted.map(\.worktreeBranch).compactMap { $0 }.sorted(), ["feat-a", "feat-b"])
+    }
+
+    func testCreateWorktreeAdoptSkipsMissingDirectoriesAndReParentsOpenWorkspace() async {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ygbx-adopt-\(UUID().uuidString)", isDirectory: true)
+        let present = root.appendingPathComponent("present", isDirectory: true)
+        let missing = root.appendingPathComponent("missing", isDirectory: true)
+        try? FileManager.default.createDirectory(at: present, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = makeStore()
+        let source = store.workspaces[0]
+        // The present path was already opened as a plain top-level workspace.
+        let alreadyOpen = store.addWorkspace(workingDirectory: present, activate: false)
+        XCTAssertNil(alreadyOpen.worktreeParentId)
+        let request = CreateWorktreeSheet.Request(
+            kind: .adopt(worktrees: [
+                WorktreeManager.Info(path: present, branch: "feat-live"),
+                WorktreeManager.Info(path: missing, branch: "feat-gone"),
+            ]),
+            template: .terminal
+        )
+        let outcome = await store.createWorktree(source: source, request: request)
+        XCTAssertEqual(outcome, .success)
+        XCTAssertEqual(alreadyOpen.worktreeParentId, source.id, "existing open workspace becomes a worktree child")
+        XCTAssertEqual(alreadyOpen.worktreeBranch, "feat-live")
+        XCTAssertEqual(alreadyOpen.worktreePath?.standardizedFileURL, present.standardizedFileURL)
+        XCTAssertEqual(store.workspaces.filter { $0.worktreeParentId == source.id }.count, 1,
+                       "the missing directory is skipped")
+        // Re-parented into a worktree child: moves directly after its source
+        // and leaves the top-level manual order (no stale entry).
+        let sourceIndex = store.workspaces.firstIndex { $0 === source }
+        let childIndex = store.workspaces.firstIndex { $0 === alreadyOpen }
+        XCTAssertEqual(childIndex, sourceIndex.map { $0 + 1 })
+        XCTAssertFalse(store.sidebarEntryOrder.contains(alreadyOpen.id))
+    }
+
+    func testReconcileRefreshesBranchFromDisk() {
+        let store = makeStore()
+        let source = store.workspaces[0]
+        let wt = store.addWorkspace(
+            workingDirectory: URL(fileURLWithPath: "/tmp/projectA-feat"),
+            worktreeParent: source, worktreeBranch: "old-name"
+        )
+        store.reconcile(source: source, diskWorktrees: [
+            WorktreeManager.Info(path: URL(fileURLWithPath: "/tmp/projectA-feat"), branch: "new-name")
+        ])
+        XCTAssertEqual(wt.worktreeBranch, "new-name")
+    }
+
+    func testWorktreeDetailUsesLiveBranchFromMatchingSessionStatus() {
+        let store = makeStore()
+        let source = store.workspaces[0]
+        let wt = store.addWorkspace(
+            workingDirectory: URL(fileURLWithPath: "/tmp/projectA-feat"),
+            worktreeParent: source, worktreeBranch: "created-branch"
+        )
+        let session = wt.activeSession!
+        session.gitStatus = GitStatus(
+            branch: "switched-branch",
+            repoRoot: wt.diskPath.path,
+            filesChanged: 1, insertions: 2, deletions: 0, untrackedFiles: 2
+        )
+        XCTAssertEqual(wt.sidebarWorktreeDetail?.branch, "switched-branch")
+        XCTAssertEqual(wt.liveGitStatus(covering: wt.diskPath)?.uncommittedCount, 3)
     }
 
     func testReconcileDoesNotAdoptDiskOnlyOrphans() {

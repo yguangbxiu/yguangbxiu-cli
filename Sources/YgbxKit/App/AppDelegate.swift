@@ -522,8 +522,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// A worktree's branch disambiguates two workspaces sharing a folder
     /// name; the detected branch (worktree created outside ygbx) counts too.
     private func dockMenuTitle(for workspace: Workspace) -> String {
-        if let branch = workspace.worktreeBranch ?? workspace.detectedWorktree?.branch,
-           !branch.isEmpty {
+        if let branch = workspace.sidebarWorktreeDetail?.branch, !branch.isEmpty {
             return "\(workspace.title) (\(branch))"
         }
         return workspace.title

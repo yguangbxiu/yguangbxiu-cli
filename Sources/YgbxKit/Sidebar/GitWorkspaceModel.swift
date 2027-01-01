@@ -497,8 +497,17 @@ enum GitWorkspaceModel {
         var branch = ""
         var detached = false
         var bare = false
+        var prunable = false
         func flush() {
             guard !path.isEmpty else { return }
+            if prunable || bare {
+                path = ""
+                branch = ""
+                detached = false
+                bare = false
+                prunable = false
+                return
+            }
             let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
             let current = currentPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path } == standardized
             entries.append(WorktreeEntry(
@@ -512,6 +521,7 @@ enum GitWorkspaceModel {
             branch = ""
             detached = false
             bare = false
+            prunable = false
         }
         for raw in output.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw).trimmingCharacters(in: .whitespaces)
@@ -529,10 +539,12 @@ enum GitWorkspaceModel {
                 detached = true
             } else if line == "bare" {
                 bare = true
+            } else if line == "prunable" || line.hasPrefix("prunable ") {
+                prunable = true
             }
         }
         flush()
-        return entries.filter { !$0.path.isEmpty && !bare }
+        return entries.filter { !$0.path.isEmpty }
     }
 
     /// Commit history page size — the snapshot carries one page and the

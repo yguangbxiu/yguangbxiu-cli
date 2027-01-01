@@ -125,14 +125,22 @@ enum WorktreeManager {
 
     /// Records are blank-line-separated; each starts with `worktree <path>`
     /// and may carry `branch refs/heads/<name>` (or `detached` — branch nil).
+    ///
+    /// Records marked `prunable` (directory deleted outside `git worktree
+    /// remove`, so git still keeps the admin entry until `worktree prune`)
+    /// and `bare` records are skipped: neither is a live worktree, and
+    /// keeping the prunable one would make `reconcile` believe a zombie row
+    /// still exists on disk.
     static func parseList(_ output: String) -> [Info] {
         var infos: [Info] = []
         var path: URL?
         var branch: String?
+        var skipped = false
         func flush() {
-            if let p = path { infos.append(Info(path: p, branch: branch)) }
+            if let p = path, !skipped { infos.append(Info(path: p, branch: branch)) }
             path = nil
             branch = nil
+            skipped = false
         }
         for line in output.split(separator: "\n", omittingEmptySubsequences: false) {
             if line.isEmpty {
@@ -141,6 +149,8 @@ enum WorktreeManager {
                 path = URL(fileURLWithPath: String(line.dropFirst("worktree ".count)))
             } else if line.hasPrefix("branch refs/heads/") {
                 branch = String(line.dropFirst("branch refs/heads/".count))
+            } else if line == "prunable" || line.hasPrefix("prunable ") || line == "bare" {
+                skipped = true
             }
         }
         flush()

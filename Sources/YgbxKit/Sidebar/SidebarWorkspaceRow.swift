@@ -727,25 +727,33 @@ struct SidebarWorkspaceRow: View {
         .onHover { setBadgeHelp($0, help) }
     }
 
-    /// Head branch mark data for a project row. Two sources: a linked worktree
-    /// reads the disk-truth `sidebarWorktreeDetail`; a plain main repo has no
-    /// worktree detail, so it falls back to the active session's git branch
-    /// (`gitStatus.branch`) + uncommitted count. Nil ⟹ no repo / no branch ⟹
-    /// the mark is not rendered at all (prototype: non-git shows zero element).
+    /// Head branch mark data for a project row. A linked worktree (created
+    /// by the app or detected on disk) reads `sidebarWorktreeDetail` — whose
+    /// branch is live when a tab in that worktree has reported, and whose
+    /// dirty count comes from a session whose git `repoRoot` matches the
+    /// worktree root. A plain main repo falls back to the active session's
+    /// git branch (`gitStatus.branch`) + uncommitted count. Nil ⟹ no repo /
+    /// no branch ⟹ the mark is not rendered at all (prototype: non-git shows
+    /// zero element).
     private var projectBranchMark: (branch: String, dirty: Int)? {
-        guard workspace.worktreeParentId == nil else { return nil }
-        if let detail = workspace.sidebarWorktreeDetail, !detail.branch.isEmpty {
-            let dirty = workspace.activeSession?.gitStatus.filesChanged ?? 0
+        if let detail = workspace.sidebarWorktreeDetail {
+            guard !detail.branch.isEmpty else { return nil }
+            let dirty = workspace.liveGitStatus(
+                covering: URL(fileURLWithPath: detail.path)
+            )?.uncommittedCount ?? 0
             return (detail.branch, max(0, dirty))
         }
         // Main working tree: `sidebarWorktreeDetail` is nil (it only exists
         // for linked worktrees), but the session git-status lane still knows
-        // the checked-out branch and the dirty count.
-        guard let branch = workspace.activeSession?.gitStatus.branch, !branch.isEmpty else {
+        // the checked-out branch and the dirty count. Prefer a status whose
+        // repoRoot covers the project root so a tab cd'd into another repo
+        // can't paint its branch here.
+        let status = workspace.liveGitStatus(covering: workspace.rootDirectory)
+            ?? workspace.activeSession?.gitStatus
+        guard let branch = status?.branch, !branch.isEmpty else {
             return nil
         }
-        let dirty = workspace.activeSession?.gitStatus.filesChanged ?? 0
-        return (branch, max(0, dirty))
+        return (branch, max(0, status?.uncommittedCount ?? 0))
     }
 
     /// Folder name: one line, tail-truncated inside the width clamped by
@@ -996,13 +1004,18 @@ struct SidebarWorkspaceRow: View {
                 }
 
                 if isWorktreeRow {
-                    rowTitle(isWorktreeRow: true)
-                    if workspace.sidebarWorktreeDetail != nil {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(Color(nsColor: CircuitPalette.wt))
-                            .accessibilityHidden(true)
+                    SidebarNameBranchLayout(spacing: SidebarRowNameMetrics.spacing) {
+                        rowTitle(isWorktreeRow: true)
+                        if let mark = projectBranchMark {
+                            branchMarkButton(mark)
+                        } else if workspace.sidebarWorktreeDetail != nil {
+                            Image(systemName: "arrow.triangle.branch")
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(Color(nsColor: CircuitPalette.wt))
+                                .accessibilityHidden(true)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     SidebarNameBranchLayout(spacing: SidebarRowNameMetrics.spacing) {
                         rowTitle(isWorktreeRow: false)

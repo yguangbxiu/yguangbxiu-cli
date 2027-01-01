@@ -1465,8 +1465,11 @@ final class WorkspaceStore {
         case .create(let mode, let path, let branchForDisplay):
             // repoRoot runs inside the detached task too — it is a git
             // subprocess with a 2s timeout, and on the main actor it froze
-            // the UI for that long on slow/network filesystems.
-            let sourceDir = source.workingDirectory
+            // the UI for that long on slow/network filesystems. Ask from the
+            // project's PINNED root, not the active tab's cwd: a shell that
+            // `cd`-ed into another repository would otherwise create the
+            // worktree in that wrong repo.
+            let sourceDir = source.rootDirectory
             let failureMessage: String? = await Task.detached(priority: .userInitiated) {
                 guard let repoPath = WorktreeManager.repoRoot(near: sourceDir) else {
                     return "not inside a git repository"
@@ -1479,28 +1482,81 @@ final class WorkspaceStore {
             if let failureMessage {
                 return .failure(failureMessage)
             }
-            addWorkspace(
+            let created = addWorkspace(
                 workingDirectory: path,
                 worktreeParent: source,
                 worktreeBranch: branchForDisplay,
                 template: request.template
+            )
+            attachExistingAsWorktree(
+                created, source: source, branch: branchForDisplay, path: path
             )
             return .success
         case .adopt(let worktrees):
             // Pure sidebar materialization — no git command, the
             // directories already exist on disk. One workspace per
             // picked worktree, inserted after the source in array
-            // order so sidebar grouping stays correct.
+            // order so sidebar grouping stays correct. A path whose
+            // directory is gone is skipped (the git record may still be
+            // stale); an already-open plain workspace at the same path is
+            // re-parented into a worktree child instead of being silently
+            // ignored by `addWorkspace`'s dedupe.
             for info in worktrees {
-                addWorkspace(
+                guard isDirectory(info.path) else { continue }
+                let adopted = addWorkspace(
                     workingDirectory: info.path,
                     worktreeParent: source,
                     worktreeBranch: info.branch,
                     template: request.template
                 )
+                attachExistingAsWorktree(
+                    adopted, source: source, branch: info.branch, path: info.path
+                )
             }
             return .success
         }
+    }
+
+    /// Turns a workspace that already existed at the target path (the
+    /// `addWorkspace` dedupe path) into a proper worktree child: sets the
+    /// parent link, branch and pinned path, and moves it directly after its
+    /// source so the sidebar grouping stays right. No-op for a freshly
+    /// created child, which already carries all three fields.
+    private func attachExistingAsWorktree(
+        _ workspace: Workspace,
+        source: Workspace,
+        branch: String?,
+        path: URL
+    ) {
+        guard workspace.id != source.id,
+              workspace.worktreeParentId != source.id
+                || workspace.worktreePath == nil
+        else { return }
+        // A plain top-level folder re-parented here must leave the top-level
+        // order too, or its id lingers as a stale entry in `sidebarEntryOrder`.
+        if workspace.worktreeParentId == nil {
+            sidebarEntryOrder.removeAll { $0 == workspace.id }
+        }
+        workspace.worktreeParentId = source.id
+        workspace.worktreeBranch = branch
+        workspace.worktreePath = path.standardizedFileURL
+        // Worktrees render in array order right after their source, so move
+        // the re-parented workspace there (a freshly created child already
+        // sits at that slot and returned above).
+        if let idx = workspaces.firstIndex(where: { $0 === workspace }) {
+            let moved = workspaces.remove(at: idx)
+            if let parentIdx = workspaces.firstIndex(where: { $0 === source }) {
+                var insertAt = parentIdx + 1
+                while insertAt < workspaces.count,
+                      workspaces[insertAt].worktreeParentId == source.id {
+                    insertAt += 1
+                }
+                workspaces.insert(moved, at: insertAt)
+            } else {
+                workspaces.append(moved)
+            }
+        }
+        scheduleSave()
     }
 
     /// Worktree workspaces close through this request first so the
@@ -2358,7 +2414,7 @@ final class WorkspaceStore {
             guard source.worktreeParentId == nil else { return nil }
             let worktrees = workspaces.filter { $0.worktreeParentId == source.id }
             guard !worktrees.isEmpty else { return nil }
-            return (index, source.id, worktrees.map(\.diskPath) + [source.workingDirectory])
+            return (index, source.id, worktrees.map(\.diskPath) + [source.rootDirectory])
         }
         guard !inputs.isEmpty else { return }
 
@@ -2408,15 +2464,29 @@ final class WorkspaceStore {
         // A Set so the zombie check is O(M+K) (M sidebar entries, K disk
         // worktrees), not O(M×K) — the user opens ygbx a lot, every
         // microsecond on this path adds up to perceived launch latency.
-        let diskPaths = Set(diskWorktrees.lazy.map { $0.path.standardizedFileURL.path })
+        let diskByPath = Dictionary(
+            diskWorktrees.map { ($0.path.standardizedFileURL.path, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         // Compare against the pinned worktreePath, not workingDirectory —
         // a sidebar row whose user cd'd to ~/Downloads still matches its
         // disk root via worktreePath. Adopt-on-discovery is deliberately
-        // not handled — see method doc comment.
-        for wt in sidebar where !diskPaths.contains(wt.diskPath.standardizedFileURL.path) {
-            closeWorkspace(wt)
+        // not handled — see method doc comment. A surviving worktree also
+        // refreshes its stored branch from git's live answer, so a
+        // `git switch` made while ygbx was closed shows up right away.
+        var branchChanged = false
+        for wt in sidebar {
+            guard let info = diskByPath[wt.diskPath.standardizedFileURL.path] else {
+                closeWorkspace(wt)
+                continue
+            }
+            if let branch = info.branch, !branch.isEmpty, wt.worktreeBranch != branch {
+                wt.worktreeBranch = branch
+                branchChanged = true
+            }
         }
+        if branchChanged { scheduleSave() }
     }
 
     /// Runs `git worktree remove --force <path>` on a detached task. The
@@ -2432,7 +2502,7 @@ final class WorkspaceStore {
         let path = workspace.diskPath
         let parentDir = workspace.worktreeParentId.flatMap { parentId in
             workspaces.first(where: { $0.id == parentId })
-        }?.workingDirectory
+        }?.rootDirectory
         let normalizedPath = path.standardizedFileURL.path
         // nil = removed cleanly, or nothing on disk left to delete (repo
         // root unresolvable — parent and worktree directory already gone).
@@ -2442,9 +2512,11 @@ final class WorkspaceStore {
             // The repoRoot probes run in here too: each is a git subprocess
             // with a 2s timeout, and this chain can run two of them — on the
             // main actor that was a worst-case 4s UI freeze right after the
-            // user confirmed the remove sheet.
-            let repoPath = parentDir.flatMap { WorktreeManager.repoRoot(near: $0) }
-                ?? WorktreeManager.repoRoot(near: path)
+            // user confirmed the remove sheet. Ask from the worktree's own
+            // pinned path FIRST: the parent's pinned root is only a fallback
+            // (the source tab's cwd may have drifted into another repo).
+            let repoPath = WorktreeManager.repoRoot(near: path)
+                ?? parentDir.flatMap { WorktreeManager.repoRoot(near: $0) }
                 ?? (isDirectory(path) ? path : nil)
             guard let repoPath else { return nil }
             // Resolve the worktree's real current branch from `git
@@ -5736,9 +5808,10 @@ final class WorkspaceStore {
            gitWatches[gitDir]?.subscribers.contains(session.id) == true {
             scheduleGitStatusRefresh(for: gitDir)
         } else {
-            gitStatusFetcher.fetch(id: session.id.uuidString, cwd: session.currentDirectory) { [weak session] status in
+            gitStatusFetcher.fetch(id: session.id.uuidString, cwd: session.currentDirectory) { [weak self, weak session] status in
                 guard let session, session.gitStatus != status else { return }
                 session.gitStatus = status
+                self?.syncWorktreeBranch(for: session, status: status)
             }
         }
         // Piggyback the file tree's per-file diff on the SAME triggers that
@@ -5746,6 +5819,32 @@ final class WorkspaceStore {
         // GitWatcher) — single chokepoint, so the tree's +/− badges and the
         // status bar's totals can never drift.
         refreshFileTreeGitDiff(ifVisibleFor: [session.id])
+    }
+
+    /// Keeps a workspace's stored worktree branch in step with git's live
+    /// answer. A tab inside a worktree (or a folder detected as one) reports
+    /// its checked-out branch via `gitStatus`; copying it onto the workspace
+    /// means `git switch` inside the worktree updates the sidebar tooltip,
+    /// dock title and persisted state without waiting for a hover probe.
+    private func syncWorktreeBranch(for session: Session, status: GitStatus) {
+        guard let repoRoot = status.repoRoot, !repoRoot.isEmpty,
+              let branch = status.branch, !branch.isEmpty,
+              let workspace = location(ofSessionId: session.id)?.workspace
+        else { return }
+        let root = canonicalDiskPath(URL(fileURLWithPath: repoRoot)).path
+        if workspace.worktreeParentId != nil {
+            if canonicalDiskPath(workspace.diskPath).path == root,
+               workspace.worktreeBranch != branch {
+                workspace.worktreeBranch = branch
+                scheduleSave()
+            }
+        } else if let detected = workspace.detectedWorktree,
+                  canonicalDiskPath(detected.root).path == root,
+                  detected.branch != branch {
+            workspace.detectedWorktree = WorktreeDiskProbe.LinkedWorktree(
+                root: detected.root, mainRepo: detected.mainRepo, branch: branch
+            )
+        }
     }
 
     /// Stable dedup key for the tree's diff fetch: the tree is a per-store
@@ -6002,6 +6101,7 @@ final class WorkspaceStore {
                             continue
                         }
                         tab.gitStatus = status
+                        self.syncWorktreeBranch(for: tab, status: status)
                     }
                 }
             }

@@ -771,12 +771,16 @@ private struct TaskRowView: View {
         keyLabel != nil && SidebarKeyHints.shared.isShowing && !isBulkSelecting
     }
 
-    private var hasWorktreeMarker: Bool {
-        workspace.worktreeParentId != nil
-            || (workspace.worktreeBranch?.isEmpty == false)
-            || workspace.detectedWorktree != nil
-            || session.currentDirectory.path != workspace.rootDirectory.path
+    /// Worktree detail for this task: the workspace's own worktree, or a
+    /// linked worktree the task's shell `cd`-ed into (git's own toplevel for
+    /// the tab, confirmed on disk). A plain subdirectory of the project is
+    /// NOT a worktree — the old `cwd != rootDirectory` check lit the glyph
+    /// for every `cd src/`.
+    private var worktreeDetail: SidebarWorktreeDetail? {
+        store.worktreeDetail(for: session, in: workspace)
     }
+
+    private var hasWorktreeMarker: Bool { worktreeDetail != nil }
 
     private var modelLineText: String {
         if let readout = session.modelReadout, !readout.model.isEmpty {
@@ -851,7 +855,12 @@ private struct TaskRowView: View {
 
     private var lineTwo: some View {
         HStack(spacing: 3) {
-            CircuitWorktreeSlot(hasWorktree: hasWorktreeMarker)
+            if let detail = worktreeDetail {
+                CircuitWorktreeSlot(hasWorktree: true)
+                    .help(detail.tooltip())
+            } else {
+                CircuitWorktreeSlot(hasWorktree: false)
+            }
             CircuitBrandSlot(template: session.displayAgent)
             Text(modelLineText)
                 .font(.system(size: 11.5, design: .monospaced))

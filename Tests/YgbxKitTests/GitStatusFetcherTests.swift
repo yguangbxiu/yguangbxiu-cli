@@ -96,6 +96,19 @@ final class GitStatusFetcherTests: XCTestCase {
         XCTAssertEqual(entries.count, 1500)
     }
 
+    // MARK: - parseUntrackedCount
+
+    func testParseUntrackedCountCountsOnlyUntrackedLines() {
+        let output = """
+         M Sources/App.swift
+        ?? new-file.txt
+        ?? docs/
+        A  staged.swift
+        """
+        XCTAssertEqual(GitStatusFetcher.parseUntrackedCount(output), 2)
+        XCTAssertEqual(GitStatusFetcher.parseUntrackedCount(""), 0)
+    }
+
     // MARK: - parseShortstat
 
     func testParseShortstatAllThree() {
