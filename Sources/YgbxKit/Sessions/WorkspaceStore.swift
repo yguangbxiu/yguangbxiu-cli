@@ -216,20 +216,13 @@ final class WorkspaceStore {
 
     // MARK: - 侧栏渲染路径的磁盘探测缓存 (P0-2 / P0-3)
 
-    /// folder root path → "root sits inside a git repo". Probed off-main;
-    /// see `canCreateWorktree(for:)`.
-    var gitRepoAvailability: [String: Bool] = [:]
-    /// When each `gitRepoAvailability` answer was probed — entries older than
-    /// `SidebarRenderCache.probeTTL` are re-probed (so a runtime `git init` /
-    /// removed `.git` shows up without a restart).
-    @ObservationIgnored var gitRepoAvailabilityAt: [String: Date] = [:]
-    @ObservationIgnored var gitRepoProbeInFlight: Set<String> = []
-    /// "workspace.id|repoRoot" → linked-worktree probe. See
-    /// `worktreeDetail(for:in:)`.
-    var linkedWorktreeProbes: [String: LinkedWorktreeProbe] = [:]
-    /// When each `linkedWorktreeProbes` answer was probed (TTL refresh).
-    @ObservationIgnored var linkedWorktreeProbeAt: [String: Date] = [:]
-    @ObservationIgnored var linkedWorktreeProbeInFlight: Set<String> = []
+    /// The probe caches themselves live in `GitStatusCoordinator` (S-5 阶段 2);
+    /// these read-only forwarders keep the store-side probes working. They are
+    /// `@Observable` reads on the coordinator, so a view body that calls them
+    /// is still invalidated when a probe lands.
+    var gitRepoAvailability: [String: Bool] { gitStatusCoordinator.gitRepoAvailability }
+    /// "workspace.id|repoRoot" → linked-worktree probe.
+    var linkedWorktreeProbes: [String: LinkedWorktreeProbe] { gitStatusCoordinator.linkedWorktreeProbes }
     /// Memoized DSH history projection per workspace id.
     @ObservationIgnored var dshProjectionMemo: [UUID: DshProjectionMemo] = [:]
     /// Source of the shared DSH history scan for the sidebar projection.
@@ -1158,39 +1151,11 @@ final class WorkspaceStore {
     /// wires the real `RecentFolders` sink.
     private let noteRecentFolder: @MainActor (URL) -> Void
     private let persistence: any Persistence
-    private let gitStatusFetcher = GitStatusFetcher()
-    /// One watcher per session — refreshes git status when `.git/HEAD` or
-    /// `.git/index` changes from any source (agent subprocess, external
-    /// terminal, file-level git ops). The OSC 7 / OSC 133 paths only see
-    /// the outer shell, so an agent running its own subprocess shell never
-    /// trips them; the filesystem layer catches everyone.
-    ///
-    /// One watcher per RESOLVED gitdir, shared by every session whose cwd
-    /// lives in that repo. `findGitDir` resolves a worktree's `.git` pointer
-    /// file to its own `.git/worktrees/<name>/`, so two worktrees of one
-    /// repo never share an entry — their HEAD/index events can't cross-
-    /// pollinate. Replaces per-session watchers: ten same-repo tabs used to
-    /// mean ten fd pairs and, on one commit, ten independent debounces each
-    /// forking its own git pair (fork storm + GCD worker pileup).
-    /// Reference type on purpose: subscriber mutation is in-place, and the
-    /// watcher + subscriber set live and die together under one key.
-    private final class GitWatch {
-        let watcher: GitWatcher
-        var subscribers: Set<UUID> = []
-        /// Prompt/spawn bursts from same-repo tabs collapse into one shared
-        /// status fetch. The watcher already debounces disk events; this task
-        /// covers UI-originated triggers that otherwise arrive per session.
-        var pendingStatusRefresh: Task<Void, Never>?
-        init(watcher: GitWatcher) { self.watcher = watcher }
-    }
-    private var gitWatches: [String: GitWatch] = [:]
-    /// Slightly wider than GitStatusFetcher's 50ms same-lane coalescing
-    /// window: a trigger arriving just after dispatch gets a guaranteed
-    /// follow-up fetch instead of being swallowed by the previous batch.
-    private static let sharedGitRefreshDelay = Duration.milliseconds(60)
-    /// Per-session (cwd → resolved gitdir) cache so the per-prompt hub call
-    /// skips the findGitDir directory walk while the cwd is unchanged.
-    private var sessionGitWatch: [UUID: (cwdPath: String, gitDir: String?)] = [:]
+    private let persistenceController: PersistenceController
+    /// Git status fetcher, shared watcher hub, file-tree diff piggyback and
+    /// the sidebar's disk-probe caches (S-5 阶段 2). The store forwards its
+    /// entry points and owns the write-back into `Session`/`Workspace`.
+    let gitStatusCoordinator = GitStatusCoordinator()
     /// Watches each Codex session's rollout file and republishes its latest
     /// rate-limit usage to `Session.codexUsage` for the status-bar gauge.
     /// Codex blocks the shell while running, so the file is the only live
@@ -1222,8 +1187,6 @@ final class WorkspaceStore {
     private var recentlyClosed: [ClosedTabState] = []
     private static let closedTabHistoryLimit = 50
 
-    private(set) var pendingSave: Task<Void, Never>?
-
     /// Set by `terminate()`. The window layer drops its controller only on
     /// the NEXT main-queue tick (releasing an NSWindow synchronously inside
     /// windowWillClose crashes AppKit), so for one tick a dead store is
@@ -1238,7 +1201,6 @@ final class WorkspaceStore {
     /// rendering, git status fetches, file-tree watchers, the Session Info
     /// process poll. Not `isTerminated`: that path kills engines.
     private(set) var isOnScreen = true
-    private static let saveDebounce: UInt64 = 1_000_000_000
 
     func setOnScreen(_ onScreen: Bool) {
         guard onScreen != isOnScreen, !isTerminated else { return }
@@ -1276,6 +1238,7 @@ final class WorkspaceStore {
         dshMountLedger: URL = DshMountLedger.defaultURL()
     ) {
         self.persistence = persistence
+        self.persistenceController = PersistenceController(persistence: persistence)
         self.dshMountLedger = dshMountLedger
         self.engineFactory = engineFactory
         self.optionsProvider = optionsProvider
@@ -1284,6 +1247,8 @@ final class WorkspaceStore {
         self.moveToNewWindow = moveToNewWindow
         self.onSessionAlert = onSessionAlert
         self.noteRecentFolder = noteRecentFolder
+        persistenceController.attach(store: self)
+        gitStatusCoordinator.attach(store: self)
         gitWorkspace.store = self
         // A window whose only content is archived tasks from closed folders
         // still has state worth restoring — don't seed it with a fresh Home.
@@ -4556,7 +4521,7 @@ final class WorkspaceStore {
         hookSession(id: sessionId)?.takeShellCommand(shellPID: shellPID)
     }
 
-    private func findSession(id: UUID) -> Session? {
+    func findSession(id: UUID) -> Session? {
         location(ofSessionId: id)?.pane.tabs.first { $0.id == id }
     }
 
@@ -4598,12 +4563,7 @@ final class WorkspaceStore {
     }
 
     func flushPersistence() {
-        pendingSave?.cancel()
-        pendingSave = nil
-        persistence.save(snapshot())
-        // The write itself runs off-main (P1-2); wait for it so a closing
-        // window's state reaches disk before the process can exit.
-        persistence.flush()
+        persistenceController.flushPersistence()
     }
 
     /// Tears the store down when its window closes — releases every
@@ -4613,8 +4573,7 @@ final class WorkspaceStore {
     /// mutate `workspaces` or persist — the caller decides slot retention.
     func terminate() {
         isTerminated = true
-        pendingSave?.cancel()
-        pendingSave = nil
+        persistenceController.cancelPending()
         // Stop clones still running for this window; a finished clone must
         // never land in a terminated store.
         BackgroundCloneCenter.shared.cancelAll(for: self)
@@ -4638,12 +4597,7 @@ final class WorkspaceStore {
                 }
             }
         }
-        for entry in gitWatches.values {
-            entry.pendingStatusRefresh?.cancel()
-            entry.watcher.cancel()
-        }
-        gitWatches.removeAll()
-        sessionGitWatch.removeAll()
+        gitStatusCoordinator.cancelAll()
         codexUsageMonitor.stopAll()
         kiroConversationMonitor.stopAll(removeRecords: true)
         fileTree.cancel()
@@ -5802,23 +5756,7 @@ final class WorkspaceStore {
     }
 
     private func refreshGitStatus(for session: Session) {
-        // Off screen nothing paints the result; `setOnScreen(true)` refetches.
-        guard isOnScreen else { return }
-        if let gitDir = sessionGitWatch[session.id]?.gitDir,
-           gitWatches[gitDir]?.subscribers.contains(session.id) == true {
-            scheduleGitStatusRefresh(for: gitDir)
-        } else {
-            gitStatusFetcher.fetch(id: session.id.uuidString, cwd: session.currentDirectory) { [weak self, weak session] status in
-                guard let session, session.gitStatus != status else { return }
-                session.gitStatus = status
-                self?.syncWorktreeBranch(for: session, status: status)
-            }
-        }
-        // Piggyback the file tree's per-file diff on the SAME triggers that
-        // refresh the status bar (spawn / every prompt / command finished /
-        // GitWatcher) — single chokepoint, so the tree's +/− badges and the
-        // status bar's totals can never drift.
-        refreshFileTreeGitDiff(ifVisibleFor: [session.id])
+        gitStatusCoordinator.refreshGitStatus(for: session)
     }
 
     /// Keeps a workspace's stored worktree branch in step with git's live
@@ -5826,7 +5764,7 @@ final class WorkspaceStore {
     /// its checked-out branch via `gitStatus`; copying it onto the workspace
     /// means `git switch` inside the worktree updates the sidebar tooltip,
     /// dock title and persisted state without waiting for a hover probe.
-    private func syncWorktreeBranch(for session: Session, status: GitStatus) {
+    func syncWorktreeBranch(for session: Session, status: GitStatus) {
         guard let repoRoot = status.repoRoot, !repoRoot.isEmpty,
               let branch = status.branch, !branch.isEmpty,
               let workspace = location(ofSessionId: session.id)?.workspace
@@ -5850,67 +5788,15 @@ final class WorkspaceStore {
         }
     }
 
-    /// Stable dedup key for the tree's diff fetch: the tree is a per-store
-    /// singleton, so a NEWER fetch must invalidate ANY older in-flight one —
-    /// keying by workspace id would let a slow pre-switch fetch land after
-    /// the new workspace's fresh result and blank its badges for a beat.
-    private let fileTreeDiffFetchKey = "file-tree"
-
-    /// Piggyback gate shared by every status-refresh path: refresh the
-    /// tree's diff only while it is showing AND one of the event's sessions
-    /// can be on screen (in the active workspace's pane tree).
-    /// `refreshFileTreeGitDiff()` stays callable directly for the tree's
-    /// own mount/root-change hooks.
-    private func refreshFileTreeGitDiff(ifVisibleFor ids: some Sequence<UUID>) {
-        guard fileTree.isShowing, let activeRoot = active?.root,
-              ids.contains(where: { activeRoot.pane(containingSessionId: $0) != nil }) else { return }
-        refreshFileTreeGitDiff()
-    }
-
     /// Fetches per-file `+/−` counts for the file tree's current root and
-    /// pushes them into the model. Also called by `FileTreeView` on mount
-    /// and root change (the chokepoint above can't see those). Gated on the
-    /// model's own mounted predicate — zero git cost while the tree isn't
-    /// on screen (workspaces mode, hidden sidebar).
+    /// pushes them into the model. Forwarded to `GitStatusCoordinator`.
     func refreshFileTreeGitDiff() {
-        guard fileTree.isShowing, let root = fileTree.rootURL else { return }
-        gitStatusFetcher.fetchFileDiffs(id: fileTreeDiffFetchKey, cwd: root) { [weak self] diffs in
-            self?.fileTree.applyGitDiff(diffs)
-        }
+        gitStatusCoordinator.refreshFileTreeGitDiff()
     }
 
-    /// Diff pill's click-time refresh: the popover's numstat snapshot carries
-    /// fresher totals than the last prompt-driven fetch, so fold them in
-    /// through the same seams a fetch result uses — mark any in-flight fetch
-    /// stale (a slower, older one must not overwrite this newer result) and
-    /// re-run the file-tree badge piggyback so tree badges and pill totals
-    /// can't drift (the M5.qqqq sums-by-construction invariant).
+    /// Diff pill's click-time refresh. Forwarded to `GitStatusCoordinator`.
     func applyDiffSnapshot(_ diff: GitDiffSnapshot, for session: Session, cwdPath: String) {
-        // Ignore a result whose world moved while git was in flight: the cwd
-        // changed, or the snapshot's repo isn't the one the pill currently
-        // shows (mid-`cd` across repos — the pill's branch/root still belong
-        // to the old repo; let the in-flight prompt fetch land the coherent
-        // new status instead of folding foreign totals into it).
-        guard session.currentDirectory.path == cwdPath,
-              session.gitStatus.repoRoot == diff.repoRoot else { return }
-        var refreshed = session.gitStatus
-        refreshed.filesChanged = diff.filesChanged
-        refreshed.insertions = diff.insertions
-        refreshed.deletions = diff.deletions
-        if refreshed != session.gitStatus {
-            // Shared broadcasts snapshot this lane and skip only this session
-            // when the token moves; the other subscribers must still receive
-            // the in-flight repo result.
-            gitStatusFetcher.invalidateInFlight(id: session.id.uuidString)
-            session.gitStatus = refreshed
-        }
-        // Outside the totals gate: the file-level distribution can change
-        // while totals stay equal (revert a line here, add one there) — the
-        // tree's badges must follow the popover's rows regardless. The
-        // invalidate lifts the tree lane's 50ms coalescing window so this
-        // edge-triggered refresh can never be stood in for by an older poll.
-        gitStatusFetcher.invalidateInFlight(id: fileTreeDiffFetchKey)
-        refreshFileTreeGitDiff(ifVisibleFor: [session.id])
+        gitStatusCoordinator.applyDiffSnapshot(diff, for: session, cwdPath: cwdPath)
     }
 
     /// Starts (or re-points) the Codex usage watcher for a Codex session.
@@ -5947,94 +5833,33 @@ final class WorkspaceStore {
         }
     }
 
-    // MARK: - Git watcher hub
+    // MARK: - Git watcher hub (forwarded to GitStatusCoordinator)
 
     /// (Re)subscribes a session to the shared watcher for its cwd's gitdir.
-    /// Runs on every prompt — that per-prompt retry is what attaches a
-    /// watcher once a repo appears in place — but the common unchanged-cwd
-    /// prompt costs two dictionary hits and no filesystem walk.
     private func updateGitWatch(for session: Session) {
-        let cwdPath = session.currentDirectory.path
-        let cached = sessionGitWatch[session.id]
-        if let cached, cached.cwdPath == cwdPath, let gitDir = cached.gitDir {
-            // Same repo as last prompt: just confirm the shared watcher
-            // still holds live kqueue fds (gitdir deleted then recreated) —
-            // the per-prompt retry the old per-session watch() provided. A
-            // cached "not a repo" falls through and re-probes instead: the
-            // git-init-in-place attach path.
-            if let watcher = gitWatches[gitDir]?.watcher, !watcher.isAttached {
-                watcher.watch(cwd: session.currentDirectory)
-            }
-            return
-        }
-        let resolved = GitWatcher.findGitDir(near: session.currentDirectory)
-        let gitDir = resolved?.path
-        sessionGitWatch[session.id] = (cwdPath, gitDir)
-        // A cd WITHIN the same repo keeps the subscription (and the fds) —
-        // the old per-session watcher tore down + reopened both fds here.
-        guard cached?.gitDir != gitDir else { return }
-        if let previous = cached?.gitDir {
-            unsubscribeGitWatch(sessionId: session.id, from: previous)
-        }
-        if let gitDir, let resolved {
-            // A direct non-repo fetch may still be in flight from the old
-            // cwd. Moving onto the shared repo lane must make that result
-            // stale, otherwise a late EMPTY status can erase the repo state.
-            gitStatusFetcher.invalidateInFlight(id: session.id.uuidString)
-            subscribeGitWatch(session: session, to: gitDir, resolvedGitDir: resolved)
-        }
-    }
-
-    private func subscribeGitWatch(session: Session, to gitDir: String, resolvedGitDir: URL) {
-        let entry: GitWatch
-        if let existing = gitWatches[gitDir] {
-            entry = existing
-        } else {
-            let watcher = GitWatcher { [weak self] in
-                self?.scheduleGitStatusRefresh(for: gitDir)
-            }
-            watcher.watch(cwd: session.currentDirectory, resolvedGitDir: resolvedGitDir)
-            entry = GitWatch(watcher: watcher)
-            gitWatches[gitDir] = entry
-        }
-        entry.subscribers.insert(session.id)
-    }
-
-    private func unsubscribeGitWatch(sessionId: UUID, from gitDir: String) {
-        guard let entry = gitWatches[gitDir] else { return }
-        entry.subscribers.remove(sessionId)
-        if entry.subscribers.isEmpty {
-            let removed = gitWatches.removeValue(forKey: gitDir)
-            removed?.pendingStatusRefresh?.cancel()
-            removed?.watcher.cancel()
-        }
+        gitStatusCoordinator.updateGitWatch(for: session)
     }
 
     /// Test-only probe: the shared-watcher invariants (one watcher per
     /// gitdir, subscriber counting) have no UI-observable surface.
     var gitWatchHubStats: (watchers: Int, subscriptions: Int) {
-        (gitWatches.count, gitWatches.values.reduce(0) { $0 + $1.subscribers.count })
+        gitStatusCoordinator.gitWatchHubStats
     }
 
     /// Test-only probe for the number of actual status fetch batches (after
     /// both the shared-repo fan-in and fetcher's same-lane coalescing).
-    var gitStatusDispatchCount: Int { gitStatusFetcher.statusDispatchCount }
+    var gitStatusDispatchCount: Int { gitStatusCoordinator.gitStatusDispatchCount }
 
     /// Test-only probe for the two freshness lanes touched by a click-time
     /// diff snapshot. The session lane must advance; the shared lane must not.
     func gitStatusLaneTokens(for session: Session) -> (session: Int, shared: Int?) {
-        let sessionToken = gitStatusFetcher.currentToken(id: session.id.uuidString)
-        let sharedToken = sessionGitWatch[session.id]?.gitDir.map {
-            gitStatusFetcher.currentToken(id: $0)
-        }
-        return (sessionToken, sharedToken)
+        gitStatusCoordinator.gitStatusLaneTokens(for: session)
     }
 
     /// Close-site teardown: drops the session's subscription, and the shared
     /// watcher with it when this was the last subscriber.
     private func removeGitWatch(sessionId: UUID) {
-        guard let gitDir = sessionGitWatch.removeValue(forKey: sessionId)?.gitDir else { return }
-        unsubscribeGitWatch(sessionId: sessionId, from: gitDir)
+        gitStatusCoordinator.removeGitWatch(sessionId: sessionId)
     }
 
     /// Every monitor a live session holds, torn down in one place — the
@@ -6047,69 +5872,6 @@ final class WorkspaceStore {
         codexUsageMonitor.stop(sessionId: session.id)
         kiroConversationMonitor.stop(sessionId: session.id, removeRecord: !keepForTransfer)
         if !keepForTransfer { session.engine.terminate() }
-    }
-
-    /// Collects prompt/spawn/watcher triggers for one gitdir. Keeping the
-    /// pending task on the shared entry makes fan-in explicit: N tabs can
-    /// request refresh independently while only one batch reaches git.
-    private func scheduleGitStatusRefresh(for gitDir: String) {
-        guard let entry = gitWatches[gitDir], entry.pendingStatusRefresh == nil else { return }
-        entry.pendingStatusRefresh = Task { @MainActor [weak self, weak entry] in
-            try? await Task.sleep(for: Self.sharedGitRefreshDelay)
-            guard !Task.isCancelled, let self, let entry,
-                  self.gitWatches[gitDir] === entry else { return }
-            entry.pendingStatusRefresh = nil
-            self.performSharedGitStatusRefresh(gitDir)
-        }
-    }
-
-    /// Shared-watcher fan-out. ONE git run per repo event/prompt burst, its result
-    /// broadcast to every subscribed session — same gitdir means same HEAD
-    /// and same working tree, so their statuses are identical by
-    /// construction. This is what turns "ten tabs on one repo, one commit"
-    /// from ten fetches (twenty forks) into one fetch. The gitdir path
-    /// doubles as the fetch lane key. Every new trigger waits 60ms after the
-    /// prior dispatch, beyond the fetcher's 50ms coalescing window, so a
-    /// genuinely later burst cannot be swallowed by the previous batch.
-    private func performSharedGitStatusRefresh(_ gitDir: String) {
-        // GitWatcher-driven path; the prompt-driven one is gated in
-        // `refreshGitStatus`. Off screen nothing paints the result.
-        guard let entry = gitWatches[gitDir], isOnScreen else { return }
-        var anchor: Session?
-        for id in entry.subscribers {
-            guard let session = findSession(id: id) else { continue }
-            // Skip sessions whose cwd was deleted under them (shell still
-            // parked there): `git -C <gone>` fails and would broadcast an
-            // EMPTY status over every healthy tab. Their own prompt fetch
-            // reports the empty state where it belongs (Codex review P2).
-            if isDirectory(session.currentDirectory) { anchor = session; break }
-        }
-        guard let anchor else { return }
-        // Snapshot each subscriber's own lane at dispatch: a newer
-        // out-of-band result (the click-time diff snapshot) advances that
-        // lane, and this shared older result must not overwrite it.
-        let laneStamps = Dictionary(uniqueKeysWithValues: entry.subscribers.map { id in
-            (id, gitStatusFetcher.currentToken(id: id.uuidString))
-        })
-        gitStatusFetcher.fetch(id: gitDir, cwd: anchor.currentDirectory) { [weak self] status in
-            // Re-read the subscriber set at completion (sessions that closed
-            // mid-fetch drop out), then broadcast in ONE pane-tree pass
-            // instead of a per-id tree search.
-            guard let self, let ids = self.gitWatches[gitDir]?.subscribers else { return }
-            for workspace in self.workspaces {
-                for pane in workspace.root.allPanes {
-                    for tab in pane.tabs where ids.contains(tab.id) && tab.gitStatus != status {
-                        if let stamp = laneStamps[tab.id],
-                           self.gitStatusFetcher.currentToken(id: tab.id.uuidString) != stamp {
-                            continue
-                        }
-                        tab.gitStatus = status
-                        self.syncWorktreeBranch(for: tab, status: status)
-                    }
-                }
-            }
-        }
-        refreshFileTreeGitDiff(ifVisibleFor: entry.subscribers)
     }
 
     private func refreshEnvironment(for session: Session) {
@@ -6129,90 +5891,37 @@ final class WorkspaceStore {
     }
 
     /// Debounced persistence of the whole snapshot — every mutation site
-    /// funnels here. A torn-down
-    /// store never re-arms: after a red-button close `removeWindow` has
-    /// dropped the slot, and a late AppKit notification or a click on the
-    /// still-visible dead window would otherwise upsert it back. ⌘Q's drain
-    /// loses nothing to this — its post-drain `flushPersistence` is ungated
-    /// and snapshots the live state.
+    /// funnels here. Delegates to `PersistenceController` (S-5 阶段 3), which
+    /// owns the debounce task, the snapshot builder and the flush path.
     func scheduleSave() {
-        guard !isTerminated else { return }
-        pendingSave?.cancel()
-        pendingSave = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: Self.saveDebounce)
-            guard let self, !Task.isCancelled else { return }
-            self.persistence.save(self.snapshot())
-        }
+        persistenceController.scheduleSave()
     }
 
-    private func snapshot() -> PersistedState {
-        let defaultSort = SidebarSort(key: .updated, ascending: false)
-        let isDefaultSort = sidebarSort == defaultSort
-        let rememberedSorts = sidebarSortMemory.filter { $0.value != defaultSort }
-        let sortByDimension: [String: PersistedSidebarSort]? = rememberedSorts.isEmpty
-            ? nil
-            : Dictionary(uniqueKeysWithValues: rememberedSorts.map { dimension, sort in
-                (
-                    dimension.rawValue,
-                    PersistedSidebarSort(key: sort.key.rawValue, ascending: sort.ascending)
-                )
-            })
-        let persistedGroups = persistedVirtualWorkspaces()
-        let persistedOrder: [UUID]? = persistedGroups == nil
-            ? nil
-            : VirtualWorkspaceRules.normalizedEntryOrder(
-                sidebarEntryOrder,
-                workspaces: workspaces,
-                groups: virtualWorkspaces
-            )
-        return PersistedState(
-            workspaces: workspaces.map(PersistedWorkspace.init),
+    /// Test probe: the debounce task armed by `scheduleSave()`.
+    var pendingSave: Task<Void, Never>? { persistenceController.pendingSave }
+
+    /// Value captured for `PersistenceController.snapshot()`. Reads only
+    /// main-actor state; building `PersistedState` from it happens in
+    /// `PersistenceController.makeSnapshot(from:)`.
+    var persistenceSnapshotSource: PersistenceSnapshotSource {
+        PersistenceSnapshotSource(
+            workspaces: workspaces,
             activeWorkspaceId: activeWorkspaceId,
             sidebarMode: sidebarMode,
             rightSidebarMode: rightSidebarMode,
             rightSidebarContent: rightSidebarContent,
-            sidebarWidth: Double(sidebarWidth),
-            rightSidebarWidth: Double(rightSidebarWidth),
-            collapsedInfoSections: collapsedInfoSections.isEmpty
-                ? nil
-                : collapsedInfoSections.sorted(),
-            sidebarSortKey: isDefaultSort ? nil : sidebarSortKey.rawValue,
-            sidebarSortAscending: isDefaultSort ? nil : sidebarSortAscending,
-            sidebarSortByDimension: sortByDimension,
-            sidebarViewDimension: sidebarViewDimension == .project
-                ? nil
-                : sidebarViewDimension.rawValue,
-            sidebarFilter: sidebarFilter == .all ? nil : sidebarFilter.rawValue,
-            sidebarCollapsedFolderIds: sidebarCollapsedFolderIds.isEmpty
-                ? nil
-                : sidebarCollapsedFolderIds.sorted { $0.uuidString < $1.uuidString },
-            closedArchives: closedWorkspaceArchives.isEmpty
-                ? nil
-                : closedWorkspaceArchives,
-            virtualWorkspaces: persistedGroups,
-            sidebarFolderOrder: persistedOrder
+            sidebarWidth: sidebarWidth,
+            rightSidebarWidth: rightSidebarWidth,
+            collapsedInfoSections: collapsedInfoSections,
+            sidebarSort: sidebarSort,
+            sidebarSortMemory: sidebarSortMemory,
+            sidebarViewDimension: sidebarViewDimension,
+            sidebarFilter: sidebarFilter,
+            sidebarCollapsedFolderIds: sidebarCollapsedFolderIds,
+            closedArchives: closedWorkspaceArchives,
+            virtualWorkspaces: virtualWorkspaces,
+            sidebarEntryOrder: sidebarEntryOrder
         )
-    }
-
-    /// On-disk virtual workspaces: groups sorted by uuid string for a stable
-    /// file, each group's `workspaceIds` kept in user order. Omitted entirely
-    /// while none exist so unused state files stay byte-identical.
-    private func persistedVirtualWorkspaces() -> [PersistedVirtualWorkspace]? {
-        let groups = virtualWorkspaces
-            .filter { !$0.workspaceIds.isEmpty }
-            .sorted { $0.id.uuidString < $1.id.uuidString }
-            .map { group in
-                PersistedVirtualWorkspace(
-                    id: group.id,
-                    name: group.name,
-                    color: group.color.rawValue,
-                    collapsed: group.collapsed,
-                    workspaceIds: group.workspaceIds,
-                    pinned: group.isPinned ? true : nil,
-                    createdAt: group.createdAt
-                )
-            }
-        return groups.isEmpty ? nil : groups
     }
 
     /// Counts + live terminal pids for one performance-monitor sampling tick.
