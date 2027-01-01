@@ -671,9 +671,21 @@ final class AppPersistence {
     /// merged in from another process. Called on quit / window close so a
     /// closing window's state reaches disk before the process can exit.
     func flush() {
-        ioQueue.sync {}
+        // Bounded wait: a hung disk (or a huge state.json) must not freeze
+        // quit / window close forever. The write keeps running on `ioQueue`;
+        // if it does finish after the timeout, its merged result is simply
+        // adopted on the next access.
+        let group = DispatchGroup()
+        ioQueue.async(group: group) {}
+        if group.wait(timeout: .now() + Self.flushTimeout) == .timedOut {
+            NSLog("ygbx.persistence: flush timed out after %.1fs — exiting without waiting further",
+                  Self.flushTimeout)
+        }
         adoptPendingMerged()
     }
+
+    /// Upper bound on how long a quit / close may wait for the last write.
+    nonisolated static let flushTimeout: TimeInterval = 2.0
 
     /// Picks up windows another copy of the app added on disk, merged in by
     /// the most recent completed write.

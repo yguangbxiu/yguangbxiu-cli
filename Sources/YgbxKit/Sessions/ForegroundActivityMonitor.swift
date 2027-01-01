@@ -23,6 +23,16 @@ final class ForegroundActivityMonitor {
     private var entries: [Entry] = []
     private var timer: Timer?
     private let target = ForegroundActivityTimerTarget()
+    /// Serial utility queue for the syscall half of each probe (process-table
+    /// scan, CPU samples, tty mode). The main timer only schedules — it never
+    /// blocks on syscalls.
+    private let sampleQueue = DispatchQueue(
+        label: "ygbx.foreground-activity.sample",
+        qos: .utility
+    )
+    /// Sessions with a sample currently in flight; a due session is skipped
+    /// until its previous sample lands so slow scans can't pile up.
+    private var inFlight: Set<ObjectIdentifier> = []
 
     func register(_ session: Session) {
         guard !entries.contains(where: { $0.session === session }) else { return }
@@ -57,8 +67,23 @@ final class ForegroundActivityMonitor {
             guard let session = entry.session else { continue }
             alive.append(entry)
             if let due = session.nextForegroundProbeAt, due <= now {
-                let interval = session.probeForegroundActivity(now: now)
-                session.nextForegroundProbeAt = now.addingTimeInterval(interval)
+                let id = ObjectIdentifier(session)
+                guard !inFlight.contains(id) else { continue }
+                inFlight.insert(id)
+                // Provisional due time: the real one is set when the sample
+                // lands. Prevents re-dispatching from the next tick.
+                session.nextForegroundProbeAt = now.addingTimeInterval(Self.tickInterval)
+                let request = session.beginForegroundProbe(now: now)
+                sampleQueue.async { [weak self, weak session] in
+                    let sample = Session.sampleForegroundProbe(request)
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        self.inFlight.remove(id)
+                        guard let session else { return }
+                        let interval = session.finishForegroundProbe(request, sample: sample)
+                        session.nextForegroundProbeAt = request.now.addingTimeInterval(interval)
+                    }
+                }
             }
         }
         entries = alive

@@ -396,6 +396,64 @@ final class HookServerCLITests: XCTestCase {
         )
     }
 
+    /// Serial read queue: a slow client that connected FIRST must still be
+    /// processed before a later, faster client — arrival order = handling
+    /// order (the concurrent global queue let the fast one overtake).
+    func testEarlierSlowConnectionIsHandledBeforeALaterFastOne() throws {
+        let order = OrderBox()
+        startServer(onCLIRequest: { _, _, completion in completion(YgbxCLIResponse(ok: true)) }) { message in
+            if case .agent(_, _, let sessionId) = message {
+                order.append(sessionId.uuidString)
+                if order.count == 2 { order.fulfilled?.fulfill() }
+            }
+        }
+        let firstID = "00000000-0000-0000-0000-00000000000a"
+        let secondID = "00000000-0000-0000-0000-00000000000b"
+        func payload(_ id: String) -> Data {
+            let body = YgbxHookKit.buildLifecyclePayload(agent: "claude", event: "running", surface: id)
+            var line = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
+            line.append(0x0A)
+            return line
+        }
+
+        let delivered = expectation(description: "both hook lines delivered")
+        order.fulfilled = delivered
+        let path = socketPath
+
+        func client(_ id: String, delay: TimeInterval, connectDelay: TimeInterval) {
+            Thread.detachNewThread {
+                if connectDelay > 0 { Thread.sleep(forTimeInterval: connectDelay) }
+                let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+                guard fd >= 0 else { return }
+                defer { close(fd) }
+                let connected = YgbxHookKit.withUnixSocketAddress(path: path) { addr, len in
+                    connect(fd, addr, len)
+                }
+                guard connected == 0 else { return }
+                if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+                let bytes = [UInt8](payload(id))
+                _ = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress, bytes.count) }
+            }
+        }
+        // First client connects first but writes only after 0.4s; the second
+        // connects later and writes immediately.
+        client(firstID, delay: 0.4, connectDelay: 0)
+        client(secondID, delay: 0, connectDelay: 0.08)
+
+        wait(for: [delivered], timeout: 6)
+        XCTAssertEqual(order.values.map { $0.lowercased() }, [firstID, secondID],
+                       "accept order must equal handling order")
+    }
+
+    private final class OrderBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var storage: [String] = []
+        var fulfilled: XCTestExpectation?
+        var count: Int { lock.lock(); defer { lock.unlock() }; return storage.count }
+        var values: [String] { lock.lock(); defer { lock.unlock() }; return storage }
+        func append(_ value: String) { lock.lock(); storage.append(value); lock.unlock() }
+    }
+
     /// Both fields are touched only on the main queue (the server's accept
     /// source runs there, and so does the test body).
     private final class PendingBox: @unchecked Sendable {

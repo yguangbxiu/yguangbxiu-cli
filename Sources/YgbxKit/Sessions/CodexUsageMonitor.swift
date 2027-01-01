@@ -130,12 +130,23 @@ final class CodexUsageMonitor {
     /// rollout is the one that appears *afterwards* and isn't in this set, so we
     /// adopt it by identity rather than a fragile launch-time comparison, and
     /// never mistake a prior/concurrent run's file for ours. Cleared on `stop`.
-    private var preexisting: [UUID: Set<String>] = [:]
+    private(set) var preexisting: [UUID: Set<String>] = [:]
     /// A restored/moved Codex process resumes by appending its original rollout,
     /// so that file is intentionally inside `preexisting`. Preserve the exact
     /// conversation id supplied during initial wiring across later lifecycle
     /// `start` calls and retries; `stop` clears it before any fresh manual run.
     private var resumedConversationIds: [UUID: String] = [:]
+    /// One serial utility queue for the launch snapshot + rollout resolve. A
+    /// serial queue (not the global pool) guarantees the snapshot runs before
+    /// any resolve for the same session, so the exclusion set is always ready
+    /// without ever touching the disk on the main thread.
+    private let workQueue = DispatchQueue(label: "ygbx.codex-usage-monitor.work", qos: .utility)
+    /// Launch snapshot provider (injectable for the start→stop→start race test).
+    nonisolated let snapshotProvider: @Sendable (URL) -> Set<String>
+
+    init(snapshotProvider: @escaping @Sendable (URL) -> Set<String> = CodexUsageMonitor.recentRolloutPaths(under:)) {
+        self.snapshotProvider = snapshotProvider
+    }
 
     /// (Re)points the watcher for `sessionId` at this session's own rollout:
     /// either the exact pre-existing UUID being resumed, or the fresh
@@ -173,14 +184,22 @@ final class CodexUsageMonitor {
         // The exclusion snapshot only serves the fresh-session cwd probe;
         // a resume resolves by globally-unique conversation id and never
         // consults it — skip the directory enumeration entirely there.
-        if preexisting[sessionId] == nil, resumedConversationIds[sessionId] == nil {
-            preexisting[sessionId] = Self.recentRolloutPaths(under: sessionsRoot)
-        }
-        let exclude = preexisting[sessionId] ?? []
+        // The snapshot itself runs on `workQueue` (see below) so the main
+        // thread never enumerates the sessions directory.
         let resumedConversationId = resumedConversationIds[sessionId]
+        let needsSnapshot = preexisting[sessionId] == nil && resumedConversationId == nil
+        let cachedExclude = preexisting[sessionId] ?? []
         let token = (generation[sessionId] ?? 0) + 1
         generation[sessionId] = token
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        let provider = snapshotProvider
+        workQueue.async { [weak self] in
+            // Taken before Codex has written this session's own file (the first
+            // start happens at tab spawn / the `running` event, ahead of
+            // codex's ~10–15s session_meta write). On the same serial queue as
+            // the resolve below, so ordering is guaranteed.
+            let exclude = needsSnapshot
+                ? provider(sessionsRoot)
+                : cachedExclude
             let active = if let resumedConversationId {
                 // Retries narrow to the last two day-directories —
                 // re-walking the whole tree 30 times was the
@@ -200,6 +219,10 @@ final class CodexUsageMonitor {
                 // resolved — abort so this stale task can't re-install a watcher
                 // or publish onto a closed / moved session.
                 guard let self, self.generation[sessionId] == token else { return }
+                // Only commit the snapshot under the generation check: a
+                // stop() → start() pair bumps the token, so a stale snapshot
+                // taken before the restart can never pollute the new session.
+                if needsSnapshot { self.preexisting[sessionId] = exclude }
                 if let conversationId { conversationUpdate(conversationId) }
                 if let seed { update(seed) }
                 guard let active else {

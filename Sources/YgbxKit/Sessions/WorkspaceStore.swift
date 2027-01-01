@@ -218,10 +218,16 @@ final class WorkspaceStore {
     /// folder root path → "root sits inside a git repo". Probed off-main;
     /// see `canCreateWorktree(for:)`.
     var gitRepoAvailability: [String: Bool] = [:]
+    /// When each `gitRepoAvailability` answer was probed — entries older than
+    /// `SidebarRenderCache.probeTTL` are re-probed (so a runtime `git init` /
+    /// removed `.git` shows up without a restart).
+    @ObservationIgnored var gitRepoAvailabilityAt: [String: Date] = [:]
     @ObservationIgnored var gitRepoProbeInFlight: Set<String> = []
     /// "workspace.id|repoRoot" → linked-worktree probe. See
     /// `worktreeDetail(for:in:)`.
     var linkedWorktreeProbes: [String: LinkedWorktreeProbe] = [:]
+    /// When each `linkedWorktreeProbes` answer was probed (TTL refresh).
+    @ObservationIgnored var linkedWorktreeProbeAt: [String: Date] = [:]
     @ObservationIgnored var linkedWorktreeProbeInFlight: Set<String> = []
     /// Memoized DSH history projection per workspace id.
     @ObservationIgnored var dshProjectionMemo: [UUID: DshProjectionMemo] = [:]
@@ -5831,15 +5837,18 @@ final class WorkspaceStore {
               let branch = status.branch, !branch.isEmpty,
               let workspace = location(ofSessionId: session.id)?.workspace
         else { return }
-        let root = canonicalDiskPath(URL(fileURLWithPath: repoRoot)).path
+        // Memoized spelling (`canonicalPathCached`) — this runs on the main
+        // thread inside the git status callback, so repeat resolutions of the
+        // same root / workspace path must not hit the filesystem again.
+        let root = canonicalPathCached(URL(fileURLWithPath: repoRoot))
         if workspace.worktreeParentId != nil {
-            if canonicalDiskPath(workspace.diskPath).path == root,
+            if canonicalPathCached(workspace.diskPath) == root,
                workspace.worktreeBranch != branch {
                 workspace.worktreeBranch = branch
                 scheduleSave()
             }
         } else if let detected = workspace.detectedWorktree,
-                  canonicalDiskPath(detected.root).path == root,
+                  canonicalPathCached(detected.root) == root,
                   detected.branch != branch {
             workspace.detectedWorktree = WorktreeDiskProbe.LinkedWorktree(
                 root: detected.root, mainRepo: detected.mainRepo, branch: branch

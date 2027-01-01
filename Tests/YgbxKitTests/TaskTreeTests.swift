@@ -505,7 +505,7 @@ final class TaskTreeTests: XCTestCase {
         let ws = store.addWorkspace(workingDirectory: project)
         _ = store.splitPane(firstPane(ws), orientation: .horizontal, in: ws)
         let side = ws.taskRows.first(where: \.isSide)!.session
-        let sideTitle = TaskTreeView.displayTitles(for: ws.taskRows, in: ws)[side.id]
+        let sideTitle = TaskTitles.titles(for: ws.taskRows, in: ws)[side.id]
         let panesBefore = ws.root.allPanes.count
         side.hasMeaningfulActivity = true
 
@@ -774,7 +774,7 @@ final class TaskTreeTests: XCTestCase {
         let ws = store.addWorkspace(workingDirectory: project)
         _ = store.addMainTask(in: ws)
 
-        let titles = TaskTreeView.displayTitles(for: ws.taskRows, in: ws)
+        let titles = TaskTitles.titles(for: ws.taskRows, in: ws)
 
         XCTAssertEqual(Set(titles.values), ["Terminal 1", "Terminal 2"])
         XCTAssertFalse(titles.values.contains(ws.title))
@@ -788,11 +788,11 @@ final class TaskTreeTests: XCTestCase {
         try? FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
         let moved = store.addTab(in: ws, template: .terminal, initialCwd: sub)
 
-        XCTAssertEqual(TaskTreeView.displayTitles(for: ws.taskRows, in: ws)[moved.id], "Terminal 2")
+        XCTAssertEqual(TaskTitles.titles(for: ws.taskRows, in: ws)[moved.id], "Terminal 2")
 
         moved.currentDirectory = project.appendingPathComponent("elsewhere")
         XCTAssertEqual(
-            TaskTreeView.displayTitles(for: ws.taskRows, in: ws)[moved.id],
+            TaskTitles.titles(for: ws.taskRows, in: ws)[moved.id],
             "Terminal 2",
             "the birth name does not follow the cwd"
         )
@@ -805,13 +805,13 @@ final class TaskTreeTests: XCTestCase {
         let second = store.addMainTask(in: ws)!.activeTab!
         let third = store.addMainTask(in: ws)!.activeTab!
 
-        XCTAssertEqual(TaskTreeView.displayTitles(for: ws.taskRows, in: ws)[second.id], "Terminal 2")
-        XCTAssertEqual(TaskTreeView.displayTitles(for: ws.taskRows, in: ws)[third.id], "Terminal 3")
+        XCTAssertEqual(TaskTitles.titles(for: ws.taskRows, in: ws)[second.id], "Terminal 2")
+        XCTAssertEqual(TaskTitles.titles(for: ws.taskRows, in: ws)[third.id], "Terminal 3")
 
         first.hasMeaningfulActivity = true
         XCTAssertTrue(store.archiveTask(first, in: ws))
 
-        let afterDelete = TaskTreeView.displayTitles(for: ws.taskRows, in: ws)
+        let afterDelete = TaskTitles.titles(for: ws.taskRows, in: ws)
         XCTAssertEqual(afterDelete[second.id], "Terminal 2", "deleting Terminal 1 must not rename Terminal 2")
         XCTAssertEqual(afterDelete[third.id], "Terminal 3")
 
@@ -825,7 +825,7 @@ final class TaskTreeTests: XCTestCase {
         let session = ws.taskRows[0].session
         store.renameTab(session, to: "跑回归")
 
-        let titles = TaskTreeView.displayTitles(for: ws.taskRows, in: ws)
+        let titles = TaskTitles.titles(for: ws.taskRows, in: ws)
 
         XCTAssertEqual(titles[session.id], "跑回归")
     }

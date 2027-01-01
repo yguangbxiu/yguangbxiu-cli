@@ -565,10 +565,6 @@ struct TaskTreeView: View, @MainActor Equatable {
 
     // MARK: - Row titles
 
-    static func displayTitles(for rows: [TaskRow], in workspace: Workspace) -> [UUID: String] {
-        TaskTitles.titles(for: rows, in: workspace)
-    }
-
     private func title(for row: TaskRow, titles: [UUID: String]) -> String {
         titles[row.id] ?? row.session.title
     }

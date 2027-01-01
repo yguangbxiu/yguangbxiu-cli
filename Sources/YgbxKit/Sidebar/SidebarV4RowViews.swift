@@ -154,50 +154,15 @@ enum SidebarFlowMotion {
         }
     }
 
-    /// Task row's whole-perimeter flow border.
-    static func rowBorderStyle(for kind: StatusFlowKind) -> DashStyle {
-        switch kind {
-        case .serving, .running:
-            return DashStyle(dash: [28, 72], cycle: 2.6, steps: nil)
-        case .unread:
-            return DashStyle(dash: [16, 34, 8, 42], cycle: 2.1, steps: nil)
-        case .attention:
-            return DashStyle(dash: [10, 40], cycle: 1.15, steps: 4)
-        case .input:
-            return DashStyle(dash: [20, 30], cycle: 3.2, steps: nil)
-        case .failure:
-            return DashStyle(dash: [4, 16], cycle: 0.7, steps: 4)
-        case .done:
-            return DashStyle(dash: [24, 76], cycle: 3.8, steps: nil)
-        }
-    }
 
     /// Task row scan lap: urgency order (failure 1.3s → approval 1.9s →
     /// unread 2.6s → input 3.0s → running 3.4s). The folder-level scan stays
-    /// on the fixed 3.6s cold lap; only the row bands speak the state speed.
-    static func rowScanCycle(for kind: StatusFlowKind) -> TimeInterval {
-        switch kind {
-        case .serving:   return 3.4
-        case .running:   return 3.4
-        case .attention: return 1.9
-        case .input:     return 3.0
-        case .unread:    return 2.6
-        case .failure:   return 1.3
-        case .done:      return 3.6
-        }
-    }
 
     /// Dash fractions (summing to 100) → points on a concrete perimeter.
     static func normalizedDash(_ fractions: [CGFloat], perimeter: CGFloat) -> [CGFloat] {
         fractions.map { perimeter * $0 / 100 }
     }
 
-    /// One loop's progress in `0..<1`; `steps` emulates CSS `steps(n, end)`.
-    static func flowProgress(_ phase: Double, steps: Int?) -> Double {
-        let p = wrapped(phase)
-        guard let steps, steps > 0 else { return p }
-        return floor(p * Double(steps)) / Double(steps)
-    }
 
     /// Rounded-rect perimeter, used to turn pathLength=100 dash fractions
     /// into SwiftUI point dashes.

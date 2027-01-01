@@ -136,4 +136,15 @@ final class SidebarRenderCacheTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ws.taskRows.count, 200)
         XCTAssertLessThan(elapsed, .seconds(2), "sidebar derivations took \(elapsed) for 20 reads")
     }
+    func testProbeFreshnessExpiresAfterTTL() {
+        let now = Date()
+        XCTAssertTrue(WorkspaceStore.isProbeFresh(now.addingTimeInterval(-1), now: now))
+        XCTAssertTrue(WorkspaceStore.isProbeFresh(
+            now.addingTimeInterval(-WorkspaceStore.probeTTL + 1), now: now))
+        XCTAssertFalse(WorkspaceStore.isProbeFresh(
+            now.addingTimeInterval(-WorkspaceStore.probeTTL - 1), now: now))
+        // A present value with no timestamp is stale, so it gets re-probed.
+        XCTAssertFalse(WorkspaceStore.isProbeFresh(nil, now: now))
+    }
+
 }

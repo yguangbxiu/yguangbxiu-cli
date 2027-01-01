@@ -36,7 +36,6 @@ enum ForegroundShellNames {
 /// Hook-backed agents are never consulted here: `Session.displayActivityState`
 /// only reads this for shell tabs, so an agent that reports its own state can
 /// never be overruled by a heuristic.
-@MainActor
 enum ForegroundActivityProbe {
     enum Reading: Equatable {
         /// A non-shell program holds the foreground.
@@ -98,7 +97,11 @@ enum ForegroundActivityProbe {
         let working: Bool
     }
 
-    private static var samples: [pid_t: Sample] = [:]
+    /// Per-pid CPU samples. Mutated from the monitor's background sample
+    /// queue (and inline from the synchronous test seam), so guarded by
+    /// `samplesLock` instead of main-actor isolation.
+    nonisolated(unsafe) private static var samples: [pid_t: Sample] = [:]
+    private static let samplesLock = NSLock()
 
     /// Pure decision, so the heuristic is testable without sleeping.
     static func isWorking(cpuDeltaNanos: UInt64, wall: TimeInterval, wasWorking: Bool) -> Bool {
@@ -162,6 +165,8 @@ enum ForegroundActivityProbe {
         now: Date = Date(),
         reading: Reading? = nil
     ) -> Work {
+        samplesLock.lock()
+        defer { samplesLock.unlock() }
         // No foreground pid means no program is holding the PTY — the tab is
         // back to "nothing is working", exactly as before the CPU gate.
         guard let pid = foregroundPid, pid > 0 else {

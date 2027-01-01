@@ -6,6 +6,13 @@ import YgbxHookKit
 /// the main thread (P1-1). Hook events fire on every tool call and the CLI
 /// shares the socket, so a stalled client must never freeze the UI.
 private let hookServerIOQueue = DispatchQueue(label: "ygbx.hookserver.io")
+/// One connection at a time, in accept order. Reading on the global concurrent
+/// pool let a later, faster client overtake an earlier slow one, so the
+/// handler could receive events out of arrival order; the serial queue keeps
+/// accept order = processing order without ever touching the main thread.
+/// A stalled client only delays the next connection (up to the read
+/// deadline); real hook clients write immediately, so it rarely triggers.
+private let hookServerReadQueue = DispatchQueue(label: "ygbx.hookserver.read", qos: .userInitiated)
 
 /// Listens on a per-user unix socket for one-shot JSON event lines from
 /// hooks (sent by the `YgbxHook` CLI): agent lifecycle events and prompt-time
@@ -202,11 +209,13 @@ final class HookServer {
         }
 
         listenFd = fd
-        // Accept on a dedicated queue and read on a concurrent one (P1-1):
-        // this handler used to run on the main queue, where one client that
-        // connected and stalled blocked the UI for up to the 2s read deadline.
-        // Results hop back to the main actor to parse and dispatch; the serial
-        // accept queue + FIFO main queue keep arrival order intact.
+        // Accept on a dedicated serial queue and read on a second, dedicated
+        // serial queue (P1-1): this handler used to run on the main queue,
+        // where one client that connected and stalled blocked the UI for up to
+        // the 2s read deadline. Results hop back to the main actor to parse and
+        // dispatch; serial accept + serial read + FIFO main queue keep arrival
+        // order intact (an earlier slow client can no longer be overtaken by a
+        // later fast one).
         let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: hookServerIOQueue)
         // `@Sendable` keeps the closure nonisolated: a plain closure formed in
         // this @MainActor method would inherit main-actor isolation, and the
@@ -215,7 +224,7 @@ final class HookServer {
         let acceptHandler: @Sendable () -> Void = { [weak self] in
             let clientFd = accept(fd, nil, nil)
             guard clientFd >= 0 else { return }
-            DispatchQueue.global(qos: .userInitiated).async {
+            hookServerReadQueue.async {
                 let outcome = Self.readRequest(clientFd: clientFd)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {

@@ -310,38 +310,8 @@ final class GitStatusFetcher {
     /// on branch-heavy repos do. stderr goes to the null device — it was
     /// never read, so a chatty-stderr git had the same latent deadlock.
     nonisolated static func runGit(_ args: [String], timeout: TimeInterval = 1.0) -> String? {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        task.arguments = ["git"] + args
-        task.environment = ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"]
-        let stdout = Pipe()
-        task.standardOutput = stdout
-        task.standardError = FileHandle.nullDevice
-
-        let exited = DispatchSemaphore(value: 0)
-        task.terminationHandler = { _ in exited.signal() }
-
-        do {
-            try task.run()
-        } catch {
-            return nil
-        }
-
-        let drain = PipeDrain.draining(stdout)
-
-        if exited.wait(timeout: .now() + timeout) == .timedOut {
-            task.terminate()
-            _ = exited.wait(timeout: .now() + 0.1)
-            // The terminate closes the pipe; the drain thread unblocks and
-            // finishes on its own — nothing waits on it.
-            return nil
-        }
-        guard task.terminationStatus == 0 else { return nil }
-        // Exit closes git's end of the pipe, so EOF is imminent; the extra
-        // timeout is pure paranoia against a leaked write end.
-        guard drain.done.wait(timeout: .now() + timeout) == .success else { return nil }
-        return String(data: drain.data, encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard case .success(let out) = GitRunner.run(args, timeout: timeout) else { return nil }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Parses `git diff --shortstat` lines like

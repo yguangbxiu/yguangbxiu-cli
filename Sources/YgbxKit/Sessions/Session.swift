@@ -504,6 +504,9 @@ final class Session: Identifiable {
     @ObservationIgnored var nextForegroundProbeAt: Date?
     /// Consecutive quiet probe results; drives the adaptive cadence.
     @ObservationIgnored private var quietProbeTicks = 0
+    /// Timestamp of the newest probe sample committed; out-of-order (older)
+    /// completions from the background sample queue are dropped.
+    @ObservationIgnored private var foregroundProbeAppliedAt: Date?
 
     /// Foreground pid most recently passed to `AgentProcessSniffer.identify`.
     /// A pid's argv cannot change while it lives, so re-sniffing the same
@@ -659,9 +662,28 @@ final class Session: Identifiable {
     /// Runs one foreground probe tick and returns the delay until the next one.
     /// Called by the shared `ForegroundActivityMonitor` instead of one sleep
     /// loop per session, so idle sessions back off to 6s and cost no sleepers.
-    func probeForegroundActivity(now: Date = Date()) -> TimeInterval {
-        let perfSpan = PerfTracer.begin("probe")
-        defer { PerfTracer.end(perfSpan) }
+    /// Value snapshot handed to the background sample queue: everything
+    /// `probeForegroundActivity` learns from syscalls (process name, CPU
+    /// samples, tty mode) is computed off the main thread from this request.
+    struct ForegroundProbeRequest: Sendable {
+        let tick: Int
+        let now: Date
+        let probeApplies: Bool
+        let foregroundPid: pid_t?
+        let commandInFlight: Bool
+        let lastOutputAt: Date?
+        let cachedReading: ForegroundActivityProbe.Reading?
+        let computesWork: Bool
+    }
+
+    struct ForegroundProbeSample: Sendable {
+        let reading: ForegroundActivityProbe.Reading?
+        let work: ForegroundActivityProbe.Work
+    }
+
+    /// Main-actor half of a probe tick: reads the session's current state and
+    /// decides what the background sample needs. Cheap — no process scan.
+    func beginForegroundProbe(now: Date = Date()) -> ForegroundProbeRequest {
         // Re-read the agent each tick: a hook can promote a Terminal tab
         // mid-flight (user typed `claude`), and from that moment the probe must
         // hand the state back to the hooks.
@@ -687,24 +709,87 @@ final class Session: Identifiable {
         }
         let probeApplies = agent.isShell || !usesHookLifecycle
         let foregroundPid = probeApplies ? rawForegroundPid : nil
-        let foregroundReading: ForegroundActivityProbe.Reading?
-        if probeApplies {
+        // `KERN_PROC_PID` name lookups are skipped while the foreground pid
+        // stays the same (re-checked every 4 ticks to notice a same-pid
+        // `exec`), so an idle shell tab costs zero syscalls on most 1.5s ticks.
+        var cachedReading: ForegroundActivityProbe.Reading?
+        if probeApplies, let pid = foregroundPid, pid > 0,
+           let cached = foregroundReadingCache,
+           cached.pid == pid,
+           tick - cached.tick < 4 {
+            cachedReading = cached.reading
+        }
+        // `agent.isShell || !usesHookLifecycle`, not `displayAgent.isShell`:
+        // a tab sniffed into a hook-less agent keeps its CPU-based liveness
+        // probe — that agent has no hooks to report running/quiet for it.
+        let commandInFlight = agent.isShell
+            && shellCommandActive
+            && effectiveRemoteHost == nil
+        return ForegroundProbeRequest(
+            tick: tick,
+            now: now,
+            probeApplies: probeApplies,
+            foregroundPid: foregroundPid,
+            commandInFlight: commandInFlight,
+            lastOutputAt: lastPTYOutputAt,
+            cachedReading: cachedReading,
+            computesWork: agent.isShell || !usesHookLifecycle
+        )
+    }
+
+    /// Background-safe half: only syscalls, no session state. Runs on the
+    /// foreground-activity monitor's utility queue.
+    nonisolated static func sampleForegroundProbe(
+        _ request: ForegroundProbeRequest
+    ) -> ForegroundProbeSample {
+        let reading: ForegroundActivityProbe.Reading?
+        if request.probeApplies {
+            if let pid = request.foregroundPid, pid > 0 {
+                reading = request.cachedReading ?? ForegroundActivityProbe.read(foregroundPid: pid)
+            } else {
+                reading = .unknown
+            }
+        } else {
+            reading = nil
+        }
+        let work: ForegroundActivityProbe.Work = request.computesWork
+            ? ForegroundActivityProbe.readWorking(
+                foregroundPid: request.foregroundPid,
+                commandInFlight: request.commandInFlight,
+                lastOutputAt: request.lastOutputAt,
+                now: request.now,
+                reading: reading
+            )
+            : .quiet
+        return ForegroundProbeSample(reading: reading, work: work)
+    }
+
+    /// Main-actor half: commits the sampled reading and derives the next probe
+    /// interval. A sample whose timestamp is older than the last applied one
+    /// (an out-of-order completion) is dropped.
+    @discardableResult
+    func finishForegroundProbe(
+        _ request: ForegroundProbeRequest,
+        sample: ForegroundProbeSample,
+        now: Date? = nil
+    ) -> TimeInterval {
+        let now = now ?? request.now
+        if let last = foregroundProbeAppliedAt, request.now < last {
+            return Self.foregroundProbeFastInterval
+        }
+        foregroundProbeAppliedAt = request.now
+        let perfSpan = PerfTracer.begin("probe")
+        defer { PerfTracer.end(perfSpan) }
+        let foregroundReading = sample.reading
+        let foregroundPid = request.foregroundPid
+        if request.probeApplies {
             if let pid = foregroundPid, pid > 0 {
-                if let cached = foregroundReadingCache,
-                   cached.pid == pid,
-                   tick - cached.tick < 4 {
-                    foregroundReading = cached.reading
-                } else {
-                    let reading = ForegroundActivityProbe.read(foregroundPid: pid)
-                    foregroundReadingCache = (pid: pid, reading: reading, tick: tick)
-                    foregroundReading = reading
+                if request.cachedReading == nil, let reading = foregroundReading {
+                    foregroundReadingCache = (pid: pid, reading: reading, tick: request.tick)
                 }
             } else {
                 foregroundReadingCache = nil
-                foregroundReading = .unknown
             }
-        } else {
-            foregroundReading = nil
         }
         if agent.isShell {
             if foregroundReading == .busy, let pid = foregroundPid, pid > 0 {
@@ -736,14 +821,10 @@ final class Session: Identifiable {
         let commandInFlight = agent.isShell
             && shellCommandActive
             && effectiveRemoteHost == nil
+        // Re-evaluate the gate: a sniff promotion above may have just moved a
+        // shell tab onto a hook-backed agent, which hands liveness to hooks.
         let reading = (agent.isShell || !usesHookLifecycle)
-            ? ForegroundActivityProbe.readWorking(
-                foregroundPid: foregroundPid,
-                commandInFlight: commandInFlight,
-                lastOutputAt: lastPTYOutputAt,
-                now: now,
-                reading: foregroundReading
-            )
+            ? sample.work
             : .quiet
         switch reading {
         case .working:
@@ -796,6 +877,15 @@ final class Session: Identifiable {
             ? Self.foregroundProbeIdleInterval
             : Self.foregroundProbeFastInterval
     }
+
+    /// Runs one foreground probe tick and returns the delay until the next one.
+    /// Called by the shared `ForegroundActivityMonitor` instead of one sleep
+    /// loop per session, so idle sessions back off to 6s and cost no sleepers.
+    func probeForegroundActivity(now: Date = Date()) -> TimeInterval {
+        let request = beginForegroundProbe(now: now)
+        return finishForegroundProbe(request, sample: Self.sampleForegroundProbe(request), now: now)
+    }
+
     /// Empty / whitespace input via `renameTab` clears this back to `nil` so
     /// the tab title resumes showing its stable birth name.
     var customTitle: String?

@@ -723,10 +723,6 @@ final class ForegroundActivityProbeTests: XCTestCase {
                 hasUnread: false, isRunning: true, isServing: false, isDone: false
             )
         )
-        XCTAssertEqual(
-            SidebarFlowMotion.rowScanCycle(for: .serving),
-            SidebarFlowMotion.rowScanCycle(for: .running)
-        )
 
         // Fresh output means active work again, not 常驻.
         session.notePTYOutput()

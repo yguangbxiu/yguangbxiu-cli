@@ -26,6 +26,12 @@ struct DshProjectionMemo {
 /// the row. No view body touches the filesystem itself any more.
 @MainActor
 extension WorkspaceStore {
+    /// How long an off-main disk probe answer stays authoritative. After it
+    /// expires the stale value is still shown while a fresh probe runs, so a
+    /// runtime `git init` / external `git worktree remove` converges within
+    /// one TTL without a restart and without flicker.
+    nonisolated static let probeTTL: TimeInterval = 30
+
     // MARK: - 创建 worktree 的可用性 (canCreateWorktree)
 
     /// Whether `workspace` can offer 创建 worktree: a top-level folder whose
@@ -36,9 +42,20 @@ extension WorkspaceStore {
     func canCreateWorktree(for workspace: Workspace) -> Bool {
         guard workspace.worktreeParentId == nil else { return false }
         let key = workspace.rootDirectory.standardizedFileURL.path
-        if let known = gitRepoAvailability[key] { return known }
+        if let known = gitRepoAvailability[key] {
+            if Self.isProbeFresh(gitRepoAvailabilityAt[key]) { return known }
+            scheduleGitRepoProbe(key: key, root: workspace.rootDirectory)
+            return known
+        }
         scheduleGitRepoProbe(key: key, root: workspace.rootDirectory)
         return false
+    }
+
+    /// Missing timestamp (legacy / first write) counts as fresh only if no
+    /// value exists; a present value with no timestamp is treated as stale.
+    nonisolated static func isProbeFresh(_ at: Date?, now: Date = Date()) -> Bool {
+        guard let at else { return false }
+        return now.timeIntervalSince(at) < probeTTL
     }
 
     private func scheduleGitRepoProbe(key: String, root: URL) {
@@ -50,6 +67,7 @@ extension WorkspaceStore {
             }.value
             guard let self else { return }
             self.gitRepoProbeInFlight.remove(key)
+            self.gitRepoAvailabilityAt[key] = Date()
             if self.gitRepoAvailability[key] != hasRepo {
                 self.gitRepoAvailability[key] = hasRepo
             }
@@ -77,6 +95,14 @@ extension WorkspaceStore {
             )
             return nil
         }
+        if !Self.isProbeFresh(linkedWorktreeProbeAt[key]) {
+            // Stale answer: kick a refresh but keep showing it until it lands.
+            scheduleLinkedWorktreeProbe(
+                key: key,
+                repoRoot: repoRoot,
+                workspaceRoot: workspace.rootDirectory
+            )
+        }
         guard probe.rootIsDistinct, let linked = probe.linked else { return nil }
         let branch = session.gitStatus.branch ?? linked.branch ?? ""
         return SidebarWorktreeDetail(branch: branch, path: linked.root.path)
@@ -94,6 +120,7 @@ extension WorkspaceStore {
             }.value
             guard let self else { return }
             self.linkedWorktreeProbeInFlight.remove(key)
+            self.linkedWorktreeProbeAt[key] = Date()
             if self.linkedWorktreeProbes[key] != probe {
                 self.linkedWorktreeProbes[key] = probe
             }

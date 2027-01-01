@@ -1,6 +1,12 @@
 import XCTest
 @testable import YgbxKit
 
+private final class SnapshotCallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
+}
+
 final class CodexUsageMonitorTests: XCTestCase {
     @MainActor
     func testResumedTurnSurvivesSettingsAndTracksNextTurnWithoutQuota() async throws {
@@ -42,6 +48,54 @@ final class CodexUsageMonitorTests: XCTestCase {
         await fulfillment(of: [started], timeout: 3)
         try append("turn_aborted")
         await fulfillment(of: [aborted], timeout: 3)
+    }
+
+    @MainActor
+    func testRestartDoesNotAdoptStaleSnapshot() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dayDir = CodexUsageMonitor.recentDayDirectories(under: root, days: 1).first!
+        try FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+        let cwd = URL(fileURLWithPath: "/Users/me/proj")
+        // A rollout matching the cwd appears while the first (blocked) snapshot
+        // is still in flight. The restarted session must take its OWN snapshot
+        // — which includes this file — and so must not adopt it as its own.
+        let mine = dayDir.appendingPathComponent("rollout-mine.jsonl")
+        try """
+        {"type":"session_meta","payload":{"cwd":"/Users/me/proj"}}
+        \(tokenCountLine)
+        """.write(to: mine, atomically: true, encoding: .utf8)
+
+        // Same path form the directory enumeration returns (/var → /private/var).
+        let minePath = mine.path.hasPrefix("/var/") ? "/private" + mine.path : mine.path
+        let gate = DispatchSemaphore(value: 0)
+        let calls = SnapshotCallCounter()
+        let monitor = CodexUsageMonitor { _ in
+            let n = calls.next()
+            if n == 1 { gate.wait() }  // hold the stale snapshot in flight
+            return n == 1 ? ["/stale/old.jsonl"] : [minePath]
+        }
+        let id = UUID()
+        defer { monitor.stop(sessionId: id); gate.signal() }
+        let published = expectation(description: "no usage")
+        published.isInverted = true
+        var publishCount = 0
+        func startMonitor() {
+            monitor.start(sessionId: id, cwd: cwd, sessionsRoot: root, update: { _ in
+                if publishCount == 0 { published.fulfill() }
+                publishCount += 1
+            })
+        }
+        startMonitor()       // snapshot #1 blocked
+        monitor.stop(sessionId: id)
+        startMonitor()       // snapshot #2 runs after #1 on the serial queue
+        gate.signal()        // let #1 finish; it must be dropped
+        // Give both queued jobs and the main hop time to settle.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(monitor.preexisting[id], [minePath],
+                       "stale snapshot must not be committed")
+        XCTAssertEqual(publishCount, 0, "the cwd-matching file pre-existed the restarted session")
+        await fulfillment(of: [published], timeout: 0.1)
     }
 
     /// A real-shaped `token_count` rollout line (trimmed).

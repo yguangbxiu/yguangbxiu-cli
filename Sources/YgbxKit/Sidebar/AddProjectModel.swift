@@ -283,7 +283,7 @@ final class GitCloneRunner {
         var env = ProcessInfo.processInfo.environment
         env["GIT_TERMINAL_PROMPT"] = "0"
         if (env["PATH"] ?? "").isEmpty {
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+            env["PATH"] = GitRunner.path
         }
         task.environment = env
 

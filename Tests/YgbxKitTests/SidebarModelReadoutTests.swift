@@ -326,31 +326,14 @@ final class SidebarModelReadoutTests: XCTestCase {
     func testPerStateMotionTablesAreDistinctAndSumToFullLoop() {
         let kinds: [StatusFlowKind] = [.running, .attention, .input, .unread, .failure, .done]
         var ringCycles = Set<TimeInterval>()
-        var borderCycles = Set<TimeInterval>()
-        var scanCycles = Set<TimeInterval>()
         for kind in kinds {
             let ring = SidebarFlowMotion.tileRingStyle(for: kind)
             let ringSum = ring.dash.reduce(0, +)
             // Pattern period must divide the 100-unit loop so the lap has no seam.
             XCTAssertEqual((100 / ringSum).rounded(), 100 / ringSum, accuracy: 0.0001, "\(kind)")
-            let border = SidebarFlowMotion.rowBorderStyle(for: kind)
-            let borderSum = border.dash.reduce(0, +)
-            XCTAssertEqual((100 / borderSum).rounded(), 100 / borderSum, accuracy: 0.0001, "\(kind)")
             ringCycles.insert(ring.cycle)
-            borderCycles.insert(border.cycle)
-            scanCycles.insert(SidebarFlowMotion.rowScanCycle(for: kind))
         }
         XCTAssertEqual(ringCycles.count, kinds.count)
-        XCTAssertEqual(borderCycles.count, kinds.count)
-        XCTAssertEqual(scanCycles.count, kinds.count)
-
-        // Urgency order: failure quickest, running calmest.
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .failure), 1.3, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .attention), 1.9, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .unread), 2.6, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .input), 3.0, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .running), 3.4, accuracy: 0.0001)
-        XCTAssertEqual(SidebarFlowMotion.rowScanCycle(for: .done), 3.6, accuracy: 0.0001)
     }
 
     @MainActor
@@ -435,22 +418,4 @@ final class SidebarModelReadoutTests: XCTestCase {
         XCTAssertEqual(SidebarRowStatus(session: session), .done)
     }
 
-    func testStepCadenceQuantisesApprovalAndFailure() {
-        XCTAssertEqual(
-            SidebarFlowMotion.flowProgress(0.12, steps: nil),
-            0.12, accuracy: 0.0001
-        )
-        XCTAssertEqual(
-            SidebarFlowMotion.flowProgress(0.24, steps: 4),
-            0.0, accuracy: 0.0001
-        )
-        XCTAssertEqual(
-            SidebarFlowMotion.flowProgress(0.26, steps: 4),
-            0.25, accuracy: 0.0001
-        )
-        XCTAssertEqual(
-            SidebarFlowMotion.flowProgress(0.99, steps: 5),
-            0.8, accuracy: 0.0001
-        )
-    }
 }
