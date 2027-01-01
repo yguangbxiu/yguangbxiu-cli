@@ -701,6 +701,69 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertEqual(ws.taskRows.count, 2)
     }
 
+    // MARK: - Archived record detail
+
+    /// Detail popover facts come straight from the archived record and the
+    /// folder it is listed under — opening a detail must never require
+    /// restoring the task first.
+    func testArchivedRecordDetailSnapshotCarriesFolderAndConversation() throws {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        let task = firstPane(ws).activeTab!
+        task.hasMeaningfulActivity = true
+        task.conversationId = "11111111-2222-3333-4444-555555555555"
+        let at = Date(timeIntervalSince1970: 3000)
+        XCTAssertTrue(store.archiveTask(task, in: ws, now: at))
+
+        let entry = try XCTUnwrap(store.archivedTaskEntries.first)
+        let detail = ArchivedRecordDetail(entry: entry)
+
+        XCTAssertEqual(detail.id, task.id)
+        XCTAssertEqual(detail.title, entry.task.displayTitle)
+        XCTAssertEqual(detail.workspaceTitle, ws.title)
+        XCTAssertFalse(detail.isClosedFolder)
+        XCTAssertEqual(detail.task.archivedAt, at)
+        XCTAssertEqual(detail.conversationId, "11111111-2222-3333-4444-555555555555")
+        XCTAssertTrue(detail.hasConversation)
+        XCTAssertFalse(detail.showsSeparateProjectFolder, "a task at the project root shows one path")
+    }
+
+    func testArchivedRecordDetailHandlesClosedFolderMissingConversationAndTitleFallback() throws {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        _ = store.splitPane(firstPane(ws), orientation: .horizontal, in: ws)
+        let side = ws.taskRows.first(where: \.isSide)!.session
+        side.hasMeaningfulActivity = true
+        XCTAssertTrue(store.archiveTask(side, in: ws))
+        store.closeWorkspace(ws)
+
+        let entry = try XCTUnwrap(store.archivedTaskEntries.first)
+        let detail = ArchivedRecordDetail(entry: entry)
+        XCTAssertTrue(detail.isClosedFolder)
+        XCTAssertEqual(detail.workspaceTitle, project.lastPathComponent)
+        XCTAssertFalse(detail.hasConversation, "a fresh local shell has no conversation id")
+
+        let legacy = ArchivedTask(
+            id: UUID(),
+            agentId: "claude-code",
+            conversationId: "   ",
+            currentDirectoryPath: "/tmp/other/place",
+            title: "   ",
+            kind: .review,
+            archivedAt: Date(timeIntervalSince1970: 10)
+        )
+        let legacyDetail = ArchivedRecordDetail(
+            task: legacy,
+            workspaceTitle: "作品集",
+            workspacePath: "/tmp/project",
+            isClosedFolder: false
+        )
+        XCTAssertEqual(legacyDetail.title, "place", "blank titles fall back to the folder name")
+        XCTAssertNil(legacyDetail.conversationId, "whitespace is not a conversation handle")
+        XCTAssertTrue(legacyDetail.showsSeparateProjectFolder)
+        XCTAssertEqual(legacy.displayTitle, "place")
+    }
+
     // MARK: - Row titles
 
     func testRowTitlesNeverRepeatTheProjectName() {

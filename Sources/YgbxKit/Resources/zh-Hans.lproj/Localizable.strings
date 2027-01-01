@@ -664,12 +664,24 @@
 "No matching sessions" = "没有匹配的会话";
 "Archived" = "已归档";
 "Archived %@" = "归档于 %@";
-"Archived · %@ · resumes the same conversation" = "已归档 · %@ · 恢复后从原对话继续";
+"Archived · %@ · click to view details, resumes the same conversation" = "已归档 · %@ · 点击查看详情，恢复后从原对话继续";
 "Collapse archived tasks" = "收起已归档任务";
 "Expand archived tasks" = "展开已归档任务";
 "Restore" = "恢复";
 "Delete record (cannot be undone; agent conversation files are kept)" = "删除记录（不可恢复，agent 会话文件仍保留）";
 "The record leaves Archived and cannot be restored here. Agent conversation files are untouched and stay in History." = "记录会从「已归档」移除，之后无法在这里恢复。agent 会话文件不受影响，仍可在历史记录中找到。";
+/* Archived record detail popover */
+"Record" = "记录";
+"Project" = "项目";
+"Project folder" = "项目文件夹";
+"Task type" = "任务类型";
+"Main task" = "主任务";
+"Archived at" = "归档时间";
+"Conversation" = "对话";
+"Folder is closed — restoring reopens it." = "所属文件夹已关闭，恢复时会重新打开。";
+"Original conversation kept — restoring resumes it." = "原对话已保留，恢复后会从原对话继续。";
+"No saved conversation — restoring starts a new one." = "没有保存的对话，恢复后会开启新对话。";
+"Viewing details does not restore the task." = "查看详情不会恢复任务，也不会改动记录。";
 "Ended" = "结束于";
 "Ended %@" = "结束于 %@";
 "Last active %@" = "最近活动 %@";

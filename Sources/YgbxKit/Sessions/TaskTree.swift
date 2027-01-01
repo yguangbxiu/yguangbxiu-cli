@@ -109,6 +109,21 @@ struct ArchivedTask: Identifiable, Equatable, Codable {
     }
 }
 
+extension ArchivedTask {
+    /// Row/detail title: the title captured at archive time, or the folder
+    /// name when the record predates titles (or carries an empty one). The
+    /// sidebar row and the detail popover share this so they can never
+    /// disagree about what a record is called.
+    var displayTitle: String {
+        if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !title.isEmpty {
+            return title
+        }
+        let folder = (currentDirectoryPath as NSString).lastPathComponent
+        return folder.isEmpty ? currentDirectoryPath : folder
+    }
+}
+
 @MainActor
 extension ArchivedTask {
     /// The agent this record resumes as. `restoreArchivedTask` uses the same

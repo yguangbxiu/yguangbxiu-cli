@@ -8,6 +8,10 @@ import SwiftUI
 struct SidebarArchiveSection: View {
     @Bindable var store: WorkspaceStore
     @State private var isExpanded = false
+    /// The record whose detail popover is open. Owned here rather than per
+    /// row so switching rows closes the previous card and a restore/delete
+    /// can dismiss it in the same breath as the mutation.
+    @State private var detailEntryId: UUID?
 
     var body: some View {
         let entries = store.archivedTaskEntries
@@ -47,12 +51,19 @@ struct SidebarArchiveSection: View {
 
                 if isExpanded {
                     ForEach(entries, id: \.task.id) { entry in
-                        SidebarArchivedRow(entry: entry, store: store)
+                        SidebarArchivedRow(entry: entry, store: store, detailEntryId: $detailEntryId)
                     }
                 }
             }
             .padding(.top, 4)
             .padding(.horizontal, 6)
+            // A record deleted from the popover takes its row with it; drop
+            // the stale selection so a later record can never inherit it.
+            .onChange(of: entries.map(\.task.id)) { _, ids in
+                if let id = detailEntryId, !ids.contains(id) {
+                    detailEntryId = nil
+                }
+            }
         }
     }
 }
@@ -64,12 +75,26 @@ struct SidebarArchiveSection: View {
 private struct SidebarArchivedRow: View {
     let entry: ArchivedTaskEntry
     let store: WorkspaceStore
+    @Binding var detailEntryId: UUID?
 
     @State private var isHovered = false
     @State private var isDeleteHovered = false
 
-    private var title: String {
-        entry.task.title ?? (entry.task.currentDirectoryPath as NSString).lastPathComponent
+    private var title: String { entry.task.displayTitle }
+
+    private var isDetailOpen: Bool { detailEntryId == entry.task.id }
+
+    private var detailPresented: Binding<Bool> {
+        Binding(
+            get: { detailEntryId == entry.task.id },
+            set: { presented in
+                if presented {
+                    detailEntryId = entry.task.id
+                } else if detailEntryId == entry.task.id {
+                    detailEntryId = nil
+                }
+            }
+        )
     }
 
     var body: some View {
@@ -117,10 +142,44 @@ private struct SidebarArchivedRow: View {
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .frame(minHeight: Theme.sidebarArchiveRowHeight)
-        .background(isHovered ? Theme.chromeForeground.opacity(0.045) : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .background {
+            if isDetailOpen {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Theme.sidebarSelectedCardFill)
+            } else if isHovered {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Theme.chromeForeground.opacity(0.045))
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: isDetailOpen ? 9 : 6, style: .continuous))
+        .overlay {
+            if isDetailOpen {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
+            }
+        }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
+        .hoverCursor(.pointingHand)
+        .onTapGesture {
+            // Clicking the row inspects the record in place. Restoring stays
+            // an explicit button so checking a record never resumes a process.
+            detailEntryId = entry.task.id
+        }
+        .popover(isPresented: detailPresented, arrowEdge: .trailing) {
+            ArchivedRecordDetailView(
+                detail: ArchivedRecordDetail(entry: entry),
+                onRestore: {
+                    detailEntryId = nil
+                    store.restoreArchivedEntry(entry)
+                },
+                onDelete: {
+                    detailEntryId = nil
+                    requestDelete()
+                },
+                onClose: { detailEntryId = nil }
+            )
+        }
         // 恢复 / 删除 share the task row's hover-slot language: the time column
         // yields its place instead of being squeezed by a permanent button.
         .overlay(alignment: .trailing) {
@@ -162,7 +221,7 @@ private struct SidebarArchivedRow: View {
             .allowsHitTesting(isHovered)
         }
         .help(String.localizedStringWithFormat(
-            String(localized: "Archived · %@ · resumes the same conversation", bundle: .ygbxResources),
+            String(localized: "Archived · %@ · click to view details, resumes the same conversation", bundle: .ygbxResources),
             entry.workspaceTitle
         ))
     }
