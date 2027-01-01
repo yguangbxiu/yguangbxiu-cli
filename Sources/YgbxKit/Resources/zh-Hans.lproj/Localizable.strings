@@ -1754,3 +1754,9 @@
 "No changes" = "无文件变动";
 "View details" = "查看详情";
 "Viewing" = "查看中";
+
+/* Folder + wheel */
+"More agents" = "更多智能体";
+"%d agents" = "%d 个智能体";
+"Pick a new task" = "选择新建";
+"Click to create · Esc to go back" = "点一项新建 · Esc 返回轮盘";

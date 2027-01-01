@@ -364,6 +364,21 @@ struct SidebarView: View, @MainActor Equatable {
         )
     }
 
+    /// The folder row's `+` (anchor = the tap location in
+    /// `SidebarTitleHintSpace`) opens the folder wheel anchored there; the
+    /// context menu passes nil and keeps adding a Terminal task directly.
+    private func addTaskOrWheel(from anchor: CGPoint?, in workspace: Workspace) {
+        guard let anchor else {
+            store.addMainTask(in: workspace)
+            return
+        }
+        FolderPlusWheelPresenter.shared.plusClicked(
+            workspace: workspace,
+            anchor: anchor,
+            store: store
+        )
+    }
+
     /// True when `workspace` is a top-level source workspace *and* its
     /// cwd is inside a git repo. Worktree rows are excluded (worktree
     /// nesting isn't supported); non-git workspaces (e.g. `~/Downloads`
@@ -866,7 +881,9 @@ struct SidebarView: View, @MainActor Equatable {
                             onWorktreeHover: { hovering in
                                 SidebarWorktreeHover.update(workspace: worktree, store: store, hovering: hovering)
                             },
-                            onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: worktree) },
+                            onAddTask: store.isBulkSelecting ? nil : { anchor in
+                                addTaskOrWheel(from: anchor, in: worktree)
+                            },
                             bulkCount: store.bulkCount(for: worktree),
                             bulkSelecting: store.isBulkSelecting,
                             bulkWorkspaceSelected: store.isBulkSelected(emptyFolder: worktree),
@@ -1178,7 +1195,17 @@ private struct DraggableWorkspaceRow: View {
             onMoveToVirtualWorkspace: store.isBulkSelecting ? nil : onMoveToVirtualWorkspace,
             onMoveOutOfVirtualWorkspace: store.isBulkSelecting ? nil : onMoveOutOfVirtualWorkspace,
             onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
-            onAddTask: store.isBulkSelecting ? nil : { store.addMainTask(in: workspace) },
+            onAddTask: store.isBulkSelecting ? nil : { anchor in
+                if let anchor {
+                    FolderPlusWheelPresenter.shared.plusClicked(
+                        workspace: workspace,
+                        anchor: anchor,
+                        store: store
+                    )
+                } else {
+                    store.addMainTask(in: workspace)
+                }
+            },
             filesPanelActive: store.filesPanelActiveFolderId == workspace.id,
             onOpenGitView: { store.revealGitView(on: workspace.id) },
             bulkCount: store.bulkCount(for: workspace),

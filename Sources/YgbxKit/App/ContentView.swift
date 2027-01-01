@@ -59,6 +59,9 @@ struct ContentView: View {
                 // it — rows report their rect in this same space.
                 .coordinateSpace(name: SidebarTitleHintSpace.name)
                 .overlay { SidebarTitleHintLayer() }
+                // The folder `+` wheel lives above every pane too, in the same
+                // window space its anchor is reported in.
+                .overlay { FolderPlusWheelLayer() }
             }
         }
         .glassWindowBackground(fallback: chromeBackground)

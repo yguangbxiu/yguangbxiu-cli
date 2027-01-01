@@ -338,10 +338,12 @@ struct SidebarWorkspaceRow: View {
     /// Worktree rows leave it nil — a worktree is nested under its source, so
     /// there is no group for it to move to.
     var onTogglePin: (() -> Void)? = nil
-    /// Non-nil on project rows: the row's `+` opens a new task in this project
-    /// (`.project-head .act-add` in the prototype). Kept as a callback so the
-    /// row stays store-free like the rest of its actions.
-    var onAddTask: (() -> Void)? = nil
+    /// Non-nil on project rows: the row's `+` opens the folder `+` wheel (or
+    /// adds a task directly). The argument is the tap location in
+    /// `SidebarTitleHintSpace`, so the wheel can anchor on the button; the
+    /// context menu passes nil (no anchor → plain new task). Kept as a
+    /// callback so the row stays store-free like the rest of its actions.
+    var onAddTask: ((CGPoint?) -> Void)? = nil
     /// True while the center Files / Git tab view is showing THIS folder's
     /// tree — only the folder brick lifts to the active wash and hairline,
     /// so the head row stays quiet while the task rows go quiet too (one
@@ -465,7 +467,7 @@ struct SidebarWorkspaceRow: View {
                 if let onAddTask {
                     YgbxMenuRow(title: "New task in project", shortcut: "⌘T", systemName: "plus") {
                         isContextMenuOpen = false
-                        onAddTask()
+                        onAddTask(nil)
                     }
                     YgbxMenuDivider()
                 }
@@ -1017,13 +1019,13 @@ struct SidebarWorkspaceRow: View {
                             .accessibilityLabel(Text(String(localized: "Pinned", bundle: .ygbxResources)))
                     }
                     if let onAddTask {
-                        HoverableIconButton(
-                            systemName: "plus",
-                            fontSize: 11,
+                        FolderPlusAnchorButton(
                             size: isWorktreeRow ? 20 : 22,
-                            help: "New task in project",
-                            action: { suppressRowTap(); onAddTask() }
-                        )
+                            help: "New task in project"
+                        ) { location in
+                            suppressRowTap()
+                            onAddTask(location)
+                        }
                     }
                 }
                 .fixedSize()
