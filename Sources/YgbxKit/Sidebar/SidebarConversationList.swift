@@ -86,15 +86,20 @@ struct SidebarConversationList: View {
     private var allEntries: [SidebarConversationEntry] {
         var out: [SidebarConversationEntry] = []
         for workspace in store.workspaces {
-            let titles = workspace.taskTitles
-            for row in workspace.taskRows {
+            let rows = workspace.taskRows
+            let titles = TaskTitles.titles(for: rows, in: workspace)
+            var rowsById: [UUID: TaskRow] = [:]
+            rowsById.reserveCapacity(rows.count)
+            for row in rows { rowsById[row.id] = row }
+            for row in rows {
                 let parentTitle = row.session.parentId
-                    .flatMap { parentId in workspace.taskRows.first { $0.id == parentId } }
+                    .flatMap { rowsById[$0] }
                     .map { titles[$0.id] ?? $0.session.title }
                 out.append(SidebarConversationEntry(
                     workspace: workspace,
                     row: row,
-                    parentTitle: parentTitle
+                    parentTitle: parentTitle,
+                    title: titles[row.id] ?? row.session.title
                 ))
             }
         }
@@ -364,7 +369,7 @@ private struct SidebarConversationRow: View {
     }
 
     private var title: String {
-        entry.workspace.taskTitles[entry.row.id] ?? session.title
+        entry.title ?? session.title
     }
 
     /// The row's rect in the window-content space the hover card lays out in.

@@ -17,18 +17,48 @@ extension WorkspaceStore {
     /// drives re-renders.
     func externalDshConversations(
         in workspace: Workspace,
-        records: [AgentSessionRecord]? = nil
+        records: [AgentSessionRecord]? = nil,
+        openIds: Set<String>? = nil
     ) -> [AgentSessionRecord] {
-        let source = records ?? AgentSessionHistory.shared.records
         let roots = DshSidebarProjection.workspaceRootPaths(workspace)
-        let open = openDshConversationIds()
+        let open = openIds ?? openDshConversationIds()
         let archived = archivedDshConversationIds(in: workspace)
-        return source.filter { record in
+        if let records {
+            return records.filter { record in
+                record.agentId == AgentTemplate.dshTuiHistoryID
+                    && roots.contains { pathIsInside(record.cwdPath, root: $0) }
+                    && !open.contains(record.conversationId)
+                    && !archived.contains(record.conversationId)
+            }
+        }
+        // P0-3: the shared scan is filtered per folder on every sidebar
+        // render. Reuse the previous answer while the scan generation, the
+        // open/archived id sets and the root paths are unchanged — the
+        // reads above still touch every observed input, so a tab opening,
+        // an archive landing or a rescan invalidates the memo exactly as it
+        // used to invalidate the view.
+        let scan = dshHistoryProvider()
+        if let memo = dshProjectionMemo[workspace.id],
+           memo.recordsGeneration == scan.generation,
+           memo.open == open,
+           memo.archived == archived,
+           memo.roots == roots {
+            return memo.result
+        }
+        let result = scan.records.filter { record in
             record.agentId == AgentTemplate.dshTuiHistoryID
                 && roots.contains { pathIsInside(record.cwdPath, root: $0) }
                 && !open.contains(record.conversationId)
                 && !archived.contains(record.conversationId)
         }
+        dshProjectionMemo[workspace.id] = DshProjectionMemo(
+            recordsGeneration: scan.generation,
+            open: open,
+            archived: archived,
+            roots: roots,
+            result: result
+        )
+        return result
     }
 
     /// Conversation ids currently driven by a live DSH tab in this window or
@@ -64,12 +94,23 @@ extension WorkspaceStore {
             }
         }
         collect(workspace.archivedTasks)
-        let path = canonicalDiskPath(workspace.rootDirectory).path
+        let path = canonicalPathCached(workspace.rootDirectory)
         for archive in closedWorkspaceArchives
-        where canonicalDiskPath(URL(fileURLWithPath: archive.workingDirectoryPath)).path == path {
+        where canonicalPathCached(URL(fileURLWithPath: archive.workingDirectoryPath)) == path {
             collect(archive.tasks)
         }
         return ids
+    }
+
+    /// `canonicalDiskPath(url).path` memoized per path string (P0-2: archive
+    /// matching used to resolve symlinks for every closed archive on every
+    /// render).
+    func canonicalPathCached(_ url: URL) -> String {
+        let key = url.standardizedFileURL.path
+        if let cached = canonicalPathMemo[key] { return cached }
+        let canonical = canonicalDiskPath(url).path
+        canonicalPathMemo[key] = canonical
+        return canonical
     }
 
     /// Archive an external DSH conversation into the app's own archive list.
@@ -111,6 +152,11 @@ enum DshSidebarProjection {
     /// path spelling, in physical and `/private` forms.
     @MainActor
     static func workspaceRootPaths(_ workspace: Workspace) -> [String] {
+        // P0-2: canonicalization + the git-root walk are filesystem calls
+        // that used to run for every folder on every render. A workspace's
+        // root is pinned at creation, so a path-keyed memo stays valid.
+        let key = workspace.rootDirectory.standardizedFileURL.path
+        if let cached = rootPathsMemo[key] { return cached }
         let physical = canonicalDiskPath(workspace.rootDirectory)
         let root = (GitWatcher.worktreeRoot(near: physical) ?? physical).standardizedFileURL.path
         var paths = [root]
@@ -121,7 +167,40 @@ enum DshSidebarProjection {
         for path in paths {
             if let kernel = privateSpelling(of: path) { add(kernel) }
         }
+        rootPathsMemo[key] = paths
         return paths
+    }
+
+    @MainActor private static var rootPathsMemo: [String: [String]] = [:]
+
+    private struct DshRecordsMemo {
+        let generation: Int
+        let roots: [String]
+        let records: [AgentSessionRecord]
+    }
+
+    @MainActor private static var dshRecordsMemo: [String: DshRecordsMemo] = [:]
+
+    /// DSH history records whose cwd lies inside `workspace` — the shared
+    /// scan filtered by agent and root, memoized per workspace path + scan
+    /// generation. Narrowing search asks this per folder per keystroke.
+    @MainActor
+    static func dshRecords(in workspace: Workspace) -> [AgentSessionRecord] {
+        let roots = workspaceRootPaths(workspace)
+        let generation = AgentSessionHistory.shared.recordsGeneration
+        let key = workspace.rootDirectory.standardizedFileURL.path
+        if let memo = dshRecordsMemo[key],
+           memo.generation == generation,
+           memo.roots == roots {
+            return memo.records
+        }
+        let source = AgentSessionHistory.shared.records
+        let records = source.filter { record in
+            record.agentId == AgentTemplate.dshTuiHistoryID
+                && roots.contains { pathIsInside(record.cwdPath, root: $0) }
+        }
+        dshRecordsMemo[key] = DshRecordsMemo(generation: generation, roots: roots, records: records)
+        return records
     }
 
     /// Does any DSH history record of `workspace` match the sidebar search?
@@ -135,13 +214,19 @@ enum DshSidebarProjection {
     ) -> Bool {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty else { return false }
-        let roots = workspaceRootPaths(workspace)
-        let source = records ?? AgentSessionHistory.shared.records
+        let source: [AgentSessionRecord]
+        if let records {
+            let roots = workspaceRootPaths(workspace)
+            source = records.filter { record in
+                record.agentId == AgentTemplate.dshTuiHistoryID
+                    && roots.contains { pathIsInside(record.cwdPath, root: $0) }
+            }
+        } else {
+            source = dshRecords(in: workspace)
+        }
         return source.contains { record in
-            record.agentId == AgentTemplate.dshTuiHistoryID
-                && roots.contains { pathIsInside(record.cwdPath, root: $0) }
-                && (record.title.lowercased().contains(needle)
-                    || record.cwdPath.lowercased().contains(needle))
+            record.title.lowercased().contains(needle)
+                || record.cwdPath.lowercased().contains(needle)
         }
     }
 

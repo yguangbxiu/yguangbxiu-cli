@@ -452,6 +452,9 @@ final class AgentSessionHistory {
     private static let minSecondsBetweenScans: TimeInterval = 30
 
     private(set) var records: [AgentSessionRecord] = []
+    /// Bumped whenever `records` changes — the sidebar's DSH projection memo
+    /// (P0-3) keys on this instead of re-filtering the whole scan per folder.
+    private(set) var recordsGeneration = 0
     /// True only until the FIRST scan lands — refreshes after that keep the
     /// stale list on screen instead of flashing a spinner over it.
     private(set) var isInitialLoad = true
@@ -499,6 +502,7 @@ final class AgentSessionHistory {
             // regardless of change.
             if records != result {
                 records = result
+                recordsGeneration += 1
             }
             if isInitialLoad { isInitialLoad = false }
             lastScanCompleted = Date()

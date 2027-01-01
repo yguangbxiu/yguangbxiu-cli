@@ -213,6 +213,28 @@ final class WorkspaceStore {
     /// moving one back out returns at its old relative slot.
     private(set) var sidebarEntryOrder: [UUID] = []
 
+    // MARK: - 侧栏渲染路径的磁盘探测缓存 (P0-2 / P0-3)
+
+    /// folder root path → "root sits inside a git repo". Probed off-main;
+    /// see `canCreateWorktree(for:)`.
+    var gitRepoAvailability: [String: Bool] = [:]
+    @ObservationIgnored var gitRepoProbeInFlight: Set<String> = []
+    /// "workspace.id|repoRoot" → linked-worktree probe. See
+    /// `worktreeDetail(for:in:)`.
+    var linkedWorktreeProbes: [String: LinkedWorktreeProbe] = [:]
+    @ObservationIgnored var linkedWorktreeProbeInFlight: Set<String> = []
+    /// Memoized DSH history projection per workspace id.
+    @ObservationIgnored var dshProjectionMemo: [UUID: DshProjectionMemo] = [:]
+    /// Source of the shared DSH history scan for the sidebar projection.
+    /// Production reads `AgentSessionHistory.shared` (so the projection
+    /// still observes the shared scan); tests inject a fixed list + counter.
+    @ObservationIgnored var dshHistoryProvider: @MainActor () -> (records: [AgentSessionRecord], generation: Int) = {
+        (AgentSessionHistory.shared.records, AgentSessionHistory.shared.recordsGeneration)
+    }
+    /// Canonical spelling per on-disk path string (symlink resolution memo
+    /// for archive path matching — `canonicalDiskPath` is a filesystem call).
+    @ObservationIgnored var canonicalPathMemo: [String: String] = [:]
+
     var sidebarSort: SidebarSort {
         SidebarSort(key: sidebarSortKey, ascending: sidebarSortAscending)
     }
@@ -242,8 +264,11 @@ final class WorkspaceStore {
     /// that happen to be unfolded.
     var bulkSelectableIds: [UUID] {
         var out: [UUID] = []
+        let needle = sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         for workspace in workspaces {
-            for row in workspace.taskRows where rowMatchesSidebar(row, in: workspace) {
+            let rows = workspace.taskRows
+            let titles = TaskTitles.titles(for: rows, in: workspace)
+            for row in rows where rowMatchesSidebar(row, in: workspace, titles: titles, needle: needle) {
                 out.append(row.id)
             }
         }
@@ -254,11 +279,16 @@ final class WorkspaceStore {
     /// folders.
     var bulkSelectionCount: Int { bulkSelection.count + bulkEmptyFolders.count }
 
-    private func rowMatchesSidebar(_ row: TaskRow, in workspace: Workspace) -> Bool {
-        let title = workspace.taskTitles[row.id] ?? row.session.title
+    private func rowMatchesSidebar(
+        _ row: TaskRow,
+        in workspace: Workspace,
+        titles: [UUID: String],
+        needle: String
+    ) -> Bool {
+        let title = titles[row.id] ?? row.session.title
         return SidebarListRules.matchesRow(
             filter: sidebarFilter,
-            query: sidebarQuery,
+            needle: needle,
             title: title,
             session: row.session
         )
@@ -2502,6 +2532,9 @@ final class WorkspaceStore {
             }
         }
         workspaces.remove(at: idx)
+        // The DSH projection memo holds the filtered record list for this
+        // folder; drop it with the workspace so closed ids don't accumulate.
+        dshProjectionMemo.removeValue(forKey: workspace.id)
         sidebarEntryOrder.removeAll { $0 == workspace.id }
         if membership != nil { removeWorkspaceFromVirtualWorkspaces(workspace.id) }
         // A closed folder can't stay folded: drop its id so reopening it
@@ -4412,16 +4445,40 @@ final class WorkspaceStore {
         }
     }
 
-    /// The workspace + pane holding the session with `id`, or nil. One DFS
-    /// per workspace, stopping at the first hit.
+    /// The workspace + pane holding the session with `id`, or nil.
+    ///
+    /// Memoised (P2-4): hook traffic asks for this on every Pre/Post tool
+    /// call, and one DFS per workspace per message adds up while an agent
+    /// streams tools. A hit is revalidated cheaply — the pane still holds the
+    /// tab and the workspace is still owned by this store — so a tab that was
+    /// closed, moved to another pane or surrendered to a peer store always
+    /// falls back to the tree walk. The memo is dropped wholesale past a
+    /// bound so closed ids don't accumulate.
     private func location(ofSessionId id: UUID) -> (workspace: Workspace, pane: Pane)? {
+        if let hit = sessionLocationMemo[id],
+           hit.pane.tabs.contains(where: { $0.id == id }),
+           workspaces.contains(where: { $0 === hit.workspace }) {
+            return (hit.workspace, hit.pane)
+        }
         for workspace in workspaces {
             if let pane = workspace.root.pane(containingSessionId: id) {
+                if sessionLocationMemo.count >= 512 {
+                    sessionLocationMemo.removeAll(keepingCapacity: true)
+                }
+                sessionLocationMemo[id] = SessionLocation(workspace: workspace, pane: pane)
                 return (workspace, pane)
             }
         }
+        sessionLocationMemo.removeValue(forKey: id)
         return nil
     }
+
+    private struct SessionLocation {
+        let workspace: Workspace
+        let pane: Pane
+    }
+
+    @ObservationIgnored private var sessionLocationMemo: [UUID: SessionLocation] = [:]
 
     func takeShellCommand(sessionId: UUID, shellPID: pid_t) -> String? {
         hookSession(id: sessionId)?.takeShellCommand(shellPID: shellPID)
@@ -4472,6 +4529,9 @@ final class WorkspaceStore {
         pendingSave?.cancel()
         pendingSave = nil
         persistence.save(snapshot())
+        // The write itself runs off-main (P1-2); wait for it so a closing
+        // window's state reaches disk before the process can exit.
+        persistence.flush()
     }
 
     /// Tears the store down when its window closes — releases every

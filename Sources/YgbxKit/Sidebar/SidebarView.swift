@@ -369,16 +369,6 @@ struct SidebarView: View, @MainActor Equatable {
         )
     }
 
-    /// True when `workspace` is a top-level source workspace *and* its
-    /// cwd is inside a git repo. Worktree rows are excluded (worktree
-    /// nesting isn't supported); non-git workspaces (e.g. `~/Downloads`
-    /// opened as a workspace) hide the menu item so users never see an
-    /// option that can only error.
-    private func canCreateWorktree(from workspace: Workspace) -> Bool {
-        guard workspace.worktreeParentId == nil else { return false }
-        return GitWatcher.findGitDir(near: workspace.workingDirectory) != nil
-    }
-
     /// The header's ＋ — "add project" opens the unified open / create / clone
     /// sheet. Opening a folder that is already open focuses it instead of
     /// adding a second identical row (`addWorkspace` dedupes per directory).
@@ -556,6 +546,18 @@ struct SidebarView: View, @MainActor Equatable {
         // Resolved once per render: narrowing hands the selected chrome to this
         // id, and every folder's tree receives the same answer.
         let searchPick = store.resolvedSidebarSearchSelectionId
+        // Conversations already open in a DSH tab — one walk of every store's
+        // tabs per render instead of one per folder (P0-3).
+        let openDshIds = store.openDshConversationIds()
+        // One pass over every workspace and over the scheduled task store
+        // (P2-3): each folder row used to re-filter `store.workspaces` for
+        // its worktrees and the whole task/alert lists for its badge.
+        let worktreesByParent = Self.worktreesByParent(in: store.workspaces)
+        let scheduledStore = ScheduledTaskStore.shared
+        let scheduledSnapshot = SidebarScheduledSnapshot(
+            tasks: scheduledStore.tasks,
+            alerts: scheduledStore.alerts
+        )
 
         if groups.visibleIsEmpty && (groups.isNarrowing || groups.topLevelCount == 0) {
             SidebarEmptyLabel(text: String(localized: "No matching tasks", bundle: .ygbxResources))
@@ -567,7 +569,10 @@ struct SidebarView: View, @MainActor Equatable {
                         projectEntryRow(
                             entry,
                             keyLabel: folderLabels[entry.id],
-                            searchPick: searchPick
+                            searchPick: searchPick,
+                            openDshIds: openDshIds,
+                            worktreesByParent: worktreesByParent,
+                            scheduledSnapshot: scheduledSnapshot
                         )
                     }
                 }
@@ -577,7 +582,10 @@ struct SidebarView: View, @MainActor Equatable {
                         projectEntryRow(
                             entry,
                             keyLabel: folderLabels[entry.id],
-                            searchPick: searchPick
+                            searchPick: searchPick,
+                            openDshIds: openDshIds,
+                            worktreesByParent: worktreesByParent,
+                            scheduledSnapshot: scheduledSnapshot
                         )
                     }
                 }
@@ -589,7 +597,10 @@ struct SidebarView: View, @MainActor Equatable {
     private func projectEntryRow(
         _ entry: SidebarProjectEntry,
         keyLabel: String?,
-        searchPick: UUID?
+        searchPick: UUID?,
+        openDshIds: Set<String>,
+        worktreesByParent: [UUID: [Workspace]],
+        scheduledSnapshot: SidebarScheduledSnapshot
     ) -> some View {
         switch entry {
         case .workspace(_, let workspace):
@@ -597,10 +608,20 @@ struct SidebarView: View, @MainActor Equatable {
                 parent: workspace,
                 keyLabel: keyLabel,
                 searchPick: searchPick,
-                virtualGroupId: nil
+                virtualGroupId: nil,
+                openDshIds: openDshIds,
+                worktreesByParent: worktreesByParent,
+                scheduledSnapshot: scheduledSnapshot
             )
         case .virtualWorkspace(let group):
-            virtualWorkspaceTree(group: group, keyLabel: keyLabel, searchPick: searchPick)
+            virtualWorkspaceTree(
+                group: group,
+                keyLabel: keyLabel,
+                searchPick: searchPick,
+                openDshIds: openDshIds,
+                worktreesByParent: worktreesByParent,
+                scheduledSnapshot: scheduledSnapshot
+            )
         }
     }
 
@@ -700,7 +721,10 @@ struct SidebarView: View, @MainActor Equatable {
     private func virtualWorkspaceTree(
         group: VirtualWorkspace,
         keyLabel: String?,
-        searchPick: UUID?
+        searchPick: UUID?,
+        openDshIds: Set<String>,
+        worktreesByParent: [UUID: [Workspace]],
+        scheduledSnapshot: SidebarScheduledSnapshot
     ) -> some View {
         let query = store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let narrowing = store.isSidebarNarrowing
@@ -760,7 +784,10 @@ struct SidebarView: View, @MainActor Equatable {
                         parent: member,
                         keyLabel: nil,
                         searchPick: searchPick,
-                        virtualGroupId: group.id
+                        virtualGroupId: group.id,
+                        openDshIds: openDshIds,
+                        worktreesByParent: worktreesByParent,
+                        scheduledSnapshot: scheduledSnapshot
                     )
                 }
             }
@@ -772,9 +799,12 @@ struct SidebarView: View, @MainActor Equatable {
         parent: Workspace,
         keyLabel: String?,
         searchPick: UUID?,
-        virtualGroupId: UUID?
+        virtualGroupId: UUID?,
+        openDshIds: Set<String>,
+        worktreesByParent: [UUID: [Workspace]],
+        scheduledSnapshot: SidebarScheduledSnapshot
     ) -> some View {
-        let worktrees = store.workspaces.filter { $0.worktreeParentId == parent.id }
+        let worktrees = worktreesByParent[parent.id] ?? []
         let hasWorktrees = !worktrees.isEmpty
         // Search / filter force the project open (`openByQuery`), and the
         // worktree rows step aside: the prototype has no worktree rows, and a
@@ -785,13 +815,13 @@ struct SidebarView: View, @MainActor Equatable {
         // to show no chevron at all, which made its task row look like part of
         // the project row. Projected DSH history conversations count as
         // children too: they render inside this folder's task list.
-        let externalDshRecords = store.externalDshConversations(in: parent)
+        let externalDshRecords = store.externalDshConversations(in: parent, openIds: openDshIds)
         let hasTasks = !parent.taskRows.isEmpty || !externalDshRecords.isEmpty
 
-        // canCreateWorktree walks the fs (`findGitDir`) — hoist once so
-        // the two callbacks don't each stat the same ancestor chain.
-        let canCreate = canCreateWorktree(from: parent)
-        let scheduled = scheduledInfo(for: parent)
+        // Probed off-main and cached (P0-2): the render path no longer walks
+        // the ancestor chain for `.git` on every folder redraw.
+        let canCreate = store.canCreateWorktree(for: parent)
+        let scheduled = scheduledInfo(for: parent, snapshot: scheduledSnapshot)
         let parentPath = parent.diskPath.path
         // Direct "put in virtual workspace" targets for the row's ⋮ menu:
         // every other group, so an ungrouped project can jump straight into
@@ -879,7 +909,7 @@ struct SidebarView: View, @MainActor Equatable {
 
                 if hasWorktrees && !isNarrowing {
                     ForEach(worktrees) { worktree in
-                        let worktreeScheduled = scheduledInfo(for: worktree)
+                        let worktreeScheduled = scheduledInfo(for: worktree, snapshot: scheduledSnapshot)
                         let worktreePath = worktree.diskPath.path
                         SidebarWorkspaceRow(
                             workspace: worktree,
@@ -950,21 +980,23 @@ struct SidebarView: View, @MainActor Equatable {
         }
     }
 
-    private func scheduledInfo(for workspace: Workspace) -> (badge: SidebarWorkspaceRow.ScheduledBadge?, rules: [ScheduledTaskMenuSummary]) {
+    private func scheduledInfo(
+        for workspace: Workspace,
+        snapshot: SidebarScheduledSnapshot
+    ) -> (badge: SidebarWorkspaceRow.ScheduledBadge?, rules: [ScheduledTaskMenuSummary]) {
         guard workspace.sshRemoteHost == nil else { return (nil, []) }
-        let scheduled = ScheduledTaskStore.shared
         let path = workspace.diskPath.path
         var sessionIds = Set<UUID>()
         for pane in workspace.root.allPanes {
             for tab in pane.tabs { sessionIds.insert(tab.id) }
         }
         // 一次性规则执行成功后不再占着文件夹徽标/右键规则列表。
-        let matched = ScheduledTaskFolderIndex
-            .rules(scheduled.tasks, folderPath: path, sessionIds: sessionIds)
+        let matched = snapshot
+            .rules(folderPath: path, sessionIds: sessionIds)
             .filter { !$0.isFinishedOnce() }
         guard !matched.isEmpty else { return (nil, []) }
         let ids = Set(matched.map(\.id))
-        let alerts = scheduled.alerts.filter { ids.contains($0.ruleId) }
+        let alerts = snapshot.alerts(ruleIds: ids)
         let badge = SidebarWorkspaceRow.ScheduledBadge(
             count: matched.count,
             hasFailed: alerts.contains { $0.kind == .failed },
@@ -974,6 +1006,78 @@ struct SidebarView: View, @MainActor Equatable {
             ScheduledTaskMenuSummary(id: task.id, time: task.time, name: ScheduledTaskDisplay.ruleName(task))
         }
         return (badge, rules)
+}
+
+/// Per-render index over the scheduled task store (P2-3). `scheduledInfo`
+/// used to run `ScheduledTaskFolderIndex.rules` over the entire task list and
+/// filter the entire alert list for every folder row; the snapshot buckets
+/// both by target path / task id / rule id once per render, preserving the
+/// store's order.
+private struct SidebarScheduledSnapshot {
+    private let tasks: [ScheduledTask]
+    private let byPath: [String: [Int]]
+    private let byTaskId: [UUID: [Int]]
+    private let alerts: [ScheduledTaskAlert]
+    private let alertIndicesByRule: [UUID: [Int]]
+
+    init(tasks: [ScheduledTask], alerts: [ScheduledTaskAlert]) {
+        self.tasks = tasks
+        self.alerts = alerts
+        var byPath: [String: [Int]] = [:]
+        var byTaskId: [UUID: [Int]] = [:]
+        for (index, task) in tasks.enumerated() {
+            switch task.target {
+            case .folder:
+                let path = ScheduledTaskPaths.standardized(task.folder)
+                guard !path.isEmpty else { continue }
+                byPath[path, default: []].append(index)
+            case .task:
+                guard let id = UUID(uuidString: task.taskId) else { continue }
+                byTaskId[id, default: []].append(index)
+            }
+        }
+        self.byPath = byPath
+        self.byTaskId = byTaskId
+        var alertIndicesByRule: [UUID: [Int]] = [:]
+        for (index, alert) in alerts.enumerated() {
+            alertIndicesByRule[alert.ruleId, default: []].append(index)
+        }
+        self.alertIndicesByRule = alertIndicesByRule
+    }
+
+    /// Same membership and ordering as `ScheduledTaskFolderIndex.rules`:
+    /// rules targeting the folder itself, or any task (`sessionIds`) inside it.
+    func rules(folderPath: String, sessionIds: Set<UUID>) -> [ScheduledTask] {
+        let path = ScheduledTaskPaths.standardized(folderPath)
+        guard !path.isEmpty else { return [] }
+        var indices = Set(byPath[path] ?? [])
+        for id in sessionIds {
+            if let hits = byTaskId[id] { indices.formUnion(hits) }
+        }
+        guard !indices.isEmpty else { return [] }
+        return indices.sorted().map { tasks[$0] }
+    }
+
+    /// Alerts for the given rules in the store's original order (iterating
+    /// `ruleIds` directly would make the result depend on Set hash order).
+    func alerts(ruleIds: Set<UUID>) -> [ScheduledTaskAlert] {
+        var indices: [Int] = []
+        for id in ruleIds {
+            if let list = alertIndicesByRule[id] { indices.append(contentsOf: list) }
+        }
+        guard indices.count > 1 else { return indices.map { alerts[$0] } }
+        return indices.sorted().map { alerts[$0] }
+    }
+}
+
+    private static func worktreesByParent(in workspaces: [Workspace]) -> [UUID: [Workspace]] {
+        var out: [UUID: [Workspace]] = [:]
+        for workspace in workspaces {
+            if let parentId = workspace.worktreeParentId {
+                out[parentId, default: []].append(workspace)
+            }
+        }
+        return out
     }
 
     // MARK: - Equatable

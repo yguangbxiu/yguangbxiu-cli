@@ -234,16 +234,35 @@ final class Workspace: Identifiable {
 
     var activeSession: Session? { activePane?.activeTab }
 
-    /// Distinct non-terminal agents and aggregated activity, computed in a
-    /// single tree walk. Sidebar reads all three per render. The walk runs
-    /// to completion (no short-circuit) so each field reflects the whole
-    /// tree — short-circuiting on attention previously left `hasFailure`
-    /// false when a sibling pane held a non-zero exit.
-    var sidebarReadout: (agents: [AgentTemplate], state: SessionActivityState, hasCommandFailure: Bool) {
+    /// Everything a project head row reads from the task tree, gathered in
+    /// ONE walk (P2-2). The head used to call `sidebarReadout`,
+    /// `unseenResultCount`, `taskRows.count` and `headerSummary(taskRows)`
+    /// separately, so one redraw walked the pane tree four times.
+    struct SidebarHeadStats {
+        let agents: [AgentTemplate]
+        let state: SessionActivityState
+        let hasCommandFailure: Bool
+        let runningCount: Int
+        let attentionCount: Int
+        let unseenCount: Int
+        /// Live tabs in DFS order (every tab in the tree that is not
+        /// archived) — the project head's session list for `headerSummary`.
+        let sessions: [Session]
+    }
+
+    /// One tree walk for the project head row. The walk runs to completion
+    /// (no short-circuit) so each field reflects the whole tree —
+    /// short-circuiting on attention previously left `hasFailure` false when
+    /// a sibling pane held a non-zero exit.
+    var sidebarHeadStats: SidebarHeadStats {
         var seen: Set<String> = []
         var agents: [AgentTemplate] = []
         var state: SessionActivityState = .idle
         var hasFailure = false
+        var running = 0
+        var attention = 0
+        var unseen = 0
+        var sessions: [Session] = []
         walk(root) { pane in
             for tab in pane.tabs {
                 let agent = tab.displayAgent
@@ -252,16 +271,38 @@ final class Workspace: Identifiable {
                     agents.append(agent)
                 }
                 if let exit = tab.lastCommandExit, exit != 0 { hasFailure = true }
+                unseen += tab.unseenResultCount
                 // `displayActivityState`: a shell tab running an unintegrated
                 // CLI (dsh-tui) reports through the process probe, not hooks.
                 switch tab.displayActivityState {
-                case .attention: state = .attention
-                case .running where state != .attention: state = .running
-                default: break
+                case .attention:
+                    state = .attention
+                    attention += 1
+                case .running:
+                    running += 1
+                    if state != .attention { state = .running }
+                default:
+                    break
                 }
+                if tab.archivedAt == nil { sessions.append(tab) }
             }
         } shouldStop: { false }
-        return (agents, state, hasFailure)
+        return SidebarHeadStats(
+            agents: agents,
+            state: state,
+            hasCommandFailure: hasFailure,
+            runningCount: running,
+            attentionCount: attention,
+            unseenCount: unseen,
+            sessions: sessions
+        )
+    }
+
+    /// Distinct non-terminal agents and aggregated activity. Thin view over
+    /// `sidebarHeadStats` so the fields keep their existing names.
+    var sidebarReadout: (agents: [AgentTemplate], state: SessionActivityState, hasCommandFailure: Bool) {
+        let stats = sidebarHeadStats
+        return (stats.agents, stats.state, stats.hasCommandFailure)
     }
 
     var distinctAgents: [AgentTemplate] { sidebarReadout.agents }
@@ -275,26 +316,14 @@ final class Workspace: Identifiable {
     /// head draws it as a small blue live badge so a **collapsed** project still
     /// tells the user work is happening inside — the rows that would say so are
     /// folded away. Walks the whole tree, side tasks included.
-    var runningTaskCount: Int {
-        var count = 0
-        walk(root) { pane in
-            for tab in pane.tabs where tab.displayActivityState == .running { count += 1 }
-        } shouldStop: { false }
-        return count
-    }
+    var runningTaskCount: Int { sidebarHeadStats.runningCount }
 
     /// How many results inside this folder the user has not looked at yet.
     /// Walks the whole tree — side tasks included, folded or not — because the
     /// project head is the one surface that survives a folded project: if the
     /// count only read visible rows, collapsing a folder would hide the very
     /// thing the badge exists to report.
-    var unseenResultCount: Int {
-        var count = 0
-        walk(root) { pane in
-            for tab in pane.tabs { count += tab.unseenResultCount }
-        } shouldStop: { false }
-        return count
-    }
+    var unseenResultCount: Int { sidebarHeadStats.unseenCount }
 
     /// How many tasks inside this folder are **blocked on the user**: waiting
     /// for an answer, a choice, or an approval (`SessionActivityState.attention`).
@@ -303,13 +332,7 @@ final class Workspace: Identifiable {
     /// "a result is waiting to be read" vs "this task cannot move until you
     /// answer" — but the folder head has to announce both: a collapsed folder
     /// whose only signal is a blocked task must not look idle.
-    var attentionTaskCount: Int {
-        var count = 0
-        walk(root) { pane in
-            for tab in pane.tabs where tab.displayActivityState == .attention { count += 1 }
-        } shouldStop: { false }
-        return count
-    }
+    var attentionTaskCount: Int { sidebarHeadStats.attentionCount }
 
     private func walk(_ node: PaneNode, visit: (Pane) -> Void, shouldStop: () -> Bool) {
         switch node.content {

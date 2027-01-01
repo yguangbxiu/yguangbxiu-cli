@@ -138,4 +138,37 @@ final class PerformanceBenchmarks: XCTestCase {
         let median = medianSeconds { count = AgentSessionScanner.scanDefaultRoots().count }
         print("BENCH session-scan-real: \(Int(median * 1000)) ms (\(count) records, machine-dependent)")
     }
+
+    /// P2-8: fixed-size synthetic sidebar — 10 projects x 20 tasks (half side
+    /// tasks) — timing the hot derived reads the sidebar body and the project
+    /// head row perform on every redraw. Numbers are comparable run-over-run
+    /// on the same machine.
+    @MainActor
+    func testSidebarRenderDerivationsSyntheticFixedLoad() throws {
+        let store = makeTestStore()
+        let projects = (0..<10).map { index -> Workspace in
+            let dir = tempDir.appendingPathComponent("proj-\(index)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return store.addWorkspace(workingDirectory: dir)
+        }
+        for project in projects {
+            for _ in 0..<20 { _ = store.addMainTask(in: project) }
+        }
+        let totalRows = projects.reduce(0) { $0 + $1.taskRows.count }
+        let headStats = medianSeconds {
+            for project in projects { _ = project.sidebarHeadStats }
+        }
+        let rows = medianSeconds {
+            for project in projects { _ = project.taskRows }
+        }
+        let titles = medianSeconds {
+            for project in projects {
+                let all = project.taskRows
+                _ = TaskTitles.titles(for: all, in: project)
+            }
+        }
+        print("BENCH sidebar-render-head-stats: \(Int(headStats * 1000)) ms (\(totalRows) rows)")
+        print("BENCH sidebar-render-task-rows: \(Int(rows * 1000)) ms (\(totalRows) rows)")
+        print("BENCH sidebar-render-titles: \(Int(titles * 1000)) ms (\(totalRows) rows)")
+    }
 }

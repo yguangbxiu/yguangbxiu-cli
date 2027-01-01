@@ -562,6 +562,41 @@ struct PersistedTab: Codable, Equatable {
 protocol Persistence {
     func load() -> PersistedState?
     func save(_ state: PersistedState)
+    /// Blocks until every queued save has reached disk. Default: nothing is
+    /// queued (in-memory test doubles).
+    func flush()
+}
+
+extension Persistence {
+    func flush() {}
+}
+
+/// Immutable snapshot of what one save writes, handed to the IO queue.
+private struct PersistenceWriteRequest: @unchecked Sendable {
+    let windows: [PersistedWindow]
+    let removedWindowIds: Set<UUID>
+}
+
+/// Hand-off from the persistence IO queue back to the main actor: the merged
+/// window list of the most recent completed write (this process's windows
+/// plus other processes' slots kept on disk).
+private final class PersistenceMergedBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: [PersistedWindow]?
+
+    func store(_ windows: [PersistedWindow]) {
+        lock.lock()
+        pending = windows
+        lock.unlock()
+    }
+
+    func take() -> [PersistedWindow]? {
+        lock.lock()
+        defer { lock.unlock() }
+        let value = pending
+        pending = nil
+        return value
+    }
 }
 
 /// Owns the single `state.json` for the whole app. Holds every window's
@@ -571,15 +606,23 @@ protocol Persistence {
 @MainActor
 final class AppPersistence {
     /// The real `state.json`. Tests inject a temp path via `init(fileURL:)`.
-    static var defaultFileURL: URL {
+    /// Resolved once: it used to run `createDirectory` on every access
+    /// (P3), and the default argument of `init(fileURL:)` asked for it on
+    /// each construction.
+    static let defaultFileURL: URL = {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let dir = support.appendingPathComponent(YgbxHookKit.supportDirectoryName, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("state.json")
-    }
+    }()
 
     private let fileURL: URL
     private var windows: [PersistedWindow]
+    /// Serial queue owning every disk read / write of state.json (P1-2):
+    /// encoding, the cross-process merge read, backup rotation and the
+    /// atomic write all run here instead of on the main thread.
+    private let ioQueue = DispatchQueue(label: "ygbx.persistence.state", qos: .utility)
+    private let mergedBox = PersistenceMergedBox()
 
     init(fileURL: URL = AppPersistence.defaultFileURL) {
         let trace = PerfTrace.signposter?.beginInterval("decode")
@@ -593,10 +636,14 @@ final class AppPersistence {
     }
 
     /// Window ids in restore order — `AppDelegate` rebuilds one window each.
-    var windowIds: [UUID] { windows.map(\.id) }
+    var windowIds: [UUID] {
+        adoptPendingMerged()
+        return windows.map(\.id)
+    }
 
     func state(for id: UUID) -> PersistedState? {
-        windows.first { $0.id == id }?.state
+        adoptPendingMerged()
+        return windows.first { $0.id == id }?.state
     }
 
     /// Upserts a window's state — a new id appends (so a `⌘⇧N` window
@@ -604,6 +651,7 @@ final class AppPersistence {
     /// `WorkspaceStore.scheduleSave` already debounces upstream, and a
     /// closing window must reach disk before the process can exit.
     func setWindow(_ id: UUID, state: PersistedState) {
+        adoptPendingMerged()
         if let idx = windows.firstIndex(where: { $0.id == id }) {
             windows[idx].state = state
         } else {
@@ -613,9 +661,28 @@ final class AppPersistence {
     }
 
     func removeWindow(_ id: UUID) {
+        adoptPendingMerged()
         windows.removeAll { $0.id == id }
         removedWindowIds.insert(id)
         writeToDisk()
+    }
+
+    /// Blocks until every queued save has reached disk, then adopts windows
+    /// merged in from another process. Called on quit / window close so a
+    /// closing window's state reaches disk before the process can exit.
+    func flush() {
+        ioQueue.sync {}
+        adoptPendingMerged()
+    }
+
+    /// Picks up windows another copy of the app added on disk, merged in by
+    /// the most recent completed write.
+    private func adoptPendingMerged() {
+        guard let merged = mergedBox.take() else { return }
+        let mine = Set(windows.map(\.id))
+        for window in merged where !mine.contains(window.id) && !removedWindowIds.contains(window.id) {
+            windows.append(window)
+        }
     }
 
     /// Windows this process closed on purpose. `writeToDisk` merges whatever
@@ -631,9 +698,29 @@ final class AppPersistence {
     /// Merging keeps this process authoritative for its own slots while
     /// preserving the ones it never knew about.
     private func writeToDisk() {
+        let request = PersistenceWriteRequest(
+            windows: windows,
+            removedWindowIds: removedWindowIds
+        )
+        let fileURL = self.fileURL
+        let box = mergedBox
+        ioQueue.async {
+            let merged = Self.performWrite(request, to: fileURL)
+            if let merged { box.store(merged) }
+        }
+    }
+
+    /// The disk half of a save — pure value in, value out, run off-main on
+    /// `ioQueue`. Returns the merged window list (this process's windows
+    /// followed by other processes' slots that were kept) so the main actor
+    /// can adopt them, or nil when nothing could be encoded or written.
+    private nonisolated static func performWrite(
+        _ request: PersistenceWriteRequest,
+        to fileURL: URL
+    ) -> [PersistedWindow]? {
         let perfSpan = PerfTracer.begin("state.save")
         defer { PerfTracer.end(perfSpan) }
-        var merged = windows
+        var merged = request.windows
         let mine = Set(merged.map(\.id))
         // Read + decode the file ONCE: the same snapshot feeds both the
         // cross-process merge and the backup rotation. It used to be read and
@@ -642,27 +729,29 @@ final class AppPersistence {
         var existingIsValid = false
         if let onDiskData = try? Data(contentsOf: fileURL) {
             existingData = onDiskData
-            if let onDisk = Self.decodeWindows(onDiskData) {
+            if let onDisk = decodeWindows(onDiskData) {
                 existingIsValid = true
                 merged.append(contentsOf: onDisk.filter {
-                    !mine.contains($0.id) && !removedWindowIds.contains($0.id)
+                    !mine.contains($0.id) && !request.removedWindowIds.contains($0.id)
                 })
-                windows = merged
             }
         }
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(PersistedApp(windows: merged)) else { return }
+        // Sorted keys keep the payload byte-stable for the equality gate
+        // below; pretty printing only cost time and bytes on every save.
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(PersistedApp(windows: merged)) else { return nil }
         // A debounced save can fire with no observable change (frame ticks,
         // same-value notifications). The encoder is deterministic, so an
         // identical payload would only churn the backup and rewrite the file.
-        if existingIsValid, existingData == data { return }
-        rotateBackup(existingData: existingData, existingIsValid: existingIsValid)
+        if existingIsValid, existingData == data { return merged }
+        rotateBackup(existingData: existingData, existingIsValid: existingIsValid, fileURL: fileURL)
         do {
             try data.write(to: fileURL, options: .atomic)
         } catch {
-            return
+            return nil
         }
+        return merged
     }
 
     /// Keeps the previous `state.json` as `state.json.bak` before it is
@@ -678,31 +767,38 @@ final class AppPersistence {
     /// trade a good backup for a bad one. `writeToDisk` already read and
     /// decoded the file for the merge, so it hands that snapshot in instead of
     /// paying the read + decode a second time.
-    private func rotateBackup(existingData: Data?, existingIsValid: Bool) {
+    private nonisolated static func rotateBackup(
+        existingData: Data?,
+        existingIsValid: Bool,
+        fileURL: URL
+    ) {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return }
         guard let existingData, existingIsValid else {
-            Self.quarantineUnreadableFile(at: fileURL)
+            quarantineUnreadableFile(at: fileURL)
             return
         }
-        let backup = Self.backupURL(for: fileURL)
+        let backup = backupURL(for: fileURL)
         try? fm.removeItem(at: backup)
         try? existingData.write(to: backup, options: .atomic)
     }
 
     /// `state.json` → `state.json.bak`, in the same directory (a rename inside
     /// one volume is atomic and the file is what the recovery path looks for).
-    static func backupURL(for fileURL: URL) -> URL {
+    nonisolated static func backupURL(for fileURL: URL) -> URL {
         fileURL.appendingPathExtension("bak")
     }
 
     /// Moves an unreadable `state.json` aside instead of letting the next save
     /// overwrite it. Timestamped so repeated launches can never clobber the
     /// evidence of an earlier failure.
-    static func quarantineUnreadableFile(at fileURL: URL) {
+    nonisolated static func quarantineUnreadableFile(at fileURL: URL) {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return }
-        let stamp = quarantineStampFormatter.string(from: Date())
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: Date())
         var target = fileURL.appendingPathExtension("corrupt-\(stamp)")
         var attempt = 2
         while fm.fileExists(atPath: target.path) {
@@ -712,19 +808,12 @@ final class AppPersistence {
         try? fm.moveItem(at: fileURL, to: target)
     }
 
-    private static let quarantineStampFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
-        return formatter
-    }()
-
     /// Reads `state.json`, accepting both the current `{windows:[…]}` shape
     /// and the legacy bare `PersistedState` (pre-multi-window) — a legacy
     /// file migrates to one window. An unreadable file is quarantined and the
     /// sibling `state.json.bak` (the last state that was written successfully)
     /// is tried before giving up, so a single corrupt write is recoverable.
-    static func loadFromDisk(from url: URL) -> [PersistedWindow] {
+    nonisolated static func loadFromDisk(from url: URL) -> [PersistedWindow] {
         if let data = try? Data(contentsOf: url) {
             if let windows = decodeWindows(data) {
                 return windows
@@ -749,11 +838,11 @@ final class AppPersistence {
     /// the file to merge the windows another copy of the app added, so a new id
     /// on every decode would look like a second window and be written back —
     /// the next launch would restore the same state twice.
-    static let legacyWindowId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+    nonisolated static let legacyWindowId = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
 
     /// Both accepted on-disk shapes, or nil when neither parses. Shared by the
     /// load path and the backup-rotation guard so "decodes" has one meaning.
-    static func decodeWindows(_ data: Data) -> [PersistedWindow]? {
+    nonisolated static func decodeWindows(_ data: Data) -> [PersistedWindow]? {
         let decoder = JSONDecoder()
         if let app = try? decoder.decode(PersistedApp.self, from: data) {
             return app.windows
@@ -781,5 +870,9 @@ final class WindowPersistence: Persistence {
     func load() -> PersistedState? { app.state(for: windowId) }
     func save(_ state: PersistedState) {
         app.setWindow(windowId, state: state)
+    }
+
+    func flush() {
+        app.flush()
     }
 }

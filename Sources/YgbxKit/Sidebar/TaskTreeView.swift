@@ -91,7 +91,12 @@ struct TaskTreeView: View, @MainActor Equatable {
             liveFamilyCount: orderedMain.count
         )
         let visibleFamilies = orderedMain.prefix(visibleSplit.liveFamilies).map { row in
-            taskFamily(row, children: mainInfo.children[row.id] ?? [])
+            taskFamily(
+                row,
+                children: mainInfo.children[row.id] ?? [],
+                titles: mainInfo.titles,
+                needle: mainInfo.needle
+            )
         }
         let visibleExternalRows = Array(externalRecords.prefix(visibleSplit.historyRows))
         let visibleRows = visibleFamilies.flatMap { [$0.row] + $0.kids }
@@ -140,7 +145,9 @@ struct TaskTreeView: View, @MainActor Equatable {
                     childCount: family.childCount,
                     keyLabels: keyLabels,
                     focusId: focusId,
-                    scheduleBundle: scheduleBundle
+                    scheduleBundle: scheduleBundle,
+                    titles: mainInfo.titles,
+                    needle: mainInfo.needle
                 )
             }
             // DSH history conversations: mixed straight into the project's
@@ -321,10 +328,19 @@ struct TaskTreeView: View, @MainActor Equatable {
         pinnedIDs: Set<UUID>,
         children: [UUID: [TaskRow]],
         earlierCount: Int,
-        familyCount: Int
+        familyCount: Int,
+        titles: [UUID: String],
+        needle: String
     ) {
+        // One walk of the tree and one title pass per body: `title(for:)` used
+        // to rebuild `workspace.taskTitles` (and `taskRows`) for every row.
+        let allRows = workspace.taskRows
+        let titles = TaskTitles.titles(for: allRows, in: workspace)
+        // Normalised once per body (P2-1): `matchesRow` used to trim and
+        // lowercase the query for every row it tested.
+        let needle = store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let fold = SidebarListRules.timeWindowFold(
-            rows: workspace.taskRows,
+            rows: allRows,
             activeId: workspace.activeSession?.id,
             window: window,
             revealEarlier: showsEarlierRecords || isNarrowing
@@ -342,7 +358,10 @@ struct TaskTreeView: View, @MainActor Equatable {
             return !liveMainIds.contains(parentId)
         }
         let visible = isNarrowing
-            ? topLevel.filter { row in matches(row) || children[row.id]?.contains(where: matches) == true }
+            ? topLevel.filter { row in
+                matches(row, titles: titles, needle: needle)
+                    || children[row.id]?.contains(where: { matches($0, titles: titles, needle: needle) }) == true
+            }
             : topLevel
         // Native sort (pin + created/updated/manual) defines within-tier order; urgency tier floats
         // actionable rows to the top, and `CircuitOrderBook` holds defer anchors while reading.
@@ -367,7 +386,9 @@ struct TaskTreeView: View, @MainActor Equatable {
             pinnedIDs,
             children,
             fold.earlierCount,
-            fold.familyCount
+            fold.familyCount,
+            titles,
+            needle
         )
     }
 
@@ -404,17 +425,17 @@ struct TaskTreeView: View, @MainActor Equatable {
         }
     }
 
-    private func matches(_ row: TaskRow) -> Bool {
+    private func matches(_ row: TaskRow, titles: [UUID: String], needle: String) -> Bool {
         SidebarListRules.matchesRow(
             filter: store.sidebarFilter,
-            query: store.sidebarQuery,
-            title: title(for: row),
+            needle: needle,
+            title: title(for: row, titles: titles),
             session: row.session
         )
     }
 
-    private func isContextRow(_ row: TaskRow) -> Bool {
-        isNarrowing && !matches(row)
+    private func isContextRow(_ row: TaskRow, titles: [UUID: String], needle: String) -> Bool {
+        isNarrowing && !matches(row, titles: titles, needle: needle)
     }
 
     private func revealFlashRow(_ id: UUID?) {
@@ -463,9 +484,14 @@ struct TaskTreeView: View, @MainActor Equatable {
         let childCount: Int
     }
 
-    private func taskFamily(_ row: TaskRow, children: [TaskRow]) -> TaskFamily {
+    private func taskFamily(
+        _ row: TaskRow,
+        children: [TaskRow],
+        titles: [UUID: String],
+        needle: String
+    ) -> TaskFamily {
         let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
-        let visible = isNarrowing ? children.filter(matches) : children
+        let visible = isNarrowing ? children.filter { matches($0, titles: titles, needle: needle) } : children
         let kids = collapsed ? [] : SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
         return TaskFamily(row: row, kids: kids, hasChildren: !children.isEmpty, childCount: children.count)
     }
@@ -478,12 +504,14 @@ struct TaskTreeView: View, @MainActor Equatable {
         childCount: Int,
         keyLabels: [UUID: String],
         focusId: UUID?,
-        scheduleBundle: SidebarCircuitModel.ScheduleBundle
+        scheduleBundle: SidebarCircuitModel.ScheduleBundle,
+        titles: [UUID: String],
+        needle: String
     ) -> some View {
         let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
         TaskRowView(
             row: row,
-            title: title(for: row),
+            title: title(for: row, titles: titles),
             depth: 0,
             hasChildren: hasChildren,
             kidsCount: childCount,
@@ -493,7 +521,7 @@ struct TaskTreeView: View, @MainActor Equatable {
             store: store,
             isFlashing: flashingId == row.id,
             locatePulse: locatePulse,
-            isContext: isContextRow(row),
+            isContext: isContextRow(row, titles: titles, needle: needle),
             keyLabel: keyLabels[row.id],
             searchSelectionId: searchSelectionId,
             isFocus: row.id == focusId,
@@ -506,7 +534,7 @@ struct TaskTreeView: View, @MainActor Equatable {
                 ForEach(kids, id: \.id) { kid in
                     TaskRowView(
                         row: kid,
-                        title: title(for: kid),
+                        title: title(for: kid, titles: titles),
                         depth: 1,
                         hasChildren: false,
                         isKidsCollapsed: false,
@@ -541,8 +569,8 @@ struct TaskTreeView: View, @MainActor Equatable {
         TaskTitles.titles(for: rows, in: workspace)
     }
 
-    private func title(for row: TaskRow) -> String {
-        workspace.taskTitles[row.id] ?? row.session.title
+    private func title(for row: TaskRow, titles: [UUID: String]) -> String {
+        titles[row.id] ?? row.session.title
     }
 }
 

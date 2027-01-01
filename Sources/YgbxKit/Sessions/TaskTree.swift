@@ -174,16 +174,36 @@ extension Workspace {
     /// row returns it exactly where it was.
     var taskRows: [TaskRow] {
         let rows = liveTaskRows
-        let mainIds = Set(rows.filter { !$0.isSide }.map(\.id))
-        var out: [TaskRow] = []
-        for row in pinnedFirst(rows.filter { !$0.isSide }) {
-            out.append(row)
-            out.append(contentsOf: pinnedFirst(rows.filter { $0.session.parentId == row.id }))
+        // Single pass: bucket sides under their parent (or into the orphan
+        // tail when the parent is not a live main row). The old shape
+        // re-filtered the whole list for every main row — O(n²) per call,
+        // and the sidebar calls this once per row.
+        var mains: [TaskRow] = []
+        var mainIds = Set<UUID>()
+        mainIds.reserveCapacity(rows.count)
+        for row in rows where !row.isSide {
+            mains.append(row)
+            mainIds.insert(row.id)
         }
-        out.append(contentsOf: pinnedFirst(rows.filter {
-            guard let parentId = $0.session.parentId else { return false }
-            return !mainIds.contains(parentId)
-        }))
+        var sidesByParent: [UUID: [TaskRow]] = [:]
+        var orphans: [TaskRow] = []
+        for row in rows {
+            guard let parentId = row.session.parentId else { continue }
+            if mainIds.contains(parentId) {
+                sidesByParent[parentId, default: []].append(row)
+            } else {
+                orphans.append(row)
+            }
+        }
+        var out: [TaskRow] = []
+        out.reserveCapacity(rows.count)
+        for row in pinnedFirst(mains) {
+            out.append(row)
+            if let sides = sidesByParent[row.id] {
+                out.append(contentsOf: pinnedFirst(sides))
+            }
+        }
+        out.append(contentsOf: pinnedFirst(orphans))
         return out
     }
 

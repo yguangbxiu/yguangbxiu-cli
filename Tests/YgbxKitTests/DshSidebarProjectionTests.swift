@@ -314,6 +314,51 @@ final class DshSidebarProjectionTests: XCTestCase {
         )
     }
 
+    // MARK: - Projection memo (P0-3)
+
+    /// The per-workspace projection memo must refresh whenever one of its
+    /// inputs changes: a new scan generation, a DSH tab opening, an archive
+    /// landing — and must keep answering the same while nothing changed.
+    func testExternalConversationsMemoRefreshesWhenInputsChange() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        let a1 = record("a1", title: "First A", cwd: projectA)
+        let a2 = record("a2", title: "Second A", cwd: projectA)
+        var records = [a1, a2]
+        var generation = 0
+        store.dshHistoryProvider = { (records, generation) }
+
+        XCTAssertEqual(store.externalDshConversations(in: ws).map(\.conversationId), ["a1", "a2"])
+        XCTAssertEqual(
+            store.externalDshConversations(in: ws).map(\.conversationId),
+            ["a1", "a2"],
+            "unchanged inputs reuse the memo"
+        )
+
+        records = [a2]
+        generation += 1
+        XCTAssertEqual(
+            store.externalDshConversations(in: ws).map(\.conversationId),
+            ["a2"],
+            "a new scan generation invalidates the memo"
+        )
+
+        _ = store.addTab(in: ws, template: dshTemplate(), initialCwd: projectA, conversationId: "a2")
+        XCTAssertTrue(
+            store.externalDshConversations(in: ws).isEmpty,
+            "a live DSH tab hides its conversation without a rescan"
+        )
+
+        records = [a1, a2]
+        generation += 1
+        XCTAssertEqual(store.externalDshConversations(in: ws).map(\.conversationId), ["a1"])
+        store.archiveExternalDshConversation(a1, in: ws)
+        XCTAssertTrue(
+            store.externalDshConversations(in: ws).isEmpty,
+            "archiving hides the conversation without a rescan"
+        )
+    }
+
     func testWorkspaceRootPathsContainTheProjectPath() {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: projectA)

@@ -1063,6 +1063,107 @@ final class TaskTreeTests: XCTestCase {
         XCTAssertEqual(decoded.archivedTasks?.first?.parentId, ws.root.allPanes.first?.activeTab?.id)
     }
 
+    // MARK: - Ordering contract (reference comparison)
+
+    /// `taskRows` is on the sidebar's render path; it must stay a single pass
+    /// while keeping the exact order the reference rules describe: pinned
+    /// mains first, each main followed by its pinned-first side tasks, then
+    /// orphaned side tasks promoted to the tail (pinned first).
+    func testTaskRowsMatchReferenceOrderingAcrossManyMainsSidesAndPins() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        var mains: [Session] = [firstPane(ws).activeTab!]
+        for _ in 0..<5 {
+            mains.append(store.addMainTask(in: ws)!.activeTab!)
+        }
+        for main in mains {
+            for _ in 0..<2 {
+                guard let pane = ws.root.allPanes.first(where: { $0.activeTab?.id == main.id }) else { continue }
+                _ = store.splitPane(pane, orientation: .horizontal, in: ws)
+            }
+        }
+        let sides = ws.liveTaskRows.filter(\.isSide).map(\.session)
+        XCTAssertEqual(sides.count, mains.count * 2)
+
+        store.setPinned(true, for: mains[2])
+        store.setPinned(true, for: mains[0])
+        store.setPinned(true, for: sides[3])
+        store.setPinned(true, for: sides[0])
+        store.setPinned(true, for: sides[7])
+
+        XCTAssertEqual(ws.taskRows.map(\.id), Self.referenceTaskRowIds(ws))
+
+        // Unpinning returns every row to its original bucket order.
+        store.setPinned(false, for: mains[0])
+        store.setPinned(false, for: sides[3])
+        XCTAssertEqual(ws.taskRows.map(\.id), Self.referenceTaskRowIds(ws))
+    }
+
+    /// A side task whose main task is gone is promoted to the tail as a
+    /// top-level row — never dropped — and pinned orphans lead the tail.
+    func testOrphanSideTaskIsPromotedAndMatchesReferenceOrdering() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        let main = firstPane(ws).activeTab!
+        let side = store.splitPane(firstPane(ws), orientation: .horizontal, in: ws)!.activeTab!
+        let peer = store.addMainTask(in: ws)!.activeTab!
+        // Strand the side task: its parent is no longer a live main row.
+        main.archivedAt = Date()
+
+        let ids = ws.taskRows.map(\.id)
+        XCTAssertEqual(ids, Self.referenceTaskRowIds(ws))
+        XCTAssertEqual(ids.first, peer.id)
+        XCTAssertTrue(ids.contains(side.id), "a stranded side task stays in the list")
+
+        store.setPinned(true, for: side)
+        XCTAssertEqual(ws.taskRows.map(\.id), Self.referenceTaskRowIds(ws))
+        XCTAssertEqual(ws.taskRows.map(\.id), [peer.id, side.id], "a pinned orphan leads the tail bucket")
+    }
+
+    /// The O(n) rewrite must agree with the original rules on a large tree.
+    func testTaskRowsAgreeWithReferenceOnLargeTree() {
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: project)
+        var mains: [Session] = [firstPane(ws).activeTab!]
+        for _ in 0..<39 {
+            mains.append(store.addMainTask(in: ws)!.activeTab!)
+        }
+        for (index, main) in mains.enumerated() {
+            guard let pane = ws.root.allPanes.first(where: { $0.activeTab?.id == main.id }) else { continue }
+            _ = store.splitPane(pane, orientation: .horizontal, in: ws)
+            if index % 3 == 0 {
+                _ = store.splitPane(pane, orientation: .vertical, in: ws)
+            }
+        }
+        for (index, main) in mains.enumerated() where index % 4 == 0 {
+            store.setPinned(true, for: main)
+        }
+        for (index, side) in ws.liveTaskRows.filter(\.isSide).map(\.session).enumerated() where index % 5 == 0 {
+            store.setPinned(true, for: side)
+        }
+        XCTAssertEqual(ws.taskRows.map(\.id), Self.referenceTaskRowIds(ws))
+        XCTAssertEqual(ws.taskRows.count, ws.liveTaskRows.count)
+    }
+
+    /// The original (pre-optimisation) definition of the flat row order.
+    private static func referenceTaskRowIds(_ ws: Workspace) -> [UUID] {
+        let rows = ws.liveTaskRows
+        let mainIds = Set(rows.filter { !$0.isSide }.map(\.id))
+        func pinnedFirst(_ rows: [TaskRow]) -> [TaskRow] {
+            rows.filter { $0.session.isPinned } + rows.filter { !$0.session.isPinned }
+        }
+        var out: [TaskRow] = []
+        for row in pinnedFirst(rows.filter { !$0.isSide }) {
+            out.append(row)
+            out.append(contentsOf: pinnedFirst(rows.filter { $0.session.parentId == row.id }))
+        }
+        out.append(contentsOf: pinnedFirst(rows.filter {
+            guard let parentId = $0.session.parentId else { return false }
+            return !mainIds.contains(parentId)
+        }))
+        return out.map(\.id)
+    }
+
     func testTaskFieldsRoundTripThroughStateJSON() throws {
         let store = makeStore()
         let ws = store.addWorkspace(workingDirectory: project)

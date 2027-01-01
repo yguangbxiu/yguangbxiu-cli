@@ -46,6 +46,7 @@ final class PersistenceTests: XCTestCase {
 
         let fresh = UUID()
         app.setWindow(fresh, state: makeState(dir: "/fresh"))
+        app.flush()
 
         let onDisk = try XCTUnwrap(
             AppPersistence.decodeWindows(try Data(contentsOf: url))
@@ -101,7 +102,9 @@ final class PersistenceTests: XCTestCase {
         let id = UUID()
         let state = makeState(dir: "/persisted")
         app.setWindow(id, state: state)
-        // setWindow writes synchronously — a fresh reader sees it at once.
+        // The write runs off-main (P1-2); flush() waits for it, and then a
+        // fresh reader sees it at once.
+        app.flush()
         let reloaded = AppPersistence(fileURL: url)
         XCTAssertEqual(reloaded.windowIds, [id])
         XCTAssertEqual(reloaded.state(for: id), state)
@@ -143,6 +146,7 @@ final class PersistenceTests: XCTestCase {
         let id = UUID()
         let persistence = WindowPersistence(windowId: id, app: app)
         persistence.save(makeState())
+        persistence.flush()
         let written = try String(contentsOf: url)
         XCTAssertFalse(written.contains("\"frame\""))
         XCTAssertEqual(app.windowIds, [id])
@@ -278,6 +282,7 @@ final class PersistenceTests: XCTestCase {
         let first = UUID(), second = UUID()
         app.setWindow(first, state: makeState(dir: "/first"))
         app.setWindow(second, state: makeState(dir: "/second"))
+        app.flush()
 
         let backup = AppPersistence.backupURL(for: url)
         let windows = try XCTUnwrap(
@@ -293,6 +298,7 @@ final class PersistenceTests: XCTestCase {
         let app = AppPersistence(fileURL: url)
         app.setWindow(kept, state: keptState)
         app.setWindow(UUID(), state: makeState(dir: "/second"))  // rotates `kept` into .bak
+        app.flush()
         try "garbage".write(to: url, atomically: true, encoding: .utf8)
 
         let recovered = AppPersistence(fileURL: url)
@@ -309,10 +315,12 @@ final class PersistenceTests: XCTestCase {
         let kept = UUID()
         app.setWindow(kept, state: makeState(dir: "/kept"))
         app.setWindow(UUID(), state: makeState(dir: "/second"))
+        app.flush()
 
         // Something else corrupts the file behind the store's back.
         try "garbage".write(to: url, atomically: true, encoding: .utf8)
         app.setWindow(UUID(), state: makeState(dir: "/third"))
+        app.flush()
 
         let windows = try XCTUnwrap(
             AppPersistence.decodeWindows(try Data(contentsOf: AppPersistence.backupURL(for: url)))
@@ -332,14 +340,17 @@ final class PersistenceTests: XCTestCase {
         let first = AppPersistence(fileURL: url)
         let mine = UUID()
         first.setWindow(mine, state: makeState(dir: "/mine"))
+        first.flush()
 
         let second = AppPersistence(fileURL: url)
         let theirs = UUID()
         second.setWindow(theirs, state: makeState(dir: "/theirs"))
+        second.flush()
 
         // The first copy writes again with its launch-time array, which has
         // no knowledge of `theirs`.
         first.setWindow(mine, state: makeState(dir: "/mine-updated"))
+        first.flush()
 
         XCTAssertEqual(first.windowIds, [mine, theirs], "merge keeps the other copy's slot")
         XCTAssertEqual(second.windowIds, [mine, theirs])
@@ -359,6 +370,7 @@ final class PersistenceTests: XCTestCase {
         let app = AppPersistence(fileURL: url)
         app.setWindow(kept, state: keptState)
         app.setWindow(UUID(), state: makeState(dir: "/second"))  // rotates `kept` into .bak
+        app.flush()
 
         try FileManager.default.removeItem(at: url)
 
@@ -380,9 +392,11 @@ final class PersistenceTests: XCTestCase {
         let closed = UUID(), kept = UUID()
         app.setWindow(closed, state: makeState(dir: "/closed"))
         app.setWindow(kept, state: makeState(dir: "/kept"))
+        app.flush()
 
         app.removeWindow(closed)
         app.setWindow(kept, state: makeState(dir: "/kept-updated"))
+        app.flush()
 
         XCTAssertEqual(app.windowIds, [kept])
         let onDisk = try XCTUnwrap(

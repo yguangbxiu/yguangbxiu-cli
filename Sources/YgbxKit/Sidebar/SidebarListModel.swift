@@ -101,6 +101,10 @@ struct SidebarConversationEntry {
     let workspace: Workspace
     let row: TaskRow
     let parentTitle: String?
+    /// The row's display name, resolved once when the entry list is built.
+    /// Reading `workspace.taskTitles` from the row body rebuilt the whole
+    /// dictionary per row.
+    var title: String? = nil
 }
 
 /// Pure list rules behind the sidebar header — filter, search, sort and the
@@ -176,7 +180,23 @@ enum SidebarListRules {
         title: String,
         session: Session
     ) -> Bool {
-        matches(filter, session: session) && matches(query: query, title: title, session: session)
+        matchesRow(
+            filter: filter,
+            needle: query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            title: title,
+            session: session
+        )
+    }
+
+    /// `matchesRow(filter:query:...)` with the needle already trimmed and
+    /// lowercased, for callers that test many rows against one query.
+    static func matchesRow(
+        filter: SidebarTaskFilter,
+        needle: String,
+        title: String,
+        session: Session
+    ) -> Bool {
+        matches(filter, session: session) && matches(needle: needle, title: title, session: session)
     }
 
     /// Whether a project earns a row while the header is narrowing. A project
@@ -193,12 +213,13 @@ enum SidebarListRules {
         }
         // `.project` stays visible when it has no live tasks at all (only the
         // archive fold) — the prototype's `(empty && !query)` branch.
-        if workspace.taskRows.isEmpty, needle.isEmpty { return true }
-        let titles = workspace.taskTitles
-        if workspace.taskRows.contains(where: { row in
+        let rows = workspace.taskRows
+        if rows.isEmpty, needle.isEmpty { return true }
+        let titles = TaskTitles.titles(for: rows, in: workspace)
+        if rows.contains(where: { row in
             matchesRow(
                 filter: filter,
-                query: query,
+                needle: needle,
                 title: titles[row.id] ?? row.session.title,
                 session: row.session
             )
@@ -501,6 +522,7 @@ enum SidebarListRules {
     ) -> (workspace: Workspace, row: TaskRow?)? {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return nil }
+        let needleLower = needle.lowercased()
         let folders = folderGroups(
             workspaces: workspaces,
             filter: filter,
@@ -512,7 +534,7 @@ enum SidebarListRules {
             if let row = displayRows(in: folder, sort: sort).first(where: { row in
                 matchesRow(
                     filter: filter,
-                    query: needle,
+                    needle: needleLower,
                     title: titles[row.id] ?? row.session.title,
                     session: row.session
                 )
@@ -523,7 +545,7 @@ enum SidebarListRules {
         // 文件夹名 itself matched: the tree keeps that row with an empty task
         // list, so Enter means "go there".
         for folder in folders where filter == .all {
-            if folder.title.lowercased().contains(needle.lowercased()) {
+            if folder.title.lowercased().contains(needleLower) {
                 return (folder, nil)
             }
         }

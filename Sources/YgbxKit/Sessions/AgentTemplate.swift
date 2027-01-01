@@ -992,10 +992,20 @@ extension AgentTemplate {
     /// All templates available right now — `builtin` plus the user's custom
     /// agents from Settings → Agents. MainActor-isolated because it
     /// reads `YgbxSettingsModel.shared` to materialise custom entries.
+    /// Cached per `customAgents` value: every access used to allocate a new
+    /// array (builtin + mapped customs), and the process probe / archived
+    /// rows ask for it repeatedly (P2-5). Reading `customAgents` each time
+    /// keeps SwiftUI observation working.
     @MainActor
     static var all: [AgentTemplate] {
-        builtin + YgbxSettingsModel.shared.customAgents.map(AgentTemplate.fromCustom)
+        let custom = YgbxSettingsModel.shared.customAgents
+        if let cached = allCache, cached.custom == custom { return cached.templates }
+        let templates = builtin + custom.map(AgentTemplate.fromCustom)
+        allCache = (custom, templates)
+        return templates
     }
+
+    @MainActor private static var allCache: (custom: [CustomAgentData], templates: [AgentTemplate])?
 
     /// Looks up a template by the slug an agent's hook system reports — the
     /// same string as the template's `initialCommand` (the binary name the

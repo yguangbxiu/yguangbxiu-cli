@@ -2,6 +2,11 @@ import Darwin
 import Foundation
 import YgbxHookKit
 
+/// Serial queue for the hook server's accept loop and response writes — off
+/// the main thread (P1-1). Hook events fire on every tool call and the CLI
+/// shares the socket, so a stalled client must never freeze the UI.
+private let hookServerIOQueue = DispatchQueue(label: "ygbx.hookserver.io")
+
 /// Listens on a per-user unix socket for one-shot JSON event lines from
 /// hooks (sent by the `YgbxHook` CLI): agent lifecycle events and prompt-time
 /// shell env snapshots. Wire format is one JSON object per line.
@@ -197,8 +202,29 @@ final class HookServer {
         }
 
         listenFd = fd
-        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
-        src.setEventHandler { [weak self] in self?.acceptOne() }
+        // Accept on a dedicated queue and read on a concurrent one (P1-1):
+        // this handler used to run on the main queue, where one client that
+        // connected and stalled blocked the UI for up to the 2s read deadline.
+        // Results hop back to the main actor to parse and dispatch; the serial
+        // accept queue + FIFO main queue keep arrival order intact.
+        let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: hookServerIOQueue)
+        // `@Sendable` keeps the closure nonisolated: a plain closure formed in
+        // this @MainActor method would inherit main-actor isolation, and the
+        // runtime's isolation check would trap when the source fires on the
+        // IO queue.
+        let acceptHandler: @Sendable () -> Void = { [weak self] in
+            let clientFd = accept(fd, nil, nil)
+            guard clientFd >= 0 else { return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let outcome = Self.readRequest(clientFd: clientFd)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.receive(outcome, fd: clientFd)
+                    }
+                }
+            }
+        }
+        src.setEventHandler(handler: acceptHandler)
         src.resume()
         source = src
     }
@@ -244,11 +270,18 @@ final class HookServer {
     private static func handleSIGPIPEOnce() { _ = sigpipeHandled }
 
     func stop() {
-        source?.cancel()
+        let src = source
+        let fd = listenFd
         source = nil
-        if listenFd >= 0 {
-            close(listenFd)
-            listenFd = -1
+        listenFd = -1
+        // Cancel and close on the IO queue: the accept handler runs there, so
+        // closing `listenFd` on main while `accept(listenFd, …)` is still in
+        // flight could accept a recycled descriptor. Running both on the
+        // handler's own serial queue serialises them (the handler never waits
+        // on main, so no deadlock).
+        hookServerIOQueue.sync {
+            src?.cancel()
+            if fd >= 0 { close(fd) }
         }
         // Only unlink a path this server bound: one that never got the socket
         // (another live instance owns it) must not delete that path on exit.
@@ -258,18 +291,18 @@ final class HookServer {
         }
     }
 
-    private func acceptOne() {
-        let clientFd = accept(listenFd, nil, nil)
-        guard clientFd >= 0 else { return }
-        var ownsFd = true
-        defer { if ownsFd { close(clientFd) } }
+    private enum ReadOutcome {
+        case data(Data)
+        case empty
+        case tooLong
+    }
 
-        // We run on the main queue, so a client that connects and then
-        // stalls must not hang the UI. SO_RCVTIMEO/SNDTIMEO bound one
-        // syscall; the wall-clock deadlines on the loops below bound the
-        // whole exchange — without them a byte-dripping client would reset
-        // the 1s each iteration. Real clients (YgbxHook, ygbx-cli) write
-        // immediately and read immediately.
+    /// Blocking read of one request line — run OFF the main thread (P1-1).
+    /// SO_RCVTIMEO bounds one syscall and the wall-clock deadline bounds the
+    /// whole exchange (a byte-dripping client would otherwise reset the 1s
+    /// timeout each iteration). Real clients (YgbxHook, ygbx-cli) write
+    /// immediately and read immediately.
+    private nonisolated static func readRequest(clientFd: Int32) -> ReadOutcome {
         var tv = timeval(tv_sec: 1, tv_usec: 0)
         setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -278,7 +311,7 @@ final class HookServer {
         // SO_NOSIGPIPE on `clientFd` here — measured on Darwin, setsockopt
         // returns EINVAL for a socket whose peer has ALREADY closed, which
         // is precisely the case the protection exists for (the client
-        // timed out or was ^C'd before our main queue got to accept it).
+        // timed out or was ^C'd before the server got to accept it).
         // A per-fd option would silently fail to apply in exactly the
         // scenario that kills the app.
 
@@ -300,27 +333,43 @@ final class HookServer {
                 break
             }
         }
-        guard !data.isEmpty else {
-            // No bytes within SO_RCVTIMEO. For a hook sender this is a
-            // dropped event — its write raced the timeout, it exited 0 and
-            // won't retry — so leave a trace instead of failing silently.
-            NSLog("ygbx-cli: HookServer connection produced no data; dropped")
-            return
-        }
-
+        guard !data.isEmpty else { return .empty }
         // An overlong line can't be decoded (it's truncated), but a CLI
         // caller still gets one readable response — silence here would
         // surface as the misleading "ygbx didn't answer, update it".
         // Hook senders never read, so answering them is harmless.
         if !sawNewline, data.count >= YgbxCLIProtocol.maxRequestLineBytes {
+            return .tooLong
+        }
+        return .data(data)
+    }
+
+    /// Main-actor half of a connection: takes ownership of `clientFd` and
+    /// closes it on every path (or hands it to the response writer).
+    private func receive(_ outcome: ReadOutcome, fd clientFd: Int32) {
+        var ownsFd = true
+        defer { if ownsFd { close(clientFd) } }
+
+        switch outcome {
+        case .empty:
+            // No bytes within SO_RCVTIMEO. For a hook sender this is a
+            // dropped event — its write raced the timeout, it exited 0 and
+            // won't retry — so leave a trace instead of failing silently.
+            NSLog("ygbx-cli: HookServer connection produced no data; dropped")
+            return
+        case .tooLong:
             ownsFd = false
             Self.writeCLIResponseAndClose(
                 .failure("request line too long (limit \(YgbxCLIProtocol.maxRequestLineBytes) bytes)"),
                 fd: clientFd
             )
             return
+        case .data(let data):
+            handleRequestData(data, fd: clientFd, ownsFd: &ownsFd)
         }
+    }
 
+    private func handleRequestData(_ data: Data, fd clientFd: Int32, ownsFd: inout Bool) {
         guard let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 
         if dict["kind"] as? String == YgbxShellCommandRequest.kind {
@@ -416,7 +465,16 @@ final class HookServer {
         writeResponseAndClose(response.encodedLine(), fd: fd)
     }
 
-    private static func writeResponseAndClose(_ line: Data?, fd: Int32) {
+    /// Enqueues the response write on the IO queue: a write to a peer that
+    /// stopped reading blocks up to SO_SNDTIMEO (3s deadline), which must not
+    /// run on the main thread (P1-1).
+    private nonisolated static func writeResponseAndClose(_ line: Data?, fd: Int32) {
+        hookServerIOQueue.async {
+            writeResponseAndCloseNow(line, fd: fd)
+        }
+    }
+
+    private nonisolated static func writeResponseAndCloseNow(_ line: Data?, fd: Int32) {
         defer { close(fd) }
         guard let line else { return }
         let deadline = ContinuousClock.now + .seconds(3)

@@ -431,20 +431,21 @@ struct SidebarWorkspaceRow: View {
     @State private var tagEditorSeed: PopoverPresentation<WorkspaceTag?>?
 
     var body: some View {
+        // ONE walk per render for the whole head row (P2-2): the readout,
+        // the unread count, the header summary's sessions and the bulk
+        // total all read this snapshot instead of walking the tree again.
+        let stats = workspace.sidebarHeadStats
         // Snapshot for the row tooltip: the same agent list this render shows
         // on the head badge, so the tooltip always explains the badge on screen.
-        let readout = workspace.sidebarReadout
-        // Counted once per render: the head badge, the guide layers and the
-        // tooltip all read this answer, and each one walking the tree again
-        // would make one redraw cost four.
-        let unread = workspace.unseenResultCount
-        fullBody()
+        let readout = (agents: stats.agents, state: stats.state, hasCommandFailure: stats.hasCommandFailure)
+        let unread = stats.unseenCount
+        fullBody(stats: stats)
         .background(rowBackground)
         // `.selbox` on a project head: 全选 = tick, 部分 = dash, 未选 = empty.
         // Indicator only — the whole head is the click target.
         .overlay(alignment: .leading) {
             if bulkSelecting {
-                let total = workspace.taskRows.count
+                let total = stats.sessions.count
                 BulkCheckBox(
                     isChecked: total > 0 ? bulkCount == total : bulkWorkspaceSelected,
                     isPartial: total > 0 && bulkCount > 0 && bulkCount < total,
@@ -947,8 +948,8 @@ struct SidebarWorkspaceRow: View {
     /// something. On a project row an agent glyph and a folder looked the same,
     /// which is exactly what made "which of these is a project?" unanswerable.
     /// The path still reaches the user through the row tooltip.
-    private func fullBody() -> some View {
-        let sessions = workspace.taskRows.map(\.session)
+    private func fullBody(stats: Workspace.SidebarHeadStats) -> some View {
+        let sessions = stats.sessions
         let summary = SidebarCircuitModel.headerSummary(sessions: sessions)
         let isCollapsed = disclosure?.isCollapsed == true
         let isWorktreeRow = workspace.worktreeParentId != nil
