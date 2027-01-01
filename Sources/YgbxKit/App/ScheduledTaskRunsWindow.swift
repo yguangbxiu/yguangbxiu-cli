@@ -80,6 +80,7 @@ struct ScheduledTaskRunsWindowView: View {
     @State private var notice: RunAgainNotice?
     @State private var scrollRequest: UUID?
     @State private var now = Date()
+    @State private var windowVisible = true
 
     private struct RunAgainNotice: Equatable {
         let entryId: UUID
@@ -134,10 +135,12 @@ struct ScheduledTaskRunsWindowView: View {
                 pendingConfirmRunId = nil
             }
         }
-        .task {
+        .onWindowVisibilityChange { windowVisible = $0 }
+        .task(id: windowVisible) {
+            guard windowVisible else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
                 now = Date()
+                try? await Task.sleep(for: .seconds(30))
             }
         }
     }

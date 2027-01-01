@@ -11,6 +11,7 @@ struct ScheduledTaskPill: View {
     var store = ScheduledTaskStore.shared
     @State private var isHovered = false
     @State private var now = Date()
+    @State private var windowVisible = true
 
     var body: some View {
         let failed = store.failedAlertCount
@@ -93,10 +94,13 @@ struct ScheduledTaskPill: View {
         .help(help)
         .accessibilityLabel(help)
         // 空闲时每 30s 刷一次「下次执行」，避免跨过触发时刻后还停留在旧时间。
-        .task {
+        // 窗口不可见（最小化 / ⌘H / 完全遮挡）时停表，恢复可见立刻补刷一次。
+        .onWindowVisibilityChange { windowVisible = $0 }
+        .task(id: windowVisible) {
+            guard windowVisible else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
                 now = Date()
+                try? await Task.sleep(for: .seconds(30))
             }
         }
     }
@@ -143,6 +147,7 @@ struct ScheduledTasksPanelView: View {
     @State private var expandedRunIds: Set<UUID> = []
     @State private var runningRuleIds: Set<UUID> = []
     @State private var now = Date()
+    @State private var windowVisible = true
 
     var body: some View {
         let failed = store.alerts.filter { $0.kind == .failed }
@@ -218,10 +223,12 @@ struct ScheduledTasksPanelView: View {
         .glassWindowBackground(fallback: Theme.chromeBackground)
         .preferredColorScheme(Theme.chromeColorScheme)
         .ignoresSafeArea(.all)
-        .task {
+        .onWindowVisibilityChange { windowVisible = $0 }
+        .task(id: windowVisible) {
+            guard windowVisible else { return }
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
                 now = Date()
+                try? await Task.sleep(for: .seconds(30))
             }
         }
     }

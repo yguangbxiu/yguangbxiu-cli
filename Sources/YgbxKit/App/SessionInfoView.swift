@@ -223,10 +223,19 @@ private struct SessionProcessesSection: View {
     let session: Session
 
     @State private var processes: [SessionProcess] = []
+    /// S-4: false while the window is minimized / hidden / fully occluded —
+    /// the poll loop is parked and a fresh scan runs the moment it returns.
+    @State private var windowVisible = true
+    @State private var scannedSessionID: UUID?
 
     /// Slow enough to be free, fast enough that a command you just started
     /// shows up before you go looking for it.
     private static let pollInterval = Duration.seconds(2)
+
+    private struct PollKey: Equatable {
+        let sessionID: UUID
+        let visible: Bool
+    }
 
     var body: some View {
         SessionInfoSection(title: SessionInfoRules.processesTitle, store: store) {
@@ -249,8 +258,16 @@ private struct SessionProcessesSection: View {
         // Always mounted because the placeholder above gives the section a
         // first frame. `id:` restarts on a tab switch; unmounting Session Info
         // cancels the loop, so other right-panel pages never pay for polling.
-        .task(id: session.id) {
-            processes = []
+        .onWindowVisibilityChange { windowVisible = $0 }
+        // `id:` restarts on a tab switch OR a visibility flip: while hidden
+        // the loop is parked (no 2s wakeups, no scan); on return it rescans
+        // immediately, so the list is fresh within the first tick.
+        .task(id: PollKey(sessionID: session.id, visible: windowVisible)) {
+            if scannedSessionID != session.id {
+                scannedSessionID = session.id
+                processes = []
+            }
+            guard windowVisible else { return }
             // Loop-carried, deliberately not @State: nothing renders this
             // sample window, so changing it must not invalidate the section.
             var previousCPU: SessionProcessScanner.CPUSamples?
