@@ -113,11 +113,17 @@ struct ArchivedTask: Identifiable, Equatable, Codable {
 extension ArchivedTask {
     /// The agent this record resumes as. `restoreArchivedTask` uses the same
     /// lookup, so the glyph shown on an archive row cannot disagree with the
-    /// conversation that actually comes back. An unknown id (a custom agent
-    /// since removed from Settings) falls back to Terminal — the same rule
-    /// restore already uses.
+    /// conversation that actually comes back. DSH records resolve through
+    /// `historyTemplate(for:)` — the user's own DSH TUI custom agent, or the
+    /// shipped `dsh-tui` fallback for external conversations archived from the
+    /// sidebar. An unknown id (a custom agent since removed from Settings)
+    /// falls back to Terminal — the same rule restore already uses.
     var agent: AgentTemplate {
-        AgentTemplate.all.first { $0.id == agentId } ?? .terminal
+        if let builtin = AgentTemplate.builtin(id: agentId) { return builtin }
+        if agentId == AgentTemplate.dshTuiHistoryID {
+            return AgentTemplate.historyTemplate(for: agentId) ?? .terminal
+        }
+        return AgentTemplate.all.first { $0.id == agentId } ?? .terminal
     }
 }
 
@@ -210,9 +216,18 @@ enum TaskTitles {
     static func displayName(for session: Session) -> String {
         if let custom = session.customTitle, !custom.isEmpty { return custom }
         if let auto = session.autoTitle, !auto.isEmpty { return auto }
-        if let reported = session.terminalTitle, !reported.isEmpty { return reported }
+        // A program-reported title still has to say something: DSH sets its
+        // OSC title to just the brand glyphs ("✦ 🐋") until a session gets a
+        // name — showing that alone leaves a card with no readable title.
+        if let reported = session.terminalTitle, hasReadableText(reported) { return reported }
         if let assigned = session.assignedTitle, !assigned.isEmpty { return assigned }
         return session.displayAgent.title
+    }
+
+    /// At least one letter or digit (CJK counts as letters) — emoji and
+    /// decorative symbols alone do not make a title.
+    private static func hasReadableText(_ title: String) -> Bool {
+        title.unicodeScalars.contains { CharacterSet.alphanumerics.contains($0) }
     }
 
     /// First user prompt → a task title. Collapses whitespace, stops at the

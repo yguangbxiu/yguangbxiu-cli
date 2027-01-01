@@ -195,14 +195,20 @@ enum SidebarListRules {
         // archive fold) — the prototype's `(empty && !query)` branch.
         if workspace.taskRows.isEmpty, needle.isEmpty { return true }
         let titles = workspace.taskTitles
-        return workspace.taskRows.contains { row in
+        if workspace.taskRows.contains(where: { row in
             matchesRow(
                 filter: filter,
                 query: query,
                 title: titles[row.id] ?? row.session.title,
                 session: row.session
             )
-        }
+        }) { return true }
+        // DSH history conversations projected under the folder count as tasks
+        // for search too — otherwise typing their title would hide the
+        // project row before the projected row could be shown.
+        return filter == .all && DshSidebarProjection.matchesExternalConversation(
+            workspace: workspace, query: query
+        )
     }
 
     // MARK: - Sorting
@@ -571,6 +577,85 @@ enum SidebarListRules {
         }
         let shown = rowCounts.prefix(limit).reduce(0, +)
         return (limit, total - shown)
+    }
+
+    /// Split one combined visibility fold between live task families (drawn
+    /// first) and projected DSH history rows (drawn after them). The folder's
+    /// visible-task cap counts both, so a project with five live tasks shows
+    /// no history rows until the user expands the folder — and a project with
+    /// two live tasks still shows three history rows.
+    static func splitVisibleFamilies(
+        foldFamilyCount: Int,
+        liveFamilyCount: Int
+    ) -> (liveFamilies: Int, historyRows: Int) {
+        let live = min(max(0, foldFamilyCount), max(0, liveFamilyCount))
+        return (live, max(0, foldFamilyCount - live))
+    }
+
+    // MARK: - Task history window
+
+    /// Whether one task row belongs to the folder's default history window.
+    ///
+    /// Rows older than the window are folded away, but a row the user is
+    /// actively using must never vanish: pinned, currently selected, running
+    /// and attention-waiting tasks always stay. `endTime` is the same clock
+    /// the row's trailing time column shows, so the visible cutoff and the
+    /// printed age can never disagree.
+    static func isRowWithinTaskWindow(
+        _ row: TaskRow,
+        activeId: UUID?,
+        window: SidebarTaskWindow,
+        now: Date = Date()
+    ) -> Bool {
+        guard let cutoff = window.cutoff(now: now) else { return true }
+        let session = row.session
+        if session.isPinned || row.id == activeId { return true }
+        if session.displayActivityState != .idle { return true }
+        return endTime(of: session) >= cutoff
+    }
+
+    /// Apply a folder's history window to its task rows while preserving
+    /// whole families (a main task plus its side tasks), mirroring the count
+    /// fold: a family is kept when its main task or any side task is inside
+    /// the window, and hidden rows are counted with side tasks included so
+    /// the earlier-records row reports exactly how many rows are still folded.
+    ///
+    /// `revealEarlier` lifts the window (for "view earlier records"); the
+    /// returned `earlierCount` still reports how many rows the window excludes
+    /// so the caller can offer collapsing back. `familyCount` is the number of
+    /// top-level families in `rows`, used when revealing earlier records to
+    /// show every family without leaving old ones behind a count fold.
+    static func timeWindowFold(
+        rows: [TaskRow],
+        activeId: UUID?,
+        window: SidebarTaskWindow,
+        revealEarlier: Bool,
+        now: Date = Date()
+    ) -> (rows: [TaskRow], earlierCount: Int, familyCount: Int) {
+        let families = familySplit(rows)
+        guard window.days != nil else {
+            return (rows, 0, families.topLevel.count)
+        }
+        var includedIds = Set<UUID>()
+        includedIds.reserveCapacity(rows.count)
+        var earlierCount = 0
+        for main in families.topLevel {
+            let kids = families.kids[main.id] ?? []
+            let family = [main] + kids
+            let isInside = family.contains {
+                isRowWithinTaskWindow($0, activeId: activeId, window: window, now: now)
+            }
+            if isInside {
+                for row in family { includedIds.insert(row.id) }
+            } else {
+                earlierCount += family.count
+            }
+        }
+        guard !revealEarlier else {
+            return (rows, earlierCount, families.topLevel.count)
+        }
+        let visible = rows.filter { includedIds.contains($0.id) }
+        return (visible, earlierCount, families.topLevel.count)
     }
 
     /// Fill the space down to one row beyond the viewport. The measured footer

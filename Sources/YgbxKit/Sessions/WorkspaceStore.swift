@@ -199,6 +199,12 @@ final class WorkspaceStore {
     /// active one — a cold start only opens the folder whose content is on
     /// screen.
     var sidebarCollapsedFolderIds: Set<UUID> = []
+    /// Main-task ids whose side-task block is folded. Runtime-only: never
+    /// written to state.json, so a relaunch starts with every side-task block
+    /// open (same as the old per-view state). Lives in the store so the
+    /// header's 展开全部 / 收起全部 can reach every folder's task tree and a
+    /// folder fold no longer forgets which task blocks were closed.
+    var sidebarCollapsedTaskIds: Set<UUID> = []
     /// Pure sidebar group containers. Membership only — no workspace is
     /// created, closed, moved on disk or re-parented by any of these.
     private(set) var virtualWorkspaces: [VirtualWorkspace] = []
@@ -688,6 +694,92 @@ final class WorkspaceStore {
         scheduleSave()
     }
 
+    /// Fold / unfold one main task's side-task block. Runtime-only, so no save.
+    func toggleSidebarTaskCollapsed(_ id: UUID) {
+        if sidebarCollapsedTaskIds.contains(id) {
+            sidebarCollapsedTaskIds.remove(id)
+        } else {
+            sidebarCollapsedTaskIds.insert(id)
+        }
+    }
+
+    /// Expand one task's side-task block without folding it (reveal flows).
+    func expandSidebarTask(_ id: UUID) {
+        sidebarCollapsedTaskIds.remove(id)
+    }
+
+    /// Foldable folder ids: workspaces that draw a folder block (worktrees
+    /// hang under their source row and have no fold of their own).
+    var sidebarFoldableFolderIds: Set<UUID> {
+        let alive = Set(workspaces.map(\.id))
+        return Set(workspaces.filter { workspace in
+            guard let parent = workspace.worktreeParentId else { return true }
+            return !alive.contains(parent)
+        }.map(\.id))
+    }
+
+    /// Live task ids that currently own at least one side task.
+    var sidebarFoldableTaskIds: Set<UUID> {
+        var rowIds = Set<UUID>()
+        var parentIds = Set<UUID>()
+        for workspace in workspaces {
+            let rows = workspace.taskRows
+            rowIds.formUnion(rows.map(\.id))
+            for row in rows {
+                if let parent = row.session.parentId { parentIds.insert(parent) }
+            }
+        }
+        return parentIds.intersection(rowIds)
+    }
+
+    /// Every fold in the project list is open: no virtual workspace, folder
+    /// or side-task block is closed.
+    var sidebarAllExpanded: Bool {
+        virtualWorkspaces.allSatisfy { !$0.collapsed }
+            && sidebarCollapsedFolderIds.isEmpty
+            && sidebarCollapsedTaskIds.isDisjoint(with: sidebarFoldableTaskIds)
+    }
+
+    /// Every fold in the project list is closed. Worktree rows and the
+    /// 「更多 N 项」task pager are not folds and do not count.
+    var sidebarAllCollapsed: Bool {
+        virtualWorkspaces.allSatisfy { $0.collapsed }
+            && sidebarFoldableFolderIds.isSubset(of: sidebarCollapsedFolderIds)
+            && sidebarFoldableTaskIds.isSubset(of: sidebarCollapsedTaskIds)
+    }
+
+    /// 展开全部: virtual workspaces, folders and side-task blocks all open in
+    /// one action. The 「更多 N 项」pager is deliberately untouched.
+    func expandAllSidebar() {
+        var persistedChanged = false
+        if !sidebarCollapsedFolderIds.isEmpty {
+            sidebarCollapsedFolderIds.removeAll()
+            persistedChanged = true
+        }
+        for index in virtualWorkspaces.indices where virtualWorkspaces[index].collapsed {
+            virtualWorkspaces[index].collapsed = false
+            persistedChanged = true
+        }
+        sidebarCollapsedTaskIds.removeAll()
+        if persistedChanged { scheduleSave() }
+    }
+
+    /// 收起全部: every fold closes so the list shrinks to top-level entries.
+    func collapseAllSidebar() {
+        let folders = sidebarFoldableFolderIds
+        var persistedChanged = false
+        if sidebarCollapsedFolderIds != folders {
+            sidebarCollapsedFolderIds = folders
+            persistedChanged = true
+        }
+        for index in virtualWorkspaces.indices where !virtualWorkspaces[index].collapsed {
+            virtualWorkspaces[index].collapsed = true
+            persistedChanged = true
+        }
+        sidebarCollapsedTaskIds = sidebarFoldableTaskIds
+        if persistedChanged { scheduleSave() }
+    }
+
     /// Expand `workspace` and every worktree ancestor it is nested under.
     /// Callers that already `scheduleSave()` need no extra write.
     private func unfoldSidebarFolders(revealing workspace: Workspace) {
@@ -1015,7 +1107,11 @@ final class WorkspaceStore {
     /// `AppDelegate` so a tab dropped here from another window can be located
     /// in the store it came from. Tests default to `{ [] }`, keeping each
     /// store window-isolated.
-    private let peerStores: @MainActor () -> [WorkspaceStore]
+    /// Other window stores in this process (same window-group), used for
+    /// cross-window drag/drop and external-conversation projection. Internal
+    /// (not private) so `DshSidebarProjection` can ask peers which DSH
+    /// conversations they already have open.
+    let peerStores: @MainActor () -> [WorkspaceStore]
     /// Invoked when the user picks "Move to New Window" from a tab's
     /// right-click menu — `AppDelegate` opens a fresh window and moves the
     /// session into it. Tests default to a no-op.
@@ -2914,13 +3010,16 @@ final class WorkspaceStore {
     /// automatic relaunch-time resume.
     @discardableResult
     func resumeAgentSession(agentId: String, conversationId: String, cwd: URL) -> Result<Session, ResumeRefusal> {
+        // Builtins resolve to themselves; the DSH History roster id resolves
+        // to the user's own DSH TUI custom agent (or the shipped fallback) —
+        // see `AgentTemplate.historyTemplate(for:)`.
+        guard let template = AgentTemplate.historyTemplate(for: agentId) else {
+            return .failure(.agentCannotResume)
+        }
         if let refusal = Self.resumeRefusal(
-            agentId: agentId, conversationId: conversationId, options: optionsProvider
+            template: template, conversationId: conversationId, options: optionsProvider
         ) {
             return .failure(refusal)
-        }
-        guard let template = AgentTemplate.builtin(id: agentId) else {
-            return .failure(.agentCannotResume)
         }
         // One live process per conversation: a transcript cannot be attached
         // twice. A History row used to spawn a fresh `--resume` on every tap
@@ -2932,6 +3031,16 @@ final class WorkspaceStore {
             activateWorkspace(hit.workspace, markingActiveSeen: false)
             activateTab(hit.session, in: hit.workspace)
             return .success(hit.session)
+        }
+        // DSH's single-writer rule: a session a live dsh-tui outside this app
+        // mounts cannot be resumed here. `spawnSession`'s planner would
+        // degrade that to a FRESH session — the wrong answer to an explicit
+        // History click — so refuse with the owner pid before spawning.
+        if template.launchesDshTui {
+            DshMountLedger.repairProvablyStaleOwners(at: dshMountLedger)
+            if let owner = DshMountLedger.liveOwner(ofSession: conversationId, at: dshMountLedger) {
+                return .failure(.sessionOccupied(pid: owner))
+            }
         }
         let dir = resolvedSpawnCwd(cwd.path)
         // Land in the project that actually owns this directory. The old
@@ -3015,7 +3124,22 @@ final class WorkspaceStore {
         conversationId: String,
         options: @MainActor (String) -> String? = { YgbxSettingsModel.shared.agentOptions[$0] }
     ) -> ResumeRefusal? {
-        guard let template = AgentTemplate.builtin(id: agentId), template.supportsResume else {
+        guard let template = AgentTemplate.historyTemplate(for: agentId) else {
+            return .agentCannotResume
+        }
+        return resumeRefusal(template: template, conversationId: conversationId, options: options)
+    }
+
+    /// Template-level core shared by the agent-id entry above and
+    /// `resumeAgentSession(agentId:conversationId:cwd:)`, which has already
+    /// resolved its template (custom DSH agents included).
+    @MainActor
+    static func resumeRefusal(
+        template: AgentTemplate,
+        conversationId: String,
+        options: @MainActor (String) -> String?
+    ) -> ResumeRefusal? {
+        guard template.supportsResume else {
             return .agentCannotResume
         }
         guard template.persistsConversation(extraOptions: options(template.id)) else {
@@ -3031,6 +3155,9 @@ final class WorkspaceStore {
         case agentCannotResume
         case launchOptionsDisablePersistence
         case unusableConversationId
+        /// DSH single-writer: a live `dsh-tui` (pid) already mounts the
+        /// session, so this app must not launch a second writer for it.
+        case sessionOccupied(pid: pid_t)
 
         func message(agentId: String, conversationId: String) -> String {
             switch self {
@@ -3040,6 +3167,8 @@ final class WorkspaceStore {
                 return "the launch options for '\(agentId)' disable session persistence, so the conversation could not be resumed"
             case .unusableConversationId:
                 return "'\(conversationId)' is not a conversation id \(agentId) can resume"
+            case .sessionOccupied(let pid):
+                return "conversation '\(conversationId)' is open in another dsh-tui terminal (pid \(pid)); close it there first"
             }
         }
     }
@@ -3147,7 +3276,12 @@ final class WorkspaceStore {
         for workspace in workspaces {
             for pane in workspace.root.allPanes {
                 for session in pane.tabs {
-                    guard session.agent.rosterId == agentId else { continue }
+                    // DSH History rows carry the roster id `dsh-tui` while the
+                    // tab that owns the conversation runs the user's custom DSH
+                    // template (a different id) — match by command family too.
+                    let sameAgent = session.agent.rosterId == agentId
+                        || (agentId == AgentTemplate.dshTuiHistoryID && session.agent.launchesDshTui)
+                    guard sameAgent else { continue }
                     let matches = session.conversationId != nil
                         ? session.conversationId == conversationId
                         : session.resumedConversationId == conversationId
@@ -3296,6 +3430,17 @@ final class WorkspaceStore {
     func restoreArchivedTask(_ task: ArchivedTask, in workspace: Workspace) -> Session? {
         guard let index = workspace.archivedTasks.firstIndex(where: { $0.id == task.id }) else { return nil }
         let template = task.agent
+        // DSH single-writer: a conversation a live dsh-tui outside this app
+        // still mounts cannot be resumed here. Refuse BEFORE consuming the
+        // archive record, so the record stays restorable once that terminal
+        // lets go (the planner would otherwise degrade the launch to a fresh
+        // session).
+        if template.launchesDshTui, let conversationId = task.conversationId, !conversationId.isEmpty {
+            DshMountLedger.repairProvablyStaleOwners(at: dshMountLedger)
+            if DshMountLedger.liveOwner(ofSession: conversationId, at: dshMountLedger) != nil {
+                return nil
+            }
+        }
         // Land in the parent's page when the parent survived, else wherever
         // the project is pointed now.
         let pane = task.parentId
@@ -3740,6 +3885,12 @@ final class WorkspaceStore {
         }
         teardownSessionMonitors(session)
         detachSession(session, from: pane, at: idx, in: workspace)
+        if session.agent.launchesDshTui {
+            // A closed DSH tab's conversation returns to the sidebar as an
+            // external row (unless archived) — rescan so a conversation
+            // created during this run is in the cached record list.
+            AgentSessionHistory.shared.refresh()
+        }
     }
 
     private func recordClosedTab(_ session: Session, pane: Pane, workspace: Workspace) {

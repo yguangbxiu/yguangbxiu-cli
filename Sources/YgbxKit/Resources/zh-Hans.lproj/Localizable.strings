@@ -688,6 +688,9 @@
 "Open a local folder" = "打开本地文件夹";
 "Select tasks in bulk" = "批量选择任务";
 "Exit bulk selection" = "退出批量选择";
+"Expand all folders and tasks" = "展开全部文件夹和任务";
+"Collapse all folders and tasks" = "收起全部文件夹和任务";
+"More actions" = "更多操作";
 "Sort: %@" = "排序：%@";
 "Sort by" = "排序方式";
 "Click the current item again to flip the direction" = "再次点击当前项切换升降序";
@@ -1579,6 +1582,20 @@
 "%d older tasks · View all time" = "%d 个更早的任务 · 查看全部时间";
 "Only tasks active within this window appear in the menu bar's All and Unread tabs." = "菜单栏的「全部」与「未读」只显示此时间范围内有活动的任务。";
 
+// MARK: - Sidebar: task history & earlier records
+
+"task-window" = "任务记录范围";
+"visible-tasks" = "默认显示任务数";
+"Only tasks from this range show in each folder; earlier records stay behind a one-click “Earlier records” row." = "每个文件夹默认只显示此范围内的任务；更早的记录会收起，可点击「查看更早的记录」展开。";
+"Main tasks shown per folder before “More tasks” takes over — scroll or click to load the rest." = "每个文件夹默认显示的主要任务数量；超出部分可通过「更多任务」或滚动加载。";
+"the last day" = "最近 1 天";
+"the last %d days" = "最近 %d 天";
+"all time" = "全部时间";
+"Showing only %@" = "仅显示%@";
+"View earlier records (%d)" = "查看更早的记录（%d 条）";
+"Collapse earlier records · Only showing %@" = "收起更早的记录 · 仅显示%@";
+"Show all records, including earlier ones" = "显示全部记录，包括更早的记录";
+
 // MARK: - Add Project (open / create / clone)
 
 "ADD-PROJECT" = "添加项目";
@@ -1760,3 +1777,23 @@
 "%d agents" = "%d 个智能体";
 "Pick a new task" = "选择新建";
 "Click to create · Esc to go back" = "点一项新建 · Esc 返回轮盘";
+/* DSH transcript sheet */
+"%d messages" = "%d 条消息";
+"you" = "你";
+"thinking" = "思考过程";
+"tool arguments" = "参数";
+"tool result" = "工具结果";
+"tool failed" = "工具失败";
+"output" = "输出";
+"no text output" = "（无文本输出）";
+"no result recorded" = "未记录结果";
+"%d images" = "%d 张图片";
+"interrupted" = "已中断";
+"loading transcript…" = "正在读取对话…";
+"could not read this conversation log" = "无法读取这份对话记录";
+"no messages in this conversation" = "这份对话没有可显示的消息";
+"log too large — transcript cut short" = "日志过大，仅显示前一部分对话";
+"Continue in DSH" = "在 DSH 中继续";
+"truncated (showing %d of %d characters)" = "已截断（显示 %d / 共 %d 字符）";
+"Read conversation" = "查看对话";
+"Archive conversation" = "归档对话";

@@ -221,6 +221,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         AgentIconStore.prune(keeping: settings.customAgents)
 
         restoreWindows()
+        // DSH history conversations projected into the sidebar need the
+        // shared record list before the History pane is ever opened.
+        AgentSessionHistory.shared.refresh()
         syncPerfMonitor()
         installTerminationSignalHandlers()
         // The ⌘-hold sidebar hints listen from here: the monitor needs the app
@@ -1305,6 +1308,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// counts as reading them.
     public func applicationDidBecomeActive(_ notification: Notification) {
         markVisibleSessionRead(clearsUnreadResults: false)
+        // Coming back from another terminal (dsh, dsh-tui) is when new DSH
+        // conversations land in the store; the scan is throttled internally.
+        AgentSessionHistory.shared.refresh()
     }
 
     // MARK: - Menu

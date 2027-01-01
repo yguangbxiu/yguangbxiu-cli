@@ -224,11 +224,12 @@ final class AgentMenuBarController: NSObject, NSPopoverDelegate {
 
 // MARK: - Time window & paging model
 
-/// How far back the menu-bar 「All」 / 「Unread」 tabs look for tasks. Defaults
-/// to 7 days so long-abandoned tabs don't crowd out recent work; the user can
-/// narrow it or switch to 「All time」 from the popover or Settings → Menu Bar.
-/// Persisted under `general.menuBarTaskWindow` (only when non-default).
-enum MenuBarTaskWindow: String, CaseIterable, Identifiable {
+/// How far back the menu-bar lists and sidebar folder task lists look.
+/// Defaults to 7 days so long-abandoned tabs don't crowd out recent work; the
+/// user can narrow it or switch to 「All time」 from the popover or Settings.
+/// The menu-bar copy persists under `general.menuBarTaskWindow`, the sidebar
+/// copy under `sidebar.taskWindow` (both only when non-default).
+enum TaskTimeWindow: String, CaseIterable, Identifiable {
     case oneDay = "1d"
     case threeDays = "3d"
     case sevenDays = "7d"
@@ -266,13 +267,46 @@ enum MenuBarTaskWindow: String, CaseIterable, Identifiable {
         return String(localized: String.LocalizationValue(key), bundle: .ygbxResources)
     }
 
+    /// Sentence-case form for inline copy ("Showing only the last 7 days").
+    /// The picker title is title-case, which reads wrong mid-sentence in
+    /// English while Chinese has no case distinction.
+    @MainActor
+    var inlineTitle: String {
+        switch self {
+        case .oneDay:
+            return String(localized: "the last day", bundle: .ygbxResources)
+        case .threeDays, .sevenDays, .fourteenDays, .thirtyDays:
+            return String.localizedStringWithFormat(
+                String(localized: "the last %d days", bundle: .ygbxResources),
+                days ?? 0
+            )
+        case .allTime:
+            return String(localized: "all time", bundle: .ygbxResources)
+        }
+    }
+
+    /// Cutoff instant for the window; `nil` means no cutoff.
+    func cutoff(now: Date = Date()) -> Date? {
+        guard let days else { return nil }
+        return now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
+    }
+
+    /// Pure cutoff test over a timestamp; `now` is injectable.
+    func includes(date: Date, now: Date = Date()) -> Bool {
+        guard let cutoff = cutoff(now: now) else { return true }
+        return date >= cutoff
+    }
+
     /// Pure cutoff test over an entry's last activity; `now` is injectable.
     func includes(_ entry: AgentMonitor.Entry, now: Date = Date()) -> Bool {
-        guard let days else { return true }
-        let cutoff = now.addingTimeInterval(-Double(days) * 24 * 60 * 60)
-        return entry.lastActivityAt >= cutoff
+        includes(date: entry.lastActivityAt, now: now)
     }
 }
+
+/// Historical name kept so the menu-bar call sites and tests keep compiling.
+typealias MenuBarTaskWindow = TaskTimeWindow
+/// Sidebar folder task lists share the same window vocabulary.
+typealias SidebarTaskWindow = TaskTimeWindow
 
 /// Pure paging rule for the popover lists: at most `rowLimit` rows by default,
 /// with the rest kept behind one 「More (N)」 row until expanded.

@@ -31,9 +31,14 @@ struct TaskTreeView: View, @MainActor Equatable {
     var locatePulse: Int = 0
     var searchSelectionId: UUID? = nil
     var listViewportHeight: CGFloat = 0
+    /// DSH history conversations projected into this project's task list
+    /// (unopened, unarchived — resolved by the caller from the shared scan).
+    /// Part of the value so the `.equatable()` gate re-renders when the scan
+    /// updates.
+    var externalDshRecords: [AgentSessionRecord] = []
 
-    @State private var collapsedKids: Set<UUID> = []
     @State private var visibleLimit = SidebarCircuitModel.maxVisibleTasks
+    @State private var showsEarlierRecords = false
     @State private var circuitRowFrames: [UUID: CircuitRowFrame] = [:]
 
     private let readCoordinator = SidebarCircuitReadCoordinator.shared
@@ -42,7 +47,7 @@ struct TaskTreeView: View, @MainActor Equatable {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("sidebar.circuitStaticMotion") private var staticMotion = false
 
-    private static let taskLimit = SidebarCircuitModel.maxVisibleTasks
+    private var taskLimit: Int { YgbxSettingsModel.shared.sidebarVisibleTasks }
 
     /// Parent-driven re-renders (sidebar selection, files-panel toggle, right
     /// panel open/close) pass identical inputs; skipping body avoids re-running
@@ -56,22 +61,39 @@ struct TaskTreeView: View, @MainActor Equatable {
             && lhs.locatePulse == rhs.locatePulse
             && lhs.searchSelectionId == rhs.searchSelectionId
             && lhs.listViewportHeight == rhs.listViewportHeight
+            && lhs.externalDshRecords == rhs.externalDshRecords
     }
 
     var body: some View {
-        let mainInfo = circuitMainRows()
+        let window = YgbxSettingsModel.shared.sidebarTaskWindow
+        let limit = taskLimit
+        let mainInfo = circuitMainRows(window: window)
         let orderedMain = mainInfo.rows
         let rowCounts = orderedMain.map { row in
-            collapsedKids.contains(row.id) ? 1 : 1 + (mainInfo.children[row.id]?.count ?? 0)
+            store.sidebarCollapsedTaskIds.contains(row.id) ? 1 : 1 + (mainInfo.children[row.id]?.count ?? 0)
         }
+        let externalPartition = externalDshPartition(window: window)
+        let earlierTotal = mainInfo.earlierCount + externalPartition.earlierCount
+        let revealsEarlier = showsEarlierRecords && earlierTotal > 0
+        let externalRecords = projectedExternalRows(externalPartition.visible)
+        // The folder's visible-task cap counts live families and projected DSH
+        // conversations together: a folder never shows more than the limit
+        // (default 5) unless the user expands it, so history rows cannot push
+        // a folder past its configured size. "查看更早的记录" lifts the fold.
+        let familyCounts = rowCounts + Array(repeating: 1, count: externalRecords.count)
         let fold = SidebarListRules.foldedFamilies(
-            rowCounts: rowCounts,
-            limit: visibleLimit,
+            rowCounts: familyCounts,
+            limit: revealsEarlier ? familyCounts.count : visibleLimit,
             isNarrowing: isNarrowing
         )
-        let visibleFamilies = orderedMain.prefix(fold.familyCount).map { row in
+        let visibleSplit = SidebarListRules.splitVisibleFamilies(
+            foldFamilyCount: fold.familyCount,
+            liveFamilyCount: orderedMain.count
+        )
+        let visibleFamilies = orderedMain.prefix(visibleSplit.liveFamilies).map { row in
             taskFamily(row, children: mainInfo.children[row.id] ?? [])
         }
+        let visibleExternalRows = Array(externalRecords.prefix(visibleSplit.historyRows))
         let visibleRows = visibleFamilies.flatMap { [$0.row] + $0.kids }
         let visibleIds = visibleRows.map(\.id)
         let keyLabels = workspace.id == store.activeWorkspaceId
@@ -121,7 +143,15 @@ struct TaskTreeView: View, @MainActor Equatable {
                     scheduleBundle: scheduleBundle
                 )
             }
-            if fold.hiddenTasks > 0, visibleLimit == Self.taskLimit {
+            // DSH history conversations: mixed straight into the project's
+            // task list after the live tasks, in the same card grammar.
+            // Clicking one resumes it into a real tab; archiving moves it to
+            // 已归档 (see SidebarDshHistoryRow). They obey the same task time
+            // window as live rows, so older ones fold behind the footer below.
+            ForEach(visibleExternalRows, id: \.id) { record in
+                DshHistoryTaskRow(record: record, workspace: workspace, store: store)
+            }
+            if fold.hiddenTasks > 0, visibleLimit == limit {
                 SidebarShowMoreRow(
                     title: String.localizedStringWithFormat(
                         String(localized: "More %d tasks", bundle: .ygbxResources),
@@ -130,13 +160,13 @@ struct TaskTreeView: View, @MainActor Equatable {
                 ) {
                     visibleLimit += 1
                 }
-            } else if visibleLimit > Self.taskLimit, !isNarrowing, orderedMain.count > Self.taskLimit {
+            } else if visibleLimit > limit, !isNarrowing, !revealsEarlier, familyCounts.count > limit {
                 SidebarShowMoreRow(
                     title: String(localized: "Collapse extra tasks", bundle: .ygbxResources)
                 ) {
-                    visibleLimit = Self.taskLimit
+                    visibleLimit = limit
                 }
-                .onGeometryChange(for: Int.self) { [total = orderedMain.count, listViewportHeight] proxy in
+                .onGeometryChange(for: Int.self) { [total = familyCounts.count, listViewportHeight] proxy in
                     SidebarListRules.taskLimitToFillViewport(
                         current: fold.familyCount,
                         total: total,
@@ -144,8 +174,21 @@ struct TaskTreeView: View, @MainActor Equatable {
                         viewportHeight: listViewportHeight
                     )
                 } action: { target in
-                    if visibleLimit > Self.taskLimit, target > visibleLimit {
+                    if visibleLimit > limit, target > visibleLimit {
                         visibleLimit = target
+                    }
+                }
+            }
+            if !isNarrowing, earlierTotal > 0 {
+                if revealsEarlier {
+                    SidebarShowMoreRow(title: collapseEarlierTitle(window)) {
+                        showsEarlierRecords = false
+                        visibleLimit = limit
+                    }
+                } else {
+                    SidebarEarlierRecordsRow(window: window, hiddenCount: earlierTotal) {
+                        showsEarlierRecords = true
+                        visibleLimit = max(visibleLimit, mainInfo.familyCount)
                     }
                 }
             }
@@ -211,7 +254,17 @@ struct TaskTreeView: View, @MainActor Equatable {
             let session = id.flatMap { sid in workspace.taskRows.first { $0.id == sid }?.session }
             readCoordinator.externalActiveChange(to: session, in: workspace, store: store)
         }
-        .onAppear { revealFlashRow(flashingId) }
+        .onChange(of: window) { _, _ in
+            showsEarlierRecords = false
+            visibleLimit = taskLimit
+        }
+        .onChange(of: taskLimit) { _, newLimit in
+            if !showsEarlierRecords { visibleLimit = newLimit }
+        }
+        .onAppear {
+            if !showsEarlierRecords { visibleLimit = taskLimit }
+            revealFlashRow(flashingId)
+        }
     }
 
     /// Prototype `.tasks::before`: shallow recessed trough (`inset 2px 2px 4px 2px`, radius 10)
@@ -261,14 +314,22 @@ struct TaskTreeView: View, @MainActor Equatable {
             || store.sidebarFilter != .all
     }
 
-    private func circuitMainRows() -> (
+    private func circuitMainRows(window: SidebarTaskWindow) -> (
         rows: [TaskRow],
         tiers: [UUID: Int],
         baseIDs: [UUID],
         pinnedIDs: Set<UUID>,
-        children: [UUID: [TaskRow]]
+        children: [UUID: [TaskRow]],
+        earlierCount: Int,
+        familyCount: Int
     ) {
-        let all = workspace.taskRows
+        let fold = SidebarListRules.timeWindowFold(
+            rows: workspace.taskRows,
+            activeId: workspace.activeSession?.id,
+            window: window,
+            revealEarlier: showsEarlierRecords || isNarrowing
+        )
+        let all = fold.rows
         var children: [UUID: [TaskRow]] = [:]
         for row in all {
             if let parent = row.session.parentId {
@@ -299,10 +360,49 @@ struct TaskTreeView: View, @MainActor Equatable {
             pinnedIDs: pinnedIDs
         )
         let byID = Dictionary(uniqueKeysWithValues: baseSorted.map { ($0.id, $0) })
-        return (displayed.compactMap { byID[$0] }, tiers, baseIDs, pinnedIDs, children)
+        return (
+            displayed.compactMap { byID[$0] },
+            tiers,
+            baseIDs,
+            pinnedIDs,
+            children,
+            fold.earlierCount,
+            fold.familyCount
+        )
     }
 
-    private var mainRows: [TaskRow] { circuitMainRows().rows }
+    private var mainRows: [TaskRow] {
+        circuitMainRows(window: YgbxSettingsModel.shared.sidebarTaskWindow).rows
+    }
+
+    /// Apply the sidebar's task time window to the project's projected DSH
+    /// conversations, mirroring the live-row fold: `visible` holds the ones
+    /// inside the window (all of them once the earlier-records window is
+    /// lifted by "查看更早的记录" or a narrowing search), and `earlierCount`
+    /// is how many fell outside so the footer can count them.
+    private func externalDshPartition(window: SidebarTaskWindow) -> (
+        visible: [AgentSessionRecord], earlierCount: Int
+    ) {
+        guard !store.isBulkSelecting, store.sidebarFilter == .all else {
+            return ([], 0)
+        }
+        let liftsWindow = showsEarlierRecords || isNarrowing
+        return DshSidebarProjection.windowPartition(
+            externalDshRecords, window: window, revealEarlier: liftsWindow
+        )
+    }
+
+    /// Projected DSH conversations visible under the current sidebar search:
+    /// hidden while a status chip is active (they have no live state to
+    /// answer a chip) and while bulk-selecting (they cannot be bulk-checked),
+    /// narrowed by the same query as live tasks.
+    private func projectedExternalRows(_ visible: [AgentSessionRecord]) -> [AgentSessionRecord] {
+        let needle = store.sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return visible }
+        return visible.filter {
+            $0.title.lowercased().contains(needle) || $0.cwdPath.lowercased().contains(needle)
+        }
+    }
 
     private func matches(_ row: TaskRow) -> Bool {
         SidebarListRules.matchesRow(
@@ -320,18 +420,33 @@ struct TaskTreeView: View, @MainActor Equatable {
     private func revealFlashRow(_ id: UUID?) {
         guard let id, let row = workspace.taskRows.first(where: { $0.id == id }) else { return }
         if let parentId = row.session.parentId {
-            collapsedKids.remove(parentId)
+            store.expandSidebarTask(parentId)
         }
         expandFoldIfHidden(sessionId: id)
     }
 
     private func expandFoldIfHidden(sessionId: UUID) {
         guard !isNarrowing else { return }
-        let all = mainRows
-        guard all.count > Self.taskLimit else { return }
         let parentId = workspace.taskRows.first { $0.id == sessionId }?.session.parentId
-        guard let index = all.firstIndex(where: { $0.id == sessionId || $0.id == parentId }) else { return }
+        func targetIndex(in rows: [TaskRow]) -> Int? {
+            rows.firstIndex(where: { $0.id == sessionId || $0.id == parentId })
+        }
+        var rows = mainRows
+        var index = targetIndex(in: rows)
+        if index == nil, !showsEarlierRecords {
+            showsEarlierRecords = true
+            rows = mainRows
+            index = targetIndex(in: rows)
+        }
+        guard let index else { return }
         visibleLimit = max(visibleLimit, index + 1)
+    }
+
+    private func collapseEarlierTitle(_ window: SidebarTaskWindow) -> String {
+        String.localizedStringWithFormat(
+            String(localized: "Collapse earlier records · Only showing %@", bundle: .ygbxResources),
+            window.inlineTitle
+        )
     }
 
     private func revealHiddenActiveTask(_ id: UUID?) {
@@ -349,7 +464,7 @@ struct TaskTreeView: View, @MainActor Equatable {
     }
 
     private func taskFamily(_ row: TaskRow, children: [TaskRow]) -> TaskFamily {
-        let collapsed = collapsedKids.contains(row.id) && !isNarrowing
+        let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
         let visible = isNarrowing ? children.filter(matches) : children
         let kids = collapsed ? [] : SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
         return TaskFamily(row: row, kids: kids, hasChildren: !children.isEmpty, childCount: children.count)
@@ -365,7 +480,7 @@ struct TaskTreeView: View, @MainActor Equatable {
         focusId: UUID?,
         scheduleBundle: SidebarCircuitModel.ScheduleBundle
     ) -> some View {
-        let collapsed = collapsedKids.contains(row.id) && !isNarrowing
+        let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
         TaskRowView(
             row: row,
             title: title(for: row),
@@ -416,11 +531,7 @@ struct TaskTreeView: View, @MainActor Equatable {
 
     private func toggleKids(_ id: UUID) {
         withAnimation(.easeOut(duration: 0.16)) {
-            if collapsedKids.contains(id) {
-                collapsedKids.remove(id)
-            } else {
-                collapsedKids.insert(id)
-            }
+            store.toggleSidebarTaskCollapsed(id)
         }
     }
 
@@ -461,6 +572,67 @@ private struct SidebarShowMoreRow: View {
         .onHover { isHovered = $0 }
         .hoverCursor(.pointingHand)
         .padding(.top, 4)
+        .padding(.bottom, 1)
+    }
+}
+
+/// Footer row that states the folder's cutoff and offers to fold earlier
+/// records back in. Two visual halves: a quiet caption ("Showing only the
+/// last 7 days") and a brighter action ("View earlier records (12) ›").
+private struct SidebarEarlierRecordsRow: View {
+    let window: SidebarTaskWindow
+    let hiddenCount: Int
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    private var cutoffLabel: String {
+        String.localizedStringWithFormat(
+            String(localized: "Showing only %@", bundle: .ygbxResources),
+            window.inlineTitle
+        )
+    }
+
+    private var actionLabel: String {
+        String.localizedStringWithFormat(
+            String(localized: "View earlier records (%d)", bundle: .ygbxResources),
+            hiddenCount
+        )
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(cutoffLabel)
+                    .foregroundStyle(Color(nsColor: CircuitPalette.muted))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                HStack(spacing: 3) {
+                    Text(actionLabel)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Color(nsColor: isHovered ? CircuitPalette.text : CircuitPalette.wt))
+            }
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(isHovered ? Color(nsColor: CircuitPalette.elev) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .hoverCursor(.pointingHand)
+        .help(String(localized: "Show all records, including earlier ones", bundle: .ygbxResources))
+        .padding(.top, 2)
         .padding(.bottom, 1)
     }
 }

@@ -525,6 +525,14 @@ final class AgentSessionScannerTests: XCTestCase {
 
     func testEveryStoreAgentIdIsARealBuiltinWithResume() {
         for agentId in AgentSessionScanner.supportedAgentIds {
+            if agentId == AgentTemplate.dshTuiHistoryID {
+                // DSH TUI is a custom agent (never a builtin): its History rows
+                // resolve through the shipped `dsh-tui --continue` fallback or
+                // the user's own DSH template — see `AgentTemplate.historyTemplate`.
+                XCTAssertTrue(AgentTemplate.dshTuiFallback.supportsResume)
+                XCTAssertTrue(AgentTemplate.dshTuiFallback.launchesDshTui)
+                continue
+            }
             let template = AgentTemplate.builtin(id: agentId)
             XCTAssertNotNil(template, "\(agentId) is not a builtin template id")
             XCTAssertTrue(template?.supportsResume == true,

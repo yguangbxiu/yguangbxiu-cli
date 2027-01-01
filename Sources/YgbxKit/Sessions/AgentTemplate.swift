@@ -648,6 +648,25 @@ extension AgentTemplate {
     static let dshBrandTintHex = "4D6BFE"
     static let dshBrandSymbol = "brain"
 
+    /// The History roster id for DSH sessions — what `AgentSessionScanner`
+    /// records carry in `agentId`. DSH TUI itself stays a custom agent (never
+    /// part of `builtin`): this is only the stable key the History pane, its
+    /// filter chips and the resume path resolve to a template through.
+    static let dshTuiHistoryID = "dsh-tui"
+
+    /// History-row template used when the user has no custom DSH TUI agent
+    /// configured: the CLI's own `--continue` entry, with `--resume <id>`
+    /// derived by `effectiveResumeStrategy` (the command launches a DSH TUI).
+    /// Not in the `+` menu — `builtin` does not list it.
+    static let dshTuiFallback = AgentTemplate(
+        id: dshTuiHistoryID,
+        title: "DSH TUI",
+        symbol: dshBrandSymbol,
+        iconAsset: dshBrandIconAsset,
+        tintHex: dshBrandTintHex,
+        initialCommand: "dsh-tui --continue"
+    )
+
     static let terminal = AgentTemplate(
         id: "terminal",
         title: "Terminal",
@@ -951,6 +970,23 @@ extension AgentTemplate {
     /// icons all resolve records back to a template through this.
     static func builtin(id: String) -> AgentTemplate? {
         builtin.first { $0.id == id }
+    }
+
+    /// The template a session-history row for `agentId` shows and resumes
+    /// through. Builtins map to themselves; the DSH roster id resolves to the
+    /// user's own custom DSH TUI agent (so its launch command, env and saved
+    /// options are what actually runs), falling back to the shipped
+    /// `dsh-tui --continue` template when no custom DSH agent is configured.
+    @MainActor
+    static func historyTemplate(for agentId: String) -> AgentTemplate? {
+        if let builtin = builtin(id: agentId) { return builtin }
+        guard agentId == dshTuiHistoryID else { return nil }
+        return dshHistoryTemplate(customAgents: YgbxSettingsModel.shared.customAgents)
+    }
+
+    /// Pure core of `historyTemplate(for:)` — testable without settings.
+    static func dshHistoryTemplate(customAgents: [CustomAgentData]) -> AgentTemplate {
+        customAgents.map(fromCustom).first { $0.launchesDshTui } ?? dshTuiFallback
     }
 
     /// All templates available right now — `builtin` plus the user's custom

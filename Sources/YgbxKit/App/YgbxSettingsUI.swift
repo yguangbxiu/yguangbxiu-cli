@@ -151,6 +151,13 @@ final class YgbxSettingsModel {
     /// one scales every authored sidebar size. Persisted under
     /// `sidebar.fontSize` (non-default only).
     var sidebarFontSize: Int = YgbxSettingsModel.defaultSidebarFontSize
+    /// How far back each folder's task list looks by default. Older records
+    /// stay hidden behind the sidebar's "view earlier records" row.
+    /// Persisted under `sidebar.taskWindow` (non-default only).
+    var sidebarTaskWindow: SidebarTaskWindow = .default
+    /// Main tasks shown per folder before the count fold takes over.
+    /// Persisted under `sidebar.visibleTasks` (non-default only).
+    var sidebarVisibleTasks: Int = YgbxSettingsModel.defaultSidebarVisibleTasks
     var cursorStyle: String = "block"
     /// `terminal.background-blur` — one of ghostty's `macos-glass-*` values
     /// turns on macOS 26 Liquid Glass chrome. No UI control yet (set it in
@@ -384,6 +391,40 @@ final class YgbxSettingsModel {
     /// terminal takes from ghostty's 13pt default.
     static let defaultSidebarFontSize = 16
     static let sidebarFontSizeRange = 10...20
+    static let defaultSidebarVisibleTasks = 5
+    static let sidebarVisibleTasksRange = 1...20
+
+    /// Sidebar history window shares the menu bar's vocabulary and 7-day
+    /// default; unknown values fall back to 7 days rather than hiding every
+    /// task in the folder.
+    static func resolvedSidebarTaskWindow(_ raw: Any?) -> SidebarTaskWindow {
+        guard let raw = raw as? String,
+              let window = SidebarTaskWindow(rawValue: raw) else { return .default }
+        return window
+    }
+
+    static func storedSidebarTaskWindow(_ window: SidebarTaskWindow) -> String? {
+        window == .default ? nil : window.rawValue
+    }
+
+    /// Hand-edited settings.json can carry any JSON number. Clamp to the
+    /// stepper's range so a stray value cannot hide the list or flood it.
+    static func resolvedSidebarVisibleTasks(_ raw: Any?) -> Int {
+        let value: Int?
+        if let i = raw as? Int {
+            value = i
+        } else if let d = raw as? Double {
+            value = Int(d)
+        } else {
+            value = nil
+        }
+        guard let value else { return defaultSidebarVisibleTasks }
+        return min(max(value, sidebarVisibleTasksRange.lowerBound), sidebarVisibleTasksRange.upperBound)
+    }
+
+    static func storedSidebarVisibleTasks(_ count: Int) -> Int? {
+        count == defaultSidebarVisibleTasks ? nil : count
+    }
 
     static func resolvedParticleStyle(_ raw: Any?) -> CircuitParticleStyle {
         CircuitParticleStyle(configValue: raw as? String)
@@ -469,6 +510,8 @@ final class YgbxSettingsModel {
         scanStyle = Self.resolvedScanStyle(sidebar["scanStyle"])
         flowSpeed = Self.resolvedFlowSpeed(sidebar["flowSpeed"])
         sidebarFontSize = Self.resolvedSidebarFontSize(sidebar["fontSize"])
+        sidebarTaskWindow = Self.resolvedSidebarTaskWindow(sidebar["taskWindow"])
+        sidebarVisibleTasks = Self.resolvedSidebarVisibleTasks(sidebar["visibleTasks"])
         fontFamily = (terminal["font-family"] as? String) ?? ""
         fontSize = nil
         if let n = terminal["font-size"] as? Int {
@@ -762,6 +805,8 @@ final class YgbxSettingsModel {
         sidebar["fontSize"] = sidebarFontSize == Self.defaultSidebarFontSize
             ? nil
             : sidebarFontSize
+        sidebar["taskWindow"] = Self.storedSidebarTaskWindow(sidebarTaskWindow)
+        sidebar["visibleTasks"] = Self.storedSidebarVisibleTasks(sidebarVisibleTasks)
         sidebar["particleStyle"] = Self.storedParticleStyle(particleStyle)
         sidebar["scanStyle"] = Self.storedScanStyle(scanStyle)
         sidebar["flowSpeed"] = Self.storedFlowSpeed(flowSpeed)
@@ -1380,7 +1425,10 @@ struct YgbxSettingsView: View {
             .onChange(of: model.sidebarFontSize) { _, _ in model.scheduleSave() }
             .onChange(of: model.perfMonitoringEnabled) { _, _ in model.scheduleSave() }
             .onChange(of: model.menuBarTaskWindow) { _, _ in model.scheduleSave() }
-        let routed = withSidebarFont
+        let withSidebarHistory = withSidebarFont
+            .onChange(of: model.sidebarTaskWindow) { _, _ in model.scheduleSave() }
+            .onChange(of: model.sidebarVisibleTasks) { _, _ in model.scheduleSave() }
+        let routed = withSidebarHistory
             .onAppear { applyRequestedCategory() }
             .onChange(of: navigation.requestedCategory) { _, _ in applyRequestedCategory() }
 
@@ -1646,6 +1694,35 @@ struct YgbxSettingsView: View {
                     }
                 }
                 SettingsCaption("Scales text in the left sidebar only — terminal font has its own setting above.")
+                SettingsHairline()
+                SettingsRow(label: "task-window") {
+                    Picker("", selection: $model.sidebarTaskWindow) {
+                        ForEach(SidebarTaskWindow.allCases) { window in
+                            Text(window.title).tag(window)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(minWidth: 180, alignment: .trailing)
+                }
+                SettingsCaption("Only tasks from this range show in each folder; earlier records stay behind a one-click “Earlier records” row.")
+                SettingsHairline()
+                SettingsRow(label: "visible-tasks") {
+                    HStack(spacing: 8) {
+                        Text("\(model.sidebarVisibleTasks)")
+                            .font(Theme.mono(12))
+                            .foregroundStyle(Theme.chromeForeground)
+                            .monospacedDigit()
+                            .frame(width: 28, alignment: .trailing)
+                        Stepper(
+                            "",
+                            value: $model.sidebarVisibleTasks,
+                            in: YgbxSettingsModel.sidebarVisibleTasksRange
+                        )
+                        .labelsHidden()
+                    }
+                }
+                SettingsCaption("Main tasks shown per folder before “More tasks” takes over — scroll or click to load the rest.")
                 SettingsHairline()
                 SidebarMotionSettings(particle: $model.particleStyle, scan: $model.scanStyle, speed: $model.flowSpeed)
             }

@@ -328,7 +328,9 @@ struct MarkdownPreviewView: View {
     }
 }
 
-private struct MarkdownBlockView: View {
+/// One Markdown block, shared by the file preview and the DSH transcript
+/// sheet (read-only conversation rendering reuses the same block renderer).
+struct MarkdownBlockView: View {
     let block: MarkdownBlock
 
     var body: some View {

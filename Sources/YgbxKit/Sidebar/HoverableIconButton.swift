@@ -23,6 +23,9 @@ struct HoverableIconButton<Label: View>: View {
     /// pin's `.act.on` has a plate; the sort button's `.icon-btn.has-sort`
     /// only recolours the glyph, so it passes false.
     var activePlate: Bool = true
+    /// False dims the glyph and makes it inert (no hover tint, no action) —
+    /// for state-dependent controls like 展开全部 when nothing is folded.
+    var isEnabled: Bool = true
     @ViewBuilder let label: () -> Label
 
     @State private var isHovered = false
@@ -34,6 +37,7 @@ struct HoverableIconButton<Label: View>: View {
         rotation: Double = 0,
         activeTint: Color? = nil,
         activePlate: Bool = true,
+        isEnabled: Bool = true,
         @ViewBuilder label: @escaping () -> Label
     ) {
         self.size = size
@@ -42,6 +46,7 @@ struct HoverableIconButton<Label: View>: View {
         self.rotation = rotation
         self.activeTint = activeTint
         self.activePlate = activePlate
+        self.isEnabled = isEnabled
         self.label = label
     }
 
@@ -59,9 +64,11 @@ struct HoverableIconButton<Label: View>: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Theme.chromeButtonCornerRadius))
                 .contentShape(Rectangle())
+                .opacity(isEnabled ? 1 : 0.35)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .disabled(!isEnabled)
+        .onHover { isHovered = $0 && isEnabled }
         .animation(.easeOut(duration: 0.12), value: isHovered)
         .accessibilityLabel(localizedHelp)
         .help(localizedHelp)
@@ -87,7 +94,8 @@ extension HoverableIconButton where Label == AnyView {
         action: @escaping () -> Void,
         rotation: Double = 0,
         activeTint: Color? = nil,
-        activePlate: Bool = true
+        activePlate: Bool = true,
+        isEnabled: Bool = true
     ) {
         self.init(
             size: size,
@@ -95,7 +103,8 @@ extension HoverableIconButton where Label == AnyView {
             action: action,
             rotation: rotation,
             activeTint: activeTint,
-            activePlate: activePlate
+            activePlate: activePlate,
+            isEnabled: isEnabled
         ) {
             AnyView(
                 Image(systemName: systemName)

@@ -53,6 +53,10 @@ let package = Package(
             name: "YgbxKit",
             dependencies: [
                 "GhosttyKit",
+                // Zstandard decoder for reading DSH session logs
+                // (`session.vN.jsonl.zstd`). Single-file upstream
+                // amalgamation, BSD — macOS exposes no public zstd API.
+                "CZstd",
                 // Auto-update engine. Vendored as a local binary target so the
                 // build is reproducible offline; fetch via scripts/setup-sparkle.sh.
                 "Sparkle",
@@ -84,6 +88,18 @@ let package = Package(
                 // now declared directly.
                 .linkedFramework("Carbon"),
             ]
+        ),
+        // Zstandard decoder (decompression only) for DSH's zstd-compressed
+        // session logs. Upstream: facebook/zstd v1.5.7
+        // build/single_file_libs/zstddeclib.c — regenerated with
+        // `python3 combine.py -r ../../lib -x legacy/zstd_legacy.h -o zstddeclib.c zstddeclib-in.c`.
+        // The header only declares the streaming decoder used by
+        // `DshZstdStream`; the amalgamation carries the full zstd.h.
+        .target(
+            name: "CZstd",
+            path: "Sources/CZstd",
+            exclude: ["LICENSE"],
+            publicHeadersPath: "include"
         ),
         .binaryTarget(
             name: "GhosttyKit",

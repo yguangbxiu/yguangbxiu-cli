@@ -13,8 +13,14 @@ struct SidebarHeader: View {
     let onOpenFolder: () -> Void
 
     @State private var sortMenuOpen = false
+    @State private var overflowOpen = false
     @State private var locateButtonLit = false
     @State private var locateLitTask: Task<Void, Never>?
+    /// Measured width of the header row (already inside the horizontal padding)
+    /// and of the 项目 / 会话 switch — together they decide how many action
+    /// buttons fit before the trailing ones fall into `…`.
+    @State private var rowWidth: CGFloat = 0
+    @State private var segmentWidth: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,9 +30,11 @@ struct SidebarHeader: View {
                         store.setSidebarViewDimension(view)
                     }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { segmentWidth = $0 }
                 Spacer(minLength: 0)
-                actions
+                actions(availableWidth: actionsAvailableWidth)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWidth = $0 }
             .padding(.horizontal, 10)
             .padding(.top, 10)
             .padding(.bottom, 8)
@@ -138,42 +146,106 @@ struct SidebarHeader: View {
         return counts
     }
 
-    /// `.side-actions` — 26pt buttons, 4pt apart. The sort button stays
-    /// violet while a non-manual sort is on, exactly like `.icon-btn.has-sort`.
-    private var actions: some View {
-        HStack(spacing: 4) {
+    /// Width the trailing action cluster may occupy: the measured row minus
+    /// the segmented switch and the 8pt gap between them. Falls back to the
+    /// sidebar's own width on the very first frame before layout reports.
+    private var actionsAvailableWidth: CGFloat {
+        let row = rowWidth > 0 ? rowWidth : store.sidebarWidth - 20
+        let segment = segmentWidth > 0 ? segmentWidth : 92
+        return max(0, row - segment - 8)
+    }
+
+    /// Header actions in priority order, left to right. 会话 is a flat list
+    /// with no folders or task trees, so the two fold buttons step out there.
+    private var actionOrder: [SidebarHeaderAction] {
+        SidebarHeaderAction.allCases.filter { action in
+            guard store.sidebarViewDimension == .conversation else { return true }
+            return action != .expandAll && action != .collapseAll
+        }
+    }
+
+    /// Fold buttons do nothing while the list is narrowed (folds are forced
+    /// open for search / filters) or while bulk-selecting rows.
+    private var foldControlsDisabled: Bool {
+        store.isSidebarNarrowing || store.isBulkSelecting
+    }
+
+    /// `.side-actions` — 26pt buttons, 3pt apart. Buttons that no longer fit
+    /// drop into a trailing `…` menu from the right, so the default 280pt
+    /// width keeps its width and the narrowest sidebar still shows 定位 plus
+    /// 展开 / 收起.
+    @ViewBuilder
+    private func actions(availableWidth: CGFloat) -> some View {
+        let order = actionOrder
+        let visibleCount = SidebarHeaderFit.visibleCount(
+            availableWidth: availableWidth,
+            itemCount: order.count
+        )
+        let visible = Array(order.prefix(visibleCount))
+        let overflow = Array(order.dropFirst(visibleCount))
+        HStack(spacing: SidebarHeaderFit.actionSpacing) {
+            ForEach(visible) { action in
+                actionButton(action)
+            }
+            if !overflow.isEmpty {
+                overflowButton(overflow)
+            }
+        }
+        .popover(isPresented: $sortMenuOpen, arrowEdge: .top) {
+            SidebarSortMenu(store: store)
+                .padding(6)
+                .frame(width: 172)
+                .background(Theme.chromeBackground)
+        }
+        .onChange(of: overflow.isEmpty) { _, empty in
+            if empty { overflowOpen = false }
+        }
+    }
+
+    @ViewBuilder
+    private func actionButton(_ action: SidebarHeaderAction) -> some View {
+        switch action {
+        case .locate:
             HoverableIconButton(
                 systemName: "scope",
                 fontSize: 13,
                 size: 26,
                 help: String(localized: "Back to the current task (⌘L)", bundle: .ygbxResources),
-                action: {
-                    onLocate()
-                    locateButtonLit = true
-                    locateLitTask?.cancel()
-                    locateLitTask = Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(600))
-                        guard !Task.isCancelled else { return }
-                        locateButtonLit = false
-                    }
-                },
+                action: locate,
                 activeTint: locateButtonLit ? Theme.taskSelectionStyle.locateHighlight : nil
             )
+        case .expandAll:
+            HoverableIconButton(
+                systemName: "rectangle.expand.vertical",
+                fontSize: 13,
+                size: 26,
+                help: String(localized: "Expand all folders and tasks", bundle: .ygbxResources),
+                action: { withAnimation(.easeOut(duration: 0.12)) { store.expandAllSidebar() } },
+                isEnabled: !foldControlsDisabled && !store.sidebarAllExpanded
+            )
+        case .collapseAll:
+            HoverableIconButton(
+                systemName: "rectangle.compress.vertical",
+                fontSize: 13,
+                size: 26,
+                help: String(localized: "Collapse all folders and tasks", bundle: .ygbxResources),
+                action: { withAnimation(.easeOut(duration: 0.12)) { store.collapseAllSidebar() } },
+                isEnabled: !foldControlsDisabled && !store.sidebarAllCollapsed
+            )
+        case .sort:
             HoverableIconButton(
                 systemName: "arrow.up.arrow.down",
                 fontSize: 13,
                 size: 26,
                 help: sortHelp,
-                action: { sortMenuOpen.toggle() },
+                action: {
+                    overflowOpen = false
+                    sortMenuOpen.toggle()
+                },
                 activeTint: store.sidebarSortKey == .manual ? nil : Theme.taskSelection,
                 activePlate: false
             )
-            .popover(isPresented: $sortMenuOpen, arrowEdge: .top) {
-                SidebarSortMenu(store: store)
-                    .padding(6)
-                    .frame(width: 172)
-                    .background(Theme.chromeBackground)
-            }
+        case .addProject:
             HoverableIconButton(
                 systemName: "folder.badge.plus",
                 fontSize: 13,
@@ -181,6 +253,7 @@ struct SidebarHeader: View {
                 help: String(localized: "Add a project (open, create, clone, or virtual workspace)", bundle: .ygbxResources),
                 action: onOpenFolder
             )
+        case .bulkSelect:
             // 批量选择's one permanent entry point. It lives here rather than
             // on the rows so the mode is findable without hovering, and so a
             // task row never carries an extra checkbox in its resting state.
@@ -191,24 +264,13 @@ struct SidebarHeader: View {
                 help: store.isBulkSelecting
                     ? String(localized: "Exit bulk selection", bundle: .ygbxResources)
                     : String(localized: "Select tasks in bulk", bundle: .ygbxResources),
-                action: {
-                    if store.isBulkSelecting {
-                        store.endBulkSelection()
-                    } else {
-                        // Gather the row you are on so the mode has something to
-                        // show from its first frame — but only when that row is
-                        // inside the current filter, otherwise the bar would
-                        // count a row the list isn't drawing.
-                        let active = store.active?.activeSession?.id
-                        let visible = active.map { store.bulkSelectableIds.contains($0) } ?? false
-                        store.beginBulkSelection(with: visible ? active : nil)
-                    }
-                },
+                action: toggleBulkSelection,
                 activeTint: store.isBulkSelecting ? Theme.bulkSelectInk : nil,
                 activePlate: false
             ) {
                 BulkToggleGlyph()
             }
+        case .staticMotion:
             // 省电静态 (prototype motion toggle): turns off motes, washes and header bands
             // while keeping wires, accents, pills and badges fully legible.
             HoverableIconButton(
@@ -220,6 +282,123 @@ struct SidebarHeader: View {
                 activeTint: staticMotion ? Color(nsColor: CircuitPalette.mint) : nil,
                 activePlate: false
             )
+        }
+    }
+
+    /// Trailing `…` — holds the actions that did not fit. It lights up when
+    /// any action it hides is currently on (non-manual sort, bulk selecting,
+    /// static motion) so the state is not lost inside the menu.
+    private func overflowButton(_ overflow: [SidebarHeaderAction]) -> some View {
+        let lit = overflowHasActiveAction(overflow)
+        return HoverableIconButton(
+            systemName: "ellipsis",
+            fontSize: 13,
+            size: 26,
+            help: String(localized: "More actions", bundle: .ygbxResources),
+            action: {
+                sortMenuOpen = false
+                overflowOpen.toggle()
+            },
+            activeTint: lit ? Theme.taskSelection : nil,
+            activePlate: false
+        )
+        .popover(isPresented: $overflowOpen, arrowEdge: .top) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(overflow) { action in
+                    overflowRow(action)
+                }
+            }
+            .padding(6)
+            .frame(width: 172)
+            .background(Theme.chromeBackground)
+        }
+    }
+
+    @ViewBuilder
+    private func overflowRow(_ action: SidebarHeaderAction) -> some View {
+        switch action {
+        case .locate:
+            SidebarOverflowMenuRow(title: String(localized: "Back to the current task (⌘L)", bundle: .ygbxResources)) {
+                overflowOpen = false
+                locate()
+            }
+        case .expandAll:
+            SidebarOverflowMenuRow(
+                title: String(localized: "Expand all folders and tasks", bundle: .ygbxResources),
+                isEnabled: !foldControlsDisabled && !store.sidebarAllExpanded
+            ) {
+                overflowOpen = false
+                withAnimation(.easeOut(duration: 0.12)) { store.expandAllSidebar() }
+            }
+        case .collapseAll:
+            SidebarOverflowMenuRow(
+                title: String(localized: "Collapse all folders and tasks", bundle: .ygbxResources),
+                isEnabled: !foldControlsDisabled && !store.sidebarAllCollapsed
+            ) {
+                overflowOpen = false
+                withAnimation(.easeOut(duration: 0.12)) { store.collapseAllSidebar() }
+            }
+        case .sort:
+            SidebarOverflowMenuRow(title: sortHelp) {
+                overflowOpen = false
+                // Let the overflow popover finish dismissing before the sort
+                // popover asks AppKit for the same anchor window.
+                DispatchQueue.main.async { sortMenuOpen = true }
+            }
+        case .addProject:
+            SidebarOverflowMenuRow(title: String(localized: "Add a project", bundle: .ygbxResources)) {
+                overflowOpen = false
+                onOpenFolder()
+            }
+        case .bulkSelect:
+            SidebarOverflowMenuRow(
+                title: store.isBulkSelecting
+                    ? String(localized: "Exit bulk selection", bundle: .ygbxResources)
+                    : String(localized: "Select tasks in bulk", bundle: .ygbxResources)
+            ) {
+                overflowOpen = false
+                toggleBulkSelection()
+            }
+        case .staticMotion:
+            SidebarOverflowMenuRow(title: String(localized: "Static motion mode", bundle: .ygbxResources)) {
+                overflowOpen = false
+                staticMotion.toggle()
+            }
+        }
+    }
+
+    private func overflowHasActiveAction(_ overflow: [SidebarHeaderAction]) -> Bool {
+        overflow.contains { action in
+            switch action {
+            case .sort: return store.sidebarSortKey != .manual
+            case .bulkSelect: return store.isBulkSelecting
+            case .staticMotion: return staticMotion
+            case .locate, .expandAll, .collapseAll, .addProject: return false
+            }
+        }
+    }
+
+    private func locate() {
+        onLocate()
+        locateButtonLit = true
+        locateLitTask?.cancel()
+        locateLitTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            locateButtonLit = false
+        }
+    }
+
+    private func toggleBulkSelection() {
+        if store.isBulkSelecting {
+            store.endBulkSelection()
+        } else {
+            // Gather the row you are on so the mode has something to show from
+            // its first frame — but only when that row is inside the current
+            // filter, otherwise the bar would count a row the list isn't drawing.
+            let active = store.active?.activeSession?.id
+            let visible = active.map { store.bulkSelectableIds.contains($0) } ?? false
+            store.beginBulkSelection(with: visible ? active : nil)
         }
     }
 
@@ -617,5 +796,76 @@ private struct SidebarSortMenuRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// Which header action sits at which priority slot. `allCases` order is the
+/// left-to-right order the bar draws and the order buttons fall into `…` from
+/// the right when the sidebar is too narrow.
+enum SidebarHeaderAction: CaseIterable, Identifiable, Equatable {
+    case locate
+    case expandAll
+    case collapseAll
+    case sort
+    case addProject
+    case bulkSelect
+    case staticMotion
+
+    var id: Self { self }
+}
+
+/// Pure fit rule for the header's trailing action cluster: given the width
+/// left after the segmented switch, how many of `itemCount` buttons stay on
+/// the bar before the rest move into the `…` button (which itself takes one
+/// 26pt slot when anything overflows).
+enum SidebarHeaderFit {
+    static let actionWidth: CGFloat = 26
+    static let actionSpacing: CGFloat = 3
+
+    /// How many actions stay on the bar before the trailing ones move into
+    /// `…` (which takes one slot itself when anything overflows). Purely a
+    /// fit rule: a wide sidebar shows every action, a narrow one folds only
+    /// what does not fit.
+    static func visibleCount(availableWidth: CGFloat, itemCount: Int) -> Int {
+        guard itemCount > 0 else { return 0 }
+        for count in stride(from: itemCount, through: 0, by: -1) {
+            let hasOverflow = count < itemCount
+            let slots = count + (hasOverflow ? 1 : 0)
+            guard slots > 0 else { continue }
+            let needed = CGFloat(slots) * actionWidth + CGFloat(slots - 1) * actionSpacing
+            if needed <= availableWidth + 0.01 { return count }
+        }
+        return 0
+    }
+}
+
+/// One labelled row inside the header's `…` popover. Same grammar as the sort
+/// menu rows: 27pt tall, 6pt radius, hover plate only.
+private struct SidebarOverflowMenuRow: View {
+    let title: String
+    var isEnabled: Bool = true
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(Theme.sidebarDisplay(11.5))
+                .foregroundStyle(isHovered && isEnabled ? Theme.chromeForeground : Theme.chromeMuted)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .frame(height: 27)
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(isHovered && isEnabled ? Theme.chromeHover : .clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .onHover { isHovered = $0 && isEnabled }
     }
 }

@@ -90,6 +90,16 @@ enum AgentSessionScanner {
         Store(agentId: AgentTemplate.gemini.id, defaultRoot: home(".gemini/tmp"), collect: collectGemini),
         Store(agentId: AgentTemplate.droid.id, defaultRoot: home(".factory/sessions"), collect: collectDroid),
         Store(agentId: AgentTemplate.reasonix.id, defaultRoot: home(".reasonix/projects"), collect: collectReasonix),
+        // DSH TUI (`~/.dsh/sessions`): the official JSONL persistence
+        // backend's store, shared by dsh tui / web / desktop — see
+        // DshSessionStore.swift. DSH TUI is a custom agent, so its roster id
+        // resolves to the user's own DSH template (or the shipped fallback)
+        // through `AgentTemplate.historyTemplate(for:)`.
+        Store(
+            agentId: AgentTemplate.dshTuiHistoryID,
+            defaultRoot: { AgentSessionScanner.defaultDshSessionsRoot() },
+            collect: collectDsh
+        ),
         // Absent by design: Amp keeps threads server-side (the local files
         // are create-time stubs with no cwd or content), and Antigravity's
         // CLI store layout is unverified — every local sample is the IDE's;
@@ -603,6 +613,8 @@ struct SessionHistoryView: View {
     /// mode cycle — a stale failure from before the user navigated away is
     /// exactly what shouldn't come back.
     @State private var resumeError: String?
+    /// The DSH conversation whose read-only transcript sheet is open, if any.
+    @State private var transcriptRecord: AgentSessionRecord?
 
     var body: some View {
         let filtered = SessionHistoryFilter(
@@ -644,6 +656,7 @@ struct SessionHistoryView: View {
                             SessionHistoryRow(
                                 record: record,
                                 isHidden: history.hiddenIds.contains(record.id),
+                                onReadTranscript: readTranscriptAction(for: record),
                                 onResume: {
                                     switch store.resumeAgentSession(record) {
                                     case .success:
@@ -665,6 +678,32 @@ struct SessionHistoryView: View {
             Spacer(minLength: 0)
         }
         .onAppear { history.refresh() }
+        .sheet(item: $transcriptRecord) { record in
+            DshTranscriptSheet(
+                record: record,
+                onResume: {
+                    switch store.resumeAgentSession(record) {
+                    case .success:
+                        resumeError = nil
+                        return nil
+                    case .failure(let refusal):
+                        return refusal.message(
+                            agentId: record.agentId,
+                            conversationId: record.conversationId
+                        )
+                    }
+                },
+                onClose: { transcriptRecord = nil }
+            )
+        }
+    }
+
+    /// Only DSH rows can open the in-app transcript sheet (the other agents'
+    /// stores have no transcript reader yet); everything else keeps the
+    /// click-to-resume behaviour without an extra button.
+    private func readTranscriptAction(for record: AgentSessionRecord) -> (() -> Void)? {
+        guard record.agentId == AgentTemplate.dshTuiHistoryID else { return nil }
+        return { transcriptRecord = record }
     }
 
     /// A refused resume is a configuration problem (launch options that
@@ -763,7 +802,7 @@ struct SessionHistoryView: View {
             HStack(spacing: 4) {
                 filterChip(nil, label: String(localized: "all", bundle: .ygbxResources))
                 ForEach(AgentSessionScanner.supportedAgentIds.filter { present.contains($0) || $0 == store.historyFilterAgentId }, id: \.self) { agentId in
-                    filterChip(agentId, label: AgentTemplate.builtin(id: agentId)?.title.lowercased() ?? agentId)
+                    filterChip(agentId, label: AgentTemplate.historyTemplate(for: agentId)?.title.lowercased() ?? agentId)
                 }
             }
             .padding(.horizontal, 10)
@@ -844,12 +883,14 @@ private struct HistoryFilterChip: View {
 private struct SessionHistoryRow: View {
     let record: AgentSessionRecord
     let isHidden: Bool
+    /// Present only for rows whose store has an in-app transcript reader.
+    let onReadTranscript: (() -> Void)?
     let onResume: () -> Void
     let onSetHidden: (Bool) -> Void
 
     @State private var isHovered = false
 
-    private var template: AgentTemplate? { AgentTemplate.builtin(id: record.agentId) }
+    private var template: AgentTemplate? { AgentTemplate.historyTemplate(for: record.agentId) }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -871,6 +912,16 @@ private struct SessionHistoryRow: View {
             // On the content, not the row: a row-level `.help` would win over
             // the hide button's own (SwiftUI resolves `.help` outermost-first).
             .help(hoverText)
+            if let onReadTranscript {
+                HoverableIconButton(
+                    systemName: "doc.plaintext",
+                    fontSize: 10,
+                    size: Theme.chromeContextButtonSize,
+                    help: "Read conversation",
+                    action: onReadTranscript
+                )
+                .revealed(isHovered)
+            }
             HoverableIconButton(
                 systemName: isHidden ? "eye" : "eye.slash",
                 fontSize: 10,

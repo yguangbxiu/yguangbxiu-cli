@@ -802,6 +802,19 @@ final class TaskTreeTests: XCTestCase {
 
     // MARK: - Project titles
 
+    func testTerminalTitleOfOnlyBrandGlyphsFallsBackToTheAssignedTitle() {
+        let store = makeStore()
+        let workspace = store.addWorkspace(workingDirectory: project)
+        let session = try! XCTUnwrap(workspace.activeSession)
+        session.assignedTitle = "DSH TUI"
+        // DSH reports only its brand glyphs until the session has a name.
+        session.terminalTitle = "✦ 🐋"
+        XCTAssertEqual(TaskTitles.displayName(for: session), "DSH TUI")
+        // A real reported title (glyphs + text) still wins.
+        session.terminalTitle = "✦ 🐋 npm 上传 KB 知识库插件"
+        XCTAssertEqual(TaskTitles.displayName(for: session), "✦ 🐋 npm 上传 KB 知识库插件")
+    }
+
     func testProjectRowKeepsTheFolderNameWhenAnAgentRenamesTheTab() {
         // A running agent rewrites the terminal's OSC title to its own
         // conversation name. The project row must not follow it — that renamed

@@ -880,7 +880,7 @@ struct SidebarWorkspaceRow: View {
     }
 
     /// `.proj-head` from the prototype: a 46pt heavy title strip of
-    /// [fold chevron · folder tile · name · count · actions] over a top-lit
+    /// [fold chevron · folder tile · name · status badge · actions] over a top-lit
     /// fill. The tile — not a bare chevron — is what separates a folder from
     /// an agent glyph; the chevron keeps its own slot instead of sitting on
     /// top of the folder. Worktree child rows keep their compact 32pt style.
@@ -893,7 +893,6 @@ struct SidebarWorkspaceRow: View {
     private func fullBody() -> some View {
         let sessions = workspace.taskRows.map(\.session)
         let summary = SidebarCircuitModel.headerSummary(sessions: sessions)
-        let taskCount = workspace.taskRows.count
         let isCollapsed = disclosure?.isCollapsed == true
         let isWorktreeRow = workspace.worktreeParentId != nil
         let showsKeyHint = keyLabel != nil && SidebarKeyHints.shared.isShowing && !bulkSelecting
@@ -984,18 +983,6 @@ struct SidebarWorkspaceRow: View {
                         .help(summary.tooltip)
                         .onHover { setBadgeHelp($0, summary.tooltip) }
                 }
-                let countHelp = String.localizedStringWithFormat(
-                    String(localized: "%d tasks", bundle: .ygbxResources),
-                    taskCount
-                )
-                Text(verbatim: "\(taskCount)")
-                    .font(Theme.sidebarMono(isWorktreeRow ? 11 : 12, weight: .medium))
-                    .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(isWorktreeRow ? 0.82 : 0.92))
-                    .padding(.horizontal, 2)
-                    .fixedSize()
-                    .accessibilityLabel(countHelp)
-                    .help(countHelp)
-                    .onHover { setBadgeHelp($0, countHelp) }
                 // `.project-acts`: pin toggle / new task — always visible so the
                 // folder head keeps its direct actions (not just the right-click menu).
                 if let scheduledBadge, scheduledBadge.count > 0 {

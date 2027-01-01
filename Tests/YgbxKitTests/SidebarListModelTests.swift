@@ -588,6 +588,145 @@ final class SidebarListModelTests: XCTestCase {
         ), 7)
     }
 
+    // MARK: - Folder task history window
+
+    /// A folder defaults to the last 7 days; a whole family (main + side
+    /// rows) is hidden only when every row is old, its rows are counted into
+    /// `earlierCount`, and revealing lifts the window while keeping the count
+    /// for the collapse footer.
+    func testTaskWindowFoldHidesOlderFamiliesAndReportsEarlierRows() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        store.sidebarSortKey = .manual
+
+        let recent = ws.taskRows[0]
+        recent.session.lastTurnEndedAt = nil
+        recent.session.lastActivityAt = now.addingTimeInterval(-2 * 86_400)
+
+        // Old main task with a recent side task: the family stays whole.
+        XCTAssertNotNil(store.addMainTask(in: ws))
+        let oldMain = ws.taskRows.first { $0.id != recent.id && $0.session.parentId == nil }!
+        oldMain.session.lastTurnEndedAt = nil
+        oldMain.session.lastActivityAt = now.addingTimeInterval(-9 * 86_400)
+        XCTAssertNotNil(store.addSideTask(to: oldMain.session, in: ws))
+        let recentChild = ws.taskRows.first { $0.session.parentId == oldMain.id }!
+        recentChild.session.lastTurnEndedAt = nil
+        recentChild.session.lastActivityAt = now.addingTimeInterval(-1 * 86_400)
+
+        // Wholly old family: main + its side task both fall outside 7 days.
+        XCTAssertNotNil(store.addMainTask(in: ws))
+        let oldFamily = ws.taskRows.first {
+            $0.session.parentId == nil && $0.id != recent.id && $0.id != oldMain.id
+        }!
+        oldFamily.session.lastTurnEndedAt = nil
+        oldFamily.session.lastActivityAt = now.addingTimeInterval(-10 * 86_400)
+        XCTAssertNotNil(store.addSideTask(to: oldFamily.session, in: ws))
+        let oldChild = ws.taskRows.first { $0.session.parentId == oldFamily.id }!
+        oldChild.session.lastTurnEndedAt = nil
+        oldChild.session.lastActivityAt = now.addingTimeInterval(-12 * 86_400)
+
+        let folded = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: nil,
+            window: .sevenDays,
+            revealEarlier: false,
+            now: now
+        )
+        XCTAssertEqual(Set(folded.rows.map(\.id)), Set([recent.id, oldMain.id, recentChild.id]))
+        XCTAssertEqual(folded.earlierCount, 2, "both rows of the wholly-old family are counted")
+        XCTAssertEqual(folded.familyCount, 3)
+
+        let revealed = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: nil,
+            window: .sevenDays,
+            revealEarlier: true,
+            now: now
+        )
+        XCTAssertEqual(revealed.rows.map(\.id), ws.taskRows.map(\.id))
+        XCTAssertEqual(revealed.earlierCount, 2, "the collapse footer still knows what it folded")
+
+        let allTime = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: nil,
+            window: .allTime,
+            revealEarlier: false,
+            now: now
+        )
+        XCTAssertEqual(allTime.rows.map(\.id), ws.taskRows.map(\.id))
+        XCTAssertEqual(allTime.earlierCount, 0)
+
+        let thirtyDays = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: nil,
+            window: .thirtyDays,
+            revealEarlier: false,
+            now: now
+        )
+        XCTAssertEqual(thirtyDays.rows.map(\.id), ws.taskRows.map(\.id))
+        XCTAssertEqual(thirtyDays.earlierCount, 0)
+    }
+
+    func testTaskWindowAlwaysKeepsPinnedActiveAndWorkingRows() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let store = makeStore()
+        let ws = store.addWorkspace(workingDirectory: projectA)
+        store.sidebarSortKey = .manual
+        let base = ws.taskRows[0]
+        base.session.lastTurnEndedAt = nil
+        base.session.lastActivityAt = now.addingTimeInterval(-20 * 86_400)
+        base.session.isPinned = true
+
+        XCTAssertNotNil(store.addMainTask(in: ws, template: .claudeCode))
+        let working = ws.taskRows.first { $0.id != base.id }!
+        working.session.lastTurnEndedAt = nil
+        working.session.lastActivityAt = now.addingTimeInterval(-20 * 86_400)
+        working.session.activityState = .running
+
+        XCTAssertNotNil(store.addMainTask(in: ws))
+        let plainOld = ws.taskRows.first {
+            $0.id != base.id && $0.id != working.id && $0.session.parentId == nil
+        }!
+        plainOld.session.lastTurnEndedAt = nil
+        plainOld.session.lastActivityAt = now.addingTimeInterval(-20 * 86_400)
+
+        let folded = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: nil,
+            window: .sevenDays,
+            revealEarlier: false,
+            now: now
+        )
+        XCTAssertEqual(Set(folded.rows.map(\.id)), Set([base.id, working.id]))
+        XCTAssertEqual(folded.earlierCount, 1)
+
+        let active = SidebarListRules.timeWindowFold(
+            rows: ws.taskRows,
+            activeId: plainOld.id,
+            window: .sevenDays,
+            revealEarlier: false,
+            now: now
+        )
+        XCTAssertTrue(active.rows.contains { $0.id == plainOld.id }, "the selected task never disappears")
+        XCTAssertEqual(active.earlierCount, 0)
+    }
+
+    func testSidebarTaskWindowInlineTitles() {
+        XCTAssertEqual(
+            SidebarTaskWindow.sevenDays.inlineTitle,
+            YgbxTestCopy.localized("the last %d days", 7)
+        )
+        XCTAssertEqual(
+            SidebarTaskWindow.oneDay.inlineTitle,
+            YgbxTestCopy.localized("the last day")
+        )
+        XCTAssertEqual(
+            SidebarTaskWindow.allTime.inlineTitle,
+            YgbxTestCopy.localized("all time")
+        )
+    }
+
     // MARK: - Locate
 
     func testLocateParksARequestAndRevealsTheSidebar() {

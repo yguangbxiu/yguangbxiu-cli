@@ -186,6 +186,28 @@ final class YgbxSettingsModelTests: XCTestCase {
         XCTAssertEqual(Theme.sidebarFontScale(for: 10), 10.0 / 13.0, accuracy: 0.0001)
     }
 
+    // MARK: - Left-sidebar task history & visible task count
+
+    func testSidebarTaskHistorySettingsCodec() {
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarTaskWindow(nil), .sevenDays)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarTaskWindow("30d"), .thirtyDays)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarTaskWindow("all"), .allTime)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarTaskWindow("bogus"), .sevenDays)
+        XCTAssertNil(YgbxSettingsModel.storedSidebarTaskWindow(.sevenDays))
+        XCTAssertEqual(YgbxSettingsModel.storedSidebarTaskWindow(.thirtyDays), "30d")
+
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks(nil), 5)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks("8"), 5)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks(8), 8)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks(5.9), 5)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks(99), 20)
+        XCTAssertEqual(YgbxSettingsModel.resolvedSidebarVisibleTasks(0), 1)
+        XCTAssertNil(YgbxSettingsModel.storedSidebarVisibleTasks(5))
+        XCTAssertEqual(YgbxSettingsModel.storedSidebarVisibleTasks(8), 8)
+        XCTAssertTrue(YgbxSettings.defaultTemplate.contains("\"taskWindow\": \"7d\""))
+        XCTAssertTrue(YgbxSettings.defaultTemplate.contains("\"visibleTasks\": 5"))
+    }
+
     func testShowSearchPillDefaultsToVisible() {
         XCTAssertTrue(
             YgbxSettingsModel.resolvedShowSearchPill(

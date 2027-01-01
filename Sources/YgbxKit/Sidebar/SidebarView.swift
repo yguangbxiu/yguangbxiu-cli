@@ -793,8 +793,10 @@ struct SidebarView: View, @MainActor Equatable {
         // Tasks are the project's primary children now, so the disclosure has
         // to exist for them too — a project with one task and no worktree used
         // to show no chevron at all, which made its task row look like part of
-        // the project row.
-        let hasTasks = !parent.taskRows.isEmpty
+        // the project row. Projected DSH history conversations count as
+        // children too: they render inside this folder's task list.
+        let externalDshRecords = store.externalDshConversations(in: parent)
+        let hasTasks = !parent.taskRows.isEmpty || !externalDshRecords.isEmpty
 
         // canCreateWorktree walks the fs (`findGitDir`) — hoist once so
         // the two callbacks don't each stat the same ancestor chain.
@@ -858,7 +860,8 @@ struct SidebarView: View, @MainActor Equatable {
                     flashingId: flashTaskId,
                     locatePulse: locatePulse,
                     searchSelectionId: searchPick,
-                    listViewportHeight: listViewportHeight
+                    listViewportHeight: listViewportHeight,
+                    externalDshRecords: externalDshRecords
                 )
                 .equatable()
                 .opacity(store.centerFilesFolderId == parent.id ? 0.62 : 1)

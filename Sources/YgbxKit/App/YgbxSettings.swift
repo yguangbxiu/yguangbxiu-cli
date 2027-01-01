@@ -47,7 +47,9 @@ enum YgbxSettings {
       //   "particleStyle": "cursor", // cursor, prompt, reticle, bars, node, meteor, arc, photon, off
       //   "scanStyle": "auto", // auto, prism, edge, veil, grid, base, ripple, off
       //   "flowSpeed": "standard", // slow, standard, fast
-      //   "fontSize": 16  // left sidebar text; 10...20, scales all rows
+      //   "fontSize": 16,  // left sidebar text; 10...20, scales all rows
+      //   "taskWindow": "7d", // 1d, 3d, 7d, 14d, 30d, all — folder task history
+      //   "visibleTasks": 5  // main tasks per folder before "More tasks"; 1...20
       // },
       "appearance": {
         "themeSchemaVersion": 2,

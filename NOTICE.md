@@ -82,6 +82,16 @@ SOFTWARE.
 - Owner: <https://github.com/esengine/DeepSeek-Reasonix> — MIT
 - File: `Sources/YgbxKit/Resources/Icons/reasonix.png`
 
+### Zstandard decoder (zstd)
+- Source: <https://github.com/facebook/zstd> v1.5.7 (`build/single_file_libs/zstddeclib.c`,
+  decompression-only amalgamation)
+- License: BSD (upstream is dual-licensed BSD / GPLv2; used under the BSD option)
+- Copyright (c) Meta Platforms, Inc. and affiliates
+- Files: `Sources/CZstd/zstddeclib.c`, `Sources/CZstd/include/czstd.h`
+- License text: `Sources/CZstd/LICENSE`
+- Use: read DSH session logs (`session.vN.jsonl.zstd`, concatenated
+  Zstandard frames) for the Session History list (`DshSessionStore.swift`)
+
 ## Pulled at build time
 
 ### libghostty
