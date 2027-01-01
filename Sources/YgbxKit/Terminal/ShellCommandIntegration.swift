@@ -9,6 +9,16 @@ enum ShellCommandIntegration {
     static let interruptSequence = "\u{0003}"
     static let titlePrefix = "ygbx-shell-control:"
 
+    /// SGR opening/closing pair for the echoed replay row: bold white text on a
+    /// vivid magenta tile. The old bare `%s` printed the replayed command in the
+    /// terminal's default foreground, indistinguishable from command output on
+    /// both light and dark themes. Explicit 24-bit colours keep the row legible
+    /// regardless of the active theme palette (libghostty renders truecolor);
+    /// the reset is emitted before the newline so the styling never leaks into
+    /// the command's own output. Paired with `replayStyleReset`.
+    static let replayStyle = "\\e[1;38;2;255;255;255;48;2;217;27;118m"
+    static let replayStyleReset = "\\e[0m"
+
     /// Per-shell FIFO used to wake zsh's ZLE asynchronously. The bridge rc
     /// creates the matching path as `${TMPDIR}/ygbx-control-<uid>-$$`; the shell
     /// pid is the same one the `available` / `zle` markers carry, so both sides
@@ -71,13 +81,26 @@ enum ShellCommandIntegration {
     _ygbx_shell_control() {
         local _ygbx_control_text _ygbx_control_hook _ygbx_control_status _ygbx_replay_cmd
         local _ygbx_control_buffer=$BUFFER _ygbx_control_cursor=$CURSOR
+        local _ygbx_control_inline=0
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
-            zle -I
             # `eval` bypasses ZLE, so the command would never be echoed and the
             # output would appear with no visible cause. Print the exact line
             # first — a bare command row, not a fake prompt, so it reads as a
-            # replay rather than a typed submission.
-            printf '\n%s\n' "$_ygbx_control_text"
+            # replay rather than a typed submission. When the input buffer is
+            # empty (the usual replay case) print at the cursor so the command
+            # lands on the prompt row itself (`❯ cmd`), leaving no empty prompt
+            # row and no blank line before it. With a non-empty draft, `zle -I`
+            # moves below the draft row first so the draft stays intact. Paint
+            # with the shared highlight SGR, reset before the line end (`\e[K`
+            # clears stale right-prompt/autosuggestion tails) so output inherits
+            # normal styling.
+            if [[ -z $_ygbx_control_buffer ]]; then
+                _ygbx_control_inline=1
+                printf '\#(replayStyle)%s\#(replayStyleReset)\e[K\n' "$_ygbx_control_text"
+            else
+                zle -I
+                printf '\#(replayStyle)%s\#(replayStyleReset)\e[K\n' "$_ygbx_control_text"
+            fi
             # `eval` also bypasses zsh's preexec hook. Emit the same OSC 133;C
             # and `ygbx-command:` title a typed command would so the app books
             # this replay as the newest executed command immediately, AND
@@ -89,13 +112,14 @@ enum ShellCommandIntegration {
             printf '\e]2;\#(CommandMarker.titlePrefix)%s\a' "${_ygbx_replay_cmd:0:\#(CommandMarker.maxLength)}"
             eval "$_ygbx_control_text"
             _ygbx_control_status=$?
-            # `zle reset-prompt` below does not run precmd_functions, so close
-            # the 133;C boundary ourselves with the replayed command's status
+            # Returning to ZLE does not run precmd_functions, so close the
+            # 133;C boundary ourselves with the replayed command's status
             # (the hook loop intentionally skips __ygbx_133_precmd).
             printf '\e]133;D;%s\a' "$_ygbx_control_status"
-            # Rebuild cached prompts (vcs_info / Starship / p10k) before
-            # repainting. Skip our own prompt/command markers: the draft
-            # was not submitted and this is not a new command boundary.
+            # Rebuild cached prompts (vcs_info / Starship / p10k) so the
+            # automatic full-prompt refresh expands fresh data. Skip our
+            # own prompt/command markers: the draft was not submitted and
+            # this is not a new command boundary.
             for _ygbx_control_hook in precmd "${precmd_functions[@]}"; do
                 [[ $_ygbx_control_hook == _ygbx_* || $_ygbx_control_hook == __ygbx_* ]] && continue
                 (( ${+functions[$_ygbx_control_hook]} )) || continue
@@ -106,7 +130,18 @@ enum ShellCommandIntegration {
             _ygbx_osc7_pwd
             BUFFER=$_ygbx_control_buffer
             CURSOR=$_ygbx_control_cursor
-            zle reset-prompt
+            if (( _ygbx_control_inline )); then
+                # The inline row printed without invalidating first, so
+                # invalidate now that the output is done and step back over
+                # the fresh-line newline `zle -I` just emitted; ZLE then
+                # repaints the prompt right below the command output.
+                # Do NOT use `zle reset-prompt` instead: it repositions from
+                # the display tracked before the printf, moves up by the
+                # prompt's line count and clears everything printed above
+                # it — wiping the replay row and the output of fast commands.
+                zle -I
+                printf '\e[A'
+            fi
         fi
         printf '\e]2;ygbx-shell-control:finished:%s\a' "$$"
     }
@@ -131,7 +166,11 @@ enum ShellCommandIntegration {
             # Coalesce wakes written while a command held the foreground into
             # one fetch: replay means "run that one again", never a stack.
             while IFS= read -r -t 0 _ygbx_drain <&$_ygbx_wake_fd; do :; done
-            _ygbx_shell_control
+            # Invoke through `zle` so the function runs in widget context:
+            # a bare call left BUFFER/CURSOR empty, which made both the
+            # inline-vs-draft check and draft restoration no-ops on the FIFO
+            # wake path (the key fallback already runs as a widget).
+            zle _ygbx_shell_control
             zle -F "$_ygbx_wake_fd" _ygbx_control_wake
         }
         zle -F "$_ygbx_control_fd" _ygbx_control_wake
@@ -158,7 +197,11 @@ enum ShellCommandIntegration {
     _ygbx_shell_control() {
         local _ygbx_control_text
         if _ygbx_control_text=$("$YGBX_CLI_HOOK_BIN" shell-command "$$" </dev/null) && [[ -n "$_ygbx_control_text" ]]; then
-            printf '\n%s\n' "$_ygbx_control_text"
+            # bash's bind -x already advances to a fresh line before running
+            # the bound function, so NO leading newline here (it left a stray
+            # blank row between prompt and replay). Style the row and reset
+            # before the newline so the command's output stays normal.
+            printf '\#(replayStyle)%s\#(replayStyleReset)\n' "$_ygbx_control_text"
             # No PS0 / OSC 133 in the bash bridge, but the command marker is
             # what books a replayed command as the newest executed one.
             local _ygbx_replay_cmd=${_ygbx_control_text//[[:cntrl:]]/ }
@@ -192,7 +235,11 @@ enum ShellCommandIntegration {
     function __ygbx_shell_control
         set -l _ygbx_control_text ("$YGBX_CLI_HOOK_BIN" shell-command $fish_pid </dev/null)
         if test -n "$_ygbx_control_text"
-            printf '\n%s\n' "$_ygbx_control_text"
+            # fish does not advance to a new line for a bound function, so the
+            # leading newline is required here (without it the replay would
+            # overwrite/append to the prompt line). Paint the row with the
+            # shared highlight SGR and reset before the newline.
+            printf '\n\#(replayStyle)%s\#(replayStyleReset)\n' "$_ygbx_control_text"
             set -l _ygbx_replay_cmd (string join ' ' -- $_ygbx_control_text | string replace -ra '[[:cntrl:]]' ' ' | string trim | string sub -l \#(CommandMarker.maxLength))
             printf '\e]2;\#(CommandMarker.titlePrefix)%s\a' $_ygbx_replay_cmd
             eval $_ygbx_control_text

@@ -250,4 +250,60 @@ final class ShellCommandIntegrationTests: XCTestCase {
         XCTAssertTrue(ShellCommandIntegration.bash.contains(CommandMarker.titlePrefix))
         XCTAssertTrue(ShellCommandIntegration.fish.contains(CommandMarker.titlePrefix))
     }
+
+    // MARK: - Replay row styling and spacing
+
+    /// The replay row must not add a blank line before the command. Bash
+    /// (`bind -x`) already advances to a fresh line before the widget prints,
+    /// so its printf must not start with `\n`; zsh prints inline on the
+    /// prompt row when the buffer is empty (see the inline test below) and
+    /// uses `\e[K` to clear stale right-prompt/autosuggestion tails. Fish
+    /// does not advance on its own — its leading newline stays.
+    func testReplayRowPrintsWithoutLeadingBlankLine() {
+        let styledZsh = #"printf '\#(ShellCommandIntegration.replayStyle)%s\#(ShellCommandIntegration.replayStyleReset)\e[K\n'"#
+        XCTAssertTrue(ShellCommandIntegration.zsh.contains(styledZsh))
+        let styledBash = #"printf '\#(ShellCommandIntegration.replayStyle)%s\#(ShellCommandIntegration.replayStyleReset)\n'"#
+        XCTAssertTrue(ShellCommandIntegration.bash.contains(styledBash))
+        // No leading newline in the zsh/bash row printf.
+        XCTAssertFalse(ShellCommandIntegration.zsh.contains(#"printf '\n"#))
+        XCTAssertFalse(ShellCommandIntegration.bash.contains(#"printf '\n"#))
+        XCTAssertTrue(ShellCommandIntegration.fish.contains(
+            #"printf '\n\#(ShellCommandIntegration.replayStyle)%s\#(ShellCommandIntegration.replayStyleReset)\n'"#
+        ))
+    }
+
+    /// On an empty input line the zsh replay prints at the cursor so the
+    /// command sits on the prompt row itself (`❯ cmd`) — no empty prompt
+    /// row or blank line ahead of it. The FIFO wake must invoke the widget
+    /// through `zle` so BUFFER/CURSOR are visible (a bare call read them as
+    /// empty and broke the empty-prompt/draft split and draft restoration).
+    func testZshReplayPrintsInlineOnEmptyPromptAndKeepsDraftFallback() {
+        let zsh = ShellCommandIntegration.zsh
+        XCTAssertTrue(zsh.contains("if [[ -z $_ygbx_control_buffer ]]; then"))
+        XCTAssertTrue(zsh.contains("_ygbx_control_inline=1"))
+        XCTAssertTrue(zsh.contains("zle _ygbx_shell_control"))
+        XCTAssertTrue(zsh.contains(#"printf '\e[A'"#))
+    }
+
+    /// `zle reset-prompt` repositions from the pre-printf display and clears
+    /// the rows just printed, wiping the replay row and output of fast
+    /// commands. `zle -I` + the widget return already triggers a fresh prompt
+    /// repaint below the output, restoring any draft buffer.
+    func testZshReplayWidgetDoesNotCallResetPromptAfterPrinting() {
+        XCTAssertFalse(ShellCommandIntegration.zsh.contains("\n            zle reset-prompt\n"))
+    }
+
+    /// Bold white on a vivid magenta tile with an explicit reset before the
+    /// newline: the old bare `%s` printed the command in the default
+    /// foreground (indistinguishable from output) and could inherit a theme
+    /// palette entry with weak contrast. Truecolor keeps it legible on both
+    /// light and dark themes and the reset keeps the style out of the output.
+    func testReplayRowStyleIsHighContrastAndResetsBeforeOutput() {
+        XCTAssertEqual(ShellCommandIntegration.replayStyle, #"\e[1;38;2;255;255;255;48;2;217;27;118m"#)
+        XCTAssertEqual(ShellCommandIntegration.replayStyleReset, #"\e[0m"#)
+        let wrapped = "\(ShellCommandIntegration.replayStyle)%s\(ShellCommandIntegration.replayStyleReset)"
+        for snippet in [ShellCommandIntegration.zsh, ShellCommandIntegration.bash, ShellCommandIntegration.fish] {
+            XCTAssertTrue(snippet.contains(wrapped))
+        }
+    }
 }
