@@ -1783,6 +1783,17 @@
 "No changes" = "无文件变动";
 "View details" = "查看详情";
 "Viewing" = "查看中";
+"New" = "新";
+"Edited" = "改";
+"Removed" = "删";
+"places" = "处";
+"files" = "文件";
+"dirs" = "目录";
+"recently" = "近期";
+"Root" = "根目录";
+"lines" = "行";
+"%d changed directories" = "%d 个变更目录";
+"%d changes" = "%d 处变更";
 
 /* DSH transcript sheet */
 "%d messages" = "%d 条消息";
