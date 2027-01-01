@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>新建任务轮盘 · 简略交互原型</title>
+<script>try{if(localStorage.getItem("ygbx-proto-theme")==="light")document.documentElement.dataset.theme="light";}catch(e){}</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: var(--lt-07080c, #07080c);
+    --window: var(--lt-0e1118, #0e1118);
+    --sidebar: var(--lt-0c0f16, #0c0f16);
+    --panel: var(--lt-11151e, #11151e);
+    --pop: var(--lt-171b26, #171b26);
+    --wheel-bg: var(--lt-0b0e15, #0b0e15);
+    --line: var(--lt-222838, #222838);
+    --line-strong: var(--lt-30374a, #30374a);
+    --ink: var(--lt-d8dce8, #d8dce8);
+    --ink-dim: var(--lt-8b92a6, #8b92a6);
+    --ink-faint: var(--lt-5f6679, #5f6679);
+    --violet: var(--lt-a78bfa, #a78bfa);
+    --violet-soft: var(--lt-c4b5fd, #c4b5fd);
+    --violet-text: var(--lt-d8ccff, #d8ccff);
+    --green: var(--lt-5bd6a2, #5bd6a2);
+    --sheen: var(--ltw-.06, rgba(255,255,255,.06));
+    --hover: var(--ltw-.08, rgba(255,255,255,.08));
+    --lift: var(--ltw-.11, rgba(255,255,255,.11));
+    --ring: var(--ltw-.04, rgba(255,255,255,.04));
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { min-height: 100%; }
+  body {
+    margin: 0; padding: 22px;
+    background: radial-gradient(760px 420px at 62% -12%, rgba(120,96,200,.16), transparent 70%), var(--page);
+    color: var(--ink); font: 13px/1.55 var(--sans);
+  }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+  :focus-visible { outline: 1px solid var(--violet); outline-offset: 2px; }
+  .wrap { width: min(1120px, 100%); margin: 0 auto; }
+
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .top h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: .01em; }
+  .top .tag { padding: 2px 8px; border-radius: 999px; border: 1px solid rgba(167,139,250,.38); background: rgba(167,139,250,.1); color: var(--violet-soft); font-size: 10.5px; }
+  .top .spacer { flex: 1; }
+  .theme-btn { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink-dim); }
+  .theme-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  html:not([data-theme="light"]) #themeToggle .moon { display: none; }
+  html[data-theme="light"] #themeToggle .sun { display: none; }
+
+  .demo { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px; align-items: stretch; }
+
+  /* ---------- 迷你工作台：按钮的上下文 ---------- */
+  .mini {
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--line-strong); border-radius: 13px;
+    background: var(--window); box-shadow: 0 22px 60px rgba(0,0,0,.42), inset 0 1px 0 var(--ring);
+  }
+  .titlebar { height: 42px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .lights { display: flex; gap: 6px; }
+  .lights i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+  .lights .r { background: #ff5f57; } .lights .y { background: #febc2e; } .lights .g { background: #28c840; }
+  .tname { font: 650 11px var(--mono); color: var(--ink-dim); }
+  .titlebar .grow { flex: 1; }
+  /* 核心按钮 */
+  .launch-btn {
+    position: relative; display: inline-flex; align-items: center; gap: 5px;
+    height: 27px; padding: 0 9px 0 7px; border-radius: 7px;
+    border: 1px solid rgba(167,139,250,.42);
+    background: rgba(167,139,250,.14); color: var(--violet-text);
+    font-size: 11.5px; font-weight: 600;
+    transition: transform .14s var(--ease), background .14s, border-color .14s, box-shadow .14s;
+  }
+  .launch-btn:hover { background: rgba(167,139,250,.24); border-color: var(--violet); transform: translateY(-1px); box-shadow: 0 4px 14px rgba(167,139,250,.18); }
+  .launch-btn:active { transform: scale(.96); }
+  .launch-btn .plus { font: 600 15px/1 var(--mono); }
+  .launch-btn .kbd { font: 10px var(--mono); color: var(--ink-faint); padding-left: 3px; border-left: 1px solid rgba(167,139,250,.28); }
+  .launch-btn::after {
+    content: ""; position: absolute; inset: -4px; border-radius: 10px;
+    border: 1px solid rgba(167,139,250,.24); opacity: 0; pointer-events: none;
+    transition: opacity .18s;
+  }
+  .launch-btn.ready::after { opacity: 1; animation: pulse 2.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  .mini-body { flex: 1; display: grid; grid-template-columns: 118px 1fr; min-height: 300px; }
+  .mini-side { padding: 10px 8px; border-right: 1px solid var(--line); background: var(--sidebar); }
+  .mini-cap { font-size: 9px; letter-spacing: .09em; text-transform: uppercase; color: var(--ink-faint); margin: 0 4px 7px; }
+  .mini-row { display: flex; align-items: center; gap: 6px; padding: 6px 6px; border-radius: 6px; color: var(--ink-dim); font-size: 10.5px; }
+  .mini-row.on { background: var(--hover); color: var(--ink); }
+  .mini-row .dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; }
+  .mini-term { padding: 12px 13px; font: 11px/1.85 var(--mono); color: var(--ink-dim); }
+  .mini-term .p { color: var(--violet); }
+  .mini-term .c { color: var(--green); }
+  .mini-foot { padding: 9px 12px; border-top: 1px solid var(--line); color: var(--ink-faint); font-size: 10.5px; display: flex; gap: 8px; align-items: center; }
+  .mini-foot b { color: var(--violet-soft); font-weight: 600; }
+
+  /* ---------- 轮盘舞台 ---------- */
+  .stage {
+    position: relative; display: grid; place-items: center; min-height: 500px;
+    border: 1px solid var(--line-strong); border-radius: 13px;
+    background: var(--window); overflow: hidden;
+    box-shadow: 0 22px 60px rgba(0,0,0,.42), inset 0 1px 0 var(--ring);
+    transition: background .2s;
+  }
+  .stage.open { background: var(--wheel-bg); }
+  .stage::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(circle at 50% 50%, rgba(167,139,250,.09), transparent 62%);
+    opacity: 0; transition: opacity .22s;
+  }
+  .stage.open::before { opacity: 1; }
+  .stage-hint {
+    position: absolute; top: 14px; left: 16px; z-index: 4;
+    font-size: 10.5px; color: var(--ink-faint);
+  }
+  .stage-level {
+    position: absolute; top: 14px; right: 16px; z-index: 4;
+    display: flex; gap: 6px; align-items: center;
+  }
+  .stage-level button { padding: 3px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 10.5px; color: var(--ink-dim); background: var(--panel); }
+  .stage-level button.on { border-color: rgba(167,139,250,.45); color: var(--violet-text); background: rgba(167,139,250,.12); }
+
+  .wheel { position: relative; width: min(510px, 94%); aspect-ratio: 1; user-select: none; touch-action: none; }
+  .wheel svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .sector {
+    transform-box: view-box; transform-origin: 260px 260px;
+    cursor: pointer; opacity: 0;
+    transition: transform .18s var(--ease), opacity .2s var(--ease);
+  }
+  .stage.open .sector { opacity: 1; }
+  .sector .slice {
+    fill: var(--ltw-.025, rgba(255,255,255,.025));
+    stroke: var(--line); stroke-width: 1;
+    transition: fill .16s, stroke .16s, stroke-width .16s;
+  }
+  .sector:hover .slice, .sector.active .slice {
+    fill: var(--lift); stroke: var(--tint, var(--violet)); stroke-width: 1.5;
+  }
+  .sector.active { transform: rotate(var(--ang)) translateX(10px) rotate(calc(-1 * var(--ang))); }
+  .sector .badge { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1; transition: fill .16s, stroke .16s; }
+  .sector.active .badge { fill: var(--pop); stroke: var(--tint, var(--violet)); }
+  .sector .glyph { fill: var(--ink); font: 600 15px var(--mono); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .sector.active .glyph { fill: var(--tint, var(--violet-soft)); }
+  .sector .label { fill: var(--ink-dim); font: 11px var(--sans); text-anchor: middle; pointer-events: none; }
+  .sector.active .label { fill: var(--ink); font-weight: 600; }
+  .sector .tint-dot { fill: var(--tint, var(--violet)); opacity: .85; }
+  .sector .key { fill: var(--ink-faint); font: 9.5px var(--mono); text-anchor: middle; pointer-events: none; }
+  .sector.terminal .slice { stroke: rgba(167,139,250,.48); fill: rgba(167,139,250,.07); }
+  .sector.terminal.active .slice { stroke: var(--violet); fill: rgba(167,139,250,.20); }
+
+  .hub { cursor: pointer; }
+  .hub .ring { fill: var(--panel); stroke: var(--line-strong); stroke-width: 1; }
+  .hub .ring-inner { fill: none; stroke: rgba(167,139,250,.28); stroke-width: 1; stroke-dasharray: 2 5; }
+  .hub .plus { fill: var(--violet); font: 300 46px/1 var(--sans); text-anchor: middle; dominant-baseline: central; }
+  .hub .hub-title { fill: var(--ink); font: 600 13px var(--sans); text-anchor: middle; }
+  .hub .hub-sub { fill: var(--ink-faint); font: 10px var(--mono); text-anchor: middle; }
+  .hub:hover .ring { stroke: var(--violet); }
+  .orbit { fill: none; stroke: var(--line); stroke-width: 1; stroke-dasharray: 1 7; opacity: .7; }
+  .pointer-needle { stroke: var(--tint, var(--violet)); stroke-width: 1.5; opacity: .55; transition: transform .12s var(--ease); transform-box: view-box; transform-origin: 260px 260px; }
+
+  /* ---------- 底部说明与反馈 ---------- */
+  .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+  .note { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .note h2 { margin: 0 0 5px; font-size: 11px; font-weight: 650; color: var(--violet-soft); letter-spacing: .02em; }
+  .note p { margin: 0; font-size: 11px; color: var(--ink-dim); }
+  .note kbd { font: 10px var(--mono); padding: 1px 4px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--ink); background: var(--window); }
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; z-index: 50; transform: translate(-50%, 14px);
+    padding: 9px 15px; border: 1px solid rgba(167,139,250,.45); border-radius: 9px;
+    background: var(--pop); color: var(--ink); font-size: 11.5px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.5);
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s var(--ease);
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast code { font: 10.5px var(--mono); color: var(--violet-soft); margin-left: 6px; }
+
+  @media (max-width: 860px) {
+    .demo { grid-template-columns: 1fr; }
+    .mini { display: none; }
+    .notes { grid-template-columns: 1fr; }
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --ltw-.025: rgba(15,25,48,.025);
+    --ltw-.04: rgba(15,25,48,.04);
+    --ltw-.06: rgba(15,25,48,.06);
+    --ltw-.08: rgba(15,25,48,.08);
+    --ltw-.11: rgba(15,25,48,.11);
+    --lt-07080c: #eef1f7;
+    --lt-0b0e15: #f2f4f9;
+    --lt-0c0f16: #f6f8fc;
+    --lt-0e1118: #ffffff;
+    --lt-11151e: #f2f4f9;
+    --lt-171b26: #e6eaf2;
+    --lt-222838: #d2d9e8;
+    --lt-30374a: #b5c2d8;
+    --lt-5f6679: #7a869e;
+    --lt-8b92a6: #56627a;
+    --lt-d8dce8: #1b2436;
+    --lt-a78bfa: #6d4fd6;
+    --lt-c4b5fd: #5b3fc0;
+    --lt-d8ccff: #4a32a8;
+    --lt-5bd6a2: #16845c;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>新建任务轮盘</h1>
+    <span class="tag">Launch Wheel · 交互草图</span>
+    <span class="spacer"></span>
+    <button id="themeToggle" class="theme-btn" title="切换深浅主题" aria-label="切换深浅主题">
+      <span class="sun">☀</span><span class="moon">🌙</span>
+    </button>
+  </div>
+
+  <div class="demo">
+    <section class="mini" aria-label="工作台上下文">
+      <div class="titlebar">
+        <div class="lights"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+        <span class="tname">yguangbxiu-cli</span>
+        <span class="grow"></span>
+        <button id="launchBtn" class="launch-btn" title="唤起新建任务轮盘（⌘⇧T）">
+          <span class="plus">+</span><span>新建</span><span class="kbd">⇧⌘T</span>
+        </button>
+      </div>
+      <div class="mini-body">
+        <div class="mini-side">
+          <div class="mini-cap">任务</div>
+          <div class="mini-row on"><span class="dot" style="background:#D97757"></span>Claude Code</div>
+          <div class="mini-row"><span class="dot" style="background:#7A9DFF"></span>Codex</div>
+          <div class="mini-row"><span class="dot" style="background:#a78bfa"></span>Terminal</div>
+          <div class="mini-row"><span class="dot" style="background:#4D6BFE"></span>dsh-tui</div>
+          <div class="mini-cap" style="margin-top:14px">最近</div>
+          <div class="mini-row"><span class="dot" style="background:#C2C5CE"></span>Pi</div>
+        </div>
+        <div class="mini-term">
+          <div><span class="p">❯</span> claude</div>
+          <div>&nbsp;&nbsp;<span class="c">●</span> 正在阅读 Sources/YgbxKit/Sessions/</div>
+          <div>&nbsp;&nbsp;&nbsp;&nbsp;AgentTemplate.swift …</div>
+          <div style="margin-top:10px"><span class="p">❯</span> <span style="color:var(--ink-faint)">▌</span></div>
+        </div>
+      </div>
+      <div class="mini-foot"><b>点击标题栏「+ 新建」</b><span>或按 ⇧⌘T 唤起轮盘</span></div>
+    </section>
+
+    <section id="stage" class="stage open" aria-label="新建任务轮盘演示">
+      <div class="stage-hint">指针靠近扇区高亮 · 点击进入 · Esc 取消</div>
+      <div class="stage-level">
+        <button id="lvl1" class="on">一级 · 常用</button>
+        <button id="lvl2">二级 · 全部 Agent</button>
+      </div>
+      <div class="wheel"><svg id="svg" viewBox="0 0 520 520" role="img" aria-label="新建任务轮盘"></svg></div>
+    </section>
+  </div>
+
+  <div class="notes">
+    <div class="note">
+      <h2>为什么是轮盘</h2>
+      <p>「新建终端 / 启动 Agent」是高频二选一，线性菜单要逐行扫读；轮盘把 <b>Terminal 固定在 12 点</b>，常用 Agent 按方位记忆，可按方向盲选。</p>
+    </div>
+    <div class="note">
+      <h2>两级结构</h2>
+      <p>内置模板有 16 个，单环塞不下。一级只放 <b>8 个扇区</b>（Terminal + 常用 + 自定义 + 最近使用 + 更多），「更多」进二级选其余 Agent；顺序跟随设置页排序。</p>
+    </div>
+    <div class="note">
+      <h2>不打断既有快捷键</h2>
+      <p>轮盘绑 <kbd>⇧⌘T</kbd> 或长按 <kbd>+</kbd>；<kbd>⌘N</kbd> / <kbd>⌘T</kbd> 仍按设置里的默认模板直接新建。<kbd>1–8</kbd> 直选扇区，<kbd>Esc</kbd> 取消。</p>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const CX = 260, CY = 260, R_IN = 106, R_OUT = 228, N = 8;
+  const svg = document.getElementById("svg");
+  const stage = document.getElementById("stage");
+  const launchBtn = document.getElementById("launchBtn");
+  const toast = document.getElementById("toast");
+  const lvl1Btn = document.getElementById("lvl1");
+  const lvl2Btn = document.getElementById("lvl2");
+
+  // 一级：Terminal 固定 12 点；其余按使用频率与设置排序，末位「更多」
+  const L1 = [
+    { id: "terminal", name: "Terminal",    glyph: ">_", tint: "#a78bfa", cmd: "$SHELL",    cls: "terminal" },
+    { id: "claude-code", name: "Claude",    glyph: "✦", tint: "#D97757", cmd: "claude" },
+    { id: "codex",      name: "Codex",      glyph: "⌘", tint: "#7A9DFF", cmd: "codex" },
+    { id: "gemini",     name: "Gemini",     glyph: "◇", tint: "#3186FF", cmd: "gemini" },
+    { id: "more",       name: "更多 Agent", glyph: "⋯", tint: "#8b92a6", cmd: "展开二级" },
+    { id: "custom",     name: "dsh-tui",    glyph: "◈", tint: "#4D6BFE", cmd: "dsh-tui --continue", note: "自定义" },
+    { id: "recent",     name: "最近使用",   glyph: "↺", tint: "#C2C5CE", cmd: "pi" },
+    { id: "amp",        name: "Amp",        glyph: "⚡", tint: "#E8B168", cmd: "amp" },
+  ];
+  // 二级：其余内置模板（实际实现按 Settings → Agents 顺序与隐藏项生成）
+  const L2 = [
+    { id: "opencode",     name: "OpenCode",      glyph: "{}", tint: "#B0B0B0", cmd: "opencode" },
+    { id: "cursor",       name: "Cursor CLI",    glyph: "▣", tint: "#F54E00", cmd: "cursor-agent" },
+    { id: "copilot",      name: "Copilot CLI",   glyph: "⬡", tint: "#6E40C9", cmd: "copilot" },
+    { id: "grok",         name: "Grok Build",    glyph: "✕", tint: "#E8E8E8", cmd: "grok" },
+    { id: "antigravity",  name: "Antigravity",   glyph: "↑", tint: "#4285F4", cmd: "agy" },
+    { id: "kimi",         name: "Kimi Code",     glyph: "☾", tint: "#C9C3D6", cmd: "kimi" },
+    { id: "pi",           name: "Pi",            glyph: "π", tint: "#C2C5CE", cmd: "pi" },
+    { id: "omp",          name: "Oh My Pi",      glyph: "π", tint: "#9B4DFF", cmd: "omp" },
+  ];
+
+  let level = 1, items = L1, hover = -1, dragging = false, lastPicked = "pi", toastTimer = null;
+
+  const el = (tag, attrs = {}) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    return n;
+  };
+  const pol = (r, deg) => {
+    const t = deg * Math.PI / 180;
+    return [CX + r * Math.cos(t), CY + r * Math.sin(t)];
+  };
+  function slicePath(a0, a1, rIn, rOut) {
+    const [x0, y0] = pol(rOut, a0), [x1, y1] = pol(rOut, a1);
+    const [x2, y2] = pol(rIn, a1),  [x3, y3] = pol(rIn, a0);
+    return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${rOut} ${rOut} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} L${x2.toFixed(2)} ${y2.toFixed(2)} A${rIn} ${rIn} 0 0 0 ${x3.toFixed(2)} ${y3.toFixed(2)} Z`;
+  }
+
+  function render() {
+    const roster = level === 1 ? L1 : L2;
+    items = roster.slice();
+    if (level === 1) {
+      const last = L1.concat(L2).find(x => x.id === lastPicked);
+      items[6] = last
+        ? { ...last, name: "最近 · " + last.name, cmd: last.cmd, glyph: last.glyph, tint: last.tint, isRecent: true }
+        : { ...L1[6] };
+    }
+    svg.replaceChildren();
+
+    svg.appendChild(el("circle", { cx: CX, cy: CY, r: 244, class: "orbit" }));
+
+    items.forEach((it, i) => {
+      const a = -90 + i * 45;
+      const g = el("g", { class: "sector" + (it.cls ? " " + it.cls : ""), "data-idx": i, style: `--ang:${a}deg;--tint:${it.tint}` });
+      g.appendChild(el("path", { d: slicePath(a - 21.4, a + 21.4, R_IN, R_OUT), class: "slice" }));
+
+      const [bx, by] = pol(154, a);
+      g.appendChild(el("circle", { cx: bx.toFixed(1), cy: by.toFixed(1), r: 19, class: "badge" }));
+      const glyph = el("text", { x: bx.toFixed(1), y: (by + .5).toFixed(1), class: "glyph" });
+      glyph.textContent = it.glyph;
+      g.appendChild(glyph);
+
+      const [lx, ly] = pol(200, a);
+      const label = el("text", { x: lx.toFixed(1), y: (ly + 4).toFixed(1), class: "label" });
+      label.textContent = it.name;
+      g.appendChild(label);
+
+      const [kx, ky] = pol(218, a);
+      const key = el("text", { x: kx.toFixed(1), y: (ky + 3).toFixed(1), class: "key" });
+      key.textContent = String(i + 1);
+      g.appendChild(key);
+
+      g.addEventListener("pointerenter", () => setHover(i));
+      svg.appendChild(g);
+    });
+
+    // 指针方向指示线
+    svg.appendChild(el("line", { x1: CX, y1: CY - 106, x2: CX, y2: CY - 228, class: "pointer-needle", id: "needle", style: "opacity:0" }));
+
+    // 中心圆
+    const hub = el("g", { class: "hub", id: "hub" });
+    hub.appendChild(el("circle", { cx: CX, cy: CY, r: 96, class: "ring" }));
+    hub.appendChild(el("circle", { cx: CX, cy: CY, r: 84, class: "ring-inner" }));
+    const hubTitle = el("text", { x: CX, y: CY - 4, class: "hub-title", id: "hubTitle" });
+    const hubSub = el("text", { x: CX, y: CY + 18, class: "hub-sub", id: "hubSub" });
+    hub.appendChild(hubTitle); hub.appendChild(hubSub);
+    hub.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (level === 2) setLevel(1);
+      else if (hover >= 0) pick(hover);
+      else close();
+    });
+    svg.appendChild(hub);
+    setHover(-1);
+  }
+
+  function setHover(i) {
+    hover = i;
+    svg.querySelectorAll(".sector").forEach((s, k) => s.classList.toggle("active", k === i));
+    const needle = document.getElementById("needle");
+    if (needle) {
+      needle.style.opacity = i < 0 ? "0" : ".55";
+      needle.style.transform = `rotate(${i < 0 ? 0 : i * 45}deg)`;
+      needle.style.setProperty("--tint", i < 0 ? "#a78bfa" : items[i].tint);
+    }
+    const title = document.getElementById("hubTitle"), sub = document.getElementById("hubSub");
+    if (i < 0) {
+      title.textContent = level === 2 ? "全部 Agent" : "新建什么？";
+      sub.textContent = level === 2 ? "点击中心返回" : "选择扇区 · 1–8";
+    } else {
+      title.textContent = items[i].name;
+      sub.textContent = items[i].cmd;
+    }
+    launchBtn.classList.toggle("ready", stage.classList.contains("open"));
+  }
+
+  function idxFromEvent(e) {
+    const r = svg.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width * 520 - CX;
+    const y = (e.clientY - r.top) / r.height * 520 - CY;
+    const dist = Math.hypot(x, y);
+    if (dist < R_IN - 10 || dist > R_OUT + 22) return -1;
+    let deg = Math.atan2(y, x) * 180 / Math.PI;
+    const rel = (deg + 90 + 360) % 360;
+    return Math.round(rel / 45) % N;
+  }
+
+  function pick(i) {
+    let it = items[i];
+    if (!it) return;
+    if (it.id === "more") { setLevel(2); return; }
+    if (it.isRecent) it = L1.concat(L2).find(x => x.id === lastPicked) || L1[0];
+    lastPicked = it.id;
+    showToast(`已选择「${it.name}」`, it.cmd);
+    close();
+  }
+
+  function showToast(text, cmd) {
+    toast.innerHTML = "";
+    toast.append(document.createTextNode(text));
+    const code = document.createElement("code");
+    code.textContent = cmd;
+    toast.appendChild(code);
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2400);
+  }
+
+  function open() { stage.classList.add("open"); launchBtn.classList.add("ready"); }
+  function close() {
+    stage.classList.remove("open");
+    launchBtn.classList.remove("ready");
+    setLevel(1);
+    setHover(-1);
+  }
+  function setLevel(n) {
+    level = n;
+    lvl1Btn.classList.toggle("on", n === 1);
+    lvl2Btn.classList.toggle("on", n === 2);
+    render();
+  }
+
+  launchBtn.addEventListener("pointerdown", () => { open(); dragging = true; });
+  window.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (!stage.contains(e.target)) return;
+    const i = idxFromEvent(e);
+    if (i >= 0 && stage.classList.contains("open")) pick(i);
+  });
+  svg.addEventListener("pointermove", (e) => {
+    if (!stage.classList.contains("open")) return;
+    const i = idxFromEvent(e);
+    if (i !== hover) setHover(i);
+  });
+  svg.addEventListener("click", (e) => {
+    if (!stage.classList.contains("open") || e.target.closest("#hub")) return;
+    const i = idxFromEvent(e);
+    if (i >= 0) pick(i);
+  });
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.target === stage && stage.classList.contains("open")) close();
+  });
+  lvl1Btn.addEventListener("click", () => { open(); setLevel(1); });
+  lvl2Btn.addEventListener("click", () => { open(); setLevel(2); });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (level === 2) setLevel(1); else close();
+      return;
+    }
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault(); open(); setHover((hover + 1 + N) % N); return;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault(); open(); setHover((hover - 1 + N) % N); return;
+    }
+    if (/^[1-8]$/.test(e.key)) { e.preventDefault(); open(); pick(Number(e.key) - 1); return; }
+    if (e.key === "Enter" && stage.classList.contains("open") && hover >= 0) { e.preventDefault(); pick(hover); }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "T" || e.key === "t")) {
+      e.preventDefault(); open();
+    }
+  });
+
+  document.getElementById("themeToggle").addEventListener("click", () => {
+    const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    if (t === "light") document.documentElement.dataset.theme = "light";
+    else delete document.documentElement.dataset.theme;
+    try { localStorage.setItem("ygbx-proto-theme", t); } catch (e) {}
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
