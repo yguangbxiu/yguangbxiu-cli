@@ -303,7 +303,7 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
             systemName: "plus",
             fontSize: 11,
             size: 22,
-            help: String(localized: "Add folders or projects to this virtual workspace", bundle: .ygbxResources),
+            help: String(localized: "Put workspaces into this virtual workspace", bundle: .ygbxResources),
             action: {
                 suppressTap()
                 DispatchQueue.main.async { onOpenSheet(ProjectIntentRequest(.group(group.id))) }
@@ -342,7 +342,7 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
 
     private var contextMenu: some View {
         let addTitle = String.localizedStringWithFormat(
-            String(localized: "Add Projects to “%@”…", bundle: .ygbxResources),
+            String(localized: "Put workspaces into “%@”…", bundle: .ygbxResources),
             group.name
         )
         return VStack(alignment: .leading, spacing: 0) {

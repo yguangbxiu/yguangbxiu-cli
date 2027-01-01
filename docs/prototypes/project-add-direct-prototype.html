@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>try{if(localStorage.getItem("ygbx-proto-theme")==="light")document.documentElement.dataset.theme="light";}catch(e){}</script>
+<title>添加与放入 · 极简版交互原型</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --page: var(--lt-07080c, #07080c);
+    --window: var(--lt-0e1118, #0e1118);
+    --sidebar: var(--lt-0c0f16, #0c0f16);
+    --panel: var(--lt-11151e, #11151e);
+    --field: var(--lt-0b0f16, #0b0f16);
+    --titlebar: var(--lt-121620, #121620);
+    --line: var(--lt-222838, #222838);
+    --line-soft: var(--lt-1a1f2c, #1a1f2c);
+    --line-btn: var(--lt-30374a, #30374a);
+    --win-border: var(--lt-2a3040, #2a3040);
+    --ink: var(--lt-d8dce8, #d8dce8);
+    --ink-dim: var(--lt-8b92a6, #8b92a6);
+    --ink-faint: var(--lt-5f6679, #5f6679);
+    --violet: var(--lt-a78bfa, #a78bfa);
+    --violet-bg: var(--lt-241f38, #241f38);
+    --blue: var(--lt-6ea8fe, #6ea8fe);
+    --green: var(--lt-5bd6a2, #5bd6a2);
+    --green-bg: var(--lt-12261f, #12261f);
+    --orange: var(--lt-f0a35e, #f0a35e);
+    --orange-bg: var(--lt-2b2418, #2b2418);
+    --amber: var(--lt-ffcc7a, #ffcc7a);
+    --red: var(--lt-ff5f57, #ff5f57);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; padding: 20px;
+    display: grid; place-items: center;
+    background: radial-gradient(900px 520px at 50% -10%, rgba(120,95,200,.14), transparent 70%), var(--page);
+    color: var(--ink); font-family: var(--sans); font-size: 13px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 1px solid var(--violet); outline-offset: 1px; }
+  svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .stage { width: min(1080px, 100%); }
+
+  .note { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 0 10px 3px; color: var(--ink-dim); font-size: 12.5px; }
+  .note strong { color: var(--ink); font-size: 14px; }
+  .note .tag { padding: 2px 8px; border: 1px solid var(--line-btn); border-radius: 999px; color: var(--violet); background: var(--ltw-06, rgba(255,255,255,.06)); font-size: 11px; }
+
+  .demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 8px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12px; }
+  .demo-bar .demo-label { color: var(--amber); font-size: 11px; font-weight: 600; margin-right: 3px; }
+  .demo-btn { padding: 4px 10px; border: 1px solid var(--line-btn); border-radius: 7px; background: var(--ltw-03, rgba(255,255,255,.03)); color: var(--ink-dim); }
+  .demo-btn:hover { color: var(--ink); background: var(--ltw-07, rgba(255,255,255,.07)); }
+  .demo-btn.on { border-color: var(--violet); color: var(--ink); background: var(--violet-bg); }
+  .demo-caption { min-height: 18px; margin: 0 3px 9px; font-size: 12px; color: var(--ink-dim); }
+
+  .window { position: relative; height: 600px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--win-border); border-radius: 14px; background: var(--window); box-shadow: 0 30px 84px rgba(0,0,0,.5), inset 0 1px 0 var(--ltw-04, rgba(255,255,255,.04)); }
+  .titlebar { flex: 0 0 38px; display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 14px; background: var(--titlebar); border-bottom: 1px solid var(--line); }
+  .titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 8px; }
+  .lights { display: flex; gap: 7px; margin-right: 8px; }
+  .light { width: 11px; height: 11px; border-radius: 50%; }
+  .light.r { background: var(--lt-ff5f57, #ff5f57); }
+  .light.y { background: var(--lt-febc2e, #febc2e); }
+  .light.g { background: var(--lt-28c840, #28c840); }
+  .win-title { font: 600 11.5px/1 var(--mono); }
+  .win-title .dim { color: var(--ink-faint); font-weight: 400; }
+  .icon-btn { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 6px; color: var(--ink-dim); }
+  .icon-btn:hover { color: var(--ink); background: var(--ltw-06, rgba(255,255,255,.06)); border-color: var(--line-soft); }
+  #themeToggle .sun, #themeToggle .moon { display: none; }
+  html:not([data-theme="light"]) #themeToggle .sun { display: block; }
+  html[data-theme="light"] #themeToggle .moon { display: block; }
+  .body { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- 侧栏 ---------- */
+  .sidebar { width: 252px; flex: none; display: flex; flex-direction: column; background: var(--sidebar); border-right: 1px solid var(--line); padding: 10px 9px; }
+  .sb-list { flex: 1; overflow: auto; }
+  .sec { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 6px; font: 600 10px/1 var(--mono); letter-spacing: .05em; color: var(--ink-faint); }
+  .sec-gap { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line-soft); }
+  .plusbtn { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--violet); background: var(--ltw-06, rgba(255,255,255,.06)); }
+  .plusbtn:hover { background: var(--violet-bg); }
+  .plusbtn svg { width: 12px; height: 12px; }
+  .srow { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 4px 3px 7px; border-radius: 7px; color: var(--ink); font-size: 12px; }
+  .srow:hover { background: var(--ltw-05, rgba(255,255,255,.05)); }
+  .srow .sico { width: 16px; display: grid; place-items: center; color: var(--ink-faint); }
+  .srow .sico svg { width: 12px; height: 12px; }
+  .srow .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .srow.fresh .nm { color: var(--green); font-weight: 600; }
+  .srow.pending .nm { color: var(--ink-faint); }
+  .ptag { font: 600 9px/1 var(--mono); color: var(--amber); }
+  .row-menu { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; color: var(--ink-faint); opacity: .45; }
+  .row-menu svg { width: 12px; height: 12px; }
+  .srow:hover .row-menu { opacity: 1; }
+  .row-menu:hover { background: var(--ltw-08, rgba(255,255,255,.08)); color: var(--ink); }
+  .pending-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--amber); animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+  .vw { --accent: var(--violet); position: relative; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--panel); margin-bottom: 8px; overflow: hidden; }
+  .vw::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+  .vw[data-color="violet"] { --accent: var(--violet); }
+  .vw[data-color="blue"] { --accent: var(--blue); }
+  .vw[data-color="green"] { --accent: var(--green); }
+  .vw[data-color="orange"] { --accent: var(--orange); }
+  .vw-head { display: flex; align-items: center; gap: 7px; padding: 7px 7px 7px 11px; cursor: pointer; }
+  .vw-head:hover { background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .vw-chev { width: 9px; display: grid; place-items: center; color: var(--ink-faint); }
+  .vw-chev svg { width: 9px; height: 9px; }
+  .vw.open .vw-chev svg { transform: rotate(90deg); }
+  .vw-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vw-count { padding: 1px 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); background: color-mix(in srgb, var(--accent) 12%, transparent); font: 600 9.5px/1.5 var(--mono); color: var(--accent); }
+  .vw-plus { width: 24px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; color: var(--ink-dim); }
+  .vw-plus:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
+  .vw-plus svg { width: 12px; height: 12px; }
+  .vw-inner { margin: 0 8px 7px 23px; padding-left: 8px; border-left: 1px solid var(--line); }
+  .vw-inner .srow { min-height: 26px; font-size: 11.5px; }
+  .empty-line { padding: 18px 12px; text-align: center; color: var(--ink-faint); font-size: 12px; }
+
+  /* ---------- 右侧：当前虚拟工作区概览 ---------- */
+  .main { flex: 1; min-width: 0; overflow: auto; padding: 34px 38px; }
+  .main-eyebrow { font: 600 10px/1 var(--mono); letter-spacing: .14em; color: var(--violet); }
+  .main h2 { margin: 9px 0 0; font-size: 24px; font-weight: 650; letter-spacing: -.01em; }
+  .main-sub { margin: 8px 0 0; max-width: 340px; color: var(--ink-dim); font-size: 12.5px; line-height: 1.65; }
+  .main-label { margin-top: 30px; font: 600 10.5px/1 var(--mono); color: var(--ink-faint); }
+  .main-label b { color: var(--ink-dim); margin-left: 4px; }
+  .mchips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .mchip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--field); font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .mchip svg { width: 13px; height: 13px; color: var(--ink-faint); }
+  .mchip.pending { color: var(--ink-faint); font-weight: 500; }
+  .mempty { color: var(--ink-faint); font-size: 12px; }
+  .main-add { display: inline-flex; align-items: center; gap: 6px; margin-top: 22px; padding: 8px 14px; border: 1px solid var(--violet); border-radius: 8px; background: var(--violet-bg); color: var(--violet); font-size: 12.5px; font-weight: 650; }
+  .main-add:hover { background: color-mix(in srgb, var(--violet) 20%, var(--panel)); }
+  .main-add svg { width: 12px; height: 12px; }
+
+  /* ---------- 浮层 ---------- */
+  .sheet-layer { position: absolute; inset: 38px 0 0; z-index: 30; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.36); }
+  .sheet-layer.show { display: flex; }
+  .sheet { width: 468px; max-width: 100%; max-height: 100%; overflow: auto; padding: 19px 24px 14px; border: 1px solid var(--win-border); border-radius: 14px; background: var(--panel); box-shadow: 0 24px 64px rgba(0,0,0,.55); }
+  .back { margin: 0 0 8px -5px; padding: 3px 6px; border-radius: 6px; color: var(--ink-dim); font-size: 11.5px; font-weight: 600; }
+  .back:hover { color: var(--ink); background: var(--ltw-06, rgba(255,255,255,.06)); }
+  .sheet h3 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.01em; }
+  .sheet-eyebrow { margin: 0 0 6px; font-size: 10.5px; font-weight: 600; letter-spacing: .08em; color: var(--violet); }
+  .sheet .sub { margin: 5px 0 0; font-size: 12px; color: var(--ink-dim); }
+  .sheet-body { margin-top: 13px; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+  .foot .foot-note { flex: 1; min-width: 0; font-size: 10.5px; line-height: 1.45; color: var(--ink-faint); }
+  .btn { padding: 7px 14px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--ltw-04, rgba(255,255,255,.04)); color: var(--ink-dim); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .btn:hover { color: var(--ink); background: var(--ltw-08, rgba(255,255,255,.08)); }
+  .btn.primary { border-color: var(--violet); background: var(--violet-bg); color: var(--ink); }
+  .btn.primary:hover { background: color-mix(in srgb, var(--violet) 22%, var(--panel)); color: var(--ink); }
+  .btn.primary[disabled] { opacity: .38; cursor: not-allowed; }
+
+  .plist { border: 1px solid var(--line); border-radius: 10px; background: var(--field); overflow: auto; max-height: 180px; }
+  .pick-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+  .pick-htitle { font-size: 11px; font-weight: 600; color: var(--ink-dim); }
+  .pick-htitle b { margin-left: 4px; font: 600 10px/1 var(--mono); color: var(--ink-faint); }
+  .pick-toggle { display: inline-flex; align-items: center; gap: 3px; padding: 3px 7px; border-radius: 6px; color: var(--ink-dim); font-size: 11px; font-weight: 600; }
+  .pick-toggle:hover { color: var(--ink); background: var(--ltw-06, rgba(255,255,255,.06)); }
+  .pick-toggle svg { width: 10px; height: 10px; transition: transform .12s ease; }
+  .pick-toggle.open svg { transform: rotate(90deg); }
+  .pick-search { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; margin-bottom: 7px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--field); }
+  .pick-search:focus-within { border-color: var(--violet); }
+  .pick-search > svg { width: 12px; height: 12px; color: var(--ink-faint); }
+  .pick-search input { flex: 1; min-width: 0; height: 30px; padding: 0; border: 0; outline: none; background: transparent; font-size: 12px; color: var(--ink); }
+  .pick-search input::placeholder { color: var(--ink-faint); }
+  .sclear { width: 18px; height: 18px; display: grid; place-items: center; border-radius: 4px; color: var(--ink-faint); font-size: 14px; line-height: 1; }
+  .sclear:hover { color: var(--ink); background: var(--ltw-08, rgba(255,255,255,.08)); }
+  .picked-note { font-size: 10.5px; font-weight: 600; color: var(--violet); white-space: nowrap; }
+  .more-btn { display: flex; width: 100%; align-items: center; justify-content: center; margin-top: 6px; padding: 6px 10px; border: 1px dashed var(--line-btn); border-radius: 8px; color: var(--violet); font-size: 11.5px; font-weight: 600; }
+  .more-btn:hover { background: var(--violet-bg); border-color: var(--violet); }
+  .prow { display: flex; align-items: center; gap: 10px; min-height: 35px; padding: 5px 12px; border-bottom: 1px solid var(--line-soft); font-size: 13px; cursor: pointer; }
+  .prow:last-child { border-bottom: 0; }
+  .prow:hover { background: var(--ltw-04, rgba(255,255,255,.04)); }
+  .prow input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--violet); }
+  .prow .nm { font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prow .note { margin-left: auto; font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
+  .quick-label { margin: 10px 0 6px; font-size: 11.5px; color: var(--ink-dim); }
+  .quick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .qbtn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--field); color: var(--ink-dim); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .qbtn:hover { color: var(--ink); border-color: var(--violet); background: var(--violet-bg); }
+  .qbtn.hot { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 45%, var(--line-btn)); }
+  .qbtn.hot:hover { color: var(--violet); background: var(--violet-bg); }
+  .qbtn svg { width: 11px; height: 11px; }
+
+  .opt { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 12px; border: 1px solid var(--line-soft); border-radius: 11px; background: var(--field); text-align: left; }
+  .opt + .opt { margin-top: 8px; }
+  .opt:hover { border-color: var(--violet); background: color-mix(in srgb, var(--violet) 6%, var(--field)); }
+  .opt-ico { width: 36px; height: 36px; flex: none; border-radius: 10px; display: grid; place-items: center; color: var(--violet); background: color-mix(in srgb, var(--violet) 13%, transparent); }
+  .opt-ico svg { width: 17px; height: 17px; }
+  .opt-text { flex: 1; min-width: 0; }
+  .opt-title { display: block; font-size: 13.5px; font-weight: 650; color: var(--ink); }
+  .opt-desc { display: block; margin-top: 1px; font-size: 11.5px; color: var(--ink-dim); }
+  .opt .chev { display: grid; color: var(--ink-faint); }
+  .opt .chev svg { width: 12px; height: 12px; }
+
+  .field { margin-bottom: 12px; }
+  .field > label { display: block; margin-bottom: 6px; font-size: 11px; font-weight: 600; color: var(--ink-dim); }
+  .inp { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--field); font-size: 12.5px; font-weight: 500; color: var(--ink); }
+  .inp:focus { outline: none; border-color: var(--violet); }
+  .inp::placeholder { color: var(--ink-faint); }
+  .preview { margin-top: 8px; font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preview span { font: 500 10.5px/1.4 var(--mono); color: var(--green); }
+  .issue { margin: 7px 0 0; font-size: 11px; color: var(--red); }
+  .loc { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 11.5px; color: var(--ink-dim); }
+  .loc-v { color: var(--ink); font: 500 11px/1.4 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { color: var(--violet); font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .link:hover { text-decoration: underline; }
+  .colors { display: flex; align-items: center; gap: 12px; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--ink-dim); }
+  .swatches { display: flex; gap: 8px; }
+  .swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid transparent; }
+  .swatch.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--panel); }
+  .adv { margin-top: 10px; }
+  .adv summary { cursor: pointer; font-size: 11.5px; font-weight: 600; color: var(--ink-dim); list-style: none; }
+  .adv summary::-webkit-details-marker { display: none; }
+  .adv summary::before { content: "›"; display: inline-block; width: 11px; color: var(--ink-faint); }
+  .adv[open] summary::before { transform: rotate(90deg); }
+  .adv summary:hover { color: var(--ink); }
+  .adv-body { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--ltw-02, rgba(255,255,255,.02)); }
+  .adv-body .row2 { display: flex; gap: 10px; }
+  .adv-body .row2 .field { flex: 1; min-width: 0; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--ink-dim); }
+  .check input { accent-color: var(--violet); }
+
+  /* ---------- 模拟系统文件夹选择框 ---------- */
+  .picker-layer { position: absolute; inset: 38px 0 0; z-index: 45; display: none; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.42); }
+  .picker-layer.show { display: flex; }
+  .picker { width: 400px; max-width: 100%; border: 1px solid var(--win-border); border-radius: 12px; background: var(--panel); box-shadow: 0 24px 64px rgba(0,0,0,.6); overflow: hidden; }
+  .phead { display: flex; align-items: center; padding: 12px 16px 10px; border-bottom: 1px solid var(--line-soft); }
+  .ptitle { font-size: 13px; font-weight: 650; }
+  .psim { margin-left: auto; font-size: 10px; color: var(--ink-faint); }
+  .ppath { padding: 7px 16px; font: 500 10.5px/1.2 var(--mono); color: var(--ink-dim); background: var(--field); border-bottom: 1px solid var(--line-soft); }
+  .picker-list { max-height: 186px; }
+  .picker-list .prow { min-height: 38px; padding: 8px 14px; }
+  .prow.pick .pchk { width: 15px; height: 15px; flex: none; border: 1px solid var(--line-btn); border-radius: 4px; display: grid; place-items: center; color: var(--violet); background: var(--field); }
+  .prow.pick.sel { background: var(--violet-bg); }
+  .prow.pick.sel .pchk { border-color: var(--violet); }
+  .pchk svg { width: 11px; height: 11px; stroke-width: 2.4; }
+  .pfoot { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+  .pnote { flex: 1; font-size: 10.5px; color: var(--ink-faint); }
+
+  /* ---------- 右键菜单 ---------- */
+  #ctxLayer { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+  .ctx-menu { position: absolute; min-width: 184px; padding: 4px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.5); font-size: 12px; pointer-events: auto; }
+  .ctx-head { padding: 4px 8px 5px; font: 600 9.5px/1.35 var(--mono); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctx-item { position: relative; display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 8px; border-radius: 5px; color: var(--ink); text-align: left; white-space: nowrap; }
+  .ctx-item:hover { background: var(--violet-bg); }
+  .ctx-item svg { width: 12px; height: 12px; color: var(--ink-dim); }
+  .ctx-item .arrow { margin-left: auto; padding-left: 12px; color: var(--ink-faint); font-size: 10px; }
+  .ctx-sep { height: 1px; margin: 4px 6px; background: var(--line-soft); }
+  .submenu { display: none; position: absolute; left: 100%; top: -5px; min-width: 180px; padding: 4px; border: 1px solid var(--line-btn); border-radius: 8px; background: var(--panel); box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+  .ctx-item.has-sub:hover > .submenu, .ctx-menu.force-sub .ctx-item.has-sub > .submenu { display: block; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .c-violet { background: var(--violet); }
+  .c-blue { background: var(--blue); }
+  .c-green { background: var(--green); }
+  .c-orange { background: var(--orange); }
+
+  /* ---------- toast ---------- */
+  .toast { position: absolute; left: 50%; bottom: 14px; z-index: 70; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line-btn); border-radius: 9px; background: var(--panel); box-shadow: 0 12px 32px rgba(0,0,0,.45); font-size: 12px; white-space: nowrap; max-width: 92%; }
+  .toast.show { display: flex; }
+  .toast .undo { font: 600 10.5px/1 var(--mono); color: var(--violet); }
+  .toast .undo:hover { text-decoration: underline; }
+
+  /* ---------- 页脚三条原则 ---------- */
+  .principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+  .principle { display: flex; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 12px; color: var(--ink-dim); line-height: 1.6; }
+  .principle .num { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--violet-bg); color: var(--violet); font: 700 10px/1 var(--mono); }
+  .principle strong { color: var(--ink); font-weight: 650; }
+  .removed { margin: 10px 3px 0; font-size: 11.5px; color: var(--ink-faint); }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --ltw-02: rgba(15,25,48,.02);
+    --ltw-03: rgba(15,25,48,.03);
+    --ltw-04: rgba(15,25,48,.04);
+    --ltw-05: rgba(15,25,48,.05);
+    --ltw-06: rgba(15,25,48,.06);
+    --ltw-07: rgba(15,25,48,.07);
+    --ltw-08: rgba(15,25,48,.08);
+    --lt-07080c: #eef1f7;
+    --lt-0b0f16: #f3f6fb;
+    --lt-0c0f16: #f5f7fc;
+    --lt-0e1118: #f8fafd;
+    --lt-11151e: #ffffff;
+    --lt-121620: #edf1f8;
+    --lt-12261f: #e7f6ef;
+    --lt-16233a: #e5eefc;
+    --lt-1a1f2c: #e3e9f4;
+    --lt-222838: #d7dfee;
+    --lt-241f38: #ede9fb;
+    --lt-2a3040: #c9d3e6;
+    --lt-2b2418: #fdf4e2;
+    --lt-30374a: #c2cde2;
+    --lt-5bd6a2: #148a5d;
+    --lt-5f6679: #818ca3;
+    --lt-6ea8fe: #2a6fd0;
+    --lt-8b92a6: #5a6680;
+    --lt-a78bfa: #6d4fd6;
+    --lt-d8dce8: #1b2740;
+    --lt-f0a35e: #b85f14;
+    --lt-ff5f57: #e0443e;
+    --lt-febc2e: #c98b0e;
+    --lt-28c840: #28a745;
+    --lt-ffcc7a: #a86912;
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="note">
+    <strong>添加与放入 · 极简版</strong>
+    <span class="tag">简略交互原型</span>
+    <span>谁放入谁，直接写在标题和按钮上：<strong>放入「低频项目」 → 勾选 → 放入</strong></span>
+  </div>
+
+  <div class="demo-bar" id="demoBar">
+    <span class="demo-label">演示</span>
+    <button class="demo-btn" data-demo="pick">① 放入虚拟工作区</button>
+    <button class="demo-btn" data-demo="add">② 添加工作区</button>
+    <button class="demo-btn" data-demo="newfolder">③ 新建文件夹</button>
+    <button class="demo-btn" data-demo="clone">④ Git 克隆</button>
+    <button class="demo-btn" data-demo="menu">⑤ 右键直接放入</button>
+  </div>
+  <div class="demo-caption" id="demoCaption"></div>
+
+  <div class="window" id="win">
+    <div class="titlebar">
+      <div class="titlebar-left">
+        <div class="lights"><i class="light r"></i><i class="light y"></i><i class="light g"></i></div>
+        <span class="win-title">yguangbxiu-cli <span class="dim">/ 添加与放入 · 极简版</span></span>
+      </div>
+      <div class="titlebar-right">
+        <button class="icon-btn" id="themeToggle" title="切换深浅主题" aria-label="切换深浅主题">
+          <svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+          <svg class="moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="body">
+      <aside class="sidebar">
+        <div class="sb-list" id="sbList"></div>
+      </aside>
+      <section class="main" id="mainPanel"></section>
+    </div>
+
+    <div class="sheet-layer" id="sheetLayer"></div>
+    <div class="picker-layer" id="pickerLayer"></div>
+    <div id="ctxLayer"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <div class="principles">
+    <div class="principle"><span class="num">1</span><span><strong>落点在标题上，不在表单里。</strong>从哪个虚拟工作区点 ＋，就是「放入哪个虚拟工作区」。</span></div>
+    <div class="principle"><span class="num">2</span><span><strong>每个弹层只问一件事。</strong>放入＝勾选工作区；添加＝选从哪来；新建＝填名字。</span></div>
+    <div class="principle"><span class="num">3</span><span><strong>按钮就是结果。</strong>「放入（2）」「打开」「创建」「克隆」；点完即关，5 秒内可撤销。</span></div>
+  </div>
+  <div class="removed">相比上一版删掉了：待加入清单、将勾选加入清单、01/02/03 分步、落点 chips、五个来源页签、二次提交。</div>
+</div>
+
+<script>
+const ICO = {
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  folderPlus: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M12 11v6M9 14h6"/></svg>',
+  newFolder: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M12 9v7M8.5 12.5h7"/></svg>',
+  clone: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M6 8.5v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3M12 13.5v2"/></svg>',
+  ssh: '<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 9l3 2.5L6 14M11.5 14H17"/></svg>',
+  dots: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.3" fill="currentColor" stroke="none"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  checkSm: '<svg viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></svg>'
+};
+
+const COLORS = ['violet', 'blue', 'green', 'orange'];
+
+const DATA_INIT = {
+  groups: [
+    { id: 'g1', name: '低频项目', color: 'violet', members: ['ws-1', 'ws-2'], open: true },
+    { id: 'g2', name: '外包项目', color: 'orange', members: ['ws-3', 'ws-11'], open: false }
+  ],
+  projects: [
+    { id: 'ws-1', name: '官网', path: '~/IdeaProjects/website' },
+    { id: 'ws-2', name: '后台服务', path: '~/IdeaProjects/api' },
+    { id: 'ws-3', name: '设计框架', path: '~/IdeaProjects/design-kit' },
+    { id: 'ws-4', name: '博客', path: '~/IdeaProjects/blog' },
+    { id: 'ws-5', name: '脚本仓库', path: '~/IdeaProjects/scripts' },
+    { id: 'ws-6', name: 'dotfiles', path: '~/dotfiles' },
+    { id: 'ws-7', name: '测试机', path: 'ssh://dev@staging-02', kind: 'ssh' },
+    { id: 'ws-8', name: '移动端', path: '~/IdeaProjects/mobile-app' },
+    { id: 'ws-9', name: '日志分析', path: '~/IdeaProjects/log-analyzer' },
+    { id: 'ws-10', name: '文档站', path: '~/IdeaProjects/docs-site' },
+    { id: 'ws-11', name: '旧版官网', path: '~/IdeaProjects/legacy-site' }
+  ],
+  diskFolders: [
+    { name: '设计系统', path: '~/IdeaProjects/design-system' },
+    { name: '数据看板', path: '~/IdeaProjects/dashboard' },
+    { name: '博客', path: '~/IdeaProjects/blog' }
+  ],
+  parentOptions: ['~/IdeaProjects', '~/Work', '~/Desktop'],
+  pending: []
+};
+
+const CAP = {
+  pick: '场景：点「低频项目」上的 ＋ → 列表超过 5 条可搜索 / 收起，勾选后点「放入」。',
+  add: '场景：点侧栏右上角 ＋（或 ⌘O）→ 选一种方式添加工作区。',
+  newfolder: '场景：「低频项目」＋ → 新建文件夹 → 起名字 → 点「创建并放入」。',
+  clone: '场景：「低频项目」＋ → Git 克隆 → 粘贴地址 → 点「克隆并放入」。',
+  menu: '场景：在侧栏右键任意工作区 → 放入虚拟工作区 → 直接点一个组，一步到位。'
+};
+
+let DATA, S, toastTimer, currentUndo;
+let pendingTimers = [];
+
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function $(id){ return document.getElementById(id); }
+function clone(o){ return JSON.parse(JSON.stringify(o)); }
+function norm(p){ return String(p).replace(/^\/+/,'').replace(/\/+$/,'').toLowerCase(); }
+function newId(prefix){ return prefix + Math.random().toString(36).slice(2,7); }
+function groupById(id){ return DATA.groups.find(g => g.id === id) || null; }
+function projectById(id){ return DATA.projects.find(p => p.id === id) || null; }
+function ownerOf(pid){ return DATA.groups.find(g => g.members.includes(pid)) || null; }
+function projectByPath(path){ return DATA.projects.find(p => p.kind !== 'ssh' && norm(p.path) === norm(path)) || null; }
+function diskPathExists(path){ return !!projectByPath(path) || DATA.diskFolders.some(f => norm(f.path) === norm(path)); }
+function joinPath(parent, name){ return parent.replace(/\/+$/,'') + '/' + name; }
+function baseName(path){ return path.replace(/\/+$/,'').split('/').pop(); }
+function snapshotGroups(){
+  return DATA.groups.map(g => ({ id: g.id, name: g.name, color: g.color, members: g.members.slice(), open: g.open }));
+}
+
+function freshState(){
+  return {
+    view: null, form: null, dest: 'root', backTarget: null,
+    selected: new Set(), activeGroup: 'g1', demo: null, caption: '',
+    pickQuery: '', pickCollapsed: false, pickShowAll: false,
+    newName: '', newColor: 'violet', newGroupProjectId: null,
+    folderName: '', folderParent: '~/IdeaProjects',
+    repoURL: '', cloneDir: '', cloneDirEdited: false, cloneBranch: '',
+    cloneParent: '~/IdeaProjects', cloneShallow: false, cloneSub: false, advOpen: false,
+    sshHost: '', sshName: '',
+    picker: null, menu: null, refocusName: false
+  };
+}
+
+function clearTimers(){
+  pendingTimers.forEach(t => clearTimeout(t));
+  pendingTimers = [];
+  if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+}
+
+/* ---------- 派生状态 ---------- */
+
+function groupName(id){
+  const g = groupById(id);
+  return g ? g.name : '虚拟工作区';
+}
+
+function pickableProjects(){
+  const g = S.dest === 'root' ? null : groupById(S.dest);
+  return DATA.projects.filter(p => !g || !g.members.includes(p.id));
+}
+
+function selectedPickIds(){
+  const ok = new Set(pickableProjects().map(p => p.id));
+  return [...S.selected].filter(id => ok.has(id));
+}
+
+function sheetTitle(){
+  if (S.view === 'pick') return '放入「' + groupName(S.dest) + '」';
+  if (S.view === 'chooser') return S.dest === 'root' ? '添加工作区' : '添加到「' + groupName(S.dest) + '」';
+  if (S.view === 'newGroup') return '新建虚拟工作区';
+  if (S.view === 'form') {
+    if (S.form === 'newFolder') return '新建文件夹';
+    if (S.form === 'clone') return 'Git 克隆';
+    return '连接 SSH 主机';
+  }
+  return '';
+}
+
+function sheetSub(){
+  if (S.view === 'pick') return '勾选要放进去的工作区。';
+  if (S.view === 'chooser') return '从哪里添加？';
+  if (S.view === 'newGroup') {
+    const p = projectById(S.newGroupProjectId);
+    return '把「' + (p ? p.name : '') + '」放进去，先取个名字。';
+  }
+  if (S.view === 'form') {
+    const where = S.dest === 'root' ? '显示在项目列表' : '放入「' + groupName(S.dest) + '」';
+    if (S.form === 'newFolder') return '创建后' + where + '。';
+    if (S.form === 'clone') return '克隆完成后' + where + '。';
+    return '添加后' + where + '。';
+  }
+  return '';
+}
+
+function sheetEyebrow(){
+  if (S.view === 'pick') return '虚拟工作区';
+  if (S.view === 'chooser') return S.dest === 'root' ? '工作区' : '虚拟工作区';
+  return '';
+}
+
+function canGoBack(){
+  return S.view === 'form' && !!S.backTarget;
+}
+
+function hasPrimary(){
+  return S.view === 'pick' || S.view === 'newGroup' || S.view === 'form';
+}
+
+function folderState(){
+  const raw = S.folderName;
+  const name = raw.trim();
+  const path = name ? joinPath(S.folderParent, name) : '';
+  const out = { name, path, issueText: '', linkPath: '', blocked: true };
+  if (!raw) return out;
+  if (name === '.' || name === '..') return Object.assign(out, { issueText: '不能使用 . 或 ..' });
+  if (raw !== raw.trim()) return Object.assign(out, { issueText: '名称不能以空格开头或结尾' });
+  if (/[\/\\]/.test(raw) || /[\u0000-\u001f]/.test(raw)) return Object.assign(out, { issueText: '名称不能包含 / 或控制字符' });
+  if (diskPathExists(path)) return Object.assign(out, { issueText: '已经有同名文件夹', linkPath: path });
+  return Object.assign(out, { blocked: false });
+}
+
+function deriveDir(url){
+  let u = url.trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  if (!/^(https?:\/\/|ssh:\/\/|git@)/i.test(u)) return '';
+  if (u.toLowerCase().endsWith('.git')) u = u.slice(0, -4);
+  const parts = u.split(/[\/:]/);
+  return parts[parts.length - 1] || '';
+}
+
+function cloneState(){
+  const url = S.repoURL.trim();
+  const dirRaw = S.cloneDir;
+  const dir = dirRaw.trim();
+  const path = dir ? joinPath(S.cloneParent, dir) : '';
+  const out = { url, dir, path, issueText: '', linkPath: '', blocked: true };
+  if (!url && !dirRaw) return out;
+  if (!/^(https?:\/\/|ssh:\/\/|git@)\S+$/i.test(url)) return Object.assign(out, { issueText: '请输入完整的仓库地址' });
+  if (!dirRaw) return Object.assign(out, { issueText: '请填写目录名' });
+  if (dir === '.' || dir === '..') return Object.assign(out, { issueText: '不能使用 . 或 ..' });
+  if (dirRaw !== dir.trim()) return Object.assign(out, { issueText: '目录名不能以空格开头或结尾' });
+  if (/[\/\\]/.test(dirRaw) || /[\u0000-\u001f]/.test(dirRaw)) return Object.assign(out, { issueText: '目录名不能包含 / 或控制字符' });
+  if (diskPathExists(path)) return Object.assign(out, { issueText: '这里已经有同名文件夹', linkPath: path });
+  return Object.assign(out, { blocked: false });
+}
+
+function sshHostOk(){
+  const h = S.sshHost.trim();
+  return /^[^\s@]+@[^\s@]+$/.test(h) && !/\s/.test(h);
+}
+
+function primaryState(){
+  const out = { label: '', disabled: false, note: '', tone: 'dim' };
+  if (S.view === 'pick') {
+    const n = selectedPickIds().length;
+    out.label = '放入（' + n + '）';
+    out.disabled = n === 0;
+    const fromOther = selectedPickIds().some(id => ownerOf(id));
+    out.note = fromOther ? '选中的工作区会从原来的虚拟工作区改放到这里' : '只改侧栏分组，不动磁盘文件夹';
+  } else if (S.view === 'newGroup') {
+    out.label = '创建并放入';
+    const n = S.newName.trim();
+    if (!n) { out.disabled = true; out.note = '先起个名字'; out.tone = 'amber'; }
+    else if (DATA.groups.some(g => g.name === n)) { out.disabled = true; out.note = '已经有同名虚拟工作区'; out.tone = 'red'; }
+    else out.note = '只改侧栏分组，不动磁盘文件夹';
+  } else if (S.view === 'form') {
+    if (S.form === 'newFolder') {
+      out.label = S.dest === 'root' ? '创建' : '创建并放入';
+      const st = folderState();
+      out.disabled = st.blocked || !st.name;
+      out.note = '创建后自动打开';
+    } else if (S.form === 'clone') {
+      out.label = S.dest === 'root' ? '克隆' : '克隆并放入';
+      out.disabled = cloneState().blocked;
+      out.note = '后台克隆，完成后通知你';
+    } else if (S.form === 'ssh') {
+      out.label = S.dest === 'root' ? '添加' : '添加并放入';
+      const host = S.sshHost.trim();
+      if (!sshHostOk()) {
+        out.disabled = true;
+        if (host) { out.note = '请输入 user@host 形式的主机'; out.tone = 'red'; }
+      } else out.note = '添加后可在侧栏看到';
+    }
+  }
+  return out;
+}
+
+/* ---------- 渲染 ---------- */
+
+function render(){
+  document.querySelectorAll('.demo-btn').forEach(b => b.classList.toggle('on', b.dataset.demo === S.demo));
+  $('demoCaption').textContent = S.caption || '';
+  renderSidebar();
+  renderMain();
+  renderSheet();
+  renderPicker();
+  renderMenu();
+}
+
+function projectRowHTML(p){
+  const ico = p.kind === 'ssh' ? ICO.ssh : ICO.folder;
+  return '<div class="srow' + (p.fresh ? ' fresh' : '') + '" data-row="' + p.id + '">' +
+    '<span class="sico">' + ico + '</span>' +
+    '<span class="nm">' + esc(p.name) + '</span>' +
+    '<button class="row-menu" data-act="menu" data-id="' + p.id + '" title="工作区菜单">' + ICO.dots + '</button>' +
+    '</div>';
+}
+
+function pendingRowHTML(pd){
+  return '<div class="srow pending"><span class="pending-dot"></span><span class="nm">' + esc(pd.name) + '</span><span class="ptag">克隆中…</span></div>';
+}
+
+function renderSidebar(){
+  const owned = new Set(DATA.groups.flatMap(g => g.members));
+  const pendingRoot = DATA.pending.filter(p => !p.groupId);
+  const ungrouped = DATA.projects.filter(p => !owned.has(p.id));
+  const html = [];
+  html.push('<div class="sec"><span>工作区</span><button class="plusbtn" data-act="add-project" title="添加工作区">' + ICO.plus + '</button></div>');
+  if (!ungrouped.length && !pendingRoot.length) html.push('<div class="empty-line" style="padding:8px 6px;text-align:left">没有独立的工作区</div>');
+  for (const p of ungrouped) html.push(projectRowHTML(p));
+  for (const pd of pendingRoot) html.push(pendingRowHTML(pd));
+  html.push('<div class="sec sec-gap"><span>虚拟工作区</span></div>');
+  for (const g of DATA.groups) {
+    const pend = DATA.pending.filter(p => p.groupId === g.id);
+    html.push('<div class="vw' + (g.open ? ' open' : '') + '" data-color="' + g.color + '">' +
+      '<div class="vw-head" data-act="group-head" data-id="' + g.id + '">' +
+      '<span class="vw-chev">' + ICO.chev + '</span>' +
+      '<span class="vw-name">' + esc(g.name) + '</span>' +
+      '<span class="vw-count">' + (g.members.length + pend.length) + '</span>' +
+      '<button class="vw-plus" data-act="card-plus" data-id="' + g.id + '" title="放入工作区">' + ICO.plus + '</button>' +
+      '</div>');
+    if (g.open) {
+      html.push('<div class="vw-inner">');
+      for (const id of g.members) { const p = projectById(id); if (p) html.push(projectRowHTML(p)); }
+      for (const pd of pend) html.push(pendingRowHTML(pd));
+      if (!g.members.length && !pend.length) html.push('<div class="empty-line" style="padding:6px 4px;text-align:left;font-size:11px">还没有工作区，点 ＋ 放入</div>');
+      html.push('</div>');
+    }
+    html.push('</div>');
+  }
+  $('sbList').innerHTML = html.join('');
+}
+
+function renderMain(){
+  let g = groupById(S.activeGroup) || DATA.groups[0];
+  if (!g) { $('mainPanel').innerHTML = '<div class="mempty">还没有虚拟工作区</div>'; return; }
+  S.activeGroup = g.id;
+  const members = g.members.map(id => projectById(id)).filter(Boolean);
+  const pend = DATA.pending.filter(p => p.groupId === g.id);
+  const chips = members.map(p => '<span class="mchip">' + ICO.folder + esc(p.name) + '</span>').join('') +
+    pend.map(pd => '<span class="mchip pending"><span class="pending-dot"></span>' + esc(pd.name) + '</span>').join('');
+  $('mainPanel').innerHTML =
+    '<div class="main-eyebrow">虚拟工作区</div>' +
+    '<h2>' + esc(g.name) + '</h2>' +
+    '<p class="main-sub">把相关的工作区放在一起。只在侧栏分组，不动磁盘上的文件夹。</p>' +
+    '<div class="main-label">里面的工作区 <b>' + (members.length + pend.length) + '</b></div>' +
+    '<div class="mchips">' + (chips || '<span class="mempty">还没有工作区</span>') + '</div>' +
+    '<button class="main-add" data-act="card-plus" data-id="' + g.id + '">' + ICO.plus + ' 放入工作区…</button>';
+}
+
+function pickMatches(all){
+  const q = S.pickQuery.trim().toLowerCase();
+  if (!q) return all;
+  return all.filter(p => {
+    const own = ownerOf(p.id);
+    const hay = (p.name + ' ' + p.path + ' ' + (own ? own.name : '')).toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function pickRowHTML(p){
+  const own = ownerOf(p.id);
+  return '<label class="prow" title="' + esc(p.path) + '">' +
+    '<input type="checkbox" data-act="pick-project" data-id="' + p.id + '"' + (S.selected.has(p.id) ? ' checked' : '') + ' />' +
+    '<span class="nm">' + esc(p.name) + '</span>' +
+    (own ? '<span class="note">现在在「' + esc(own.name) + '」</span>' : '') +
+    '</label>';
+}
+
+function pickListHTML(){
+  const all = pickableProjects();
+  const q = S.pickQuery.trim();
+  const searching = q.length > 0;
+  const matched = pickMatches(all);
+  if (!all.length) return '<div class="plist"><div class="empty-line">别的工作区都已经在「' + esc(groupName(S.dest)) + '」里了。</div></div>';
+  if (searching && !matched.length) return '<div class="plist"><div class="empty-line">没有找到匹配的工作区</div></div>';
+  const visible = searching ? matched : (S.pickShowAll ? all : all.slice(0, 5));
+  return '<div class="plist">' + visible.map(pickRowHTML).join('') + '</div>';
+}
+
+function pickBodyHTML(){
+  const all = pickableProjects();
+  const n = all.length;
+  const sel = selectedPickIds().length;
+  const q = S.pickQuery.trim();
+  let body = '<div class="pick-head">' +
+    '<span class="pick-htitle">已有的工作区 <b>' + n + '</b></span>' +
+    (n ? '<button class="pick-toggle' + (S.pickCollapsed ? '' : ' open') + '" data-act="pick-toggle">' + (S.pickCollapsed ? '展开' : '收起') + ICO.chev + '</button>' : '') +
+    '</div>';
+  if (n && !S.pickCollapsed) {
+    if (n > 5) {
+      body += '<div class="pick-search">' + ICO.search +
+        '<input id="pickSearch" placeholder="搜索工作区" value="' + esc(S.pickQuery) + '" autocomplete="off" />' +
+        '<button class="sclear" id="pickSearchClear" data-act="pick-search-clear"' + (S.pickQuery ? '' : ' hidden') + '>×</button>' +
+        '<span class="picked-note" id="pickPickedNote"' + (sel ? '' : ' hidden') + '>已选 ' + sel + '</span></div>';
+    }
+    body += '<div id="pickListHost">' + pickListHTML() + '</div>';
+    if (n > 5) {
+      body += '<button class="more-btn" id="pickMoreBtn" data-act="pick-more"' + (q ? ' hidden' : '') + '>' +
+        (S.pickShowAll ? '收起，只显示前 5 个' : '展开剩余 ' + (n - 5) + ' 个') + '</button>';
+    }
+  }
+  body += '<div class="quick-label">列表里没有？直接添加新的：</div>' +
+    '<div class="quick-row">' +
+    '<button class="qbtn hot" data-act="quick" data-id="newFolder">' + ICO.plus + ' 新建文件夹</button>' +
+    '<button class="qbtn" data-act="quick" data-id="folder">打开文件夹…</button>' +
+    '<button class="qbtn" data-act="quick" data-id="clone">Git 克隆…</button>' +
+    '<button class="qbtn" data-act="quick" data-id="ssh">SSH 远程…</button>' +
+    '</div>';
+  return body;
+}
+
+function updatePickList(){
+  const host = $('pickListHost');
+  if (!host) return;
+  host.innerHTML = pickListHTML();
+}
+
+function renderSheet(){
+  const layer = $('sheetLayer');
+  layer.classList.toggle('show', !!S.view);
+  if (!S.view) { layer.innerHTML = ''; return; }
+  let body = '';
+  if (S.view === 'pick') {
+    body = pickBodyHTML();
+  } else if (S.view === 'chooser') {
+    const opts = [
+      { id: 'folder', ico: ICO.folderPlus, title: '打开文件夹', desc: '从电脑里选已经有的文件夹' },
+      { id: 'newFolder', ico: ICO.newFolder, title: '新建文件夹', desc: '新建一个空文件夹' },
+      { id: 'clone', ico: ICO.clone, title: 'Git 克隆', desc: '从仓库地址下载一份到本地' },
+      { id: 'ssh', ico: ICO.ssh, title: 'SSH 远程', desc: '连接服务器上的主机' }
+    ];
+    body = opts.map(o =>
+      '<button class="opt" data-act="choose" data-id="' + o.id + '">' +
+        '<span class="opt-ico">' + o.ico + '</span>' +
+        '<span class="opt-text"><span class="opt-title">' + o.title + '</span><span class="opt-desc">' + o.desc + '</span></span>' +
+        '<span class="chev">' + ICO.chev + '</span>' +
+      '</button>').join('');
+  } else if (S.view === 'form' && S.form === 'newFolder') {
+    body = '<div class="field"><label>文件夹名称</label>' +
+      '<input class="inp" id="folderName" placeholder="my-new-project" value="' + esc(S.folderName) + '" autocomplete="off" /></div>' +
+      '<div class="loc"><span>保存到</span><span class="loc-v">' + esc(S.folderParent) + '</span>' +
+      '<button class="link" data-act="pick-parent" data-target="folder">更改…</button></div>' +
+      '<div class="preview">将创建：<span id="folderPreview"></span></div>' +
+      '<p class="issue" id="folderIssue" hidden></p>';
+  } else if (S.view === 'form' && S.form === 'clone') {
+    body = '<div class="field"><label>仓库地址</label>' +
+      '<input class="inp" id="repoURL" placeholder="https://github.com/org/repo.git" value="' + esc(S.repoURL) + '" autocomplete="off" /></div>' +
+      '<div class="preview">将下载到：<span id="clonePreview"></span></div>' +
+      '<p class="issue" id="cloneIssue" hidden></p>' +
+      '<details class="adv" id="advDetails"' + (S.advOpen ? ' open' : '') + '><summary>更多选项</summary><div class="adv-body">' +
+      '<div class="row2"><div class="field"><label>分支（可选）</label><input class="inp" id="cloneBranch" placeholder="默认分支" value="' + esc(S.cloneBranch) + '" /></div>' +
+      '<div class="field"><label>目录名</label><input class="inp" id="cloneDir" value="' + esc(S.cloneDir) + '" /></div></div>' +
+      '<div class="loc"><span>保存到</span><span class="loc-v">' + esc(S.cloneParent) + '</span>' +
+      '<button class="link" data-act="pick-parent" data-target="clone">更改…</button></div>' +
+      '<label class="check"><input type="checkbox" id="cloneShallow"' + (S.cloneShallow ? ' checked' : '') + ' /> 浅克隆（--depth 1）</label>' +
+      '<label class="check"><input type="checkbox" id="cloneSub"' + (S.cloneSub ? ' checked' : '') + ' /> 包含子模块</label>' +
+      '</div></details>';
+  } else if (S.view === 'form' && S.form === 'ssh') {
+    body = '<div class="field"><label>主机</label><input class="inp" id="sshHost" placeholder="user@host" value="' + esc(S.sshHost) + '" autocomplete="off" /></div>' +
+      '<div class="field"><label>显示名称（可选）</label><input class="inp" id="sshName" placeholder="默认同主机" value="' + esc(S.sshName) + '" autocomplete="off" /></div>';
+  } else if (S.view === 'newGroup') {
+    body = '<div class="field"><label>名称</label><input class="inp" id="gName" placeholder="例如：低频项目" value="' + esc(S.newName) + '" autocomplete="off" /></div>' +
+      '<div class="colors"><span>颜色</span><div class="swatches">' +
+      COLORS.map(c => '<button class="swatch c-' + c + (S.newColor === c ? ' on' : '') + '" data-act="newcolor" data-id="' + c + '"></button>').join('') +
+      '</div></div>';
+  }
+  layer.innerHTML = '<div class="sheet" role="dialog" aria-label="' + esc(sheetTitle()) + '">' +
+    (canGoBack() ? '<button class="back" data-act="sheet-back">‹ 返回</button>' : '') +
+    (sheetEyebrow() ? '<div class="sheet-eyebrow">' + sheetEyebrow() + '</div>' : '') +
+    '<h3>' + esc(sheetTitle()) + '</h3>' +
+    '<p class="sub">' + esc(sheetSub()) + '</p>' +
+    '<div class="sheet-body">' + body + '</div>' +
+    '<div class="foot"><span class="foot-note" id="footNote"></span>' +
+    '<button class="btn" data-act="close-sheet">取消</button>' +
+    (hasPrimary() ? '<button class="btn primary" id="primaryBtn" data-act="primary"></button>' : '') +
+    '</div></div>';
+  updateDynamic();
+  if (S.refocusName) {
+    S.refocusName = false;
+    const el = $('gName');
+    if (el) el.focus();
+  }
+}
+
+function renderIssue(el, st){
+  if (!st.issueText) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  let html = '<span>' + esc(st.issueText) + '</span>';
+  if (st.linkPath) html += ' <button class="link-inline" data-act="open-existing-path" data-path="' + esc(st.linkPath) + '">直接打开它</button>';
+  el.innerHTML = html;
+}
+
+/* issue 里的内联链接样式 */
+const style = document.createElement('style');
+style.textContent = '.link-inline{color:var(--violet);font-size:11px;font-weight:600;margin-left:4px}.link-inline:hover{text-decoration:underline}';
+document.head.appendChild(style);
+
+function updateDynamic(){
+  if (!S.view) return;
+  if (S.view === 'pick') {
+    const note = $('pickPickedNote');
+    if (note) {
+      const n = selectedPickIds().length;
+      note.textContent = '已选 ' + n;
+      note.hidden = n === 0;
+    }
+    const clear = $('pickSearchClear');
+    if (clear) clear.hidden = !S.pickQuery;
+    const moreBtn = $('pickMoreBtn');
+    if (moreBtn) {
+      const total = pickableProjects().length;
+      moreBtn.hidden = !!S.pickQuery.trim();
+      moreBtn.textContent = S.pickShowAll ? '收起，只显示前 5 个' : '展开剩余 ' + Math.max(0, total - 5) + ' 个';
+    }
+  }
+  if (S.view === 'form' && S.form === 'newFolder') {
+    const st = folderState();
+    const pv = $('folderPreview'); if (pv) pv.textContent = st.name ? st.path : '…';
+    const is = $('folderIssue'); if (is) renderIssue(is, st);
+  }
+  if (S.view === 'form' && S.form === 'clone') {
+    const st = cloneState();
+    const pv = $('clonePreview'); if (pv) pv.textContent = st.path || joinPath(S.cloneParent, '<目录名>');
+    const is = $('cloneIssue'); if (is) renderIssue(is, st);
+  }
+  const st = primaryState();
+  const btn = $('primaryBtn');
+  if (btn) { btn.textContent = st.label; btn.disabled = st.disabled; }
+  const note = $('footNote');
+  if (note) {
+    note.textContent = st.note || '';
+    note.style.color = st.tone === 'red' ? 'var(--red)' : st.tone === 'amber' ? 'var(--amber)' : 'var(--ink-faint)';
+  }
+}
+
+/* ---------- 模拟选择框 ---------- */
+
+function openPicker(mode, target){
+  if (mode === 'parent') {
+    const cur = target === 'folder' ? S.folderParent : S.cloneParent;
+    S.picker = {
+      mode, target,
+      rows: DATA.parentOptions.map(p => ({ key: p, name: p })),
+      selected: new Set(DATA.parentOptions.includes(cur) ? [cur] : [])
+    };
+  } else {
+    S.picker = {
+      mode, target: null,
+      rows: DATA.diskFolders.map(f => ({ key: f.path, name: f.name })),
+      selected: new Set()
+    };
+  }
+  renderPicker();
+}
+
+function renderPicker(){
+  const layer = $('pickerLayer');
+  if (!S.picker) { layer.classList.remove('show'); layer.innerHTML = ''; return; }
+  const pk = S.picker;
+  const rows = pk.rows.map(r => {
+    const sel = pk.selected.has(r.key);
+    return '<div class="prow pick' + (sel ? ' sel' : '') + '" data-act="pick-row" data-key="' + esc(r.key) + '">' +
+      '<span class="pchk">' + (sel ? ICO.checkSm : '') + '</span>' +
+      '<span class="nm">' + esc(r.name) + '</span></div>';
+  }).join('');
+  layer.innerHTML = '<div class="picker" role="dialog" aria-label="' + (pk.mode === 'open' ? '打开文件夹' : '保存到') + '">' +
+    '<div class="phead"><span class="ptitle">' + (pk.mode === 'open' ? '打开文件夹' : '保存到') + '</span><span class="psim">系统选择框 · 原型示意</span></div>' +
+    '<div class="ppath">' + (pk.mode === 'open' ? '~/IdeaProjects' : '~') + '</div>' +
+    '<div class="plist picker-list">' + rows + '</div>' +
+    '<div class="pfoot"><span class="pnote">' + (pk.mode === 'open' ? '可多选，点「打开」即完成' : '选一个保存位置') + '</span>' +
+    '<button class="btn" data-act="picker-cancel">取消</button>' +
+    '<button class="btn primary" data-act="picker-ok"' + (pk.selected.size ? '' : ' disabled') + '>' + (pk.mode === 'open' ? '打开' : '选择') + '</button></div>' +
+    '</div>';
+  layer.classList.add('show');
+}
+
+function confirmPicker(){
+  const pk = S.picker;
+  if (!pk || !pk.selected.size) return;
+  if (pk.mode === 'parent') {
+    const val = [...pk.selected][0];
+    if (pk.target === 'folder') S.folderParent = val;
+    else S.cloneParent = val;
+    S.picker = null;
+    render();
+    return;
+  }
+  const paths = [...pk.selected];
+  S.picker = null;
+  commitOpenFolders(paths);
+}
+
+/* ---------- 右键菜单 ---------- */
+
+function renderMenu(){
+  const layer = $('ctxLayer');
+  if (!S.menu) { layer.classList.remove('show'); layer.innerHTML = ''; return; }
+  const p = projectById(S.menu.projectId);
+  if (!p) { S.menu = null; layer.classList.remove('show'); layer.innerHTML = ''; return; }
+
+  let x = S.menu.x, y = S.menu.y;
+  if (x == null) {
+    const row = document.querySelector('[data-row="' + p.id + '"]');
+    const wr = $('win').getBoundingClientRect();
+    if (row) {
+      const r = row.getBoundingClientRect();
+      x = r.right - wr.left + 6;
+      y = r.top - wr.top + r.height / 2 - 10;
+    } else { x = 100; y = 100; }
+  }
+  const winW = $('win').clientWidth, winH = $('win').clientHeight;
+  x = Math.max(8, Math.min(x, winW - 380));
+  y = Math.max(44, Math.min(y, winH - 150));
+
+  const own = ownerOf(p.id);
+  const targets = DATA.groups.filter(g => !own || g.id !== own.id);
+  const subItems = targets.map(g =>
+    '<button class="ctx-item" data-act="move-to" data-id="' + p.id + '" data-gid="' + g.id + '">' +
+    '<span class="dot c-' + g.color + '"></span>' + esc(g.name) + '</button>'
+  ).join('') +
+    (targets.length ? '<div class="ctx-sep"></div>' : '') +
+    '<button class="ctx-item" data-act="move-new" data-id="' + p.id + '">' + ICO.plus + ' 新建虚拟工作区…</button>';
+
+  const items = [];
+  if (!own) {
+    items.push('<div class="ctx-item has-sub"><span>放入虚拟工作区</span><span class="arrow">›</span><span class="submenu">' + subItems + '</span></div>');
+  } else {
+    items.push('<button class="ctx-item" data-act="move-root" data-id="' + p.id + '">移出虚拟工作区</button>');
+    items.push('<div class="ctx-item has-sub"><span>改放到其它虚拟工作区</span><span class="arrow">›</span><span class="submenu">' + subItems + '</span></div>');
+  }
+  items.push('<div class="ctx-sep"></div>');
+  items.push('<button class="ctx-item" data-act="dummy">' + ICO.folder + ' 在 Finder 中显示</button>');
+  items.push('<button class="ctx-item" data-act="dummy">' + ICO.copy + ' 复制路径</button>');
+
+  layer.innerHTML = '<div class="ctx-menu' + (S.menu.demo ? ' force-sub' : '') + '" style="left:' + x + 'px; top:' + y + 'px">' +
+    '<div class="ctx-head">' + esc(p.name) + '</div>' + items.join('') + '</div>';
+  layer.classList.add('show');
+}
+
+/* ---------- 导航与提交 ---------- */
+
+function closeSheet(){
+  S.view = null; S.form = null; S.picker = null; S.menu = null; S.backTarget = null; S.demo = null;
+  render();
+}
+
+function openPick(gid){
+  const g = groupById(gid);
+  if (!g) return;
+  S.view = 'pick'; S.form = null; S.dest = gid; S.backTarget = null;
+  S.selected = new Set(); S.pickQuery = ''; S.pickCollapsed = false; S.pickShowAll = false;
+  S.demo = null; S.activeGroup = gid;
+  S.caption = '场景：把工作区放入「' + g.name + '」。勾选已有的，或直接新建一个文件夹放进去。';
+  render();
+}
+
+function openChooserRoot(){
+  S.view = 'chooser'; S.form = null; S.dest = 'root'; S.backTarget = null;
+  S.demo = null;
+  S.caption = '场景：添加工作区。选一种方式：打开文件夹 / 新建文件夹 / Git 克隆 / SSH。';
+  render();
+}
+
+function chooseOption(id){
+  if (id === 'folder') { openPicker('open'); return; }
+  S.view = 'form'; S.form = id; S.backTarget = 'chooser'; S.demo = null;
+  render();
+  const el = document.querySelector('.sheet-body .inp');
+  if (el) el.focus();
+}
+
+function quickAdd(id){
+  if (S.view !== 'pick') return;
+  if (id === 'folder') { openPicker('open'); return; }
+  S.view = 'form'; S.form = id; S.backTarget = 'pick'; S.demo = null;
+  S.caption = id === 'newFolder'
+    ? '场景：「' + groupName(S.dest) + '」＋ → 新建文件夹 → 起名字 → 点「创建并放入」。'
+    : id === 'clone'
+      ? '场景：「' + groupName(S.dest) + '」＋ → Git 克隆 → 粘贴地址 → 点「克隆并放入」。'
+      : '场景：「' + groupName(S.dest) + '」＋ → SSH 远程 → 填主机 → 点「添加并放入」。';
+  render();
+  const el = document.querySelector('.sheet-body .inp');
+  if (el) el.focus();
+}
+
+function sheetBack(){
+  if (S.view !== 'form') return;
+  if (S.backTarget === 'pick') { S.view = 'pick'; S.form = null; S.backTarget = null; render(); return; }
+  if (S.backTarget === 'chooser') { S.view = 'chooser'; S.form = null; S.backTarget = null; render(); return; }
+}
+
+function openNewGroupSheetFor(pid){
+  const p = projectById(pid);
+  if (!p) return;
+  S.view = 'newGroup'; S.form = null; S.dest = 'root'; S.newGroupProjectId = pid;
+  S.newName = ''; S.newColor = 'violet'; S.refocusName = true; S.demo = null;
+  S.caption = '场景：把「' + p.name + '」放进一个新的虚拟工作区。';
+  render();
+}
+
+function resolveDestGroup(){
+  if (S.dest === 'root') return null;
+  return groupById(S.dest);
+}
+
+function assignProjects(ids, gid){
+  const g = groupById(gid);
+  if (!g) return;
+  for (const id of ids) DATA.groups.forEach(x => { x.members = x.members.filter(m => m !== id); });
+  for (const id of ids) if (!g.members.includes(id)) g.members.push(id);
+  g.open = true;
+}
+
+function primaryAction(){
+  if (!S.view) return;
+  if (S.view === 'pick') return commitPick();
+  if (S.view === 'newGroup') return commitNewGroup();
+  if (S.view === 'form') {
+    if (S.form === 'newFolder') return commitNewFolder();
+    if (S.form === 'clone') return commitClone();
+    if (S.form === 'ssh') return commitSSH();
+  }
+}
+
+function commitPick(){
+  const ids = selectedPickIds();
+  if (!ids.length) return;
+  const g = resolveDestGroup();
+  if (!g) return;
+  const snapshot = snapshotGroups();
+  const names = ids.map(id => projectById(id).name);
+  assignProjects(ids, g.id);
+  S.activeGroup = g.id;
+  closeSheet();
+  const msg = names.length === 1
+    ? '已把「' + names[0] + '」放入「' + g.name + '」'
+    : '已把 ' + names.length + ' 个工作区放入「' + g.name + '」';
+  showToast(msg, () => {
+    DATA.groups = clone(snapshot); render();
+    showToast('已撤销放入；归属已还原', null);
+  }, '撤销', 7000);
+}
+
+function commitOpenFolders(paths){
+  const g = resolveDestGroup();
+  const snapshot = snapshotGroups();
+  const opened = [], filed = [];
+  let skipped = 0;
+  for (const path of paths) {
+    const ex = projectByPath(path);
+    if (ex) {
+      if (g) { assignProjects([ex.id], g.id); filed.push(ex.name); }
+      else skipped++;
+      continue;
+    }
+    const f = DATA.diskFolders.find(d => norm(d.path) === norm(path));
+    const name = f ? f.name : baseName(path);
+    const id = newId('ws-');
+    DATA.projects.push({ id, name, path, fresh: true });
+    if (g) assignProjects([id], g.id);
+    opened.push(name);
+  }
+  if (g) S.activeGroup = g.id;
+  closeSheet();
+  if (g) {
+    const names = opened.concat(filed);
+    const msg = names.length === 1
+      ? '已把「' + names[0] + '」放入「' + g.name + '」'
+      : '已把 ' + names.length + ' 个工作区放入「' + g.name + '」';
+    showToast(msg, () => {
+      DATA.groups = clone(snapshot); render();
+      showToast(opened.length ? '已撤销放入；新打开的留在项目列表' : '已撤销放入；归属已还原', null);
+    }, '撤销', 7000);
+    return;
+  }
+  if (opened.length) {
+    showToast(opened.length === 1 ? '已打开「' + opened[0] + '」' : '已打开 ' + opened.length + ' 个工作区', null);
+  } else if (skipped) {
+    showToast('已经在项目列表里了，没有重复打开', null);
+  }
+}
+
+function commitNewFolder(){
+  const st = folderState();
+  if (st.blocked || !st.name) return;
+  const g = resolveDestGroup();
+  const snapshot = snapshotGroups();
+  const id = newId('ws-');
+  DATA.projects.push({ id, name: st.name, path: st.path, fresh: true });
+  if (g) { assignProjects([id], g.id); S.activeGroup = g.id; }
+  closeSheet();
+  if (g) {
+    showToast('已创建「' + st.name + '」并放入「' + g.name + '」', () => {
+      DATA.groups = clone(snapshot); render();
+      showToast('已撤销放入；新建的文件夹留在项目列表', null);
+    }, '撤销', 7000);
+  } else {
+    showToast('已创建「' + st.name + '」', null);
+  }
+}
+
+function commitClone(){
+  const cs = cloneState();
+  if (cs.blocked || !cs.url || !cs.dir) return;
+  const g = resolveDestGroup();
+  const snapshot = snapshotGroups();
+  const gid = g ? g.id : null;
+  if (g) { g.open = true; S.activeGroup = g.id; }
+  const pd = { id: newId('pd-'), name: cs.dir, path: cs.path, groupId: gid };
+  DATA.pending.push(pd);
+  closeSheet();
+  showToast('正在后台克隆「' + cs.dir + '」…', null);
+  const timer = setTimeout(() => {
+    DATA.pending = DATA.pending.filter(x => x.id !== pd.id);
+    const id = newId('ws-');
+    DATA.projects.push({ id, name: cs.dir, path: cs.path, fresh: true });
+    const gg = gid ? groupById(gid) : null;
+    if (gg) { assignProjects([id], gid); gg.open = true; S.activeGroup = gid; }
+    render();
+    if (gg) {
+      const gname = gg.name;
+      showToast('已把「' + cs.dir + '」放入「' + gname + '」', () => {
+        DATA.groups = clone(snapshot); render();
+        showToast('已撤销放入；克隆的仓库留在项目列表', null);
+      }, '撤销', 8000);
+    } else {
+      showToast('已克隆「' + cs.dir + '」', null);
+    }
+  }, 1700);
+  pendingTimers.push(timer);
+}
+
+function commitSSH(){
+  if (!sshHostOk()) return;
+  const host = S.sshHost.trim();
+  const name = S.sshName.trim() || host;
+  const path = 'ssh://' + host;
+  const ex = DATA.projects.find(p => p.kind === 'ssh' && p.path === path);
+  const g = resolveDestGroup();
+  const snapshot = snapshotGroups();
+  let movedOnly = false;
+  if (ex) {
+    if (!g) { closeSheet(); showToast('这台主机已经在项目列表里了', null); return; }
+    assignProjects([ex.id], g.id); S.activeGroup = g.id; movedOnly = true;
+  } else {
+    const id = newId('ws-');
+    DATA.projects.push({ id, name, path, kind: 'ssh', fresh: true });
+    if (g) { assignProjects([id], g.id); S.activeGroup = g.id; }
+  }
+  closeSheet();
+  if (g) {
+    const gname = g.name;
+    showToast('已把「' + name + '」放入「' + gname + '」', () => {
+      DATA.groups = clone(snapshot); render();
+      showToast(movedOnly ? '已撤销放入；归属已还原' : '已撤销放入；新添加的主机留在项目列表', null);
+    }, '撤销', 7000);
+  } else {
+    showToast('已添加「' + name + '」', null);
+  }
+}
+
+function commitNewGroup(){
+  const name = S.newName.trim();
+  if (!name || DATA.groups.some(g => g.name === name)) return;
+  const p = projectById(S.newGroupProjectId);
+  if (!p) return;
+  const snapshot = snapshotGroups();
+  const gid = newId('g-');
+  for (const x of DATA.groups) x.members = x.members.filter(m => m !== p.id);
+  DATA.groups.push({ id: gid, name, color: S.newColor, members: [p.id], open: true });
+  S.activeGroup = gid;
+  closeSheet();
+  showToast('已新建「' + name + '」并放入「' + p.name + '」', () => {
+    DATA.groups = clone(snapshot); render();
+    showToast('已撤销；归属已还原', null);
+  }, '撤销', 7000);
+}
+
+function directMove(pid, gid){
+  const p = projectById(pid), g = groupById(gid);
+  if (!p || !g || g.members.includes(pid)) return;
+  const snapshot = snapshotGroups();
+  assignProjects([pid], gid);
+  S.activeGroup = gid;
+  render();
+  showToast('已把「' + p.name + '」放入「' + g.name + '」', () => {
+    DATA.groups = clone(snapshot); render();
+    showToast('已撤销放入；归属已还原', null);
+  }, '撤销', 7000);
+}
+
+function directMoveRoot(pid){
+  const p = projectById(pid);
+  const prev = ownerOf(pid);
+  if (!p || !prev) return;
+  const snapshot = snapshotGroups();
+  DATA.groups.forEach(g => { g.members = g.members.filter(m => m !== pid); });
+  render();
+  showToast('已把「' + p.name + '」移出「' + prev.name + '」', () => {
+    DATA.groups = clone(snapshot); render();
+    showToast('已撤销；归属已还原', null);
+  }, '撤销', 7000);
+}
+
+/* ---------- toast ---------- */
+
+function showToast(msg, undo, undoLabel, ms){
+  const t = $('toast');
+  if (toastTimer) clearTimeout(toastTimer);
+  currentUndo = undo || null;
+  t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button class="undo" data-act="undo">' + esc(undoLabel || '撤销') + '</button>' : '');
+  t.classList.add('show');
+  toastTimer = setTimeout(() => { t.classList.remove('show'); currentUndo = null; }, ms || (undo ? 6000 : 3200));
+}
+
+/* ---------- 演示 ---------- */
+
+function resetAll(demo){
+  clearTimers();
+  DATA = clone(DATA_INIT);
+  S = freshState();
+  S.demo = demo;
+  currentUndo = null;
+  $('toast').classList.remove('show');
+  if (demo === 'pick') {
+    S.view = 'pick'; S.dest = 'g1'; S.selected = new Set(['ws-4']); S.caption = CAP.pick;
+  } else if (demo === 'add') {
+    S.view = 'chooser'; S.dest = 'root'; S.caption = CAP.add;
+  } else if (demo === 'newfolder') {
+    S.view = 'form'; S.form = 'newFolder'; S.dest = 'g1'; S.backTarget = 'pick';
+    S.folderName = 'scratch-pad'; S.caption = CAP.newfolder;
+  } else if (demo === 'clone') {
+    S.view = 'form'; S.form = 'clone'; S.dest = 'g1'; S.backTarget = 'pick';
+    S.repoURL = 'https://github.com/org/design-tokens.git'; S.cloneDir = 'design-tokens'; S.caption = CAP.clone;
+  } else if (demo === 'menu') {
+    S.menu = { projectId: 'ws-4', demo: true }; S.caption = CAP.menu;
+  }
+  render();
+}
+
+/* ---------- 事件 ---------- */
+
+function handleAct(act, b){
+  const id = b.dataset.id;
+  switch (act) {
+    case 'close-sheet': closeSheet(); return;
+    case 'primary': primaryAction(); return;
+    case 'sheet-back': sheetBack(); return;
+    case 'pick-toggle': S.pickCollapsed = !S.pickCollapsed; render(); return;
+    case 'pick-more': S.pickShowAll = !S.pickShowAll; render(); return;
+    case 'pick-search-clear': {
+      S.pickQuery = '';
+      const el = $('pickSearch');
+      if (el) { el.value = ''; el.focus(); }
+      updatePickList();
+      updateDynamic();
+      return;
+    }
+    case 'quick': quickAdd(id); return;
+    case 'choose': chooseOption(id); return;
+    case 'pick-parent': openPicker('parent', b.dataset.target); return;
+    case 'open-existing-path': if (S.view === 'form') commitOpenFolders([b.dataset.path]); return;
+    case 'newcolor': S.newColor = id; S.refocusName = true; render(); return;
+    case 'pick-row': {
+      if (!S.picker) return;
+      const key = b.dataset.key;
+      if (S.picker.mode === 'parent') S.picker.selected = new Set([key]);
+      else if (S.picker.selected.has(key)) S.picker.selected.delete(key);
+      else S.picker.selected.add(key);
+      renderPicker();
+      return;
+    }
+    case 'picker-cancel': S.picker = null; renderPicker(); return;
+    case 'picker-ok': confirmPicker(); return;
+    case 'add-project': openChooserRoot(); return;
+    case 'card-plus': openPick(id); return;
+    case 'group-head': {
+      const g = groupById(id);
+      if (g) { g.open = !g.open; S.activeGroup = id; renderSidebar(); renderMain(); }
+      return;
+    }
+    case 'menu': {
+      const wr = $('win').getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      S.menu = { projectId: id, x: r.right - wr.left - 182, y: r.top - wr.top - 2, demo: false };
+      renderMenu();
+      return;
+    }
+    case 'move-to': { const gid = b.dataset.gid; S.menu = null; renderMenu(); directMove(id, gid); return; }
+    case 'move-root': { S.menu = null; renderMenu(); directMoveRoot(id); return; }
+    case 'move-new': { S.menu = null; renderMenu(); openNewGroupSheetFor(id); return; }
+    case 'dummy': S.menu = null; renderMenu(); showToast('原型示意：该菜单项保持不变', null); return;
+    case 'undo': if (currentUndo) { const fn = currentUndo; currentUndo = null; fn(); } return;
+    default: return;
+  }
+}
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('#themeToggle')) {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    try { localStorage.setItem('ygbx-proto-theme', light ? 'dark' : 'light'); } catch (err) {}
+    return;
+  }
+  const demo = t.closest('[data-demo]');
+  if (demo) { resetAll(demo.dataset.demo); return; }
+  if (t === $('sheetLayer')) { closeSheet(); return; }
+  if (t === $('pickerLayer')) { S.picker = null; renderPicker(); return; }
+
+  const b = t.closest('[data-act]');
+  if (!b) {
+    if (S.menu) { S.menu = null; renderMenu(); }
+    return;
+  }
+  const act = b.dataset.act;
+  const inMenu = !!b.closest('.ctx-menu');
+  if (S.menu && !inMenu && act !== 'menu') { S.menu = null; renderMenu(); }
+  handleAct(act, b);
+});
+
+document.addEventListener('input', e => {
+  if (!S.view) return;
+  const el = e.target;
+  if (el.id === 'pickSearch') { S.pickQuery = el.value; updatePickList(); updateDynamic(); return; }
+  if (el.id === 'folderName') { S.folderName = el.value; updateDynamic(); return; }
+  if (el.id === 'repoURL') {
+    S.repoURL = el.value;
+    if (!S.cloneDirEdited) {
+      S.cloneDir = deriveDir(el.value);
+      const d = $('cloneDir'); if (d) d.value = S.cloneDir;
+    }
+    updateDynamic();
+    return;
+  }
+  if (el.id === 'cloneDir') { S.cloneDir = el.value; S.cloneDirEdited = true; updateDynamic(); return; }
+  if (el.id === 'cloneBranch') { S.cloneBranch = el.value; return; }
+  if (el.id === 'sshHost') { S.sshHost = el.value; updateDynamic(); return; }
+  if (el.id === 'sshName') { S.sshName = el.value; return; }
+  if (el.id === 'gName') { S.newName = el.value; updateDynamic(); return; }
+});
+
+document.addEventListener('change', e => {
+  if (!S.view) return;
+  const el = e.target;
+  if (el.dataset && el.dataset.act === 'pick-project') {
+    if (el.checked) S.selected.add(el.dataset.id);
+    else S.selected.delete(el.dataset.id);
+    updateDynamic();
+    return;
+  }
+  if (el.id === 'cloneShallow') { S.cloneShallow = el.checked; return; }
+  if (el.id === 'cloneSub') { S.cloneSub = el.checked; return; }
+});
+
+document.addEventListener('toggle', e => {
+  if (e.target && e.target.id === 'advDetails') S.advOpen = e.target.open;
+}, true);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (S.view === 'pick' && S.pickQuery && document.activeElement && document.activeElement.id === 'pickSearch') {
+      S.pickQuery = '';
+      const el = $('pickSearch');
+      if (el) el.value = '';
+      updatePickList();
+      updateDynamic();
+      return;
+    }
+    if (S.picker) { S.picker = null; renderPicker(); return; }
+    if (S.menu) { S.menu = null; renderMenu(); return; }
+    if (S.view) { closeSheet(); return; }
+    return;
+  }
+  if (e.key !== 'Enter') return;
+  if (S.picker) {
+    if (!S.picker.selected.size) return;
+    e.preventDefault();
+    confirmPicker();
+    return;
+  }
+  if (!S.view) return;
+  const t = e.target;
+  if (!t || t.tagName !== 'INPUT' || t.type === 'checkbox' || t.id === 'pickSearch') return;
+  const btn = $('primaryBtn');
+  if (btn && !btn.disabled) { e.preventDefault(); primaryAction(); }
+});
+
+resetAll('pick');
+</script>
+</body>
+</html>

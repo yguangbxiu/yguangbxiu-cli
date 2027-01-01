@@ -186,9 +186,6 @@ struct SidebarView: View, @MainActor Equatable {
                     request: request,
                     initialParent: store.active?.workingDirectory.deletingLastPathComponent()
                         ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("IdeaProjects"),
-                    onSmartSuggestions: hasSmartCleanupSuggestions
-                        ? { openVirtualWorkspaceSheet(.suggestions()) }
-                        : nil,
                     dismiss: dismissCurrentSheet
                 )
             case .virtualWorkspace(let request):
@@ -341,13 +338,6 @@ struct SidebarView: View, @MainActor Equatable {
 
     private func openVirtualWorkspaceSheet(_ request: VirtualWorkspaceSheetRequest) {
         sheet = .virtualWorkspace(request)
-    }
-
-    private var hasSmartCleanupSuggestions: Bool {
-        !VirtualWorkspaceRules.suggestions(
-            workspaces: store.workspaces,
-            groups: store.virtualWorkspaces
-        ).isEmpty
     }
 
     /// Shared subtitle string between the two bulk-close flows — folds
@@ -803,6 +793,19 @@ struct SidebarView: View, @MainActor Equatable {
         let canCreate = canCreateWorktree(from: parent)
         let scheduled = scheduledInfo(for: parent)
         let parentPath = parent.diskPath.path
+        // Direct "put in virtual workspace" targets for the row's ⋮ menu:
+        // every other group, so an ungrouped project can jump straight into
+        // any group and a grouped one can change groups without a sheet.
+        let workspaceMoveTargets: [SidebarWorkspaceRow.VirtualWorkspaceTarget] = parent.worktreeParentId == nil
+            ? store.virtualWorkspaces.compactMap { group in
+                if let virtualGroupId, group.id == virtualGroupId { return nil }
+                return SidebarWorkspaceRow.VirtualWorkspaceTarget(
+                    id: group.id,
+                    name: group.name,
+                    color: group.color
+                )
+            }
+            : []
 
         // One folder block per workspace (v4): neutral rounded container that
         // Project group card holds the folder head strip and the task tree.
@@ -826,11 +829,19 @@ struct SidebarView: View, @MainActor Equatable {
                     : nil,
                 onCreateWorktree: canCreate ? { store.requestCreateWorktree(parent) } : nil,
                 onTogglePin: { store.setPinned(!parent.isPinned, for: parent) },
-                onMoveToVirtualWorkspace: virtualGroupId == nil && parent.worktreeParentId == nil
-                    ? { openProjectIntentSheet(ProjectIntentRequest(.newGroup(preselected: [parent.id]))) }
+                virtualWorkspaceTargets: workspaceMoveTargets,
+                onMoveToVirtualWorkspaceGroup: parent.worktreeParentId == nil
+                    ? { targetId in
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            store.assignWorkspaces([parent.id], to: targetId)
+                        }
+                    }
                     : nil,
                 onMoveOutOfVirtualWorkspace: virtualGroupId != nil
                     ? { store.moveOutWorkspace(parent.id) }
+                    : nil,
+                onMoveToNewVirtualWorkspace: parent.worktreeParentId == nil
+                    ? { openProjectIntentSheet(ProjectIntentRequest(.newGroup(preselected: [parent.id]))) }
                     : nil,
                 keyLabel: keyLabel,
                 scheduledBadge: scheduled.badge,
@@ -1068,8 +1079,11 @@ private struct DraggableWorkspaceRow: View {
     var onCreateWorktree: (() -> Void)? = nil
     var onTogglePin: (() -> Void)? = nil
     var onGoToSource: (() -> Void)? = nil
-    var onMoveToVirtualWorkspace: (() -> Void)? = nil
+    /// Groups this project can be put into directly from its context menu.
+    var virtualWorkspaceTargets: [SidebarWorkspaceRow.VirtualWorkspaceTarget] = []
+    var onMoveToVirtualWorkspaceGroup: ((UUID) -> Void)? = nil
     var onMoveOutOfVirtualWorkspace: (() -> Void)? = nil
+    var onMoveToNewVirtualWorkspace: (() -> Void)? = nil
     /// `⌥⌘N` chip for this folder — nil on worktrees, which are nested rows
     /// rather than entries in the folder list the keys count.
     var keyLabel: String? = nil
@@ -1195,8 +1209,10 @@ private struct DraggableWorkspaceRow: View {
             disclosure: store.isBulkSelecting ? nil : disclosure,
             onCreateWorktree: store.isBulkSelecting ? nil : onCreateWorktree,
             onGoToSource: onGoToSource,
-            onMoveToVirtualWorkspace: store.isBulkSelecting ? nil : onMoveToVirtualWorkspace,
+            virtualWorkspaceTargets: virtualWorkspaceTargets,
+            onMoveToVirtualWorkspaceGroup: store.isBulkSelecting ? nil : onMoveToVirtualWorkspaceGroup,
             onMoveOutOfVirtualWorkspace: store.isBulkSelecting ? nil : onMoveOutOfVirtualWorkspace,
+            onMoveToNewVirtualWorkspace: store.isBulkSelecting ? nil : onMoveToNewVirtualWorkspace,
             onTogglePin: store.isBulkSelecting ? nil : onTogglePin,
             onAddTask: store.isBulkSelecting ? nil : { anchor in
                 if let anchor {

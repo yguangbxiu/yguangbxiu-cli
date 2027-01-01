@@ -2,16 +2,17 @@ import Foundation
 import SwiftUI
 
 /// One presentation request for the sidebar's single `.sheet(item:)` host.
-/// Every entry (sidebar ＋ / ⌘O, aggregate-card ＋, project row "Move to…")
-/// opens the same unified sheet; `initial` only pre-fills destination / source.
+/// Every entry (sidebar ＋ / ⌘O, aggregate-card ＋, project menu "New Virtual
+/// Workspace…") opens the same sheet on a different page; `initial` decides
+/// which page and pre-fills its destination / project.
 struct ProjectIntentRequest: Identifiable, Equatable {
     enum Initial: Equatable {
-        /// Sidebar ＋ / ⌘O / menu: ungrouped, choose page.
+        /// Sidebar ＋ / ⌘O / menu: the four-way "Add Workspace" chooser.
         case addProject
-        /// Aggregate card ＋ / right-click: destination pre-set to that group.
+        /// Aggregate card ＋ / right-click: 「Put into “X”」 picker for that group.
         case group(UUID)
-        /// Project row "Move to Virtual Workspace…": new group, source pre-set
-        /// to existing projects with the triggering item checked and staged.
+        /// Project menu "New Virtual Workspace…": name + colour, put the
+        /// triggering project in.
         case newGroup(preselected: [UUID])
     }
 
@@ -299,5 +300,106 @@ enum ProjectIntentRules {
             return "\(labels[kind] ?? kind.rawValue) \(count)"
         }
         .joined(separator: " · ")
+    }
+}
+
+// MARK: - "Put in virtual workspace" pick list
+
+/// One row in the 「放入「X」」 picker: a top-level workspace that is not yet
+/// in the destination group. `ownerGroupName` is the *other* virtual workspace
+/// it currently belongs to (picking it moves it here).
+struct ProjectIntentCandidate: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let pathText: String
+    let ownerGroupName: String?
+}
+
+/// Pure list rules for the pick sheet: candidates, search and the "first 5 +
+/// show remaining" projection. Kept free of SwiftUI so the collapse / search
+/// behavior is unit-testable without mounting the sheet.
+@MainActor
+enum ProjectIntentPickList {
+    static let pageSize = 5
+
+    static func candidates(
+        workspaces: [Workspace],
+        groups: [VirtualWorkspace],
+        destinationGroupId: UUID
+    ) -> [ProjectIntentCandidate] {
+        let destination = groups.first { $0.id == destinationGroupId }
+        let destinationMembers = Set(destination?.workspaceIds ?? [])
+        var ownerByWorkspace: [UUID: String] = [:]
+        for group in groups where group.id != destinationGroupId {
+            for id in group.workspaceIds where ownerByWorkspace[id] == nil {
+                ownerByWorkspace[id] = group.name
+            }
+        }
+        return workspaces.compactMap { workspace in
+            // Worktrees follow their parent row and are never filed alone.
+            guard workspace.worktreeParentId == nil,
+                  !destinationMembers.contains(workspace.id) else { return nil }
+            let pathText: String
+            if let host = workspace.sshRemoteHost {
+                pathText = host
+            } else {
+                pathText = (workspace.rootDirectory.path as NSString).abbreviatingWithTildeInPath
+            }
+            return ProjectIntentCandidate(
+                id: workspace.id,
+                name: workspace.title,
+                pathText: pathText,
+                ownerGroupName: ownerByWorkspace[workspace.id]
+            )
+        }
+    }
+
+    static func matches(_ candidates: [ProjectIntentCandidate], query: String) -> [ProjectIntentCandidate] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return candidates }
+        return candidates.filter { candidate in
+            candidate.name.lowercased().contains(needle)
+                || candidate.pathText.lowercased().contains(needle)
+                || (candidate.ownerGroupName?.lowercased().contains(needle) ?? false)
+        }
+    }
+
+    struct Projection: Equatable, Sendable {
+        var rows: [ProjectIntentCandidate]
+        /// Number of rows folded away behind 「展开剩余 N 个」 (0 while searching
+        /// or after expanding all).
+        var hiddenCount: Int
+        var showsSearch: Bool
+        var showsExpandToggle: Bool
+    }
+
+    /// Collapse / expand + search projection:
+    /// - search is offered only when the list has more than `pageSize` rows;
+    /// - without a query the list starts at 5 rows unless `showAll` is on;
+    /// - while searching every match is shown and the expand toggle hides.
+    static func project(
+        _ candidates: [ProjectIntentCandidate],
+        query: String,
+        showAll: Bool
+    ) -> Projection {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searching = !trimmed.isEmpty
+        let filtered = searching ? matches(candidates, query: trimmed) : candidates
+        let overPage = candidates.count > pageSize
+        let rows: [ProjectIntentCandidate]
+        let hiddenCount: Int
+        if searching || showAll || !overPage {
+            rows = filtered
+            hiddenCount = 0
+        } else {
+            rows = Array(filtered.prefix(pageSize))
+            hiddenCount = filtered.count - rows.count
+        }
+        return Projection(
+            rows: rows,
+            hiddenCount: hiddenCount,
+            showsSearch: overPage,
+            showsExpandToggle: overPage && !searching && !filtered.isEmpty
+        )
     }
 }

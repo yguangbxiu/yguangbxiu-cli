@@ -282,6 +282,14 @@ struct SidebarNameBranchLayout: Layout {
 }
 
 struct SidebarWorkspaceRow: View {
+    /// One virtual workspace a project can be put into straight from its
+    /// context menu (membership only, instant + 5s undo).
+    struct VirtualWorkspaceTarget: Identifiable, Equatable {
+        let id: UUID
+        let name: String
+        let color: VirtualWorkspaceColor
+    }
+
     /// Disclosure state for a source workspace that owns worktree children.
     /// `toggle` is wired by the sidebar's parent — the row only renders the
     /// chevron and forwards the click.
@@ -323,12 +331,18 @@ struct SidebarWorkspaceRow: View {
     /// shortcut when the user is deep in a worktree and wants the main
     /// repo's tab back.
     var onGoToSource: (() -> Void)? = nil
-    /// Non-nil on an unowned top-level project row: opens the virtual
-    /// workspace sheet with this project preselected.
-    var onMoveToVirtualWorkspace: (() -> Void)? = nil
-    /// Non-nil on an owned top-level project row: moves it back to 全部项目.
-    /// Mutually exclusive with `onMoveToVirtualWorkspace`.
+    /// Groups this project can be put into directly from its ⋮ menu. Empty for
+    /// worktree rows and when no other group exists.
+    var virtualWorkspaceTargets: [VirtualWorkspaceTarget] = []
+    /// Non-nil on top-level project rows: files this project into the chosen
+    /// group immediately (no sheet).
+    var onMoveToVirtualWorkspaceGroup: ((UUID) -> Void)? = nil
+    /// Non-nil on an owned top-level project row: moves it back to the
+    /// ungrouped project list.
     var onMoveOutOfVirtualWorkspace: (() -> Void)? = nil
+    /// Non-nil on top-level project rows: opens the small "New Virtual
+    /// Workspace" sheet with this project pre-filled.
+    var onMoveToNewVirtualWorkspace: (() -> Void)? = nil
     /// Non-nil on worktree workspace rows: the pointer entering / leaving the
     /// row asks `SidebarWorktreeHover` to verify the directory still exists
     /// (debounced, cached, off-main — never a poll).
@@ -410,6 +424,8 @@ struct SidebarWorkspaceRow: View {
         rowTapSuppressedUntil = Date().addingTimeInterval(0.25)
     }
     @State private var isContextMenuOpen = false
+    @State private var showsVirtualWorkspaceTargets = false
+    @State private var isVirtualWorkspaceTargetsRowHovered = false
     @State private var isRenameOpen = false
     @State private var pendingRename = ""
     @State private var tagEditorSeed: PopoverPresentation<WorkspaceTag?>?
@@ -555,18 +571,56 @@ struct SidebarWorkspaceRow: View {
                         onGoToSource()
                     }
                 }
-                if let onMoveToVirtualWorkspace {
-                    YgbxMenuRow(title: "Move to Virtual Workspace…", systemName: "square.stack") {
+                if let onMoveOutOfVirtualWorkspace {
+                    YgbxMenuRow(title: "Move Out of Virtual Workspace", systemName: "arrow.up.forward.square") {
                         isContextMenuOpen = false
-                        // One tick so the popover finishes dismissing before
-                        // the sheet anchors.
-                        DispatchQueue.main.async { onMoveToVirtualWorkspace() }
+                        showsVirtualWorkspaceTargets = false
+                        onMoveOutOfVirtualWorkspace()
                     }
                 }
-                if let onMoveOutOfVirtualWorkspace {
-                    YgbxMenuRow(title: "Move Out to Ungrouped", systemName: "arrow.up.forward.square") {
-                        isContextMenuOpen = false
-                        onMoveOutOfVirtualWorkspace()
+                if onMoveToVirtualWorkspaceGroup != nil || onMoveToNewVirtualWorkspace != nil {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            showsVirtualWorkspaceTargets.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: Theme.space2) {
+                            MenuRowGlyph(systemName: "square.stack", tint: Theme.chromeMuted)
+                            Text(verbatim: onMoveOutOfVirtualWorkspace != nil
+                                 ? String(localized: "Move to Another Virtual Workspace", bundle: .ygbxResources)
+                                 : String(localized: "Put in Virtual Workspace", bundle: .ygbxResources))
+                                .font(Theme.display(12.5, weight: .regular))
+                                .foregroundStyle(Theme.chromeForeground)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Theme.chromeFaint)
+                                .rotationEffect(.degrees(showsVirtualWorkspaceTargets ? 90 : 0))
+                        }
+                        .padding(.horizontal, Theme.space2 + 2)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .menuRowHover(isVirtualWorkspaceTargetsRowHovered)
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isVirtualWorkspaceTargetsRowHovered = $0 }
+                    if showsVirtualWorkspaceTargets {
+                        ForEach(virtualWorkspaceTargets) { target in
+                            VirtualWorkspaceTargetMenuRow(target: target) {
+                                isContextMenuOpen = false
+                                showsVirtualWorkspaceTargets = false
+                                onMoveToVirtualWorkspaceGroup?(target.id)
+                            }
+                        }
+                        if let onMoveToNewVirtualWorkspace {
+                            YgbxMenuRow(title: "New Virtual Workspace…", systemName: "plus") {
+                                isContextMenuOpen = false
+                                showsVirtualWorkspaceTargets = false
+                                DispatchQueue.main.async { onMoveToNewVirtualWorkspace() }
+                            }
+                        }
                     }
                 }
                 YgbxMenuDivider()
@@ -601,6 +655,9 @@ struct SidebarWorkspaceRow: View {
                 onRename(pendingRename)
                 isRenameOpen = false
             }
+        }
+        .onChange(of: isContextMenuOpen) { _, isOpen in
+            if !isOpen { showsVirtualWorkspaceTargets = false }
         }
         .help(hoveredBadgeHelp ?? workspace.sidebarTooltip(agents: readout.agents, unseen: unread))
         .onChange(of: workspace.renameRequested) { _, requested in
@@ -1088,5 +1145,38 @@ struct SidebarWorkspaceRow: View {
         // into a filled block, while the prototype marks it with a 2pt edge
         // only).
         Color.clear.workspaceTagStripe(workspace.tag)
+    }
+}
+
+/// One target group row inside the workspace context menu's inline submenu.
+private struct VirtualWorkspaceTargetMenuRow: View {
+    let target: SidebarWorkspaceRow.VirtualWorkspaceTarget
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: Theme.space2) {
+                Circle()
+                    .fill(target.color.accentColor)
+                    .frame(width: 7, height: 7)
+                    .frame(width: MenuRowGlyph.columnWidth)
+                Text(verbatim: target.name)
+                    .font(Theme.display(12.5, weight: .regular))
+                    .foregroundStyle(Theme.chromeForeground)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Theme.space2 + 2)
+            .padding(.vertical, 6)
+            .padding(.leading, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .menuRowHover(isHovered)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }

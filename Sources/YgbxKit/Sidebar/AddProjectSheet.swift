@@ -1,62 +1,77 @@
 import AppKit
 import SwiftUI
 
-/// The single unified "Add / File Projects" sheet. Every entry point
-/// (sidebar ＋ / ⌘O, aggregate-card ＋ / context menu, project-row "Move to…")
-/// lands here with a different `ProjectIntentRequest.Initial`, never in a
-/// second competing form:
+/// The single "Add / Put in" sheet. Every entry point lands on exactly one
+/// page and each page asks one question:
 ///
-///   01  Where it lands  — 不分组 / existing virtual workspace / new group
-///   02  Where it comes from — existing / local disk / new folder / Git clone / SSH
-///   03  Staging basket  — cross-source accumulated rows, one commit unit
+///   - Group card ＋ / context menu → 「Put into “X”」: check existing
+///     workspaces (collapse / search when > 5), or jump straight to
+///     new-folder / open-folder / clone / SSH for brand-new workspaces.
+///   - Sidebar ＋ / ⌘O → 「Add Workspace」: pick one of four ways to add to
+///     the project list.
+///   - Project row ⋮ → new virtual workspace → name + colour, put that
+///     workspace in.
 ///
-/// Side-effect ordering: all field/destination validation happens before any
-/// disk or network work. Fast sources commit through
-/// `WorkspaceStore.commitProjectIntent` and close the sheet at once; clone rows
-/// are handed to `BackgroundCloneCenter`, which keeps cloning after the sheet
-/// closes and commits + notifies when each clone finishes.
+/// There is no destination picker, no staging basket and no second confirm:
+/// each page's primary button is the result (`Put In (n)`, `Create & Put In`,
+/// `Clone & Put In`, `Add & Put In`), then the sheet closes. Membership
+/// changes route through `WorkspaceStore` so the 5s undo toast still applies.
 struct ProjectIntentSheet: View {
+    enum Page: Equatable {
+        case pick
+        case chooser
+        case newFolder
+        case clone
+        case ssh
+        case newGroup
+
+        var isForm: Bool {
+            self == .newFolder || self == .clone || self == .ssh
+        }
+    }
+
     enum SourceField: Hashable {
         case folderName
         case repositoryURL
         case directoryName
         case sshHost
+        case newGroupName
     }
 
-    enum DestinationKind: Equatable {
-        case root
-        case group(UUID)
-        case new
+    private struct PrimaryAction {
+        let title: String
+        let disabled: Bool
+        let run: () -> Void
     }
 
     let store: WorkspaceStore
     let request: ProjectIntentRequest
     let initialParent: URL
-    let onSmartSuggestions: (() -> Void)?
     let dismiss: () -> Void
 
-    @State private var destKind: DestinationKind
+    private let destination: VirtualWorkspaceDestination
+
+    @State private var page: Page
+    @State private var backPage: Page
+    @State private var pageNotice: String?
+    @State private var inlineNotice: String?
+
+    // Pick page
+    @State private var pickSelection: Set<UUID> = []
+    @State private var isPickCollapsed = false
+    @State private var pickShowAll = false
+    @State private var pickQuery = ""
+
+    // New virtual workspace page
+    @State private var groupWorkspaceIds: [UUID]
     @State private var newGroupName = ""
     @State private var newGroupColor: VirtualWorkspaceColor = .violet
 
-    @State private var source: ProjectIntentSource
-    @State private var staged: [ProjectIntentItem] = []
-    @State private var formError: String?
-    @State private var formNotice: String?
-
-    // Existing projects tab
-    @State private var selectedExisting: Set<UUID> = []
-
-    // Local disk tab (pending rows, not yet in the staging basket)
-    @State private var selectedDiskURLs: [URL] = []
-    @State private var diskNotice: String?
-
-    // New folder tab
+    // New folder page
     @State private var parent: URL
     @State private var folderName = ""
-    @State private var folderError: String?
 
-    // Git clone tab
+    // Clone page
     @State private var repositoryURL = ""
     @State private var directoryName = ""
     @State private var directoryNameEdited = false
@@ -64,8 +79,9 @@ struct ProjectIntentSheet: View {
     @State private var branch = ""
     @State private var shallow = false
     @State private var recurseSubmodules = false
+    @State private var isAdvancedOpen = false
 
-    // SSH tab
+    // SSH page
     @State private var sshHost = ""
     @State private var sshDisplayName = ""
 
@@ -75,85 +91,77 @@ struct ProjectIntentSheet: View {
         store: WorkspaceStore,
         request: ProjectIntentRequest,
         initialParent: URL,
-        onSmartSuggestions: (() -> Void)? = nil,
         dismiss: @escaping () -> Void
     ) {
         self.store = store
         self.request = request
         self.initialParent = initialParent
-        self.onSmartSuggestions = onSmartSuggestions
         self.dismiss = dismiss
 
-        let owned = SidebarListRules.ownedWorkspaceIds(in: store.virtualWorkspaces)
+        // Any top-level workspace (ungrouped or owned by another group) can
+        // seed a brand-new virtual workspace; worktrees never are candidates.
         let allowed = Set(
             store.workspaces
-                .filter { $0.worktreeParentId == nil && !owned.contains($0.id) }
+                .filter { $0.worktreeParentId == nil }
                 .map(\.id)
         )
-        var initialDest: DestinationKind = .root
-        var initialSource: ProjectIntentSource = .existing
-        var preselectedStaged: [ProjectIntentItem] = []
+        var startPage: Page = .chooser
+        var startDestination: VirtualWorkspaceDestination = .root
+        var preselected: [UUID] = []
         switch request.initial {
         case .addProject:
-            initialDest = .root
-            initialSource = .existing
+            startPage = .chooser
+            startDestination = .root
         case .group(let groupId):
-            initialDest = store.virtualWorkspaces.contains(where: { $0.id == groupId })
-                ? .group(groupId)
-                : .new
-            initialSource = .existing
-        case .newGroup(let preselected):
-            initialDest = .new
-            initialSource = .existing
-            let chosen = Set(preselected.filter { allowed.contains($0) })
-            for workspace in store.workspaces where chosen.contains(workspace.id) {
-                preselectedStaged.append(ProjectIntentRules.makeAssign(workspace))
+            if store.virtualWorkspaces.contains(where: { $0.id == groupId }) {
+                startPage = .pick
+                startDestination = .group(groupId)
+            } else {
+                startPage = .chooser
+                startDestination = .root
             }
+        case .newGroup(let ids):
+            startPage = .newGroup
+            startDestination = .root
+            preselected = ids.filter { allowed.contains($0) }
         }
-        _destKind = State(initialValue: initialDest)
-        _source = State(initialValue: initialSource)
-        _staged = State(initialValue: preselectedStaged)
+        self.destination = startDestination
+        _page = State(initialValue: startPage)
+        _backPage = State(initialValue: .chooser)
+        _groupWorkspaceIds = State(initialValue: preselected)
         _parent = State(initialValue: initialParent)
     }
 
     // MARK: - Derived state
 
-    private var destination: VirtualWorkspaceDestination {
-        switch destKind {
-        case .root: return .root
-        case .group(let id): return .group(id)
-        case .new:
-            return .new(
-                name: newGroupName.trimmingCharacters(in: .whitespacesAndNewlines),
-                color: newGroupColor
-            )
+    private var destinationGroup: VirtualWorkspace? {
+        if case .group(let id) = destination {
+            return store.virtualWorkspaces.first { $0.id == id }
         }
+        return nil
     }
 
-    private var currentDestinationError: String? {
-        store.virtualWorkspaceDestinationError(destination)
-    }
+    private var destinationGroupName: String? { destinationGroup?.name }
 
-    private var trimmedName: String {
-        newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var destinationTitle: String {
-        switch destKind {
-        case .root:
-            return String(localized: "No group", bundle: .ygbxResources)
-        case .group(let id):
-            return store.virtualWorkspaces.first(where: { $0.id == id })?.name
-                ?? String(localized: "No group", bundle: .ygbxResources)
-        case .new:
-            return trimmedName.isEmpty
-                ? String(localized: "New Virtual Workspace", bundle: .ygbxResources)
-                : trimmedName
+    private var destinationIssue: String? {
+        if case .group(let id) = destination,
+           !store.virtualWorkspaces.contains(where: { $0.id == id }) {
+            return String(localized: "Virtual workspace no longer exists", bundle: .ygbxResources)
         }
+        return nil
     }
 
-    private var canSubmit: Bool {
-        !staged.isEmpty && currentDestinationError == nil
+    private var pickCandidates: [ProjectIntentCandidate] {
+        guard case .group(let gid) = destination else { return [] }
+        return ProjectIntentPickList.candidates(
+            workspaces: store.workspaces,
+            groups: store.virtualWorkspaces,
+            destinationGroupId: gid
+        )
+    }
+
+    private var selectedPickIDs: [UUID] {
+        pickCandidates.filter { pickSelection.contains($0.id) }.map(\.id)
     }
 
     private var folderCheck: AddProjectModel.NameCheck {
@@ -164,12 +172,18 @@ struct ProjectIntentSheet: View {
         AddProjectModel.checkName(directoryName, in: parent)
     }
 
+    private var repositoryURLTrimmed: String {
+        repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var repositoryURLOk: Bool {
+        AddProjectModel.isValidRepositoryURL(repositoryURL)
+    }
+
     private var cloneRequest: AddProjectModel.CloneRequest? {
-        guard AddProjectModel.isValidRepositoryURL(repositoryURL), cloneCheck.isValid else {
-            return nil
-        }
+        guard repositoryURLOk, cloneCheck.isValid else { return nil }
         return AddProjectModel.CloneRequest(
-            url: repositoryURL.trimmingCharacters(in: .whitespacesAndNewlines),
+            url: repositoryURLTrimmed,
             parent: parent,
             directoryName: cloneCheck.name,
             branch: branch,
@@ -184,102 +198,134 @@ struct ProjectIntentSheet: View {
         return (normalized, display.isEmpty ? nil : display)
     }
 
-    private var selectableProjects: [Workspace] {
-        store.workspaces.filter { $0.worktreeParentId == nil }
-    }
+    private var canGoBack: Bool { page.isForm }
 
-    private var ownedIds: Set<UUID> {
-        SidebarListRules.ownedWorkspaceIds(in: store.virtualWorkspaces)
-    }
-
-    private var availableExistingIds: [UUID] {
-        selectableProjects.filter { !ownedIds.contains($0.id) }.map(\.id)
-    }
-
-    private var allAvailableSelected: Bool {
-        !availableExistingIds.isEmpty && availableExistingIds.allSatisfy { selectedExisting.contains($0) }
-    }
-
-    private var submitLabel: String {
-        let count = staged.count
-        let base: String
-        if destKind == .root {
-            base = String.localizedStringWithFormat(
-                String(localized: "Add directly (%d)", bundle: .ygbxResources), count
-            )
-        } else {
-            base = String.localizedStringWithFormat(
-                String(localized: "Add and file into “%@” (%d)", bundle: .ygbxResources),
-                destinationTitle, count
-            )
+    private var eyebrowText: String? {
+        switch page {
+        case .pick, .newGroup:
+            return String(localized: "Virtual Workspace", bundle: .ygbxResources)
+        case .chooser:
+            return String(localized: "Workspace", bundle: .ygbxResources)
+        case .newFolder, .clone, .ssh:
+            return nil
         }
-        return base
+    }
+
+    private var titleText: String {
+        switch page {
+        case .pick:
+            return String.localizedStringWithFormat(
+                String(localized: "Put into “%@”", bundle: .ygbxResources),
+                destinationGroupName ?? ""
+            )
+        case .chooser:
+            return String(localized: "Add Workspace", bundle: .ygbxResources)
+        case .newFolder:
+            return String(localized: "New Folder", bundle: .ygbxResources)
+        case .clone:
+            return String(localized: "Git Clone", bundle: .ygbxResources)
+        case .ssh:
+            return String(localized: "Connect SSH Host", bundle: .ygbxResources)
+        case .newGroup:
+            return String(localized: "New Virtual Workspace", bundle: .ygbxResources)
+        }
+    }
+
+    private var subtitleText: String {
+        switch page {
+        case .pick:
+            return String(localized: "Check the workspaces to put in.", bundle: .ygbxResources)
+        case .chooser:
+            return String(localized: "Where from?", bundle: .ygbxResources)
+        case .newFolder:
+            if let name = destinationGroupName {
+                return String.localizedStringWithFormat(
+                    String(localized: "Will be added to “%@” after creation.", bundle: .ygbxResources),
+                    name
+                )
+            }
+            return String(localized: "Will appear in the project list after creation.", bundle: .ygbxResources)
+        case .clone:
+            if let name = destinationGroupName {
+                return String.localizedStringWithFormat(
+                    String(localized: "Will be added to “%@” after cloning.", bundle: .ygbxResources),
+                    name
+                )
+            }
+            return String(localized: "Will appear in the project list after cloning.", bundle: .ygbxResources)
+        case .ssh:
+            if let name = destinationGroupName {
+                return String.localizedStringWithFormat(
+                    String(localized: "Will be added to “%@” after adding.", bundle: .ygbxResources),
+                    name
+                )
+            }
+            return String(localized: "Will appear in the project list after adding.", bundle: .ygbxResources)
+        case .newGroup:
+            if groupWorkspaceIds.count == 1,
+               let id = groupWorkspaceIds.first,
+               let workspace = store.workspaces.first(where: { $0.id == id }) {
+                return String.localizedStringWithFormat(
+                    String(localized: "Put “%@” in it — give it a name first.", bundle: .ygbxResources),
+                    workspace.title
+                )
+            }
+            return String(localized: "Give it a name first", bundle: .ygbxResources)
+        }
     }
 
     // MARK: - Body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "ADD / FILE PROJECT", bundle: .ygbxResources))
-                .font(Theme.mono(10.5, weight: .semibold))
-                .foregroundStyle(Theme.chromeMuted)
-                .tracking(1.2)
-                .padding(.bottom, 10)
+            if canGoBack {
+                Button {
+                    goBack()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(String(localized: "Back", bundle: .ygbxResources))
+                            .font(Theme.mono(11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(Theme.chromeMuted)
+                    .padding(.vertical, 3)
+                    .padding(.horizontal, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+                .padding(.leading, -4)
+                .padding(.bottom, 6)
+            }
 
-            Text(String(localized: "Add / File Projects", bundle: .ygbxResources))
+            if let eyebrow = eyebrowText {
+                Text(verbatim: eyebrow)
+                    .font(Theme.mono(10, weight: .semibold))
+                    .foregroundStyle(Theme.sidebarFlowInput)
+                    .tracking(1)
+                    .padding(.bottom, 6)
+            }
+
+            Text(verbatim: titleText)
                 .font(Theme.display(20, weight: .semibold))
                 .foregroundStyle(Theme.chromeForeground)
 
-            Text(String.localizedStringWithFormat(
-                String(localized: "Destination: %@ · mix sources into one basket and commit once.", bundle: .ygbxResources),
-                destinationTitle
-            ))
+            Text(verbatim: subtitleText)
                 .font(Theme.display(12))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 5)
 
-            Rectangle()
-                .fill(Theme.chromeHairline)
-                .frame(width: 32, height: 1)
-                .padding(.vertical, 14)
+            pageBody
+                .padding(.top, 13)
 
-            ScrollView(showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 0) {
-                    destinationSection
-                    sourceSection
-                    basketSection
-                }
-            }
-            .frame(maxHeight: 420)
-
-            HStack(spacing: 10) {
-                if let onSmartSuggestions {
-                    Button(action: onSmartSuggestions) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 9.5, weight: .medium))
-                            Text(String(localized: "Smart Cleanup Suggestions", bundle: .ygbxResources))
-                                .font(Theme.mono(10))
-                        }
-                        .foregroundStyle(Theme.chromeMuted)
-                    }
-                    .buttonStyle(.plain)
-                    .hoverCursor(.pointingHand)
-                    .help(String(localized: "Suggestions are never applied automatically.", bundle: .ygbxResources))
-                }
-                Spacer(minLength: 0)
-                BracketButton("Cancel") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                BracketButton(submitLabel, localizesTitle: false) { submit() }
-                    .disabled(!canSubmit)
-                    .opacity(canSubmit ? 1 : 0.4)
-            }
-            .padding(.top, 16)
+            footer
+                .padding(.top, 14)
         }
-        .padding(.vertical, 20)
+        .padding(.vertical, 18)
         .padding(.horizontal, 24)
-        .frame(width: 600, alignment: .topLeading)
+        .frame(width: 500, alignment: .topLeading)
         .background(Theme.chromeBackground)
         .preferredColorScheme(Theme.chromeColorScheme)
         .onChange(of: repositoryURL) { _, newValue in
@@ -288,672 +334,477 @@ struct ProjectIntentSheet: View {
             lastSuggestedName = suggested
             directoryName = suggested ?? ""
         }
-    }
-
-    // MARK: - 01 Destination
-
-    private var destinationSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            sectionLabel(
-                "01",
-                String(localized: "Where it lands", bundle: .ygbxResources),
-                hint: String(localized: "Exclusive membership · sidebar only, disk folders untouched", bundle: .ygbxResources)
-            )
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    destinationChip(
-                        kind: .root,
-                        title: String(localized: "No group", bundle: .ygbxResources),
-                        systemName: "folder",
-                        help: String(localized: "Shown directly in the project list, not in a virtual workspace", bundle: .ygbxResources)
-                    )
-                    ForEach(store.virtualWorkspaces) { group in
-                        destinationChip(
-                            kind: .group(group.id),
-                            title: group.name,
-                            systemName: "square.stack"
-                        )
-                        .help(group.color.title)
-                    }
-                    destinationChip(
-                        kind: .new,
-                        title: String(localized: "New Virtual Workspace", bundle: .ygbxResources),
-                        systemName: "plus"
-                    )
-                }
-            }
-
-            if destKind == .new {
-                VStack(alignment: .leading, spacing: 7) {
-                    TextField(
-                        String(localized: "e.g. Rarely Used Projects / Endless series", bundle: .ygbxResources),
-                        text: $newGroupName
-                    )
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-
-                    HStack(spacing: 8) {
-                        ForEach(VirtualWorkspaceColor.allCases) { candidate in
-                            let isOn = newGroupColor == candidate
-                            Button {
-                                newGroupColor = candidate
-                            } label: {
-                                Circle()
-                                    .fill(candidate.accentColor)
-                                    .frame(width: 16, height: 16)
-                                    .overlay {
-                                        if isOn {
-                                            Circle().strokeBorder(Theme.chromeForeground, lineWidth: 1.5)
-                                        }
-                                    }
-                                    .contentShape(Circle())
-                            }
-                            .buttonStyle(.plain)
-                            .hoverCursor(.pointingHand)
-                            .help(candidate.title)
-                        }
-                    }
-
-                    if let error = currentDestinationError {
-                        Text(verbatim: error)
-                            .font(Theme.mono(10.5))
-                            .foregroundStyle(Theme.activityFailure)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(.top, 2)
-            }
+        .onChange(of: sshHost) { _, _ in
+            inlineNotice = nil
         }
-        .padding(.bottom, 14)
-    }
-
-    private func sectionLabel(_ index: String, _ title: String, hint: String? = nil) -> some View {
-        HStack(spacing: 6) {
-            Text(verbatim: index)
-                .font(Theme.mono(10.5, weight: .semibold))
-                .foregroundStyle(Theme.sidebarFlowInput)
-            Text(verbatim: title)
-                .font(Theme.mono(10.5, weight: .semibold))
-                .foregroundStyle(Theme.chromeMuted)
-            if let hint {
-                Spacer(minLength: 8)
-                Text(verbatim: hint)
-                    .font(Theme.mono(9.5))
-                    .foregroundStyle(Theme.chromeFaint)
-                    .lineLimit(1)
+        .onAppear {
+            if page == .newGroup {
+                DispatchQueue.main.async { focus = .newGroupName }
             }
         }
     }
 
-    private func destinationChip(
-        kind: DestinationKind,
-        title: String,
-        systemName: String,
-        help: String? = nil
-    ) -> some View {
-        let isOn = destKind == kind
-        return Button {
-            destKind = kind
-            formError = nil
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: systemName)
-                    .font(.system(size: 9.5, weight: .semibold))
-                Text(verbatim: title)
-                    .font(Theme.mono(11, weight: isOn ? .semibold : .regular))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(isOn ? Theme.chromeForeground : Theme.chromeMuted)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isOn ? Theme.sidebarFlowInput.opacity(0.14) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(isOn ? Theme.sidebarFlowInput : Theme.chromeHairline, lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    @ViewBuilder
+    private var pageBody: some View {
+        switch page {
+        case .pick:
+            pickPage
+        case .chooser:
+            chooserPage
+        case .newFolder:
+            newFolderPage
+        case .clone:
+            clonePage
+        case .ssh:
+            sshPage
+        case .newGroup:
+            newGroupPage
         }
-        .buttonStyle(.plain)
-        .hoverCursor(.pointingHand)
-        .help(help ?? "")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
-    // MARK: - 02 Source
+    // MARK: - Pick page
 
-    private var sourceSection: some View {
+    @ViewBuilder
+    private var pickPage: some View {
+        let candidates = pickCandidates
+        let projection = ProjectIntentPickList.project(
+            candidates,
+            query: pickQuery,
+            showAll: pickShowAll
+        )
+        let selectedCount = selectedPickIDs.count
+
         VStack(alignment: .leading, spacing: 0) {
-            sectionLabel(
-                "02",
-                String(localized: "Where it comes from", bundle: .ygbxResources),
-                hint: String(localized: "Switch tabs without losing staged items", bundle: .ygbxResources)
-            )
-            .padding(.bottom, 8)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 5) {
-                    ForEach(ProjectIntentSource.allCases) { item in
-                        let count = staged.filter { $0.kind == kind(for: item) }.count
-                        sourceTab(item, count: count)
-                    }
+            HStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(String(localized: "Existing workspaces", bundle: .ygbxResources))
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(Theme.chromeMuted)
+                    Text(verbatim: "\(candidates.count)")
+                        .font(Theme.mono(10, weight: .semibold))
+                        .foregroundStyle(Theme.chromeFaint)
                 }
-            }
-            .padding(.bottom, 10)
-
-            switch source {
-            case .existing: existingSourceView
-            case .disk: diskSourceView
-            case .newFolder: newFolderSourceView
-            case .clone: cloneSourceView
-            case .ssh: sshSourceView
-            }
-
-            if let formError {
-                Text(verbatim: formError)
-                    .font(Theme.mono(10.5))
-                    .foregroundStyle(Theme.activityFailure)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 6)
-            }
-            if let formNotice {
-                Text(verbatim: formNotice)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.chromeMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 4)
-            }
-        }
-        .padding(.bottom, 14)
-    }
-
-    private func kind(for source: ProjectIntentSource) -> ProjectIntentKind {
-        switch source {
-        case .existing: return .assign
-        case .disk: return .open
-        case .newFolder: return .create
-        case .clone: return .clone
-        case .ssh: return .ssh
-        }
-    }
-
-    private func sourceTab(_ item: ProjectIntentSource, count: Int) -> some View {
-        let isOn = source == item
-        return Button {
-            source = item
-            formError = nil
-            formNotice = nil
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: item.systemName)
-                    .font(.system(size: 10, weight: .semibold))
-                Text(verbatim: item.title)
-                    .font(Theme.mono(11, weight: isOn ? .semibold : .regular))
-                if count > 0 {
-                    Text(verbatim: "\(count)")
-                        .font(Theme.mono(9.5, weight: .semibold))
-                        .foregroundStyle(Theme.sidebarFlowInput)
-                }
-            }
-            .foregroundStyle(isOn ? Theme.chromeForeground : Theme.chromeMuted)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isOn ? Theme.chromeBackground.opacity(0.08) : Color.clear)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(isOn ? Theme.chromeHairline : Color.clear, lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .hoverCursor(.pointingHand)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-
-    private func addToBasketButton(_ title: String = "Add to basket", action: @escaping () -> Void) -> some View {
-        HStack {
-            Spacer(minLength: 0)
-            Button {
-                action()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 10, weight: .semibold))
-                    Text(verbatim: title)
-                        .font(Theme.mono(10.5, weight: .semibold))
-                }
-                .foregroundStyle(Theme.sidebarFlowInput)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.chromeHairline, lineWidth: 1))
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
-        }
-        .padding(.top, 8)
-    }
-
-    // MARK: - Source: existing
-
-    private var existingSourceView: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(String(localized: "Check open projects to file (exclusive ownership).", bundle: .ygbxResources))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.chromeMuted)
-                    .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 6)
-                if !availableExistingIds.isEmpty {
+                if !candidates.isEmpty {
                     Button {
-                        if allAvailableSelected {
-                            for id in availableExistingIds { selectedExisting.remove(id) }
-                        } else {
-                            selectedExisting.formUnion(availableExistingIds)
+                        withAnimation(.easeOut(duration: 0.12)) {
+                            isPickCollapsed.toggle()
                         }
                     } label: {
-                        Text(String(localized: "Select all", bundle: .ygbxResources))
-                            .font(Theme.mono(10))
-                            .foregroundStyle(Theme.chromeMuted)
-                            .underline()
+                        HStack(spacing: 3) {
+                            Text(isPickCollapsed
+                                 ? String(localized: "Expand", bundle: .ygbxResources)
+                                 : String(localized: "Collapse", bundle: .ygbxResources))
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 8.5, weight: .semibold))
+                                .rotationEffect(.degrees(isPickCollapsed ? 0 : 90))
+                        }
+                        .font(Theme.mono(10.5, weight: .semibold))
+                        .foregroundStyle(Theme.chromeMuted)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 3)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .hoverCursor(.pointingHand)
                 }
             }
+            .padding(.bottom, 7)
 
-            pickList(height: 152) {
-                ForEach(selectableProjects) { workspace in
-                    existingPickRow(workspace)
+            if !isPickCollapsed {
+                if candidates.isEmpty {
+                    Text(verbatim: String.localizedStringWithFormat(
+                        String(localized: "All other workspaces are already in “%@”", bundle: .ygbxResources),
+                        destinationGroupName ?? ""
+                    ))
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.chromeFaint)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Theme.chromeHairline, lineWidth: 1)
+                    )
+                } else {
+                    if projection.showsSearch {
+                        searchRow(selectedCount: selectedCount)
+                            .padding(.bottom, 7)
+                    }
+
+                    ScrollView(showsIndicators: true) {
+                        LazyVStack(spacing: 1) {
+                            if projection.rows.isEmpty {
+                                Text(String(localized: "No matching workspaces", bundle: .ygbxResources))
+                                    .font(Theme.mono(11))
+                                    .foregroundStyle(Theme.chromeFaint)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                                    .padding(.vertical, 14)
+                            } else {
+                                ForEach(projection.rows) { candidate in
+                                    pickRow(candidate)
+                                }
+                            }
+                        }
+                        .padding(1)
+                    }
+                    .frame(height: listHeight(rowCount: projection.rows.count, isEmpty: projection.rows.isEmpty))
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Theme.chromeBackground)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(Theme.chromeHairline, lineWidth: 1)
+                    )
+
+                    if projection.showsExpandToggle {
+                        Button {
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                pickShowAll.toggle()
+                            }
+                        } label: {
+                            Text(verbatim: pickShowAll
+                                 ? String(localized: "Collapse to first 5", bundle: .ygbxResources)
+                                 : String.localizedStringWithFormat(
+                                     String(localized: "Show %d more", bundle: .ygbxResources),
+                                     max(0, candidates.count - ProjectIntentPickList.pageSize)
+                                 ))
+                                .font(Theme.mono(10.5, weight: .semibold))
+                                .foregroundStyle(Theme.sidebarFlowInput)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 6)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(
+                                            Theme.chromeHairline,
+                                            style: StrokeStyle(lineWidth: 1, dash: [3, 2])
+                                        )
+                                )
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverCursor(.pointingHand)
+                        .padding(.top, 6)
+                    }
                 }
             }
 
-            addToBasketButton(String(localized: "Add checked to basket", bundle: .ygbxResources)) {
-                stageCheckedExisting()
-            }
+            quickAddRow
+                .padding(.top, 11)
         }
     }
 
-    private func existingPickRow(_ workspace: Workspace) -> some View {
-        let owner = store.ownerVirtualWorkspace(for: workspace.id)
-        let isDisabled = owner != nil
-        let isOn = !isDisabled && selectedExisting.contains(workspace.id)
-        let ownerText: String? = owner.map {
-            String.localizedStringWithFormat(
-                String(localized: "Already in “%@”", bundle: .ygbxResources), $0.name
-            )
+    private func listHeight(rowCount: Int, isEmpty: Bool) -> CGFloat {
+        if isEmpty { return 54 }
+        return CGFloat(min(max(rowCount, 1), 5)) * 32 + 8
+    }
+
+    private func searchRow(selectedCount: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10.5))
+                .foregroundStyle(Theme.chromeFaint)
+            TextField(String(localized: "Search workspaces", bundle: .ygbxResources), text: $pickQuery)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(11.5))
+                .foregroundStyle(Theme.chromeForeground)
+                .onExitCommand {
+                    if !pickQuery.isEmpty {
+                        pickQuery = ""
+                    } else {
+                        dismiss()
+                    }
+                }
+            if !pickQuery.isEmpty {
+                Button {
+                    pickQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.chromeFaint)
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+                .help(String(localized: "Clear search", bundle: .ygbxResources))
+            }
+            if selectedCount > 0 {
+                Text(verbatim: String.localizedStringWithFormat(
+                    String(localized: "Selected %d", bundle: .ygbxResources),
+                    selectedCount
+                ))
+                .font(Theme.mono(10, weight: .semibold))
+                .foregroundStyle(Theme.sidebarFlowInput)
+            }
         }
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Theme.chromeHairline, lineWidth: 1)
+        )
+    }
+
+    private func pickRow(_ candidate: ProjectIntentCandidate) -> some View {
+        let isOn = pickSelection.contains(candidate.id)
         return Button {
-            guard !isDisabled else { return }
-            if selectedExisting.contains(workspace.id) {
-                selectedExisting.remove(workspace.id)
+            if isOn {
+                pickSelection.remove(candidate.id)
             } else {
-                selectedExisting.insert(workspace.id)
+                pickSelection.insert(candidate.id)
             }
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isOn ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(isOn ? Theme.sidebarFlowInput : Theme.chromeMuted.opacity(0.7))
-                Text(verbatim: workspace.title)
-                    .font(Theme.display(12.5))
-                    .foregroundStyle(isDisabled ? Theme.chromeFaint : Theme.chromeForeground)
+                Text(verbatim: candidate.name)
+                    .font(Theme.display(12.5, weight: .medium))
+                    .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 6)
-                if let ownerText {
-                    Text(verbatim: ownerText)
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.chromeFaint)
-                        .lineLimit(1)
+                if let owner = candidate.ownerGroupName {
+                    Text(verbatim: String.localizedStringWithFormat(
+                        String(localized: "Now in “%@”", bundle: .ygbxResources),
+                        owner
+                    ))
+                    .font(Theme.mono(9.5))
+                    .foregroundStyle(Theme.chromeFaint)
+                    .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
+            .padding(.horizontal, 9)
+            .frame(height: 32)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isOn ? Theme.sidebarFlowInput.opacity(0.08) : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(isDisabled)
-        .opacity(isDisabled ? 0.75 : 1)
+        .hoverCursor(.pointingHand)
+        .help(candidate.pathText)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
-    private func stageCheckedExisting() {
-        var added = 0
-        var duplicates = 0
-        for workspace in selectableProjects where selectedExisting.contains(workspace.id) {
-            let item = ProjectIntentRules.makeAssign(workspace)
-            let outcome = ProjectIntentRules.stage(item, staged: staged, workspaces: store.workspaces)
-            if outcome.duplicate {
-                duplicates += 1
-            } else if outcome.item != nil {
-                staged.append(item)
-                selectedExisting.remove(workspace.id)
-                added += 1
-            }
-        }
-        formError = nil
-        formNotice = notice(added: added, duplicates: duplicates, invalid: 0, downgraded: 0)
-    }
-
-    private func notice(added: Int, duplicates: Int, invalid: Int, downgraded: Int) -> String? {
-        var parts: [String] = []
-        if added > 0 {
-            parts.append(String.localizedStringWithFormat(
-                String(localized: "%d added to basket", bundle: .ygbxResources), added
-            ))
-        }
-        if downgraded > 0 {
-            parts.append(String(localized: "Already-open folders will only be filed", bundle: .ygbxResources))
-        }
-        if duplicates > 0 {
-            parts.append(String(localized: "Duplicate paths were skipped", bundle: .ygbxResources))
-        }
-        if invalid > 0 {
-            parts.append(String(localized: "Some selected paths are not folders and were skipped.", bundle: .ygbxResources))
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    // MARK: - Source: local disk
-
-    private var diskSourceView: some View {
+    private var quickAddRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(String(localized: "Choose folders from disk or drop them here. Already-open folders are filed without reopening.", bundle: .ygbxResources))
-                .font(Theme.mono(10))
+            Text(String(localized: "Not in the list? Add a new one:", bundle: .ygbxResources))
+                .font(Theme.mono(10.5))
                 .foregroundStyle(Theme.chromeMuted)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button { chooseDiskFolders() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 11, weight: .medium))
-                    Text(String(localized: "Add folders from disk…", bundle: .ygbxResources))
-                        .font(Theme.mono(11, weight: .semibold))
-                    Spacer(minLength: 0)
-                    Text(String(localized: "Or drop folders here", bundle: .ygbxResources))
-                        .font(Theme.mono(10))
-                        .foregroundStyle(Theme.chromeFaint)
+            HStack(spacing: 6) {
+                quickButton(
+                    String(localized: "New Folder", bundle: .ygbxResources),
+                    systemName: "plus",
+                    highlighted: true
+                ) {
+                    openForm(.newFolder)
                 }
-                .foregroundStyle(Theme.chromeMuted)
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .bracketBorder()
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
-            .dropDestination(for: URL.self) { urls, _ in
-                let folders = urls.filter(isDirectory)
-                guard !folders.isEmpty else { return false }
-                acceptDiskURLs(folders)
-                return true
-            }
-
-            if !selectedDiskURLs.isEmpty {
-                pickList(height: 112) {
-                    ForEach(selectedDiskURLs, id: \.self) { url in
-                        diskPickRow(url)
-                    }
+                quickButton(String(localized: "Open Folder…", bundle: .ygbxResources)) {
+                    openDiskPanel()
                 }
-            }
-            if let diskNotice {
-                Text(verbatim: diskNotice)
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.chromeMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            addToBasketButton(String(localized: "Add checked to basket", bundle: .ygbxResources)) {
-                stageDiskSelection()
+                quickButton(String(localized: "Clone Git…", bundle: .ygbxResources)) {
+                    openForm(.clone)
+                }
+                quickButton(String(localized: "SSH Remote…", bundle: .ygbxResources)) {
+                    openForm(.ssh)
+                }
+                Spacer(minLength: 0)
             }
         }
     }
 
-    private func diskPickRow(_ url: URL) -> some View {
-        let key = ProjectIntentRules.diskKey(url)
-        let existing = store.workspaces.first(where: { workspace in
-            guard workspace.worktreeParentId == nil, workspace.sshRemoteHost == nil else { return false }
-            return ProjectIntentRules.diskKey(workspace.rootDirectory) == key
-        })
-        return HStack(spacing: 8) {
-            Image(systemName: "checkmark.square.fill")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.sidebarFlowInput)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: url.lastPathComponent)
-                    .font(Theme.display(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .lineLimit(1)
-                Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
-                    .font(Theme.mono(9.5))
+    private func quickButton(
+        _ title: String,
+        systemName: String? = nil,
+        highlighted: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let systemName {
+                    Image(systemName: systemName)
+                        .font(.system(size: 9.5, weight: .semibold))
+                }
+                Text(verbatim: title)
+                    .font(Theme.mono(10.5, weight: .semibold))
+            }
+            .foregroundStyle(highlighted ? Theme.sidebarFlowInput : Theme.chromeMuted)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(highlighted ? Theme.sidebarFlowInput.opacity(0.10) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(
+                        highlighted ? Theme.sidebarFlowInput.opacity(0.65) : Theme.chromeHairline,
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+    }
+
+    // MARK: - Chooser page
+
+    @ViewBuilder
+    private var chooserPage: some View {
+        VStack(spacing: 8) {
+            ProjectIntentOptionRow(
+                icon: "folder.badge.plus",
+                title: String(localized: "Open Folder", bundle: .ygbxResources),
+                detail: String(localized: "Pick a folder you already have", bundle: .ygbxResources)
+            ) {
+                openDiskPanel()
+            }
+            ProjectIntentOptionRow(
+                icon: "plus.square",
+                title: String(localized: "New Folder", bundle: .ygbxResources),
+                detail: String(localized: "Create a new empty folder", bundle: .ygbxResources)
+            ) {
+                openForm(.newFolder)
+            }
+            ProjectIntentOptionRow(
+                icon: "arrow.branch",
+                title: String(localized: "Git Clone", bundle: .ygbxResources),
+                detail: String(localized: "Download a repository to your computer", bundle: .ygbxResources)
+            ) {
+                openForm(.clone)
+            }
+            ProjectIntentOptionRow(
+                icon: "terminal",
+                title: String(localized: "SSH Remote", bundle: .ygbxResources),
+                detail: String(localized: "Connect to a host over SSH", bundle: .ygbxResources)
+            ) {
+                openForm(.ssh)
+            }
+        }
+    }
+
+    // MARK: - New folder form
+
+    @ViewBuilder
+    private var newFolderPage: some View {
+        let check = folderCheck
+        VStack(alignment: .leading, spacing: 9) {
+            fieldLabel(String(localized: "Folder name", bundle: .ygbxResources), required: true)
+            TextField("my-new-project", text: $folderName)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .bracketBorder()
+                .focused($focus, equals: .folderName)
+                .onSubmit { commitNewFolder() }
+
+            HStack(spacing: 8) {
+                Text(String(localized: "Save to", bundle: .ygbxResources))
+                    .font(Theme.mono(10.5, weight: .semibold))
                     .foregroundStyle(Theme.chromeMuted)
+                Text(verbatim: (parent.path as NSString).abbreviatingWithTildeInPath)
+                    .font(Theme.mono(11))
+                    .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
-            }
-            Spacer(minLength: 6)
-            Text(existing == nil
-                 ? String(localized: "NEW", bundle: .ygbxResources)
-                 : String(localized: "File only", bundle: .ygbxResources))
-                .font(Theme.mono(9.5, weight: .semibold))
-                .foregroundStyle(existing == nil ? Theme.sidebarFlowDone : Theme.chromeMuted)
-                .fixedSize()
-            Button {
-                selectedDiskURLs.removeAll { $0 == url }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.chromeMuted)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
-            .help(String(localized: "Remove folder", bundle: .ygbxResources))
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 31)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func chooseDiskFolders() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.canCreateDirectories = true
-        panel.directoryURL = store.active?.workingDirectory.deletingLastPathComponent()
-            ?? FileManager.default.homeDirectoryForCurrentUser
-        panel.title = String(localized: "Add folders from disk", bundle: .ygbxResources)
-        panel.message = String(localized: "Choose one or more folders. Already-open folders are grouped without reopening.", bundle: .ygbxResources)
-        guard panel.runModal() == .OK else { return }
-        acceptDiskURLs(panel.urls)
-    }
-
-    private func acceptDiskURLs(_ urls: [URL]) {
-        var seen = Set(selectedDiskURLs.map { ProjectIntentRules.diskKey($0) })
-        var added = 0
-        var invalid = 0
-        for raw in urls {
-            let url = canonicalDiskPath(raw)
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue else {
-                invalid += 1
-                continue
-            }
-            if seen.insert(url.path).inserted {
-                selectedDiskURLs.append(url)
-                added += 1
-            }
-        }
-        var parts: [String] = []
-        if added > 0 {
-            parts.append(String.localizedStringWithFormat(
-                String(localized: "%d folder(s) selected", bundle: .ygbxResources), added
-            ))
-        }
-        if invalid > 0 {
-            parts.append(String(localized: "Some selected paths are not folders and were skipped.", bundle: .ygbxResources))
-        }
-        diskNotice = parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    private func stageDiskSelection() {
-        let result = ProjectIntentRules.stageDiskURLs(
-            selectedDiskURLs,
-            staged: staged,
-            workspaces: store.workspaces
-        )
-        staged.append(contentsOf: result.items)
-        if result.items.count == selectedDiskURLs.count {
-            selectedDiskURLs.removeAll()
-            diskNotice = nil
-        } else {
-            let stagedKeys = Set(result.items.map(\.dedupKey))
-            selectedDiskURLs.removeAll { stagedKeys.contains(ProjectIntentRules.diskKey($0).lowercased()) }
-            diskNotice = String(localized: "Duplicate paths were skipped", bundle: .ygbxResources)
-        }
-        formError = nil
-        formNotice = notice(
-            added: result.items.count,
-            duplicates: result.duplicate,
-            invalid: result.invalid,
-            downgraded: result.downgraded
-        )
-    }
-
-    // MARK: - Source: new folder
-
-    private var newFolderSourceView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            parentField
-            VStack(alignment: .leading, spacing: 6) {
-                fieldLabel("Folder name", required: true)
-                TextField("my-new-project", text: $folderName)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-                    .focused($focus, equals: .folderName)
-                    .onSubmit { stageNewFolder() }
-                    .onChange(of: folderName) { _, _ in folderError = nil }
-                pathPreview(
-                    label: "Will create",
-                    destination: folderCheck.destination,
-                    check: folderCheck
-                )
-                if let issue = folderCheck.issue {
-                    issueRow(issue, isClone: false)
+                Spacer(minLength: 4)
+                Button(String(localized: "Change…", bundle: .ygbxResources)) {
+                    chooseParent()
                 }
-                if let folderError {
-                    Text(verbatim: folderError)
-                        .font(Theme.mono(10.5))
-                        .foregroundStyle(Theme.activityFailure)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                .buttonStyle(.plain)
+                .font(Theme.mono(10.5, weight: .semibold))
+                .foregroundStyle(Theme.sidebarFlowInput)
+                .hoverCursor(.pointingHand)
             }
-            addToBasketButton(String(localized: "Add to basket", bundle: .ygbxResources)) {
-                stageNewFolder()
-            }
-        }
-    }
+            .frame(minHeight: 26)
 
-    private func stageNewFolder() {
-        let check = folderCheck
-        guard check.isValid else { return }
-        let outcome = ProjectIntentRules.stage(
-            ProjectIntentRules.makeNewFolder(check),
-            staged: staged,
-            workspaces: store.workspaces
-        )
-        if outcome.duplicate {
-            formError = String(localized: "Already in the basket", bundle: .ygbxResources)
-            return
-        }
-        if let item = outcome.item {
-            staged.append(item)
-            folderName = ""
-            formError = nil
-            formNotice = notice(
-                added: 1,
-                duplicates: 0,
-                invalid: 0,
-                downgraded: outcome.downgradedToAssign ? 1 : 0
+            pathPreview(
+                String(localized: "Will create:", bundle: .ygbxResources),
+                destination: check.destination,
+                isValid: check.isValid
             )
+
+            if !folderName.isEmpty, let issue = check.issue {
+                issueRow(issue, path: check.destination)
+            }
         }
     }
 
-    // MARK: - Source: Git clone
+    // MARK: - Clone form
 
-    private var cloneSourceView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                fieldLabel("Repository URL", required: true)
-                TextField("https://github.com/org/repo.git or git@host:org/repo.git", text: $repositoryURL)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(11.5))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-                    .focused($focus, equals: .repositoryURL)
-                    .onSubmit { focus = .directoryName }
-                Text(String(localized: "HTTPS / SSH / self-hosted URLs. Authentication uses your git credential helper or SSH agent; no password is collected here.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
-                    .foregroundStyle(Theme.chromeMuted.opacity(0.85))
+    @ViewBuilder
+    private var clonePage: some View {
+        let check = cloneCheck
+        VStack(alignment: .leading, spacing: 9) {
+            fieldLabel(String(localized: "Repository URL", bundle: .ygbxResources), required: true)
+            TextField("https://github.com/org/repo.git", text: $repositoryURL)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(11.5))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .bracketBorder()
+                .focused($focus, equals: .repositoryURL)
+                .onSubmit { commitClone() }
+
+            pathPreview(
+                String(localized: "Will clone to:", bundle: .ygbxResources),
+                destination: check.destination,
+                isValid: repositoryURLOk && check.isValid
+            )
+
+            if !repositoryURLTrimmed.isEmpty, !repositoryURLOk {
+                Text(String(localized: "Enter a valid repository URL", bundle: .ygbxResources))
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(Theme.activityFailure)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if !directoryName.isEmpty, let issue = check.issue {
+                issueRow(issue, path: check.destination)
             }
 
-            parentField
-
-            VStack(alignment: .leading, spacing: 5) {
-                fieldLabel("Local directory name", required: true)
-                TextField("repo", text: $directoryName)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-                    .focused($focus, equals: .directoryName)
-                    .onSubmit { stageClone() }
-                    .onChange(of: directoryName) { _, newValue in
-                        if let lastSuggestedName, newValue == lastSuggestedName { return }
-                        directoryNameEdited = true
-                    }
-                pathPreview(
-                    label: "Will clone to",
-                    destination: cloneCheck.destination,
-                    check: cloneCheck
-                )
-                if let issue = cloneCheck.issue {
-                    issueRow(issue, isClone: true)
-                }
-            }
-
-            DisclosureGroup {
-                VStack(alignment: .leading, spacing: 7) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        fieldLabel("Branch (optional)", required: false)
-                        TextField("Default branch", text: $branch)
-                            .textFieldStyle(.plain)
-                            .font(Theme.mono(11.5))
+            DisclosureGroup(isExpanded: $isAdvancedOpen) {
+                VStack(alignment: .leading, spacing: 8) {
+                    fieldLabel(String(localized: "Branch (optional)", bundle: .ygbxResources), required: false)
+                    TextField("Default branch", text: $branch)
+                        .textFieldStyle(.plain)
+                        .font(Theme.mono(11.5))
+                        .foregroundStyle(Theme.chromeForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .bracketBorder()
+                    fieldLabel(String(localized: "Local directory name", bundle: .ygbxResources), required: false)
+                    TextField("repo", text: $directoryName)
+                        .textFieldStyle(.plain)
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.chromeForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .bracketBorder()
+                        .focused($focus, equals: .directoryName)
+                        .onSubmit { commitClone() }
+                        .onChange(of: directoryName) { _, newValue in
+                            if let lastSuggestedName, newValue == lastSuggestedName { return }
+                            directoryNameEdited = true
+                        }
+                    HStack(spacing: 8) {
+                        Text(String(localized: "Save location", bundle: .ygbxResources))
+                            .font(Theme.mono(10.5, weight: .semibold))
+                            .foregroundStyle(Theme.chromeMuted)
+                        Text(verbatim: (parent.path as NSString).abbreviatingWithTildeInPath)
+                            .font(Theme.mono(11))
                             .foregroundStyle(Theme.chromeForeground)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .bracketBorder()
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Button(String(localized: "Change…", bundle: .ygbxResources)) {
+                            chooseParent()
+                        }
+                        .buttonStyle(.plain)
+                        .font(Theme.mono(10.5, weight: .semibold))
+                        .foregroundStyle(Theme.sidebarFlowInput)
+                        .hoverCursor(.pointingHand)
                     }
                     Toggle(String(localized: "Shallow clone (--depth 1)", bundle: .ygbxResources), isOn: $shallow)
                         .font(Theme.mono(10.5))
@@ -962,283 +813,388 @@ struct ProjectIntentSheet: View {
                 }
                 .padding(.top, 6)
             } label: {
-                Text(String(localized: "Advanced", bundle: .ygbxResources))
+                Text(String(localized: "More Options", bundle: .ygbxResources))
                     .font(Theme.mono(10.5, weight: .semibold))
                     .foregroundStyle(Theme.chromeMuted)
             }
             .tint(Theme.chromeForeground)
-
-            addToBasketButton(String(localized: "Add to basket", bundle: .ygbxResources)) {
-                stageClone()
-            }
-
-            Text(String(localized: "Cloning runs in the background — you can keep working; you'll be notified when it finishes.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
-                .foregroundStyle(Theme.chromeMuted.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func stageClone() {
-        guard let request = cloneRequest else {
-            formError = String(localized: "Enter a valid repository URL", bundle: .ygbxResources)
-            return
-        }
-        let outcome = ProjectIntentRules.stage(
-            ProjectIntentRules.makeClone(request),
-            staged: staged,
-            workspaces: store.workspaces
-        )
-        if outcome.duplicate {
-            formError = String(localized: "Already in the basket", bundle: .ygbxResources)
-            return
-        }
-        if let item = outcome.item {
-            staged.append(item)
-            repositoryURL = ""
-            directoryName = ""
-            directoryNameEdited = false
-            lastSuggestedName = nil
-            formError = nil
-            formNotice = notice(
-                added: 1,
-                duplicates: 0,
-                invalid: 0,
-                downgraded: outcome.downgradedToAssign ? 1 : 0
-            )
-        }
-    }
+    // MARK: - SSH form
 
-    // MARK: - Source: SSH
-
-    private var sshSourceView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 5) {
-                fieldLabel("SSH destination", required: true)
-                TextField("user@host", text: $sshHost)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-                    .focused($focus, equals: .sshHost)
-                    .onSubmit { stageSSH() }
-                Text(String(localized: "anything your `ssh` accepts — host aliases from ~/.ssh/config work", bundle: .ygbxResources))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.chromeMuted.opacity(0.8))
-            }
-            VStack(alignment: .leading, spacing: 5) {
-                fieldLabel("Display name (optional)", required: false)
-                TextField(String(localized: "Defaults to destination", bundle: .ygbxResources), text: $sshDisplayName)
-                    .textFieldStyle(.plain)
-                    .font(Theme.mono(12))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .bracketBorder()
-            }
-            addToBasketButton(String(localized: "Add to basket", bundle: .ygbxResources)) {
-                stageSSH()
+    @ViewBuilder
+    private var sshPage: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            fieldLabel(String(localized: "SSH host", bundle: .ygbxResources), required: true)
+            TextField("user@host", text: $sshHost)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .bracketBorder()
+                .focused($focus, equals: .sshHost)
+                .onSubmit { commitSSH() }
+            fieldLabel(String(localized: "Display name (optional)", bundle: .ygbxResources), required: false)
+            TextField(String(localized: "Defaults to destination", bundle: .ygbxResources), text: $sshDisplayName)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .bracketBorder()
+            if let inlineNotice {
+                Text(verbatim: inlineNotice)
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(Theme.activityFailure)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private func stageSSH() {
-        guard let check = sshCheck else {
-            formError = String(localized: "Enter a valid SSH destination", bundle: .ygbxResources)
-            return
-        }
-        let outcome = ProjectIntentRules.stage(
-            ProjectIntentRules.makeSSH(host: check.host, displayName: check.displayName),
-            staged: staged,
-            workspaces: store.workspaces
-        )
-        if outcome.duplicate {
-            formError = String(localized: "Already in the basket", bundle: .ygbxResources)
-            return
-        }
-        if let item = outcome.item {
-            staged.append(item)
-            sshHost = ""
-            sshDisplayName = ""
-            formError = nil
-            formNotice = notice(
-                added: 1,
-                duplicates: 0,
-                invalid: 0,
-                downgraded: outcome.downgradedToAssign ? 1 : 0
-            )
-        }
-    }
+    // MARK: - New virtual workspace form
 
-    // MARK: - Shared fields
-
-    private var parentField: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            fieldLabel("Save location", required: false)
-            HStack(spacing: 8) {
-                Text((parent.path as NSString).abbreviatingWithTildeInPath)
-                    .font(Theme.mono(11))
-                    .foregroundStyle(Theme.chromeForeground)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .bracketBorder()
-                BracketButton("Change…") { chooseParent() }
+    @ViewBuilder
+    private var newGroupPage: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            fieldLabel(String(localized: "Name", bundle: .ygbxResources), required: true)
+            TextField(String(localized: "e.g. Rarely Used Projects / Endless series", bundle: .ygbxResources), text: $newGroupName)
+                .textFieldStyle(.plain)
+                .font(Theme.mono(12))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .bracketBorder()
+                .focused($focus, equals: .newGroupName)
+                .onSubmit { commitNewGroup() }
+            HStack(spacing: 10) {
+                Text(String(localized: "Color", bundle: .ygbxResources))
+                    .font(Theme.mono(10.5, weight: .semibold))
+                    .foregroundStyle(Theme.chromeMuted)
+                HStack(spacing: 8) {
+                    ForEach(VirtualWorkspaceColor.allCases) { candidate in
+                        let isOn = newGroupColor == candidate
+                        Button {
+                            newGroupColor = candidate
+                        } label: {
+                            Circle()
+                                .fill(candidate.accentColor)
+                                .frame(width: 15, height: 15)
+                                .overlay {
+                                    if isOn {
+                                        Circle().strokeBorder(Theme.chromeForeground, lineWidth: 1.5)
+                                    }
+                                }
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .hoverCursor(.pointingHand)
+                        .help(candidate.title)
+                        .accessibilityAddTraits(isOn ? .isSelected : [])
+                    }
+                }
+                Spacer(minLength: 0)
             }
+            .padding(.top, 2)
         }
     }
+
+    // MARK: - Shared field helpers
 
     private func fieldLabel(_ title: String, required: Bool) -> some View {
         HStack(spacing: 4) {
-            Text(LocalizedStringKey(title), bundle: .ygbxResources)
+            Text(verbatim: title)
                 .font(Theme.mono(10.5, weight: .semibold))
                 .foregroundStyle(Theme.chromeMuted)
             if required {
-                Text(verbatim: "*").font(Theme.mono(10.5)).foregroundStyle(.red)
+                Text(verbatim: "*")
+                    .font(Theme.mono(10.5))
+                    .foregroundStyle(.red)
             }
         }
     }
 
-    private func pathPreview(
-        label: String,
-        destination: URL,
-        check: AddProjectModel.NameCheck
-    ) -> some View {
-        HStack(spacing: 6) {
-            Text(LocalizedStringKey(label), bundle: .ygbxResources)
+    private func pathPreview(_ label: String, destination: URL, isValid: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: label)
                 .font(Theme.display(10.5))
                 .foregroundStyle(Theme.chromeMuted)
-            Text((destination.path as NSString).abbreviatingWithTildeInPath)
+            Text(verbatim: (destination.path as NSString).abbreviatingWithTildeInPath)
                 .font(Theme.mono(10.5))
-                .foregroundStyle(check.isValid ? Theme.taskSelection : Theme.activityFailure)
+                .foregroundStyle(isValid ? Theme.sidebarFlowDone : Theme.activityFailure)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .overlay(Rectangle().stroke(Theme.chromeHairline, lineWidth: 1))
     }
 
-    private func issueRow(_ issue: AddProjectModel.NameIssue, isClone: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(LocalizedStringKey(issueMessage(issue)), bundle: .ygbxResources)
+    private func issueRow(_ issue: AddProjectModel.NameIssue, path: URL) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: issueMessage(issue))
                 .font(Theme.mono(10.5))
                 .foregroundStyle(Theme.activityFailure)
                 .fixedSize(horizontal: false, vertical: true)
             if issue == .alreadyExists {
-                Spacer()
                 Button(String(localized: "Open it instead", bundle: .ygbxResources)) {
-                    let check = isClone ? cloneCheck : folderCheck
-                    stageExistingPath(check.destination)
+                    openExistingPath(path)
                 }
                 .buttonStyle(.plain)
-                .font(Theme.mono(10.5, weight: .medium))
-                .foregroundStyle(Theme.taskSelection)
+                .font(Theme.mono(10.5, weight: .semibold))
+                .foregroundStyle(Theme.sidebarFlowInput)
+                .hoverCursor(.pointingHand)
             }
+            Spacer(minLength: 0)
         }
     }
 
     private func issueMessage(_ issue: AddProjectModel.NameIssue) -> String {
         switch issue {
-        case .empty: return "Enter a folder name"
-        case .dot: return "Use a name other than . or .."
-        case .separatorOrControl: return "Names cannot contain / or control characters"
-        case .padded: return "Names cannot start or end with spaces"
-        case .alreadyExists: return "A folder already exists here — nothing will be overwritten"
+        case .empty:
+            return String(localized: "Enter a folder name", bundle: .ygbxResources)
+        case .dot:
+            return String(localized: "Use a name other than . or ..", bundle: .ygbxResources)
+        case .separatorOrControl:
+            return String(localized: "Names cannot contain / or control characters", bundle: .ygbxResources)
+        case .padded:
+            return String(localized: "Names cannot start or end with spaces", bundle: .ygbxResources)
+        case .alreadyExists:
+            return String(localized: "A folder already exists here — nothing will be overwritten", bundle: .ygbxResources)
         }
     }
 
-    private func pickList<Rows: View>(height: CGFloat, @ViewBuilder rows: () -> Rows) -> some View {
-        ScrollView(showsIndicators: true) {
-            LazyVStack(spacing: 1) { rows() }
-        }
-        .frame(height: height)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Theme.chromeBackground)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .strokeBorder(Theme.chromeHairline, lineWidth: 1)
-        )
-        .padding(1)
-    }
+    // MARK: - Footer
 
-    // MARK: - 03 Basket
-
-    private var basketSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                sectionLabel("03", String(localized: "Staged to add", bundle: .ygbxResources))
-                Spacer(minLength: 8)
-                Text(verbatim: ProjectIntentRules.summary(staged))
-                    .font(Theme.mono(10))
-                    .foregroundStyle(Theme.sidebarFlowDone)
-                    .lineLimit(1)
-            }
-
-            if staged.isEmpty {
-                Text(String(localized: "Basket is empty — add from any source above; they accumulate across tabs.", bundle: .ygbxResources))
-                    .font(Theme.mono(10.5))
-                    .foregroundStyle(Theme.chromeFaint)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(Rectangle().stroke(Theme.chromeHairline, lineWidth: 1))
-            } else {
-                pickList(height: min(148, max(46, CGFloat(staged.count) * 30 + 8))) {
-                    ForEach(staged) { item in
-                        basketRow(item)
-                    }
-                }
+    private var footer: some View {
+        let note = footerNote
+        return HStack(spacing: 8) {
+            Text(verbatim: note.text)
+                .font(Theme.mono(10))
+                .foregroundStyle(note.color)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            BracketButton("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            if let primary = primaryAction {
+                primaryButton(primary.title, disabled: primary.disabled, action: primary.run)
             }
         }
     }
 
-    private func basketRow(_ item: ProjectIntentItem) -> some View {
-        HStack(spacing: 8) {
-            Text(verbatim: item.kind.badge)
-                .font(Theme.mono(9.5, weight: .semibold))
-                .foregroundStyle(item.kind.accent)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(item.kind.accent.opacity(0.45), lineWidth: 1))
-                .fixedSize()
-            Text(verbatim: item.name)
-                .font(Theme.display(12))
+    private func primaryButton(_ title: String, disabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(Theme.mono(11.5, weight: .semibold))
                 .foregroundStyle(Theme.chromeForeground)
-                .lineLimit(1)
-                .truncationMode(.tail)
-            Text(verbatim: item.displayPath)
-                .font(Theme.mono(9.5))
-                .foregroundStyle(Theme.chromeMuted)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: 210)
-            Spacer(minLength: 4)
-            Button {
-                staged.removeAll { $0.id == item.id }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.chromeMuted)
-                    .frame(width: 18, height: 18)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .hoverCursor(.pointingHand)
-            .help(String(localized: "Remove from basket", bundle: .ygbxResources))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Theme.sidebarFlowInput.opacity(disabled ? 0.06 : 0.18))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(Theme.sidebarFlowInput.opacity(disabled ? 0.35 : 1), lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
-        .padding(.horizontal, 8)
-        .frame(height: 29)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
     }
 
-    // MARK: - Actions
+    private var primaryAction: PrimaryAction? {
+        switch page {
+        case .chooser:
+            return nil
+        case .pick:
+            let count = selectedPickIDs.count
+            return PrimaryAction(
+                title: String.localizedStringWithFormat(
+                    String(localized: "Put In (%d)", bundle: .ygbxResources),
+                    count
+                ),
+                disabled: count == 0 || destinationIssue != nil,
+                run: { commitPick() }
+            )
+        case .newFolder:
+            let inGroup = destinationGroupName != nil
+            return PrimaryAction(
+                title: inGroup
+                    ? String(localized: "Create & Put In", bundle: .ygbxResources)
+                    : String(localized: "Create", bundle: .ygbxResources),
+                disabled: !folderCheck.isValid || destinationIssue != nil,
+                run: { commitNewFolder() }
+            )
+        case .clone:
+            let inGroup = destinationGroupName != nil
+            let valid = repositoryURLOk && cloneCheck.isValid && destinationIssue == nil
+            return PrimaryAction(
+                title: inGroup
+                    ? String(localized: "Clone & Put In", bundle: .ygbxResources)
+                    : String(localized: "Clone", bundle: .ygbxResources),
+                disabled: !valid,
+                run: { commitClone() }
+            )
+        case .ssh:
+            let inGroup = destinationGroupName != nil
+            return PrimaryAction(
+                title: inGroup
+                    ? String(localized: "Add & Put In", bundle: .ygbxResources)
+                    : String(localized: "Add", bundle: .ygbxResources),
+                disabled: sshCheck == nil || destinationIssue != nil,
+                run: { commitSSH() }
+            )
+        case .newGroup:
+            let trimmed = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let valid = !trimmed.isEmpty
+                && store.virtualWorkspaceNameError(newGroupName) == nil
+                && !groupWorkspaceIds.isEmpty
+            return PrimaryAction(
+                title: String(localized: "Create & Put In", bundle: .ygbxResources),
+                disabled: !valid,
+                run: { commitNewGroup() }
+            )
+        }
+    }
+
+    private var footerNote: (text: String, color: Color) {
+        if let issue = destinationIssue {
+            return (issue, Theme.activityFailure)
+        }
+        switch page {
+        case .pick:
+            let movingFromOtherGroup = selectedPickIDs.contains { id in
+                pickCandidates.first(where: { $0.id == id })?.ownerGroupName != nil
+            }
+            if movingFromOtherGroup {
+                return (
+                    String(localized: "Selected workspaces will move here from their current virtual workspace", bundle: .ygbxResources),
+                    Theme.chromeMuted
+                )
+            }
+            return (
+                String(localized: "Only changes sidebar grouping; disk folders stay untouched.", bundle: .ygbxResources),
+                Theme.chromeMuted
+            )
+        case .chooser:
+            return (pageNotice ?? "", Theme.sidebarFlowApproval)
+        case .newFolder:
+            return (
+                String(localized: "Opens automatically after creation", bundle: .ygbxResources),
+                Theme.chromeMuted
+            )
+        case .clone:
+            return (
+                String(localized: "Clones in the background; you'll be notified when done.", bundle: .ygbxResources),
+                Theme.chromeMuted
+            )
+        case .ssh:
+            let host = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !host.isEmpty, sshCheck == nil {
+                return (
+                    String(localized: "Enter a valid SSH destination", bundle: .ygbxResources),
+                    Theme.activityFailure
+                )
+            }
+            return (
+                String(localized: "Visible in the sidebar after adding.", bundle: .ygbxResources),
+                Theme.chromeMuted
+            )
+        case .newGroup:
+            let trimmed = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                return (
+                    String(localized: "Give it a name first", bundle: .ygbxResources),
+                    Theme.sidebarFlowApproval
+                )
+            }
+            if let error = store.virtualWorkspaceNameError(newGroupName) {
+                return (error, Theme.activityFailure)
+            }
+            return (
+                String(localized: "Only changes sidebar grouping; disk folders stay untouched.", bundle: .ygbxResources),
+                Theme.chromeMuted
+            )
+        }
+    }
+
+    // MARK: - Navigation
+
+    private func openForm(_ target: Page) {
+        guard target.isForm else { return }
+        pageNotice = nil
+        inlineNotice = nil
+        backPage = page
+        page = target
+        DispatchQueue.main.async {
+            switch target {
+            case .newFolder:
+                focus = .folderName
+            case .clone:
+                focus = .repositoryURL
+            case .ssh:
+                focus = .sshHost
+            default:
+                break
+            }
+        }
+    }
+
+    private func goBack() {
+        guard canGoBack else { return }
+        pageNotice = nil
+        inlineNotice = nil
+        page = backPage
+        focus = nil
+    }
+
+    // MARK: - NSOpenPanel
+
+    private func openDiskPanel() {
+        pageNotice = nil
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = store.active?.workingDirectory.deletingLastPathComponent()
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        panel.title = String(localized: "Open Folder", bundle: .ygbxResources)
+        panel.message = String(
+            localized: "Choose one or more folders. Already-open folders are grouped without reopening.",
+            bundle: .ygbxResources
+        )
+        guard panel.runModal() == .OK else { return }
+        let urls = panel.urls
+        guard !urls.isEmpty else { return }
+        switch destination {
+        case .root:
+            let classified = VirtualWorkspaceDiskFolder.classify(urls, workspaces: store.workspaces)
+            guard !classified.newURLs.isEmpty else {
+                pageNotice = String(
+                    localized: "Already in the project list — not opened again.",
+                    bundle: .ygbxResources
+                )
+                return
+            }
+            let ids = store.commitProjectIntent(urls: classified.newURLs, to: .root, activateOpened: false)
+            guard !ids.isEmpty else { return }
+            dismiss()
+        case .group(let gid):
+            guard store.virtualWorkspaces.contains(where: { $0.id == gid }) else { return }
+            let ids = store.commitProjectIntent(urls: urls, to: .group(gid), activateOpened: false)
+            guard !ids.isEmpty else { return }
+            dismiss()
+        case .new:
+            dismiss()
+        }
+    }
 
     private func chooseParent() {
         let panel = NSOpenPanel()
@@ -1253,75 +1209,160 @@ struct ProjectIntentSheet: View {
         }
     }
 
-    /// A folder that already exists at a "create" / "clone" destination is
-    /// staged as a direct open-or-file instead of overwriting anything.
-    private func stageExistingPath(_ url: URL) {
-        let outcome = ProjectIntentRules.classifyDiskURL(url, workspaces: store.workspaces)
-        guard let item = outcome.item else { return }
-        let stagedOutcome = ProjectIntentRules.stage(item, staged: staged, workspaces: store.workspaces)
-        if stagedOutcome.duplicate {
-            formError = String(localized: "Already in the basket", bundle: .ygbxResources)
-            return
-        }
-        guard let accepted = stagedOutcome.item else { return }
-        staged.append(accepted)
-        formError = nil
-        formNotice = notice(
-            added: 1,
-            duplicates: 0,
-            invalid: 0,
-            downgraded: stagedOutcome.downgradedToAssign ? 1 : 0
-        )
+    // MARK: - Commit
+
+    private func commitPick() {
+        let ids = selectedPickIDs
+        guard !ids.isEmpty, case .group(let gid) = destination,
+              store.virtualWorkspaces.contains(where: { $0.id == gid }) else { return }
+        store.assignWorkspaces(ids, to: gid)
+        dismiss()
     }
 
-    private func submit() {
-        guard canSubmit else { return }
-        let clones = staged.filter { $0.kind == .clone }
-        let fast = staged.filter { $0.kind != .clone }
-        let target = destination
-        if !fast.isEmpty {
-            commitFast(fast)
-        }
-        if !clones.isEmpty {
-            // Clones keep running after the sheet closes so the user can do
-            // other work; the completion notice brings them back.
-            BackgroundCloneCenter.shared.enqueue(
-                clones,
-                into: store,
-                destination: store.resolvedDestination(target)
+    private func commitNewFolder() {
+        let check = folderCheck
+        guard check.isValid, destinationIssue == nil else { return }
+        let ids: [UUID]
+        switch destination {
+        case .root:
+            ids = store.commitProjectIntent(
+                urls: [],
+                createURLs: [check.destination],
+                to: .root,
+                activateOpened: false
             )
+        case .group(let gid):
+            guard store.virtualWorkspaces.contains(where: { $0.id == gid }) else { return }
+            ids = store.commitProjectIntent(
+                urls: [],
+                createURLs: [check.destination],
+                to: .group(gid),
+                activateOpened: false
+            )
+        case .new:
+            return
+        }
+        guard !ids.isEmpty else { return }
+        dismiss()
+    }
+
+    private func openExistingPath(_ url: URL) {
+        guard destinationIssue == nil else { return }
+        switch destination {
+        case .root:
+            store.commitProjectIntent(urls: [url], to: .root, activateOpened: false)
+        case .group(let gid):
+            guard store.virtualWorkspaces.contains(where: { $0.id == gid }) else { return }
+            store.commitProjectIntent(urls: [url], to: .group(gid), activateOpened: false)
+        case .new:
+            return
         }
         dismiss()
     }
 
-    private func commitFast(_ items: [ProjectIntentItem]) {
-        var urls: [URL] = []
-        var createURLs: [URL] = []
-        for item in items {
-            switch item.kind {
-            case .open:
-                if let url = item.diskURL { urls.append(url) }
-            case .create:
-                if let url = item.diskURL { createURLs.append(url) }
-            default:
-                break
-            }
-        }
-        let existingIds = items.compactMap(\.workspaceId)
-        let sshHosts = items.compactMap { item -> (host: String, customTitle: String?)? in
-            guard item.kind == .ssh, let host = item.sshHost else { return nil }
-            return (host, item.customTitle)
-        }
-        guard !urls.isEmpty || !createURLs.isEmpty || !existingIds.isEmpty || !sshHosts.isEmpty else { return }
-        let dest = store.resolvedDestination(destination)
-        store.commitProjectIntent(
-            urls: urls,
-            createURLs: createURLs,
-            existingIds: existingIds,
-            sshHosts: sshHosts,
-            to: dest,
-            activateOpened: false
-        )
+    private func commitClone() {
+        guard let request = cloneRequest, destinationIssue == nil else { return }
+        if case .group(let gid) = destination,
+           !store.virtualWorkspaces.contains(where: { $0.id == gid }) { return }
+        let item = ProjectIntentRules.makeClone(request)
+        BackgroundCloneCenter.shared.enqueue([item], into: store, destination: destination)
+        dismiss()
     }
 
+    private func commitSSH() {
+        guard let check = sshCheck, destinationIssue == nil else { return }
+        switch destination {
+        case .root:
+            if store.workspaces.contains(where: { $0.sshRemoteHost == check.host }) {
+                inlineNotice = String(
+                    localized: "This host is already in the project list.",
+                    bundle: .ygbxResources
+                )
+                return
+            }
+            store.commitProjectIntent(
+                urls: [],
+                sshHosts: [(check.host, check.displayName)],
+                to: .root,
+                activateOpened: false
+            )
+        case .group(let gid):
+            guard store.virtualWorkspaces.contains(where: { $0.id == gid }) else { return }
+            store.commitProjectIntent(
+                urls: [],
+                sshHosts: [(check.host, check.displayName)],
+                to: .group(gid),
+                activateOpened: false
+            )
+        case .new:
+            return
+        }
+        dismiss()
+    }
+
+    private func commitNewGroup() {
+        let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, store.virtualWorkspaceNameError(newGroupName) == nil else { return }
+        guard store.createVirtualWorkspace(
+            name: name,
+            color: newGroupColor,
+            workspaceIds: groupWorkspaceIds
+        ) != nil else { return }
+        dismiss()
+    }
+}
+
+// MARK: - Option row (Add Workspace chooser)
+
+private struct ProjectIntentOptionRow: View {
+    let icon: String
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Theme.sidebarFlowInput.opacity(0.13))
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.sidebarFlowInput)
+                }
+                .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .font(Theme.display(13.5, weight: .semibold))
+                        .foregroundStyle(Theme.chromeForeground)
+                    Text(verbatim: detail)
+                        .font(Theme.display(11.5))
+                        .foregroundStyle(Theme.chromeMuted)
+                }
+                Spacer(minLength: 6)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.chromeFaint)
+            }
+            .padding(.horizontal, 11)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isHovered ? Theme.sidebarFlowInput.opacity(0.08) : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(
+                        isHovered ? Theme.sidebarFlowInput.opacity(0.7) : Theme.chromeHairline,
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .onHover { isHovered = $0 }
+    }
 }

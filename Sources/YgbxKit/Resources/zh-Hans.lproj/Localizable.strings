@@ -1676,8 +1676,8 @@
 "A project can belong to only one virtual workspace." = "一个项目只归属一个虚拟工作区";
 "Name cannot be empty" = "请输入虚拟工作区名称";
 "A virtual workspace with this name already exists" = "已存在同名虚拟工作区";
-"Moved %d project(s) to “%@”" = "已收纳 %d 个项目到「%@」";
-"Moved “%@” to ungrouped projects" = "已将「%@」移出到「不分组」";
+"Moved %d project(s) to “%@”" = "已把 %d 个工作区放入「%@」";
+"Moved “%@” to ungrouped projects" = "已把「%@」移出虚拟工作区";
 "Dissolved “%@” — %d project(s) returned" = "已解散「%@」，%d 个项目回到侧栏";
 "Smart Cleanup Suggestions" = "智能收纳建议";
 "%d day(s) unused" = "%d 天未打开";
@@ -1784,11 +1784,6 @@
 "View details" = "查看详情";
 "Viewing" = "查看中";
 
-/* Folder + wheel */
-"More agents" = "更多智能体";
-"%d agents" = "%d 个智能体";
-"Pick a new task" = "选择新建";
-"Click to create · Esc to go back" = "点一项新建 · Esc 返回轮盘";
 /* DSH transcript sheet */
 "%d messages" = "%d 条消息";
 "you" = "你";
@@ -1809,3 +1804,70 @@
 "truncated (showing %d of %d characters)" = "已截断（显示 %d / 共 %d 字符）";
 "Read conversation" = "查看对话";
 "Archive conversation" = "归档对话";
+
+// MARK: - Add / Put in (simplified sheet)
+
+"Put into “%@”" = "放入「%@」";
+"Check the workspaces to put in." = "勾选要放进去的工作区。";
+"Existing workspaces" = "已有的工作区";
+"Collapse" = "收起";
+"Expand" = "展开";
+"Search workspaces" = "搜索工作区";
+"Selected %d" = "已选 %d";
+"Now in “%@”" = "现在在「%@」";
+"Collapse to first 5" = "收起，只显示前 5 个";
+"No matching workspaces" = "没有找到匹配的工作区";
+"All other workspaces are already in “%@”" = "别的工作区都已经在「%@」里了。";
+"Not in the list? Add a new one:" = "列表里没有？直接添加新的：";
+"New Folder" = "新建文件夹";
+"Clone Git…" = "Git 克隆…";
+"SSH Remote…" = "SSH 远程…";
+"Selected workspaces will move here from their current virtual workspace" = "选中的工作区会从原来的虚拟工作区改放到这里";
+"Only changes sidebar grouping; disk folders stay untouched." = "只改侧栏分组，不动磁盘文件夹。";
+"Put In (%d)" = "放入（%d）";
+"Add Workspace" = "添加工作区";
+"Where from?" = "从哪里添加？";
+"Pick a folder you already have" = "从电脑里选已经有的文件夹";
+"Create a new empty folder" = "新建一个空文件夹";
+"Git Clone" = "Git 克隆";
+"Download a repository to your computer" = "从仓库地址下载一份到本地";
+"SSH Remote" = "SSH 远程";
+"Connect to a host over SSH" = "连接服务器上的主机";
+"Already in the project list — not opened again." = "已经在项目列表里了，没有重复打开";
+"Connect SSH Host" = "连接 SSH 主机";
+"Will be added to “%@” after creation." = "创建后放入「%@」。";
+"Will be added to “%@” after cloning." = "克隆完成后放入「%@」。";
+"Will be added to “%@” after adding." = "添加后放入「%@」。";
+"Will appear in the project list after creation." = "创建后显示在项目列表。";
+"Will appear in the project list after cloning." = "克隆完成后显示在项目列表。";
+"Will appear in the project list after adding." = "添加后显示在项目列表。";
+"Save to" = "保存到";
+"Will create:" = "将创建：";
+"Will clone to:" = "将克隆到：";
+"Opens automatically after creation" = "创建后自动打开";
+"Clones in the background; you'll be notified when done." = "后台克隆，完成后通知你。";
+"More Options" = "更多选项";
+"SSH host" = "主机";
+"Display name (optional)" = "显示名称（可选）";
+"Visible in the sidebar after adding." = "添加后可在侧栏看到。";
+"This host is already in the project list." = "这台主机已经在项目列表里了。";
+"Create & Put In" = "创建并放入";
+"Clone & Put In" = "克隆并放入";
+"Add & Put In" = "添加并放入";
+"Add" = "添加";
+"Put “%@” in it — give it a name first." = "把「%@」放进去，先取个名字。";
+"Give it a name first" = "先起个名字";
+"Name" = "名称";
+"Color" = "颜色";
+"Put in Virtual Workspace" = "放入虚拟工作区";
+"Move to Another Virtual Workspace" = "改放到其它虚拟工作区";
+"Move Out of Virtual Workspace" = "移出虚拟工作区";
+"New Virtual Workspace…" = "新建虚拟工作区…";
+"Put workspaces into this virtual workspace" = "把工作区放入这个虚拟工作区";
+"Put workspaces into “%@”…" = "放入「%@」…";
+
+/* Folder + wheel */
+"More agents" = "更多智能体";
+"%d agents" = "%d 个智能体";
+"Pick a new task" = "选择新建";
+"Click to create · Esc to go back" = "点一项新建 · Esc 返回轮盘";
