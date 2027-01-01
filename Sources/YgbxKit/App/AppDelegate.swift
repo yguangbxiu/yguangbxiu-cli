@@ -1347,6 +1347,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             // identically-titled row would only raise questions.
             selfRow("New Task", #selector(handleNewInContext), "n", tag: MenuTag.newInContext),
             selfRow("New Task", #selector(handleNewTask), "t"),
+            selfRow("New Task from List…", #selector(handleNewTaskList), "l", modifiers: [.command, .shift]),
+            selfRow("New Task Wheel…", #selector(handleNewTaskWheel), "k", modifiers: [.command, .shift]),
             selfRow("New SSH Workspace…", #selector(handleNewSSHWorkspace)),
             selfRow("New Window", #selector(handleNewWindow), "n", modifiers: [.command, .shift]),
             .separator,
@@ -1663,6 +1665,35 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         NSApp.activate(ignoringOtherApps: true)
         revealHiddenWindow()
         addWindow()
+    }
+
+    /// ⇧⌘L — open the folder launch list for the current folder (the list-form
+    /// sibling of the `+` wheel). Falls back to the active / first folder when
+    /// nothing is focused so the shortcut never silently does nothing.
+    @objc private func handleNewTaskList() {
+        revealHiddenWindow()
+        guard let store = activeStore else { return }
+        if FolderPlusLaunchListPresenter.shared.isOpen {
+            FolderPlusLaunchListPresenter.shared.dismiss()
+            return
+        }
+        if !FolderPlusLaunchListPresenter.shared.openCurrent(store: store),
+           let workspace = store.active ?? store.workspaces.first {
+            FolderPlusLaunchListPresenter.shared.open(workspace: workspace, store: store)
+        }
+    }
+
+    /// ⇧⌘K — open the new-task wheel (Terminal fixed at 12 o'clock, frequent
+    /// agents around it, "More" for the rest). Picking a sector creates a task
+    /// in the current folder; ⌘N / ⌘T remain deterministic direct creates.
+    @objc private func handleNewTaskWheel() {
+        revealHiddenWindow()
+        guard let store = activeStore else { return }
+        if LaunchWheelPresenter.shared.isOpen {
+            LaunchWheelPresenter.shared.dismiss()
+        } else {
+            LaunchWheelPresenter.shared.open(store: store)
+        }
     }
 
     @objc private func handleNewTask() {

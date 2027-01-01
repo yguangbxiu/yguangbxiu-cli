@@ -1882,3 +1882,13 @@
 "%d agents" = "%d 个智能体";
 "Pick a new task" = "选择新建";
 "Click to create · Esc to go back" = "点一项新建 · Esc 返回轮盘";
+
+"New Task from List…" = "从列表新建任务…";
+"↑↓ Select · ↵ New" = "↑↓ 选择 · ↵ 新建";
+"1–9 Pick · Esc Close" = "1–9 直选 · Esc 关闭";
+
+"New Task Wheel…" = "新建任务轮盘…";
+"All agents" = "全部 Agent";
+"Launch what?" = "新建什么？";
+"Click hub to go back" = "点击中心返回";
+"Pick a sector · 1–8" = "选择扇区 · 1–8";

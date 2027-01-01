@@ -54,6 +54,12 @@ struct ContentView: View {
                             )
                     }
                 }
+                // Pin the stack to the full container: children are laid out
+                // with `.offset`, which does not grow the ZStack's own bounds,
+                // so without this the overlays below (title hint, folder `+`
+                // wheel scrim) were narrower than the window and clicks on the
+                // uncovered right edge never reached them.
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                 // The hover card for a clipped sidebar title. Its own layer,
                 // above every pane, so the sidebar's `ScrollView` cannot clip
                 // it — rows report their rect in this same space.
@@ -62,6 +68,10 @@ struct ContentView: View {
                 // The folder `+` wheel lives above every pane too, in the same
                 // window space its anchor is reported in.
                 .overlay { FolderPlusWheelLayer() }
+                // The folder launch list (⇧⌘L) — same window space, own layer.
+                .overlay { FolderPlusLaunchListLayer() }
+                // The new-task wheel (⇧⌘K).
+                .overlay { LaunchWheelLayer() }
             }
         }
         .glassWindowBackground(fallback: chromeBackground)

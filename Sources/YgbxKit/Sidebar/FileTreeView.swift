@@ -1826,11 +1826,13 @@ private struct FileTreeRowView: View {
     /// chevron's centre. `opacity` keeps them a texture, not a grid: at panel
     /// width a hard line per level competes with the names.
     @ViewBuilder
-    private func indentGuides(_ depth: Int) -> some View {
+    private func indentGuides(_ depth: Int, active: Bool) -> some View {
         ZStack(alignment: .leading) {
             ForEach(0..<depth, id: \.self) { index in
                 Rectangle()
-                    .fill(Theme.chromeHairline.opacity(0.7))
+                    .fill(active
+                          ? Color(nsColor: CircuitPalette.cyan).opacity(0.32)
+                          : Theme.chromeHairline.opacity(0.7))
                     .frame(width: 1)
                     .offset(
                         x: Self.rowInset
@@ -1849,20 +1851,33 @@ private struct FileTreeRowView: View {
     /// padding of every row, rendering as dashes instead of continuous
     /// lines. Row-kind-specific modifiers (hover fill, gestures, drag) chain
     /// onto the result at the `entryRow` call site.
-    private func rowShell<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func rowShell<Content: View>(
+        selected: Bool = false,
+        @ViewBuilder _ content: () -> Content
+    ) -> some View {
         HStack(spacing: 0) {
             content()
         }
         .frame(height: 28)
         .padding(.leading, Self.rowInset + CGFloat(row.depth) * Self.indentPerLevel)
         .padding(.trailing, Self.rowInset)
-        .background(alignment: .leading) { indentGuides(row.depth) }
+        .background(alignment: .leading) { indentGuides(row.depth, active: selected || isHovered) }
+        .overlay(alignment: .leading) {
+            // Selected-row accent bar (file-tree polish): a quiet 2pt edge
+            // that marks the row without competing with the selection fill.
+            if selected {
+                Capsule()
+                    .fill(Color(nsColor: CircuitPalette.cyan).opacity(0.85))
+                    .frame(width: 2, height: 16)
+                    .offset(x: 1)
+            }
+        }
     }
 
     private func entryRow(_ node: FileNode) -> some View {
         let isSelected = model.selectedId == row.id
         let isIgnored = model.isIgnoredNode(node)
-        return rowShell {
+        return rowShell(selected: isSelected) {
             // Lane 1: disclosure chevron — directories only, and in its own
             // lane. Files leave it empty so every name starts on one axis.
             ZStack {
@@ -1898,7 +1913,7 @@ private struct FileTreeRowView: View {
                     .layoutPriority(1)
                 } else {
                     Text(node.name)
-                        .font(Theme.display(12))
+                        .font(Theme.display(12, weight: nameWeight(node: node, selected: isSelected)))
                         .foregroundStyle(nameColor(selected: isSelected, ignored: isIgnored))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1987,13 +2002,25 @@ private struct FileTreeRowView: View {
         return isHovered ? Theme.chromeMuted : Theme.chromeFaint.opacity(0.9)
     }
 
-    /// Glyph tint — folders read as containers, files as leaves, the selected
-    /// row promotes to full foreground. No hue; ygbx's chrome stays monochrome.
+    /// Glyph tint — folders stay chrome-muted; files carry a quiet type hue
+    /// (source = amber, docs = mint, markup = violet, images = red, plain =
+    /// muted). Selected rows promote to full foreground so the selection reads
+    /// first. `FileTypeTint` holds the extension mapping.
     private func iconColor(_ node: FileNode, selected: Bool, ignored: Bool = false) -> Color {
         if selected { return Theme.chromeForeground }
         if ignored { return Theme.chromeFaint.opacity(0.85) }
         if node.isDirectory { return Theme.chromeMuted }
+        if let tint = FileTypeTint.tint(forName: node.name) {
+            return tint.opacity(isHovered ? 0.95 : 0.85)
+        }
         return isHovered ? Theme.chromeForeground.opacity(0.75) : Theme.chromeMuted.opacity(0.8)
+    }
+
+    /// Directories carry the weight (containers read first); the selected row
+    /// steps up one weight so the active name stands out.
+    private func nameWeight(node: FileNode, selected: Bool) -> Font.Weight {
+        if node.isDirectory { return .semibold }
+        return selected ? .semibold : .regular
     }
 
     private func nameColor(selected: Bool, ignored: Bool = false) -> Color {
@@ -2230,5 +2257,40 @@ private struct FileTreeShimmerBand: NSViewRepresentable {
             width: proposal.width ?? nsView.bounds.width,
             height: proposal.height ?? nsView.bounds.height
         )
+    }
+}
+
+/// Quiet per-type hue for file glyphs in the tree (file-tree polish). Pure
+/// extension → color mapping so category coverage is unit-testable.
+enum FileTypeTint {
+    private static let code: Set<String> = [
+        "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "go", "rs",
+        "java", "kt", "kts", "c", "cc", "cpp", "h", "hpp", "m", "mm", "rb",
+        "php", "cs", "sh", "bash", "zsh", "fish", "lua", "scala", "dart",
+        "json", "yaml", "yml", "toml", "xml", "plist", "sql", "gradle",
+    ]
+    private static let docs: Set<String> = ["md", "markdown", "txt", "rst", "strings", "pdf"]
+    private static let markup: Set<String> = ["html", "htm", "css", "scss", "sass", "less", "vue", "svelte"]
+    private static let images: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp", "heic", "tiff"]
+
+    static func category(forName name: String) -> String? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        if ext.isEmpty { return nil }
+        if code.contains(ext) { return "code" }
+        if docs.contains(ext) { return "docs" }
+        if markup.contains(ext) { return "markup" }
+        if images.contains(ext) { return "images" }
+        return nil
+    }
+
+    @MainActor
+    static func tint(forName name: String) -> Color? {
+        switch category(forName: name) {
+        case "code": return Color(nsColor: CircuitPalette.amber)
+        case "docs": return Color(nsColor: CircuitPalette.mint)
+        case "markup": return Color(nsColor: CircuitPalette.violet)
+        case "images": return Color(nsColor: CircuitPalette.red)
+        default: return nil
+        }
     }
 }
