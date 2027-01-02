@@ -292,10 +292,18 @@ enum CommandInsert {
             return false
         }
         let normalized: String? = plan.hasKeys
-            ? filled
+            ? nil
             : YgbxHookKit.normalizedShellCommand(filled)
         if let runId {
-            session.armPendingSavedRun(id: runId, expectedText: normalized ?? filled)
+            // Pair with what the shell will actually report: the typed line.
+            // A key token that edits the line (tab, delete) makes that
+            // unknowable, so such a run stays unpaired rather than risk
+            // attributing a later finish to it.
+            if let expected = plan.hasKeys ? plan.expectedFinishedCommand : normalized {
+                session.armPendingSavedRun(id: runId, expectedText: expected)
+            } else {
+                session.clearPendingSavedRun()
+            }
         }
         if plan.hasKeys {
             guard deliver(filled, on: session) else {

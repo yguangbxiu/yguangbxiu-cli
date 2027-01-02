@@ -317,6 +317,29 @@ final class SavedCommandPlacementDeliveryTests: XCTestCase {
         XCTAssertNil(session.pendingSavedRunId)
     }
 
+    func testRunWithEnterTokenPairsAgainstTheTypedLine() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        let id = UUID()
+        XCTAssertTrue(CommandInsert.run("make build{{enter}}", on: session, runId: id))
+        XCTAssertEqual(engine.sentInputs, ["make build"])
+        XCTAssertEqual(session.pendingSavedRunId, id)
+        XCTAssertEqual(session.consumePendingSavedRun(matching: "make build"), id)
+    }
+
+    func testRunWithEditingKeyLeavesTheRunUnpaired() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        let id = UUID()
+        XCTAssertTrue(CommandInsert.run("ls {{tab}}{{enter}}", on: session, runId: id))
+        // Tab completion rewrites the line, so the finish cannot be matched
+        // to the saved command; leave the run unpaired instead of guessing.
+        XCTAssertNil(session.pendingSavedRunId)
+        XCTAssertNil(session.consumePendingSavedRun(matching: "ls file"))
+    }
+
     func testBlankSpecificFolderFallsBackToProjectRoot() {
         let (session, _) = freshSession() // /tmp
         let workspace = Workspace(

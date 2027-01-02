@@ -182,6 +182,28 @@ enum SavedCommandPlan {
                 return Array(repeating: key, count: count)
             }
         }
+
+        /// The command line the shell will report as finished when this plan
+        /// only types text and (optionally) ends with `{{enter}}`. Any other
+        /// key (tab completion, delete…) edits the line in ways we cannot
+        /// predict, so those plans return nil and a run is left unpaired.
+        var expectedFinishedCommand: String? {
+            var typed = ""
+            for (index, segment) in segments.enumerated() {
+                switch segment {
+                case .text(let text):
+                    typed += text
+                case .variable:
+                    return nil
+                case .key(.enter, _) where index == segments.count - 1:
+                    break
+                case .key:
+                    return nil
+                }
+            }
+            let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
     }
 
     /// - Returns: the plan, or an error for an invalid key token. Unknown
