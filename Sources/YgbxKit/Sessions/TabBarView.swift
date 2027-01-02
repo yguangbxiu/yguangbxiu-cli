@@ -9,6 +9,8 @@ struct TabBarView: View {
     let store: WorkspaceStore
     let isFocused: Bool
 
+    static let reorderNamespace = "tabs"
+
     @State private var isAddMenuOpen = false
 
     var body: some View {
@@ -161,7 +163,7 @@ private struct AddTabButton: View {
     @Bindable var store: WorkspaceStore
     @Binding var isMenuOpen: Bool
 
-    @State private var isTargeted = false
+    @State private var endState = ReorderDropState()
 
     var body: some View {
         HoverableIconButton(
@@ -183,10 +185,33 @@ private struct AddTabButton: View {
                 isMenuOpen.toggle()
             }
         }
-        // Indicator sits in the gap just left of the `+` (offset by half its
-        // hit-area), not on the button itself, so it reads as "tab will land
-        // here, after the last one" rather than "drop on +".
-        .dropIndicator(active: isTargeted, on: .leading, offset: -3)
+        // Indicator sits in the gap just left of the `+`, not on the button
+        // itself, so it reads as "tab will land here, after the last one"
+        // rather than "drop on +".
+        .overlay(alignment: .leading) {
+            if endState.isActive {
+                ReorderInsertionLine(edge: .after, axis: .horizontal)
+                    .offset(x: -3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .reorderDropTarget(
+            namespace: TabBarView.reorderNamespace,
+            id: "",
+            axis: .horizontal,
+            indicator: false,
+            state: endState,
+            accepts: { snapshot in
+                snapshot.namespace == TabBarView.reorderNamespace
+                    && UUID(uuidString: snapshot.id) != nil
+            },
+            onDrop: { snapshot, _ in
+                guard let id = UUID(uuidString: snapshot.id) else { return false }
+                return withAnimation(.easeInOut(duration: 0.18)) {
+                    store.handleTabDrop(droppedId: id, to: pane, at: pane.tabs.count, in: workspace)
+                }
+            }
+        )
         .popover(isPresented: $isMenuOpen, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 0) {
                 // In an SSH workspace every choice opens on the remote — the
@@ -208,13 +233,6 @@ private struct AddTabButton: View {
             .frame(minWidth: 220)
             .background(Theme.chromeBackground)
         }
-        .dropDestination(for: String.self) { dropped, _ in
-            defer { store.tabDragEnded() }
-            guard let id = dropped.first.flatMap(UUID.init) else { return false }
-            return withAnimation(.easeInOut(duration: 0.18)) {
-                store.handleTabDrop(droppedId: id, to: pane, at: pane.tabs.count, in: workspace)
-            }
-        } isTargeted: { isTargeted = $0 }
     }
 }
 
@@ -242,9 +260,9 @@ enum TabDrag {
 
 /// Wraps `TabBarItem` with drag source + drop target. Same-pane drops
 /// reorder; cross-pane drops move the session into this pane (source pane
-/// collapses if it runs out of tabs). The 2pt indicator follows drag
-/// direction — `leading` for left-of-target sources, `trailing` for
-/// right-of-target — so the line always shows where the dropped tab lands.
+/// collapses if it runs out of tabs). The shared insertion line follows the
+/// pointer's half of the target, so the line always shows where the dropped
+/// tab lands.
 private struct DraggableTabRow: View {
     @Bindable var tab: Session
     @Bindable var pane: Pane
@@ -253,17 +271,7 @@ private struct DraggableTabRow: View {
     let myIndex: Int
     let canCloseToRight: Bool
 
-    @State private var isTargeted = false
-
     var body: some View {
-        let originIndex: Int? = {
-            guard let id = store.draggingTabId, id != tab.id else { return nil }
-            return pane.tabs.firstIndex(where: { $0.id == id })
-        }()
-        let dragsRightward = (originIndex ?? Int.max) < myIndex
-        let edge: Alignment = dragsRightward ? .trailing : .leading
-        let isSelfDrag = store.draggingTabId == tab.id
-
         TabBarItem(
             tab: tab,
             workspacePath: workspace.rootDirectory.path,
@@ -279,17 +287,45 @@ private struct DraggableTabRow: View {
             onSplit: { store.splitPane(pane, orientation: $0, in: workspace) },
             onMoveToNewWindow: { store.moveTabToNewWindow(tab.id) }
         )
-        .dropIndicator(active: isTargeted && !isSelfDrag, on: edge)
-        .onDrag {
-            store.tabDragBegan(tab.id)
-            return TabDrag.itemProvider(for: tab.id)
-        }
-        .dropDestination(for: String.self) { dropped, _ in
-            defer { store.tabDragEnded() }
-            guard let id = dropped.first.flatMap(UUID.init) else { return false }
-            return withAnimation(.easeInOut(duration: 0.18)) {
-                store.handleTabDrop(droppedId: id, to: pane, at: myIndex, in: workspace)
+        .reorderDragSource(
+            namespace: TabBarView.reorderNamespace,
+            id: tab.id.uuidString,
+            onBegin: { store.tabDragBegan(tab.id) },
+            onEnd: { store.tabDragEnded() },
+            provider: { TabDrag.itemProvider(for: tab.id) }
+        )
+        .reorderSourceDimming(namespace: TabBarView.reorderNamespace, id: tab.id.uuidString)
+        .reorderDropTarget(
+            namespace: TabBarView.reorderNamespace,
+            id: tab.id.uuidString,
+            axis: .horizontal,
+            accepts: { snapshot in
+                snapshot.namespace == TabBarView.reorderNamespace
+                    && snapshot.id != tab.id.uuidString
+                    && UUID(uuidString: snapshot.id) != nil
+            },
+            onDrop: { snapshot, edge in
+                guard let id = UUID(uuidString: snapshot.id) else { return false }
+                let index = dropIndex(for: id, edge: edge)
+                return withAnimation(.easeInOut(duration: 0.18)) {
+                    store.handleTabDrop(droppedId: id, to: pane, at: index, in: workspace)
+                }
             }
-        } isTargeted: { isTargeted = $0 }
+        )
+    }
+
+    /// Index `handleTabDrop` expects for the pointer's landing edge. Same-pane
+    /// moves are applied after removing the source, so a source to the left
+    /// of the target shifts the target one slot left; cross-pane drops are a
+    /// plain insert into the destination list.
+    private func dropIndex(for draggedId: UUID, edge: ReorderDropEdge) -> Int {
+        if let sourceIndex = pane.tabs.firstIndex(where: { $0.id == draggedId }) {
+            if edge == .before {
+                return sourceIndex < myIndex ? myIndex - 1 : myIndex
+            }
+            return sourceIndex < myIndex ? myIndex : myIndex + 1
+        }
+        let insert = edge == .before ? myIndex : myIndex + 1
+        return min(insert, pane.tabs.count)
     }
 }

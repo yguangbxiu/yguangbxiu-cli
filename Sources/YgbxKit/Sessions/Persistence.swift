@@ -56,6 +56,9 @@ struct PersistedState: Codable, Equatable {
     /// Written only while `virtualWorkspaces` is non-nil, so a state without
     /// virtual workspaces keeps its older bytes.
     var sidebarFolderOrder: [UUID]? = nil
+    /// Manual drag order for tasks, keyed by workspace UUID string. Omitted
+    /// while empty so state files untouched by task drags stay byte-identical.
+    var sidebarTaskOrder: [String: [UUID]]? = nil
 }
 
 /// On-disk shape of one virtual workspace. `color` and `collapsed` are

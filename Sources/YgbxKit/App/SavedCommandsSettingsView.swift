@@ -36,7 +36,6 @@ struct SavedCommandsSettingsView: View {
     }
     @State private var removed: SavedCommand?
     @State private var undoTask: Task<Void, Never>?
-    @State private var draggingId: UUID?
     @State private var notice: String?
 
     private let listWidth: CGFloat = 288
@@ -94,9 +93,15 @@ struct SavedCommandsSettingsView: View {
                         emptyList
                     } else {
                         sectionRows
+                        ReorderEndDropZone(
+                            namespace: Self.reorderNamespace,
+                            accepts: { $0.namespace == Self.reorderNamespace },
+                            onDrop: { moveToEnd($0.id) }
+                        )
                     }
                 }
                 .padding(.vertical, 6)
+                .reorderAutoScroll()
             }
             hairline
             listActions
@@ -167,23 +172,44 @@ struct SavedCommandsSettingsView: View {
                 SavedCommandListRow(
                     command: command,
                     isSelected: target == .existing(command.id),
-                    onSelect: { select(.existing(command.id)) },
-                    onDragStart: { draggingId = command.id }
+                    onSelect: { select(.existing(command.id)) }
                 )
-                .dropDestination(for: String.self) { items, _ in
-                    guard let raw = items.first,
-                          let id = UUID(uuidString: raw),
-                          id != command.id else {
-                        draggingId = nil
-                        return false
-                    }
-                    store.move(id: id, before: command.id)
-                    draggingId = nil
-                    return true
+                .reorderDragSource(namespace: Self.reorderNamespace, id: command.id.uuidString) {
+                    ReorderDragPreview(title: command.displayTitle, systemName: "terminal")
                 }
-                .opacity(draggingId == command.id ? 0.4 : 1)
+                .reorderDropTarget(
+                    namespace: Self.reorderNamespace,
+                    id: command.id.uuidString,
+                    accepts: { $0.namespace == Self.reorderNamespace && $0.id != command.id.uuidString },
+                    onDrop: { snapshot, edge in
+                        reorder(draggedId: snapshot.id, relativeTo: command.id, edge: edge)
+                    }
+                )
+                .reorderSourceDimming(namespace: Self.reorderNamespace, id: command.id.uuidString)
             }
         }
+    }
+
+    private static let reorderNamespace = "saved-commands"
+
+    private func reorder(draggedId: String, relativeTo targetId: UUID, edge: ReorderDropEdge) -> Bool {
+        guard let dragged = UUID(uuidString: draggedId), dragged != targetId else { return false }
+        if edge == .before {
+            store.move(id: dragged, before: targetId)
+            return true
+        }
+        let orderedIds = store.ordered(store.commands).map(\.id)
+        guard let targetIdx = orderedIds.firstIndex(of: targetId) else { return false }
+        let next = targetIdx + 1 < orderedIds.count ? orderedIds[targetIdx + 1] : nil
+        if next == dragged { return true }
+        store.move(id: dragged, before: next)
+        return true
+    }
+
+    private func moveToEnd(_ draggedId: String) -> Bool {
+        guard let dragged = UUID(uuidString: draggedId) else { return false }
+        store.move(id: dragged, before: nil)
+        return true
     }
 
     private var emptyList: some View {
@@ -557,7 +583,6 @@ private struct SavedCommandListRow: View {
     let command: SavedCommand
     let isSelected: Bool
     let onSelect: () -> Void
-    let onDragStart: () -> Void
 
     @State private var isHovered = false
 
@@ -669,10 +694,6 @@ private struct SavedCommandListRow: View {
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)
         .onHover { isHovered = $0 }
-        .onDrag {
-            onDragStart()
-            return NSItemProvider(object: command.id.uuidString as NSString)
-        }
     }
 
     private var rowBackground: Color {

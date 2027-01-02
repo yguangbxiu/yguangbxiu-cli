@@ -230,34 +230,6 @@ struct RevealInFinderMenuRow: View {
     }
 }
 
-extension View {
-    /// 2pt drop-target indicator anchored to one edge of the view, animated on
-    /// the `active` toggle. Used by reorder gestures (sidebar workspaces, tab
-    /// pills, the trailing `+` button) to show "drop will land here".
-    /// `offset` nudges the line into a visual gap between sibling views.
-    /// `length` only applies to horizontal-axis (leading/trailing) edges.
-    func dropIndicator(active: Bool, on edge: Alignment, offset: CGFloat = 0, length: CGFloat = 22) -> some View {
-        let isVertical = edge == .top || edge == .bottom
-        return overlay(alignment: edge) {
-            let color = Theme.chromeForeground.opacity(active ? 0.55 : 0)
-            if isVertical {
-                Rectangle()
-                    .fill(color)
-                    .frame(height: 2)
-                    .padding(.horizontal, 4)
-                    .offset(y: offset)
-                    .animation(.easeOut(duration: 0.12), value: active)
-            } else {
-                Rectangle()
-                    .fill(color)
-                    .frame(width: 2, height: length)
-                    .offset(x: offset)
-                    .animation(.easeOut(duration: 0.12), value: active)
-            }
-        }
-    }
-}
-
 struct YgbxMenuDivider: View {
     var body: some View {
         Rectangle()
@@ -265,55 +237,6 @@ struct YgbxMenuDivider: View {
             .frame(height: 1)
             .padding(.vertical, 3)
             .padding(.horizontal, Theme.space2)
-    }
-}
-
-/// `≡` drag-source glyph used by every reorderable list (Settings →
-/// Agents, Terminals, Status Bar). Scoping `.onDrag` to the handle — not
-/// the whole row — keeps Toggle / TextField hit-testing independent and
-/// makes openHand the only cursor inside the row.
-struct ReorderHandle: View {
-    let payload: String
-    let onBeginDrag: () -> Void
-
-    var body: some View {
-        Image(systemName: "line.3.horizontal")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Theme.chromeMuted.opacity(0.7))
-            .frame(width: 22, height: 22)
-            .contentShape(Rectangle())
-            .hoverCursor(.openHand)
-            .onDrag {
-                onBeginDrag()
-                return NSItemProvider(object: payload as NSString)
-            }
-    }
-}
-
-/// Row-level drop catcher used by every reorderable list. The `Color.clear`
-/// surface is load-bearing: putting `.dropDestination` on the row HStack
-/// with `.contentShape(Rectangle())` routes Toggle / TextField clicks
-/// through the row-wide content shape and registers them against the wrong
-/// row. `decode` converts the dragged `NSItemProvider` payload (always a
-/// `String`) into the caller's typed item; return `nil` to reject the drop.
-struct ReorderDropZone<Item: Equatable>: View {
-    let row: Item
-    let isDragging: Bool
-    let decode: (String) -> Item?
-    let onDrop: (Item) -> Bool
-    @State private var isTargeted = false
-
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .dropIndicator(active: isTargeted && !isDragging, on: .top)
-            .dropDestination(for: String.self) { items, _ in
-                guard let raw = items.first,
-                      let dropped = decode(raw),
-                      dropped != row else { return false }
-                return onDrop(dropped)
-            } isTargeted: { isTargeted = $0 }
-            .allowsHitTesting(true)
     }
 }
 

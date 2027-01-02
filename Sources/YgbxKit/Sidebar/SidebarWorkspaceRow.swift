@@ -1035,6 +1035,11 @@ struct SidebarWorkspaceRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 5) {
+                if !isWorktreeRow, !bulkSelecting {
+                    // `≡` hover hint: the whole head is a drag source, but
+                    // nothing used to say so. Reserved width → no layout shift.
+                    ReorderGrip(visible: isHovered)
+                }
                 if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
                 if let summary, let profileColor {
                     Text(summary.badgeText)

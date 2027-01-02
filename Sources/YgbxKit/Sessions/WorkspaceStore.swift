@@ -220,6 +220,11 @@ final class WorkspaceStore {
     /// Real workspace ids stay in this list while they live inside a group so
     /// moving one back out returns at its old relative slot.
     private(set) var sidebarEntryOrder: [UUID] = []
+    /// Manual drag order for tasks, per workspace. One flat list per folder
+    /// (main tasks with their side tasks interleaved in display order).
+    /// Missing ids fall back to the natural `taskRows` order, so new tasks
+    /// land at the end and archived ones drop out on their own.
+    private(set) var sidebarTaskOrder: [UUID: [UUID]] = [:]
 
     // MARK: - 侧栏渲染路径的磁盘探测缓存 (P0-2 / P0-3)
 
@@ -2266,6 +2271,80 @@ final class WorkspaceStore {
         scheduleSave()
     }
 
+    /// Whether `movingId` may be dropped before/after `targetId` in the
+    /// top-level list. Pinned entries always lead their section, so a drag
+    /// across the pin boundary cannot change the visible order and is
+    /// refused rather than silently doing nothing.
+    func canReorderSidebarEntry(_ movingId: UUID, onto targetId: UUID) -> Bool {
+        guard movingId != targetId,
+              sidebarEntryOrder.contains(movingId),
+              sidebarEntryOrder.contains(targetId),
+              let movingPinned = sidebarEntryPinned(movingId),
+              let targetPinned = sidebarEntryPinned(targetId)
+        else { return false }
+        return movingPinned == targetPinned
+    }
+
+    /// Pin bucket of a top-level sidebar entry (real folder or virtual group).
+    private func sidebarEntryPinned(_ id: UUID) -> Bool? {
+        if let workspace = workspaces.first(where: { $0.id == id }) {
+            return workspace.isPinned
+        }
+        if let group = virtualWorkspaces.first(where: { $0.id == id }) {
+            return group.isPinned
+        }
+        return nil
+    }
+
+    /// Edge-aware top-level reorder: insert `movingId` directly before or
+    /// after `targetId` in the shared manual order.
+    @discardableResult
+    func moveSidebarEntry(_ movingId: UUID, relativeTo targetId: UUID, placement: ReorderPlacement) -> Bool {
+        guard canReorderSidebarEntry(movingId, onto: targetId),
+              let from = sidebarEntryOrder.firstIndex(of: movingId)
+        else { return false }
+        sidebarEntryOrder.remove(at: from)
+        guard let targetIndex = sidebarEntryOrder.firstIndex(of: targetId) else { return false }
+        let insertAt = placement == .before ? targetIndex : targetIndex + 1
+        sidebarEntryOrder.insert(movingId, at: min(max(insertAt, 0), sidebarEntryOrder.count))
+        syncWorkspacesOrderToEntries()
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+        return true
+    }
+
+    /// Whether `movingId` can be sent to the bottom of the list by dropping
+    /// past the last row. Only entries in the bottom-most pin bucket qualify —
+    /// the trailing drop zone sits below the unpinned section.
+    func canMoveSidebarEntryToEnd(_ movingId: UUID) -> Bool {
+        guard sidebarEntryOrder.contains(movingId),
+              let movingPinned = sidebarEntryPinned(movingId),
+              let lastId = sidebarEntryOrder.last(where: { sidebarEntryPinned($0) != nil }),
+              let lastPinned = sidebarEntryPinned(lastId)
+        else { return false }
+        guard movingPinned == lastPinned else { return false }
+        // Already the last entry in its bucket — nothing to move.
+        let bucket = sidebarEntryOrder.filter { sidebarEntryPinned($0) == movingPinned }
+        return bucket.last != movingId
+    }
+
+    @discardableResult
+    func moveSidebarEntryToEnd(_ movingId: UUID) -> Bool {
+        guard canMoveSidebarEntryToEnd(movingId),
+              let movingPinned = sidebarEntryPinned(movingId),
+              let from = sidebarEntryOrder.firstIndex(of: movingId)
+        else { return false }
+        sidebarEntryOrder.remove(at: from)
+        // Insert after the last entry of the same bucket.
+        let lastSameBucket = sidebarEntryOrder.lastIndex { sidebarEntryPinned($0) == movingPinned }
+        let insertAt = lastSameBucket.map { $0 + 1 } ?? sidebarEntryOrder.count
+        sidebarEntryOrder.insert(movingId, at: min(max(insertAt, 0), sidebarEntryOrder.count))
+        syncWorkspacesOrderToEntries()
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+        return true
+    }
+
     /// Reorder one member folder inside its aggregate folder's manual order.
     func moveWorkspace(inVirtualWorkspace groupId: UUID, movingId: UUID, onto targetId: UUID) {
         guard movingId != targetId,
@@ -2277,6 +2356,218 @@ final class WorkspaceStore {
         let insertAt = min(max(to, 0), virtualWorkspaces[groupIndex].workspaceIds.count)
         virtualWorkspaces[groupIndex].workspaceIds.insert(movingId, at: insertAt)
         SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+    }
+
+    /// Whether `movingId` may be dropped before/after `targetId` inside the
+    /// group. Pinned members lead the group, so cross-bucket drags are refused.
+    func canReorderWorkspace(inVirtualWorkspace groupId: UUID, movingId: UUID, onto targetId: UUID) -> Bool {
+        guard movingId != targetId,
+              let group = virtualWorkspaces.first(where: { $0.id == groupId }),
+              group.workspaceIds.contains(movingId),
+              group.workspaceIds.contains(targetId),
+              let moving = workspaces.first(where: { $0.id == movingId }),
+              let target = workspaces.first(where: { $0.id == targetId })
+        else { return false }
+        return moving.isPinned == target.isPinned
+    }
+
+    @discardableResult
+    func moveWorkspace(
+        inVirtualWorkspace groupId: UUID,
+        movingId: UUID,
+        relativeTo targetId: UUID,
+        placement: ReorderPlacement
+    ) -> Bool {
+        guard canReorderWorkspace(inVirtualWorkspace: groupId, movingId: movingId, onto: targetId),
+              let groupIndex = virtualWorkspaces.firstIndex(where: { $0.id == groupId }),
+              let from = virtualWorkspaces[groupIndex].workspaceIds.firstIndex(of: movingId)
+        else { return false }
+        virtualWorkspaces[groupIndex].workspaceIds.remove(at: from)
+        guard let targetIndex = virtualWorkspaces[groupIndex].workspaceIds.firstIndex(of: targetId) else {
+            return false
+        }
+        let insertAt = placement == .before ? targetIndex : targetIndex + 1
+        virtualWorkspaces[groupIndex].workspaceIds.insert(
+            movingId,
+            at: min(max(insertAt, 0), virtualWorkspaces[groupIndex].workspaceIds.count)
+        )
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+        return true
+    }
+
+    func canMoveWorkspaceToEnd(inVirtualWorkspace groupId: UUID, movingId: UUID) -> Bool {
+        guard let group = virtualWorkspaces.first(where: { $0.id == groupId }),
+              group.workspaceIds.contains(movingId),
+              let moving = workspaces.first(where: { $0.id == movingId })
+        else { return false }
+        let bucket = group.workspaceIds.filter { id in
+            workspaces.first(where: { $0.id == id })?.isPinned == moving.isPinned
+        }
+        return bucket.last != movingId
+    }
+
+    @discardableResult
+    func moveWorkspaceToEnd(inVirtualWorkspace groupId: UUID, movingId: UUID) -> Bool {
+        guard canMoveWorkspaceToEnd(inVirtualWorkspace: groupId, movingId: movingId),
+              let groupIndex = virtualWorkspaces.firstIndex(where: { $0.id == groupId }),
+              let moving = workspaces.first(where: { $0.id == movingId }),
+              let from = virtualWorkspaces[groupIndex].workspaceIds.firstIndex(of: movingId)
+        else { return false }
+        virtualWorkspaces[groupIndex].workspaceIds.remove(at: from)
+        let lastSameBucket = virtualWorkspaces[groupIndex].workspaceIds.lastIndex { id in
+            workspaces.first(where: { $0.id == id })?.isPinned == moving.isPinned
+        }
+        let insertAt = lastSameBucket.map { $0 + 1 } ?? virtualWorkspaces[groupIndex].workspaceIds.count
+        virtualWorkspaces[groupIndex].workspaceIds.insert(
+            movingId,
+            at: min(max(insertAt, 0), virtualWorkspaces[groupIndex].workspaceIds.count)
+        )
+        SidebarCircuitReadCoordinator.shared.settleFolderOrders()
+        scheduleSave()
+        return true
+    }
+
+    // MARK: - 任务手动排序（侧边栏拖动）
+
+    /// Tasks in manual drag order for one workspace: each main task followed
+    /// by its side tasks, pinned tasks first inside each bucket, unknown ids
+    /// falling back to their natural `taskRows` position.
+    func manualTaskOrder(for workspace: Workspace) -> [UUID] {
+        let rows = workspace.taskRows
+        let stored = sidebarTaskOrder[workspace.id] ?? []
+        var rank: [UUID: Int] = [:]
+        rank.reserveCapacity(stored.count)
+        for (index, id) in stored.enumerated() { rank[id] = index }
+
+        func ordered(_ group: [TaskRow]) -> [UUID] {
+            group.enumerated()
+                .sorted { lhs, rhs in
+                    let lp = lhs.element.session.isPinned ? 0 : 1
+                    let rp = rhs.element.session.isPinned ? 0 : 1
+                    if lp != rp { return lp < rp }
+                    let lr = rank[lhs.element.id] ?? Int.max
+                    let rr = rank[rhs.element.id] ?? Int.max
+                    if lr != rr { return lr < rr }
+                    return lhs.offset < rhs.offset
+                }
+                .map(\.element.id)
+        }
+
+        let mains = rows.filter { !$0.isSide }
+        var sidesByParent: [UUID: [TaskRow]] = [:]
+        for row in rows where row.isSide {
+            if let parent = row.session.parentId {
+                sidesByParent[parent, default: []].append(row)
+            }
+        }
+        var out: [UUID] = []
+        out.reserveCapacity(rows.count)
+        for main in ordered(mains) {
+            out.append(main)
+            if let sides = sidesByParent[main] {
+                out.append(contentsOf: ordered(sides))
+            }
+        }
+        return out
+    }
+
+    /// Stably reorders `rows` by the workspace's manual task order. Rows not
+    /// in the stored order keep their relative position at the end; pinned
+    /// partitioning is left to the caller's sort (`SidebarListRules.sortTasks`).
+    func orderTasksManually(_ rows: [TaskRow], in workspace: Workspace) -> [TaskRow] {
+        let stored = sidebarTaskOrder[workspace.id] ?? []
+        guard !stored.isEmpty else { return rows }
+        var rank: [UUID: Int] = [:]
+        rank.reserveCapacity(stored.count)
+        for (index, id) in stored.enumerated() { rank[id] = index }
+        return rows.enumerated()
+            .sorted { lhs, rhs in
+                let lr = rank[lhs.element.id] ?? Int.max
+                let rr = rank[rhs.element.id] ?? Int.max
+                if lr != rr { return lr < rr }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    /// Whether `movingId` may be dropped before/after `targetId` inside the
+    /// folder's task tree: both live tasks of this workspace, same kind
+    /// (main vs. side), side tasks sharing one parent, and same pin bucket.
+    func canReorderSidebarTask(_ movingId: UUID, onto targetId: UUID, in workspace: Workspace) -> Bool {
+        guard movingId != targetId,
+              let moving = workspace.taskRows.first(where: { $0.id == movingId }),
+              let target = workspace.taskRows.first(where: { $0.id == targetId }),
+              moving.isSide == target.isSide,
+              moving.session.isPinned == target.session.isPinned
+        else { return false }
+        if moving.isSide {
+            return moving.session.parentId != nil && moving.session.parentId == target.session.parentId
+        }
+        return true
+    }
+
+    /// Whether `movingId` can be sent to the end of its sibling group (the
+    /// trailing drop zone inside a folder's task list).
+    func canMoveSidebarTaskToEnd(_ movingId: UUID, in workspace: Workspace) -> Bool {
+        guard let moving = workspace.taskRows.first(where: { $0.id == movingId }) else { return false }
+        let siblings = manualTaskOrder(for: workspace).filter { id in
+            guard let row = workspace.taskRows.first(where: { $0.id == id }) else { return false }
+            guard row.isSide == moving.isSide else { return false }
+            if moving.isSide { return row.session.parentId == moving.session.parentId }
+            return true
+        }
+        return siblings.last != movingId
+    }
+
+    @discardableResult
+    func moveSidebarTask(
+        _ movingId: UUID,
+        relativeTo targetId: UUID,
+        placement: ReorderPlacement,
+        in workspace: Workspace
+    ) -> Bool {
+        guard canReorderSidebarTask(movingId, onto: targetId, in: workspace) else { return false }
+        var order = manualTaskOrder(for: workspace)
+        guard let from = order.firstIndex(of: movingId) else { return false }
+        order.remove(at: from)
+        guard let targetIndex = order.firstIndex(of: targetId) else { return false }
+        let insertAt = placement == .before ? targetIndex : targetIndex + 1
+        order.insert(movingId, at: min(max(insertAt, 0), order.count))
+        commitTaskOrder(order, in: workspace)
+        return true
+    }
+
+    @discardableResult
+    func moveSidebarTaskToEnd(_ movingId: UUID, in workspace: Workspace) -> Bool {
+        guard canMoveSidebarTaskToEnd(movingId, in: workspace) else { return false }
+        var order = manualTaskOrder(for: workspace)
+        guard let from = order.firstIndex(of: movingId),
+              let moving = workspace.taskRows.first(where: { $0.id == movingId })
+        else { return false }
+        order.remove(at: from)
+        let lastSibling = order.lastIndex { id in
+            guard let row = workspace.taskRows.first(where: { $0.id == id }) else { return false }
+            guard row.isSide == moving.isSide else { return false }
+            if moving.isSide { return row.session.parentId == moving.session.parentId }
+            return true
+        }
+        let insertAt = lastSibling.map { $0 + 1 } ?? order.count
+        order.insert(movingId, at: min(max(insertAt, 0), order.count))
+        commitTaskOrder(order, in: workspace)
+        return true
+    }
+
+    private func commitTaskOrder(_ order: [UUID], in workspace: Workspace) {
+        sidebarTaskOrder[workspace.id] = order
+        // A manual drop only sticks under manual sort: switch the project
+        // list over so the drop lands where the user put it instead of
+        // snapping back to a date order.
+        if sidebarSortKey != .manual {
+            setSidebarSort(.manual)
+        }
+        SidebarCircuitReadCoordinator.shared.releaseOrderOverrides(projectId: workspace.id)
         scheduleSave()
     }
 
@@ -2580,6 +2871,7 @@ final class WorkspaceStore {
         // folder; drop it with the workspace so closed ids don't accumulate.
         dshProjectionMemo.removeValue(forKey: workspace.id)
         sidebarEntryOrder.removeAll { $0 == workspace.id }
+        sidebarTaskOrder.removeValue(forKey: workspace.id)
         if membership != nil { removeWorkspaceFromVirtualWorkspaces(workspace.id) }
         // A closed folder can't stay folded: drop its id so reopening it
         // later starts expanded and the saved set doesn't grow forever.
@@ -4860,6 +5152,22 @@ final class WorkspaceStore {
             groups: virtualWorkspaces,
             remap: remap
         )
+        // Task manual order survives relaunch; ids whose folder or task is
+        // gone are dropped so the map never accumulates dead entries.
+        if let savedTaskOrder = state.sidebarTaskOrder {
+            let liveTaskIds = Dictionary(
+                uniqueKeysWithValues: workspaces.map { ($0.id, Set($0.liveTaskRows.map(\.id))) }
+            )
+            var restored: [UUID: [UUID]] = [:]
+            for (rawWorkspaceId, order) in savedTaskOrder {
+                guard let workspaceId = UUID(uuidString: rawWorkspaceId),
+                      let live = liveTaskIds[workspaceId]
+                else { continue }
+                let kept = order.filter { live.contains($0) }
+                if !kept.isEmpty { restored[workspaceId] = kept }
+            }
+            sidebarTaskOrder = restored
+        }
         // `detectedWorktree` is runtime-only, so a relaunch re-derives it:
         // one batched off-main probe for every restored plain workspace.
         // Worktrees removed while the app was closed self-heal here (the
@@ -5945,7 +6253,8 @@ final class WorkspaceStore {
             sidebarCollapsedFolderIds: sidebarCollapsedFolderIds,
             closedArchives: closedWorkspaceArchives,
             virtualWorkspaces: virtualWorkspaces,
-            sidebarEntryOrder: sidebarEntryOrder
+            sidebarEntryOrder: sidebarEntryOrder,
+            sidebarTaskOrder: sidebarTaskOrder
         )
     }
 

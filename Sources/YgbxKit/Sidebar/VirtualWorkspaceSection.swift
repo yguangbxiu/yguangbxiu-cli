@@ -14,7 +14,6 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
     let isNarrowing: Bool
     let query: String
     let keyLabel: String?
-    @Binding var draggingEntryId: UUID?
     let onToggle: () -> Void
     let onOpenSheet: (ProjectIntentRequest) -> Void
     /// Finder folders dropped on the aggregate head open as real workspaces
@@ -24,7 +23,7 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
 
     @State private var isHeaderHovered = false
     @State private var isFoldHovered = false
-    @State private var isDropTargeted = false
+    @State private var dropState = ReorderDropState()
     @State private var isDiskDropTargeted = false
     @State private var isContextMenuOpen = false
     @State private var isRenaming = false
@@ -56,20 +55,35 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
         keyLabel != nil && SidebarKeyHints.shared.isShowing && !store.isBulkSelecting
     }
 
-    /// A dragged entry can land on this aggregate folder when it is a
-    /// top-level unowned folder (stored into the group) or another virtual
+    /// A dragged top-level entry can land on this aggregate folder when it is
+    /// a top-level unowned folder (stored into the group) or another virtual
     /// workspace (reordered in the shared top-level order).
-    private func acceptsDrop(_ id: UUID) -> Bool {
-        guard id != group.id else { return false }
-        if store.virtualWorkspaces.contains(where: { $0.id == id }) { return true }
+    private func acceptsDrop(_ snapshot: ReorderDragSnapshot) -> Bool {
+        guard snapshot.namespace == SidebarReorderNamespace.entries,
+              let id = UUID(uuidString: snapshot.id),
+              id != group.id
+        else { return false }
+        if store.virtualWorkspaces.contains(where: { $0.id == id }) {
+            return store.canReorderSidebarEntry(id, onto: group.id)
+        }
         guard let workspace = store.workspaces.first(where: { $0.id == id }) else { return false }
         return workspace.worktreeParentId == nil && store.ownerVirtualWorkspace(for: id) == nil
     }
 
+    /// True while the drag in flight is another virtual group — that drop
+    /// reorders the top-level list, so it gets an insertion line. A folder
+    /// drop files into the group instead, shown as the accent border.
+    private var draggedEntryIsVirtualGroup: Bool {
+        guard let snapshot = ReorderDragSession.shared.snapshot,
+              snapshot.namespace == SidebarReorderNamespace.entries,
+              let id = UUID(uuidString: snapshot.id)
+        else { return false }
+        return store.virtualWorkspaces.contains { $0.id == id }
+    }
+
     private var dropActive: Bool {
         if isDiskDropTargeted { return true }
-        guard isDropTargeted, let id = draggingEntryId else { return false }
-        return acceptsDrop(id)
+        return dropState.isActive && !draggedEntryIsVirtualGroup
     }
 
     var body: some View {
@@ -96,6 +110,22 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
                                 .offset(x: 5, y: 2)
                         }
                     }
+                // Drop past the last member to move it to the end of the group.
+                ReorderEndDropZone(
+                    namespace: SidebarReorderNamespace.members(group.id),
+                    accepts: { snapshot in
+                        guard snapshot.namespace == SidebarReorderNamespace.members(group.id),
+                              let id = UUID(uuidString: snapshot.id)
+                        else { return false }
+                        return store.canMoveWorkspaceToEnd(inVirtualWorkspace: group.id, movingId: id)
+                    },
+                    onDrop: { snapshot in
+                        guard let id = UUID(uuidString: snapshot.id) else { return false }
+                        return withAnimation(.easeInOut(duration: 0.18)) {
+                            store.moveWorkspaceToEnd(inVirtualWorkspace: group.id, movingId: id)
+                        }
+                    }
+                )
             }
         }
         .padding(.bottom, isOpen ? 0 : 8)
@@ -127,6 +157,9 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 5) {
+                if !store.isBulkSelecting {
+                    ReorderGrip(visible: isHeaderHovered)
+                }
                 countCapsule
                 aggregateDot
                 if !store.isBulkSelecting {
@@ -168,27 +201,39 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
         .popover(isPresented: $isContextMenuOpen, arrowEdge: .trailing) {
             contextMenu
         }
-        .onDrag {
-            store.tabDragEnded()
-            draggingEntryId = group.id
-            return NSItemProvider(object: group.id.uuidString as NSString)
+        .overlay(alignment: .top) {
+            if dropState.isActive, draggedEntryIsVirtualGroup, let edge = dropState.edge {
+                ReorderInsertionLine(edge: edge, axis: .vertical)
+                    .allowsHitTesting(false)
+            }
         }
-        .dropDestination(for: String.self) { dropped, _ in
-            defer { draggingEntryId = nil }
-            guard let id = dropped.first.flatMap(UUID.init), acceptsDrop(id) else { return false }
-            if store.virtualWorkspaces.contains(where: { $0.id == id }) {
+        .reorderDragSource(
+            namespace: SidebarReorderNamespace.entries,
+            id: group.id.uuidString
+        ) {
+            ReorderDragPreview(title: group.name, systemName: "rectangle.stack")
+        }
+        .reorderSourceDimming(namespace: SidebarReorderNamespace.entries, id: group.id.uuidString)
+        .reorderDropTarget(
+            namespace: SidebarReorderNamespace.entries,
+            id: group.id.uuidString,
+            axis: .vertical,
+            indicator: false,
+            state: dropState,
+            accepts: { snapshot in acceptsDrop(snapshot) },
+            onDrop: { snapshot, edge in
+                guard let id = UUID(uuidString: snapshot.id) else { return false }
+                if store.virtualWorkspaces.contains(where: { $0.id == id }) {
+                    return withAnimation(.easeInOut(duration: 0.18)) {
+                        store.moveSidebarEntry(id, relativeTo: group.id, placement: edge.placement)
+                    }
+                }
                 withAnimation(.easeInOut(duration: 0.18)) {
-                    store.moveSidebarEntry(id, onto: group.id)
+                    store.assignWorkspaces([id], to: group.id)
                 }
                 return true
             }
-            withAnimation(.easeInOut(duration: 0.18)) {
-                store.assignWorkspaces([id], to: group.id)
-            }
-            return true
-        } isTargeted: { targeted in
-            isDropTargeted = targeted
-        }
+        )
         .dropDestination(for: URL.self) { urls, _ in
             // A dragged tab also vends a URL; keep it on the tab-drop path.
             guard urls.lazy.compactMap(TabDrag.tabId(from:)).first == nil else { return false }

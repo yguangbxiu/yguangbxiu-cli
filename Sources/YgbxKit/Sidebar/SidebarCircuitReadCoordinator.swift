@@ -213,6 +213,14 @@ final class SidebarCircuitReadCoordinator {
         book = next
     }
 
+    /// Release every order override for a project so a manual drag reorder
+    /// lands on the very next render.
+    func releaseOrderOverrides(projectId: UUID) {
+        var next = book
+        next.clearOrderOverrides(projectId: projectId)
+        book = next
+    }
+
     func clearReadTimer() {
         timer?.cancel()
         timer = nil

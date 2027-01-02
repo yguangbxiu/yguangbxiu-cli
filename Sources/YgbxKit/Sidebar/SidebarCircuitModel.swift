@@ -1297,6 +1297,17 @@ struct CircuitOrderBook: Equatable, Sendable {
         deferAnchors.removeValue(forKey: projectId)
     }
 
+    /// Drop every override — frozen order, armed tier move and cached tiers —
+    /// so the next render shows the caller's computed order. Used by manual
+    /// drag reorder: the drop must land immediately instead of waiting behind
+    /// a settle window or a read-defer anchor armed by earlier tier churn.
+    mutating func clearOrderOverrides(projectId: UUID) {
+        deferAnchors.removeValue(forKey: projectId)
+        pending.removeValue(forKey: projectId)
+        orders.removeValue(forKey: projectId)
+        tiers.removeValue(forKey: projectId)
+    }
+
     /// Prototype `setSelected(id)` (without DOM side-effects).
     mutating func setSelected(_ newId: UUID?, projectTiers: [UUID: [UUID: Int]]? = nil) {
         settleDeferredOrders(exceptTaskId: newId)

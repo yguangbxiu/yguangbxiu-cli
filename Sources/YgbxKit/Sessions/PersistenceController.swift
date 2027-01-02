@@ -21,6 +21,7 @@ struct PersistenceSnapshotSource {
     var closedArchives: [ClosedWorkspaceArchive]
     var virtualWorkspaces: [VirtualWorkspace]
     var sidebarEntryOrder: [UUID]
+    var sidebarTaskOrder: [UUID: [UUID]]
 }
 
 /// Owns a store's debounced persistence pipeline (S-5 阶段 3):
@@ -117,6 +118,14 @@ final class PersistenceController {
                 workspaces: source.workspaces,
                 groups: source.virtualWorkspaces
             )
+        let liveWorkspaceIds = Set(source.workspaces.map(\.id))
+        let persistedTaskOrder: [String: [UUID]]? = {
+            var out: [String: [UUID]] = [:]
+            for (workspaceId, order) in source.sidebarTaskOrder where liveWorkspaceIds.contains(workspaceId) && !order.isEmpty {
+                out[workspaceId.uuidString] = order
+            }
+            return out.isEmpty ? nil : out
+        }()
         return PersistedState(
             workspaces: source.workspaces.map(PersistedWorkspace.init),
             activeWorkspaceId: source.activeWorkspaceId,
@@ -142,7 +151,8 @@ final class PersistenceController {
                 ? nil
                 : source.closedArchives,
             virtualWorkspaces: persistedGroups,
-            sidebarFolderOrder: persistedOrder
+            sidebarFolderOrder: persistedOrder,
+            sidebarTaskOrder: persistedTaskOrder
         )
     }
 

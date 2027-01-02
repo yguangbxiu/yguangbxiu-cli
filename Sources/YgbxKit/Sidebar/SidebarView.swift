@@ -56,10 +56,6 @@ struct SidebarView: View, @MainActor Equatable {
     @State private var sidebarResizeSuspended = false
     @State private var sidebarSuspendedEngines: [any TerminalEngine] = []
     @Bindable var store: WorkspaceStore
-    /// Id of the workspace currently being dragged. Set by `.onDrag`, cleared
-    /// on drop. Lets each row compute whether the drag origin is above or
-    /// below it so the drop indicator can flip edges.
-    @State private var draggingWorkspaceId: UUID?
     @State private var dropHover = SidebarDropHover()
     /// Folded folders come from the store (`sidebarCollapsedFolderIds`) so the
     /// set persists across relaunch; default is everything expanded.
@@ -453,14 +449,8 @@ struct SidebarView: View, @MainActor Equatable {
             .dropDestination(for: URL.self) { urls, _ in
                 handleDroppedURLs(urls, tabOpensWorkspace: false)
             } isTargeted: { dropHover.insideList = $0 }
-            // A workspace drag released in a list gap never reaches a row's
-            // `dropDestination` — the only other place `draggingWorkspaceId`
-            // clears. Left stale, the row keeps re-rendering in its
-            // self-drag state; clear it here so the next click starts clean.
-            .dropDestination(for: String.self) { _, _ in
-                draggingWorkspaceId = nil
-                return false
-            }
+            // Long reorder lists scroll while a drag hovers the viewport edge.
+            .reorderAutoScroll()
         }
         // 批量选择: rows report their boxes in this space, and the marquee
         // gesture draws in the same one — mixing spaces would put the band a
@@ -587,6 +577,25 @@ struct SidebarView: View, @MainActor Equatable {
                         )
                     }
                 }
+                // Trailing drop catcher: drag past the last folder to send it
+                // to the end of the list. Without it the bottom slot is only
+                // reachable by hitting the last folder head, and the area
+                // below it is filled with that folder's tasks.
+                ReorderEndDropZone(
+                    namespace: SidebarReorderNamespace.entries,
+                    accepts: { snapshot in
+                        guard snapshot.namespace == SidebarReorderNamespace.entries,
+                              let id = UUID(uuidString: snapshot.id)
+                        else { return false }
+                        return store.canMoveSidebarEntryToEnd(id)
+                    },
+                    onDrop: { snapshot in
+                        guard let id = UUID(uuidString: snapshot.id) else { return false }
+                        return withAnimation(.easeInOut(duration: 0.18)) {
+                            store.moveSidebarEntryToEnd(id)
+                        }
+                    }
+                )
             }
         }
     }
@@ -770,7 +779,6 @@ struct SidebarView: View, @MainActor Equatable {
                 isNarrowing: narrowing,
                 query: query,
                 keyLabel: keyLabel,
-                draggingEntryId: $draggingWorkspaceId,
                 onToggle: {
                     withAnimation(.easeOut(duration: 0.12)) {
                         store.toggleVirtualWorkspaceCollapsed(group.id)
@@ -848,7 +856,6 @@ struct SidebarView: View, @MainActor Equatable {
                 workspace: parent,
                 store: store,
                 scopeGroupId: virtualGroupId,
-                draggingId: $draggingWorkspaceId,
                 disclosure: (hasWorktrees || hasTasks)
                     ? SidebarWorkspaceRow.WorktreeDisclosure(
                         isCollapsed: isCollapsed,
@@ -1171,13 +1178,29 @@ struct SidebarEmptyLabel: View {
 /// Drag source + drop target with a direction-aware edge indicator —
 /// `top` when origin is below (dragging up), `bottom` when origin is above
 /// (dragging down), so the line always shows where the dropped row will land.
+/// Reorder namespaces of the sidebar's three draggable lists. A drag only
+/// reorders inside its own namespace; the one deliberate cross-namespace move
+/// (a top-level folder dropped onto a virtual group) is opted into by the
+/// target's `accepts` closure.
+enum SidebarReorderNamespace {
+    /// Top-level folders and virtual workspaces, one shared manual order.
+    static let entries = "sidebar.entries"
+    /// Member folders of one virtual workspace.
+    static func members(_ groupId: UUID) -> String {
+        "sidebar.members.\(groupId.uuidString)"
+    }
+    /// Tasks of one folder's task tree.
+    static func tasks(_ workspaceId: UUID) -> String {
+        "sidebar.tasks.\(workspaceId.uuidString)"
+    }
+}
+
 private struct DraggableWorkspaceRow: View {
     @Bindable var workspace: Workspace
     @Bindable var store: WorkspaceStore
     /// Non-nil when this folder renders inside an aggregate virtual workspace;
     /// drag/drop then reorders inside that group instead of the top level.
     var scopeGroupId: UUID? = nil
-    @Binding var draggingId: UUID?
     /// Non-nil only for source workspaces that own at least one worktree.
     /// Worktree rows themselves render via `SidebarWorkspaceRow` directly,
     /// without this wrapper: they can't be reordered, and take a dropped tab
@@ -1200,7 +1223,7 @@ private struct DraggableWorkspaceRow: View {
     var onOpenScheduledTasks: (() -> Void)? = nil
     var onEditScheduledRule: ((UUID) -> Void)? = nil
 
-    @State private var isTargeted = false
+    @State private var dropState = ReorderDropState()
 
     var body: some View {
         // While gathering, the row is a marquee start point, not a drag source:
@@ -1210,91 +1233,87 @@ private struct DraggableWorkspaceRow: View {
             rowBase
         } else {
             rowBase
-                .onDrag {
-                    store.tabDragEnded()
-                    draggingId = workspace.id
-                    return NSItemProvider(object: workspace.id.uuidString as NSString)
+                .reorderDragSource(
+                    namespace: namespace,
+                    id: workspace.id.uuidString
+                ) {
+                    ReorderDragPreview(title: workspace.title, systemName: "folder")
                 }
-                .dropDestination(for: String.self) { dropped, _ in
-                    defer { draggingId = nil }
-                    guard let id = dropped.first.flatMap(UUID.init) else { return false }
-                    return handleDrop(id)
-                } isTargeted: { isTargeted = $0 }
+                .reorderSourceDimming(namespace: namespace, id: workspace.id.uuidString)
+                .reorderDropTarget(
+                    namespace: namespace,
+                    id: workspace.id.uuidString,
+                    axis: .vertical,
+                    state: dropState,
+                    accepts: { snapshot in acceptsDrop(snapshot) },
+                    onDrop: { snapshot, edge in performDrop(snapshot, edge: edge) },
+                    acceptsForeignString: {
+                        store.tabDragInFlightId.map { store.canDropTab($0, onto: workspace) } ?? false
+                    },
+                    onForeignStringDrop: { strings in
+                        guard let id = strings.first.flatMap(UUID.init) else { return false }
+                        return store.dropTab(id, onto: workspace)
+                    }
+                )
         }
     }
 
-    /// Shared drop target for a folder head: real folders and aggregate
-    /// folders reorder in the same top-level order; a root folder dropped on a
-    /// virtual workspace joins it; a folder dropped on a member folder inside
-    /// that group joins the group; members reorder inside their own group; a
-    /// non-workspace id falls through to the existing tab-drop path.
-    private func handleDrop(_ id: UUID) -> Bool {
-        let isWorkspace = store.workspaces.contains { $0.id == id }
-        let isVirtual = store.virtualWorkspaces.contains { $0.id == id }
-        guard isWorkspace || isVirtual else {
-            return store.dropTab(id, onto: workspace)
-        }
+    /// Reorder namespace this folder lives in: the group's member list when
+    /// nested inside an aggregate folder, the shared top-level list otherwise.
+    private var namespace: String {
+        scopeGroupId.map { SidebarReorderNamespace.members($0) } ?? SidebarReorderNamespace.entries
+    }
 
-        if let scope = scopeGroupId,
-           let owner = store.ownerVirtualWorkspace(for: workspace.id),
-           owner.id == scope {
-            if isWorkspace {
-                if let sourceOwner = store.ownerVirtualWorkspace(for: id) {
-                    guard sourceOwner.id == scope else { return false }
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        store.moveWorkspace(inVirtualWorkspace: scope, movingId: id, onto: workspace.id)
-                    }
-                    return true
-                }
-                guard let dragged = store.workspaces.first(where: { $0.id == id }),
-                      dragged.worktreeParentId == nil
-                else { return false }
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    store.assignWorkspaces([id], to: scope)
-                }
-                return true
+    /// Whether the drag in flight may land on this folder head. Same list →
+    /// reorder within the list's pin bucket; a top-level folder dropped on a
+    /// member of an aggregate folder joins that group. A drag from another
+    /// list (or across the pinned boundary) is refused so no misleading
+    /// indicator is ever shown.
+    private func acceptsDrop(_ snapshot: ReorderDragSnapshot) -> Bool {
+        guard let draggedId = UUID(uuidString: snapshot.id), draggedId != workspace.id else { return false }
+        if snapshot.namespace == namespace {
+            if let scope = scopeGroupId {
+                return store.canReorderWorkspace(inVirtualWorkspace: scope, movingId: draggedId, onto: workspace.id)
             }
-            // Dropping an aggregate folder on one of its members reorders the
-            // aggregate at its top-level slot.
+            return store.canReorderSidebarEntry(draggedId, onto: workspace.id)
+        }
+        if snapshot.namespace == SidebarReorderNamespace.entries, let scope = scopeGroupId {
+            guard let dragged = store.workspaces.first(where: { $0.id == draggedId }),
+                  dragged.worktreeParentId == nil,
+                  store.ownerVirtualWorkspace(for: draggedId) == nil
+            else { return false }
+            return store.ownerVirtualWorkspace(for: workspace.id)?.id == scope
+        }
+        return false
+    }
+
+    private func performDrop(_ snapshot: ReorderDragSnapshot, edge: ReorderDropEdge) -> Bool {
+        guard let draggedId = UUID(uuidString: snapshot.id) else { return false }
+        if snapshot.namespace == namespace {
+            if let scope = scopeGroupId {
+                return withAnimation(.easeInOut(duration: 0.18)) {
+                    store.moveWorkspace(
+                        inVirtualWorkspace: scope,
+                        movingId: draggedId,
+                        relativeTo: workspace.id,
+                        placement: edge.placement
+                    )
+                }
+            }
+            return withAnimation(.easeInOut(duration: 0.18)) {
+                store.moveSidebarEntry(draggedId, relativeTo: workspace.id, placement: edge.placement)
+            }
+        }
+        if snapshot.namespace == SidebarReorderNamespace.entries, let scope = scopeGroupId {
             withAnimation(.easeInOut(duration: 0.18)) {
-                store.moveSidebarEntry(id, onto: scope)
+                store.assignWorkspaces([draggedId], to: scope)
             }
             return true
         }
-
-        if isWorkspace {
-            guard store.ownerVirtualWorkspace(for: id) == nil else { return false }
-            withAnimation(.easeInOut(duration: 0.18)) {
-                store.moveSidebarEntry(id, onto: workspace.id)
-            }
-            return true
-        }
-        withAnimation(.easeInOut(duration: 0.18)) {
-            store.moveSidebarEntry(id, onto: workspace.id)
-        }
-        return true
+        return false
     }
 
     private var rowBase: some View {
-        let orderIds: [UUID] = {
-            if let scope = scopeGroupId,
-               let group = store.virtualWorkspaces.first(where: { $0.id == scope }) {
-                return group.workspaceIds
-            }
-            return store.sidebarEntryOrder
-        }()
-        let myIndex = orderIds.firstIndex(of: workspace.id) ?? Int.max
-        let originIndex: Int? = {
-            guard let id = draggingId, id != workspace.id else { return nil }
-            return orderIds.firstIndex(of: id)
-        }()
-        let dragsDownward = (originIndex ?? Int.max) < myIndex
-        let edge: Alignment = dragsDownward ? .bottom : .top
-        let isSelfDrag = draggingId == workspace.id
-        // A tab over this row goes INTO the workspace; only another workspace
-        // reorders. Nil when the drag isn't a tab.
-        let takesTab = isTargeted ? store.draggedTabFits(workspace) : nil
-
         return SidebarWorkspaceRow(
             workspace: workspace,
             isActive: workspace.id == store.activeWorkspaceId,
@@ -1346,8 +1365,12 @@ private struct DraggableWorkspaceRow: View {
             },
             onEditScheduledRule: onEditScheduledRule
         )
-        .dropIndicator(active: isTargeted && !isSelfDrag && takesTab == nil, on: edge)
-        .overlay { DropZoneOutline(shape: Theme.chromeSelectionShape, isActive: takesTab == true) }
+        .overlay {
+            DropZoneOutline(
+                shape: Theme.chromeSelectionShape,
+                isActive: dropState.isForeignTargeted
+            )
+        }
         .bulkSelectable(
             store.isBulkSelecting
                 ? { store.toggleBulkSelection(forWorkspace: workspace) }

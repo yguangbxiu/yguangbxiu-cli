@@ -2539,10 +2539,15 @@ private struct ShortcutRow: View {
 /// (`model.agentOrder`) is the source of truth; templates absent from it
 /// (e.g. a fresh ygbx install, or a new agent in a future version) are
 /// appended in their default `AgentTemplate.all` position.
+private enum SettingsReorderNamespace {
+    static let agents = "settings.agents"
+    static let presets = "settings.presets"
+    static let statusBar = "settings.statusbar"
+    static let openIn = "settings.openin"
+}
+
 private struct AgentReorderList: View {
     @Bindable var model: YgbxSettingsModel
-    @State private var draggingId: String?
-    @State private var endTargeted: Bool = false
     @State private var expandedId: String?
 
     var body: some View {
@@ -2552,7 +2557,6 @@ private struct AgentReorderList: View {
                 AgentRow(
                     template: template,
                     visible: !model.hiddenAgents.contains(template.id),
-                    isDragging: draggingId == template.id,
                     isExpanded: expandedId == template.id,
                     isCustom: isCustomId(template.id),
                     options: Binding(
@@ -2569,27 +2573,19 @@ private struct AgentReorderList: View {
                         expandedId = expandedId == template.id ? nil : template.id
                     },
                     onChooseIcon: { chooseIcon(forAgentId: template.id) },
-                    onBeginDrag: { draggingId = template.id },
-                    onDrop: { droppedId in
-                        defer { draggingId = nil }
-                        return reorder(draggedId: droppedId, before: template.id)
+                    onDrop: { draggedId, edge in
+                        reorder(draggedId: draggedId, relativeTo: template.id, edge: edge)
                     },
                     onDelete: isCustomId(template.id) ? { model.deleteCustomAgent(id: template.id) } : nil
                 )
             }
             // Trailing drop catcher — drag past the last row to send the
-            // agent to the end of the list. Without this, the bottom-most
-            // position is only reachable by dropping onto the second-to-last
-            // row, which reads wrong.
-            Color.clear
-                .frame(height: 10)
-                .contentShape(Rectangle())
-                .dropIndicator(active: endTargeted, on: .top, offset: 4)
-                .dropDestination(for: String.self) { items, _ in
-                    defer { draggingId = nil }
-                    guard let id = items.first else { return false }
-                    return moveToEnd(id)
-                } isTargeted: { endTargeted = $0 }
+            // agent to the end of the list.
+            ReorderEndDropZone(
+                namespace: SettingsReorderNamespace.agents,
+                accepts: { $0.namespace == SettingsReorderNamespace.agents },
+                onDrop: { moveToEnd($0.id) }
+            )
             HStack {
                 Button {
                     let newId = model.customAgents.last?.id
@@ -2690,15 +2686,16 @@ private struct AgentReorderList: View {
         }
     }
 
-    private func reorder(draggedId: String, before targetId: String) -> Bool {
+    private func reorder(draggedId: String, relativeTo targetId: String, edge: ReorderDropEdge) -> Bool {
         var ids = rows.map(\.id)
         guard let sourceIdx = ids.firstIndex(of: draggedId),
               let targetIdx = ids.firstIndex(of: targetId),
               sourceIdx != targetIdx else { return false }
         let item = ids.remove(at: sourceIdx)
-        // After remove, target index shifts left by 1 if source was earlier.
-        let adjustedTarget = sourceIdx < targetIdx ? targetIdx - 1 : targetIdx
-        ids.insert(item, at: adjustedTarget)
+        // Re-resolve the anchor after removal so the insert index is exact.
+        let anchor = ids.firstIndex(of: targetId) ?? (sourceIdx < targetIdx ? targetIdx - 1 : targetIdx)
+        ids.insert(item, at: edge == .before ? anchor : anchor + 1)
+        guard ids != rows.map(\.id) else { return true }
         withAnimation(.easeInOut(duration: 0.18)) {
             model.agentOrder = ids
         }
@@ -2721,7 +2718,6 @@ private struct AgentReorderList: View {
 private struct AgentRow: View {
     let template: AgentTemplate
     let visible: Bool
-    let isDragging: Bool
     let isExpanded: Bool
     let isCustom: Bool
     @Binding var options: String
@@ -2743,14 +2739,13 @@ private struct AgentRow: View {
     let onToggleVisible: () -> Void
     let onToggleExpanded: () -> Void
     let onChooseIcon: () -> Void
-    let onBeginDrag: () -> Void
-    let onDrop: (String) -> Bool
+    let onDrop: (String, ReorderDropEdge) -> Bool
     let onDelete: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                ReorderHandle(payload: template.id, onBeginDrag: onBeginDrag)
+                ReorderDragHandle(namespace: SettingsReorderNamespace.agents, id: template.id)
                 AgentIconView(asset: template.iconAsset, fallbackSymbol: template.symbol, size: 14)
                     .opacity(visible ? 1.0 : 0.35)
                 Text(template.title)
@@ -2765,10 +2760,15 @@ private struct AgentRow: View {
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
-            .background(ReorderDropZone(row: template.id, isDragging: isDragging, decode: { $0 }, onDrop: onDrop))
+            .reorderDropTarget(
+                namespace: SettingsReorderNamespace.agents,
+                id: template.id,
+                accepts: { $0.namespace == SettingsReorderNamespace.agents && $0.id != template.id },
+                onDrop: { snapshot, edge in onDrop(snapshot.id, edge) }
+            )
             if isExpanded { expandedForm }
         }
-        .opacity(isDragging ? 0.35 : 1.0)
+        .reorderSourceDimming(namespace: SettingsReorderNamespace.agents, id: template.id)
     }
 
     private var disclosureButton: some View {
@@ -3064,8 +3064,6 @@ final class YgbxSettingsWindowController: NSWindowController {
 
 private struct TerminalPresetsList: View {
     @Bindable var model: YgbxSettingsModel
-    @State private var draggingId: String?
-    @State private var endTargeted: Bool = false
     @State private var expandedId: String?
 
     var body: some View {
@@ -3075,7 +3073,6 @@ private struct TerminalPresetsList: View {
                 TerminalPresetRow(
                     id: preset.id,
                     visible: !model.hiddenPresets.contains(preset.id),
-                    isDragging: draggingId == preset.id,
                     isExpanded: expandedId == preset.id,
                     title: titleBinding(id: preset.id),
                     path: pathBinding(id: preset.id),
@@ -3085,26 +3082,18 @@ private struct TerminalPresetsList: View {
                     },
                     onChooseFolder: { chooseFolder(forPresetId: preset.id) },
                     onDelete: { model.deleteTerminalPreset(id: preset.id) },
-                    onBeginDrag: { draggingId = preset.id },
-                    onDrop: { droppedId in
-                        defer { draggingId = nil }
-                        return reorder(draggedId: droppedId, before: preset.id)
+                    onDrop: { draggedId, edge in
+                        reorder(draggedId: draggedId, relativeTo: preset.id, edge: edge)
                     }
                 )
             }
             // Trailing drop catcher — drop past the last row to send the
-            // preset to the bottom of the list. Without this, the bottom
-            // slot is only reachable by dropping ON the last row (which
-            // means "before it"), which reads wrong.
-            Color.clear
-                .frame(height: 10)
-                .contentShape(Rectangle())
-                .dropIndicator(active: endTargeted, on: .top, offset: 4)
-                .dropDestination(for: String.self) { items, _ in
-                    defer { draggingId = nil }
-                    guard let id = items.first else { return false }
-                    return moveToEnd(id)
-                } isTargeted: { endTargeted = $0 }
+            // preset to the bottom of the list.
+            ReorderEndDropZone(
+                namespace: SettingsReorderNamespace.presets,
+                accepts: { $0.namespace == SettingsReorderNamespace.presets },
+                onDrop: { moveToEnd($0.id) }
+            )
             HStack {
                 Button {
                     // Auto-expand the freshly-added preset so the user
@@ -3192,15 +3181,16 @@ private struct TerminalPresetsList: View {
     /// Reorder by moving `draggedId` to just before `targetId`. Same shift-
     /// adjust as `AgentReorderList.reorder` — removing from a position earlier
     /// than the target shifts every later index left by one.
-    private func reorder(draggedId: String, before targetId: String) -> Bool {
+    private func reorder(draggedId: String, relativeTo targetId: String, edge: ReorderDropEdge) -> Bool {
         let ids = model.terminalPresets.map(\.id)
         guard let sourceIdx = ids.firstIndex(of: draggedId),
               let targetIdx = ids.firstIndex(of: targetId),
               sourceIdx != targetIdx else { return false }
         var presets = model.terminalPresets
         let item = presets.remove(at: sourceIdx)
-        let adjustedTarget = sourceIdx < targetIdx ? targetIdx - 1 : targetIdx
-        presets.insert(item, at: adjustedTarget)
+        let anchor = presets.firstIndex(where: { $0.id == targetId }) ?? (sourceIdx < targetIdx ? targetIdx - 1 : targetIdx)
+        presets.insert(item, at: edge == .before ? anchor : anchor + 1)
+        guard presets.map(\.id) != ids else { return true }
         withAnimation(.easeInOut(duration: 0.18)) {
             model.terminalPresets = presets
         }
@@ -3223,7 +3213,6 @@ private struct TerminalPresetsList: View {
 private struct TerminalPresetRow: View {
     let id: String
     let visible: Bool
-    let isDragging: Bool
     let isExpanded: Bool
     @Binding var title: String
     @Binding var path: String
@@ -3231,13 +3220,12 @@ private struct TerminalPresetRow: View {
     let onToggleExpanded: () -> Void
     let onChooseFolder: () -> Void
     let onDelete: () -> Void
-    let onBeginDrag: () -> Void
-    let onDrop: (String) -> Bool
+    let onDrop: (String, ReorderDropEdge) -> Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                ReorderHandle(payload: id, onBeginDrag: onBeginDrag)
+                ReorderDragHandle(namespace: SettingsReorderNamespace.presets, id: id)
                 AgentIconView(
                     asset: AgentTemplate.terminal.iconAsset,
                     fallbackSymbol: AgentTemplate.terminal.symbol,
@@ -3256,10 +3244,15 @@ private struct TerminalPresetRow: View {
             }
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
-            .background(ReorderDropZone(row: id, isDragging: isDragging, decode: { $0 }, onDrop: onDrop))
+            .reorderDropTarget(
+                namespace: SettingsReorderNamespace.presets,
+                id: id,
+                accepts: { $0.namespace == SettingsReorderNamespace.presets && $0.id != id },
+                onDrop: { snapshot, edge in onDrop(snapshot.id, edge) }
+            )
             if isExpanded { expandedForm }
         }
-        .opacity(isDragging ? 0.35 : 1.0)
+        .reorderSourceDimming(namespace: SettingsReorderNamespace.presets, id: id)
     }
 
     private var displayTitle: String {
@@ -3355,8 +3348,6 @@ private struct TerminalPresetRow: View {
 
 private struct StatusBarReorderList: View {
     @Bindable var model: YgbxSettingsModel
-    @State private var draggingItem: StatusBarItemKind?
-    @State private var endTargeted: Bool = false
 
     /// Items that participate in drag-reorder + right-side FlowLayout
     /// rendering. Excludes `.toolCallActivity` because its visual position
@@ -3388,13 +3379,12 @@ private struct StatusBarReorderList: View {
                 StatusBarRow(
                     item: item,
                     visible: !model.hiddenStatusBarItems.contains(item),
-                    isDragging: draggingItem == item,
                     reorderable: true,
                     onToggleVisible: { toggleVisible(item) },
-                    onBeginDrag: { draggingItem = item },
-                    onDrop: { droppedItem in
-                        defer { draggingItem = nil }
-                        return reorder(draggedItem: droppedItem, before: item)
+                    onDrop: { draggedRaw, edge in
+                        guard let dragged = StatusBarItemKind(rawValue: draggedRaw),
+                              !dragged.isHardcodedSlot else { return false }
+                        return reorder(draggedItem: dragged, relativeTo: item, edge: edge)
                     }
                 )
             }
@@ -3409,10 +3399,8 @@ private struct StatusBarReorderList: View {
                     StatusBarRow(
                         item: .toolCallActivity,
                         visible: !model.hiddenToolCallAgents.contains(agent.id),
-                        isDragging: false,
                         reorderable: false,
                         onToggleVisible: { model.hiddenToolCallAgents.formSymmetricDifference([agent.id]) },
-                        onBeginDrag: nil,
                         onDrop: nil
                     )
                 }
@@ -3420,26 +3408,24 @@ private struct StatusBarReorderList: View {
                     StatusBarRow(
                         item: .codexUsage,
                         visible: !model.hiddenUsageAgents.contains(agent.id),
-                        isDragging: false,
                         reorderable: false,
                         onToggleVisible: { model.hiddenUsageAgents.formSymmetricDifference([agent.id]) },
-                        onBeginDrag: nil,
                         onDrop: nil
                     )
                 }
             }
-            Color.clear
-                .frame(height: 10)
-                .contentShape(Rectangle())
-                .dropIndicator(active: endTargeted, on: .top, offset: 4)
-                .dropDestination(for: String.self) { items, _ in
-                    defer { draggingItem = nil }
-                    guard let raw = items.first,
-                          let dropped = StatusBarItemKind(rawValue: raw),
-                          !dropped.isHardcodedSlot
-                    else { return false }
-                    return moveToEnd(dropped)
-                } isTargeted: { endTargeted = $0 }
+            ReorderEndDropZone(
+                namespace: SettingsReorderNamespace.statusBar,
+                accepts: { snapshot in
+                    guard snapshot.namespace == SettingsReorderNamespace.statusBar,
+                          let item = StatusBarItemKind(rawValue: snapshot.id) else { return false }
+                    return !item.isHardcodedSlot
+                },
+                onDrop: { snapshot in
+                    guard let item = StatusBarItemKind(rawValue: snapshot.id) else { return false }
+                    return moveToEnd(item)
+                }
+            )
 
             HStack {
                 Spacer()
@@ -3490,14 +3476,16 @@ private struct StatusBarReorderList: View {
     }
 
 
-    private func reorder(draggedItem: StatusBarItemKind, before target: StatusBarItemKind) -> Bool {
-        var order = model.statusBarItems
-        guard let src = order.firstIndex(of: draggedItem),
-              let dst = order.firstIndex(of: target),
+    private func reorder(draggedItem: StatusBarItemKind, relativeTo target: StatusBarItemKind, edge: ReorderDropEdge) -> Bool {
+        let original = model.statusBarItems
+        guard let src = original.firstIndex(of: draggedItem),
+              let dst = original.firstIndex(of: target),
               src != dst else { return false }
+        var order = original
         let moved = order.remove(at: src)
-        let adjusted = src < dst ? dst - 1 : dst
-        order.insert(moved, at: adjusted)
+        let anchor = order.firstIndex(of: target) ?? (src < dst ? dst - 1 : dst)
+        order.insert(moved, at: edge == .before ? anchor : anchor + 1)
+        guard order != original else { return true }
         withAnimation(.easeInOut(duration: 0.18)) {
             model.statusBarItems = order
         }
@@ -3519,20 +3507,17 @@ private struct StatusBarReorderList: View {
 private struct StatusBarRow: View {
     let item: StatusBarItemKind
     let visible: Bool
-    let isDragging: Bool
-    /// When `false` the drag handle is replaced by an invisible spacer
-    /// (matching `ReorderHandle`'s 22pt frame so the icon column stays
-    /// aligned) and the row no longer hosts a `ReorderDropZone`. Used by
-    /// the `.toolCallActivity` row whose position is hardcoded in the bar.
+    /// When `false` the drag handle is omitted and the row is not a drop
+    /// target. Used by the `.toolCallActivity` row whose position is
+    /// hardcoded in the bar.
     let reorderable: Bool
     let onToggleVisible: () -> Void
-    let onBeginDrag: (() -> Void)?
-    let onDrop: ((StatusBarItemKind) -> Bool)?
+    let onDrop: ((String, ReorderDropEdge) -> Bool)?
 
     var body: some View {
         HStack(spacing: 12) {
-            if reorderable, let onBeginDrag {
-                ReorderHandle(payload: item.rawValue, onBeginDrag: onBeginDrag)
+            if reorderable, onDrop != nil {
+                ReorderDragHandle(namespace: SettingsReorderNamespace.statusBar, id: item.rawValue)
             }
             // No else — non-reorderable rows skip the handle column
             // entirely and the label hugs the row's left edge. Their
@@ -3560,19 +3545,21 @@ private struct StatusBarRow: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 10)
-        .background(reorderableBackground)
-        .opacity(isDragging ? 0.35 : 1.0)
-    }
-
-    @ViewBuilder
-    private var reorderableBackground: some View {
-        if reorderable, let onDrop {
-            ReorderDropZone(row: item, isDragging: isDragging,
-                            decode: StatusBarItemKind.init(rawValue:),
-                            onDrop: onDrop)
-        } else {
-            EmptyView()
-        }
+        .reorderDropTarget(
+            namespace: SettingsReorderNamespace.statusBar,
+            id: item.rawValue,
+            accepts: { snapshot in
+                guard reorderable,
+                      snapshot.namespace == SettingsReorderNamespace.statusBar,
+                      snapshot.id != item.rawValue else { return false }
+                return StatusBarItemKind(rawValue: snapshot.id).map { !$0.isHardcodedSlot } ?? false
+            },
+            onDrop: { snapshot, edge in
+                guard reorderable, let onDrop else { return false }
+                return onDrop(snapshot.id, edge)
+            }
+        )
+        .reorderSourceDimming(namespace: SettingsReorderNamespace.statusBar, id: item.rawValue)
     }
 }
 
@@ -3647,8 +3634,6 @@ private struct OpenWithPreferences: View {
 /// are omitted — there's nothing to toggle. Mirrors `StatusBarReorderList`.
 private struct OpenInReorderList: View {
     @Bindable var model: YgbxSettingsModel
-    @State private var draggingId: String?
-    @State private var endTargeted = false
     /// Bumped in `onAppear` after invalidating the resolver cache, to force
     /// `apps` to re-resolve this appearance (cache-clear alone isn't an
     /// observable change). See `onAppear` below.
@@ -3676,25 +3661,18 @@ private struct OpenInReorderList: View {
                 OpenInRow(
                     app: app,
                     visible: !model.hiddenOpenInApps.contains(app.id),
-                    isDragging: draggingId == app.id,
                     onToggleVisible: { toggleVisible(app.id) },
-                    onBeginDrag: { draggingId = app.id },
-                    onDrop: { droppedId in
-                        defer { draggingId = nil }
-                        return reorder(draggedId: droppedId, before: app.id)
+                    onDrop: { draggedId, edge in
+                        reorder(draggedId: draggedId, relativeTo: app.id, edge: edge)
                     }
                 )
             }
 
-            Color.clear
-                .frame(height: 10)
-                .contentShape(Rectangle())
-                .dropIndicator(active: endTargeted, on: .top, offset: 4)
-                .dropDestination(for: String.self) { items, _ in
-                    defer { draggingId = nil }
-                    guard let id = items.first else { return false }
-                    return moveToEnd(id)
-                } isTargeted: { endTargeted = $0 }
+            ReorderEndDropZone(
+                namespace: SettingsReorderNamespace.openIn,
+                accepts: { $0.namespace == SettingsReorderNamespace.openIn },
+                onDrop: { moveToEnd($0.id) }
+            )
 
             HStack {
                 Spacer()
@@ -3735,14 +3713,16 @@ private struct OpenInReorderList: View {
 
     /// Rewrites `openInAppOrder` to the full installed sequence after the move
     /// so the saved order is meaningful (rather than the sparse default).
-    private func reorder(draggedId: String, before targetId: String) -> Bool {
-        var order = apps.map(\.id)
-        guard let src = order.firstIndex(of: draggedId),
-              let dst = order.firstIndex(of: targetId),
+    private func reorder(draggedId: String, relativeTo targetId: String, edge: ReorderDropEdge) -> Bool {
+        let original = apps.map(\.id)
+        guard let src = original.firstIndex(of: draggedId),
+              let dst = original.firstIndex(of: targetId),
               src != dst else { return false }
+        var order = original
         let moved = order.remove(at: src)
-        let adjusted = src < dst ? dst - 1 : dst
-        order.insert(moved, at: adjusted)
+        let anchor = order.firstIndex(of: targetId) ?? (src < dst ? dst - 1 : dst)
+        order.insert(moved, at: edge == .before ? anchor : anchor + 1)
+        guard order != original else { return true }
         persistOrder(order)
         return true
     }
@@ -3771,14 +3751,12 @@ private struct OpenInReorderList: View {
 private struct OpenInRow: View {
     let app: OpenInApp
     let visible: Bool
-    let isDragging: Bool
     let onToggleVisible: () -> Void
-    let onBeginDrag: () -> Void
-    let onDrop: (String) -> Bool
+    let onDrop: (String, ReorderDropEdge) -> Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            ReorderHandle(payload: app.id, onBeginDrag: onBeginDrag)
+            ReorderDragHandle(namespace: SettingsReorderNamespace.openIn, id: app.id)
             OpenInAppIcon(app: app, size: 16)
                 .opacity(visible ? 1.0 : 0.4)
             Text(app.title)
@@ -3792,8 +3770,13 @@ private struct OpenInRow: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 10)
-        .background(ReorderDropZone(row: app.id, isDragging: isDragging, decode: { $0 }, onDrop: onDrop))
-        .opacity(isDragging ? 0.35 : 1.0)
+        .reorderDropTarget(
+            namespace: SettingsReorderNamespace.openIn,
+            id: app.id,
+            accepts: { $0.namespace == SettingsReorderNamespace.openIn && $0.id != app.id },
+            onDrop: { snapshot, edge in onDrop(snapshot.id, edge) }
+        )
+        .reorderSourceDimming(namespace: SettingsReorderNamespace.openIn, id: app.id)
     }
 }
 

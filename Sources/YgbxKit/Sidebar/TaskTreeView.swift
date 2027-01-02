@@ -150,6 +150,9 @@ struct TaskTreeView: View, @MainActor Equatable {
                     needle: mainInfo.needle
                 )
             }
+            if !store.isBulkSelecting {
+                taskEndDropZone
+            }
             // DSH history conversations: mixed straight into the project's
             // task list after the live tasks, in the same card grammar.
             // Clicking one resumes it into a real tab; archiving moves it to
@@ -365,11 +368,19 @@ struct TaskTreeView: View, @MainActor Equatable {
             : topLevel
         // Native sort (pin + created/updated/manual) defines within-tier order; urgency tier floats
         // actionable rows to the top, and `CircuitOrderBook` holds defer anchors while reading.
-        let baseSorted = SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
+        // Manual order (the drag order) is applied before the sort, and the urgency float is
+        // switched off in manual mode so a dragged row stays exactly where the user dropped it.
+        let manuallyOrdered = store.sidebarSortKey == .manual
+            ? store.orderTasksManually(visible, in: workspace)
+            : visible
+        let baseSorted = SidebarListRules.sortTasks(manuallyOrdered, sort: store.sidebarSort)
         let baseIDs = baseSorted.map(\.id)
+        let manualMode = store.sidebarSortKey == .manual
         var tiers: [UUID: Int] = [:]
         for row in baseSorted {
-            tiers[row.id] = SidebarCircuitModel.tier(for: SidebarCircuitModel.profile(for: row.session))
+            tiers[row.id] = manualMode
+                ? 4
+                : SidebarCircuitModel.tier(for: SidebarCircuitModel.profile(for: row.session))
         }
         let pinnedIDs = Set(visible.filter { $0.session.isPinned }.map(\.id))
         let displayed = readCoordinator.displayedIDs(
@@ -492,7 +503,10 @@ struct TaskTreeView: View, @MainActor Equatable {
     ) -> TaskFamily {
         let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
         let visible = isNarrowing ? children.filter { matches($0, titles: titles, needle: needle) } : children
-        let kids = collapsed ? [] : SidebarListRules.sortTasks(visible, sort: store.sidebarSort)
+        let manuallyOrdered = store.sidebarSortKey == .manual
+            ? store.orderTasksManually(visible, in: workspace)
+            : visible
+        let kids = collapsed ? [] : SidebarListRules.sortTasks(manuallyOrdered, sort: store.sidebarSort)
         return TaskFamily(row: row, kids: kids, hasChildren: !children.isEmpty, childCount: children.count)
     }
 
@@ -509,52 +523,133 @@ struct TaskTreeView: View, @MainActor Equatable {
         needle: String
     ) -> some View {
         let collapsed = store.sidebarCollapsedTaskIds.contains(row.id) && !isNarrowing
-        TaskRowView(
-            row: row,
-            title: title(for: row, titles: titles),
-            depth: 0,
-            hasChildren: hasChildren,
-            kidsCount: childCount,
-            isKidsCollapsed: collapsed,
-            onToggleKids: { toggleKids(row.id) },
-            workspace: workspace,
-            store: store,
-            isFlashing: flashingId == row.id,
-            locatePulse: locatePulse,
-            isContext: isContextRow(row, titles: titles, needle: needle),
-            keyLabel: keyLabels[row.id],
-            searchSelectionId: searchSelectionId,
-            isFocus: row.id == focusId,
-            fxPlan: scheduleBundle.schedule.plans[row.id],
-            scheduleBeatMs: scheduleBundle.schedule.beatMs
+        let rowTitle = title(for: row, titles: titles)
+        reorderableTaskRow(
+            TaskRowView(
+                row: row,
+                title: rowTitle,
+                depth: 0,
+                hasChildren: hasChildren,
+                kidsCount: childCount,
+                isKidsCollapsed: collapsed,
+                onToggleKids: { toggleKids(row.id) },
+                workspace: workspace,
+                store: store,
+                isFlashing: flashingId == row.id,
+                locatePulse: locatePulse,
+                isContext: isContextRow(row, titles: titles, needle: needle),
+                keyLabel: keyLabels[row.id],
+                searchSelectionId: searchSelectionId,
+                isFocus: row.id == focusId,
+                fxPlan: scheduleBundle.schedule.plans[row.id],
+                scheduleBeatMs: scheduleBundle.schedule.beatMs
+            ),
+            rowId: row.id,
+            previewTitle: rowTitle
         )
         .id(row.id)
         if !kids.isEmpty && !collapsed {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(kids, id: \.id) { kid in
-                    TaskRowView(
-                        row: kid,
-                        title: title(for: kid, titles: titles),
-                        depth: 1,
-                        hasChildren: false,
-                        isKidsCollapsed: false,
-                        onToggleKids: {},
-                        workspace: workspace,
-                        store: store,
-                        isFlashing: flashingId == kid.id,
-                        locatePulse: locatePulse,
-                        isContext: false,
-                        keyLabel: keyLabels[kid.id],
-                        searchSelectionId: searchSelectionId,
-                        isFocus: kid.id == focusId,
-                        fxPlan: scheduleBundle.schedule.plans[kid.id],
-                        scheduleBeatMs: scheduleBundle.schedule.beatMs
+                    let kidTitle = title(for: kid, titles: titles)
+                    reorderableTaskRow(
+                        TaskRowView(
+                            row: kid,
+                            title: kidTitle,
+                            depth: 1,
+                            hasChildren: false,
+                            isKidsCollapsed: false,
+                            onToggleKids: {},
+                            workspace: workspace,
+                            store: store,
+                            isFlashing: flashingId == kid.id,
+                            locatePulse: locatePulse,
+                            isContext: false,
+                            keyLabel: keyLabels[kid.id],
+                            searchSelectionId: searchSelectionId,
+                            isFocus: kid.id == focusId,
+                            fxPlan: scheduleBundle.schedule.plans[kid.id],
+                            scheduleBeatMs: scheduleBundle.schedule.beatMs
+                        ),
+                        rowId: kid.id,
+                        previewTitle: kidTitle
                     )
                     .id(kid.id)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// Reorder namespace of this folder's task tree.
+    private var taskReorderNamespace: String {
+        SidebarReorderNamespace.tasks(workspace.id)
+    }
+
+    /// Wires one task row into the shared reorder component: whole-row drag
+    /// source (compact preview + source dimming) and a drop target whose
+    /// insertion line follows the pointer's half of the row. Disabled while
+    /// bulk-selecting, where the row is a marquee start point instead.
+    @ViewBuilder
+    private func reorderableTaskRow<Content: View>(
+        _ content: Content,
+        rowId: UUID,
+        previewTitle: String
+    ) -> some View {
+        let namespace = taskReorderNamespace
+        let idString = rowId.uuidString
+        if store.isBulkSelecting {
+            content
+        } else {
+            content
+                .reorderDragSource(namespace: namespace, id: idString) {
+                    ReorderDragPreview(title: previewTitle, systemName: "checklist")
+                }
+                .reorderSourceDimming(namespace: namespace, id: idString)
+                .reorderDropTarget(
+                    namespace: namespace,
+                    id: idString,
+                    axis: .vertical,
+                    accepts: { snapshot in
+                        guard snapshot.namespace == namespace,
+                              let movingId = UUID(uuidString: snapshot.id)
+                        else { return false }
+                        return store.canReorderSidebarTask(movingId, onto: rowId, in: workspace)
+                    },
+                    onDrop: { snapshot, edge in
+                        guard let movingId = UUID(uuidString: snapshot.id) else { return false }
+                        return withAnimation(.easeInOut(duration: 0.18)) {
+                            store.moveSidebarTask(
+                                movingId,
+                                relativeTo: rowId,
+                                placement: edge.placement,
+                                in: workspace
+                            )
+                        }
+                    }
+                )
+        }
+    }
+
+    /// Trailing "drop past the last task" catcher: appends to the end of the
+    /// dragged task's sibling group (main tasks or the same parent's side tasks).
+    private var taskEndDropZone: some View {
+        let namespace = taskReorderNamespace
+        return ReorderEndDropZone(
+            namespace: namespace,
+            accepts: { snapshot in
+                guard snapshot.namespace == namespace,
+                      let movingId = UUID(uuidString: snapshot.id)
+                else { return false }
+                return store.canMoveSidebarTaskToEnd(movingId, in: workspace)
+            },
+            onDrop: { snapshot in
+                guard let movingId = UUID(uuidString: snapshot.id) else { return false }
+                return withAnimation(.easeInOut(duration: 0.18)) {
+                    store.moveSidebarTaskToEnd(movingId, in: workspace)
+                }
+            }
+        )
     }
 
     private func toggleKids(_ id: UUID) {
@@ -1076,6 +1171,11 @@ private struct TaskRowView: View {
                 lineTwo
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if !isBulkSelecting {
+                // Reserved-width `≡` hint: the whole row is a drag source,
+                // but nothing used to signal that.
+                ReorderGrip(visible: isHovered && !isSelected)
+            }
             if isSelected && !isBulkSelecting {
                 rowActions
             }
