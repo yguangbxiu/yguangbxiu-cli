@@ -45,7 +45,7 @@ struct SavedCommandMenuRow: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .menuRowHover(isHovered)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

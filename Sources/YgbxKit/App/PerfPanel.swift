@@ -89,7 +89,7 @@ struct PerfPanelView: View {
                 .font(Theme.mono(12, weight: .semibold))
                 .foregroundStyle(Theme.chromeForeground)
             Text(LocalizedStringKey(monitor.isRunning ? "Live" : "Paused"), bundle: .ygbxResources)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
             Spacer(minLength: 6)
             HoverableIconButton(
@@ -135,7 +135,7 @@ struct PerfPanelView: View {
                 format: String(localized: "Title bar: %@", bundle: .ygbxResources),
                 titles
             ))
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeMuted)
             .lineLimit(1)
             Spacer(minLength: 0)
@@ -148,7 +148,7 @@ struct PerfPanelView: View {
     private var sectionLabel: some View {
         HStack(spacing: 0) {
             Text(LocalizedStringKey("Other metrics"), bundle: .ygbxResources)
-                .font(Theme.mono(9, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .tracking(1.1)
                 .foregroundStyle(Theme.chromeMuted)
             Spacer(minLength: 0)
@@ -169,7 +169,7 @@ struct PerfPanelView: View {
     private var mainFooter: some View {
         HStack(spacing: 6) {
             Text(LocalizedStringKey("2s sampling · local only"), bundle: .ygbxResources)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
             Spacer(minLength: 6)
             Button {
@@ -179,7 +179,7 @@ struct PerfPanelView: View {
                     Text(LocalizedStringKey("Customize readout"), bundle: .ygbxResources)
                         .font(Theme.mono(10, weight: .medium))
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                 }
                 .foregroundStyle(Theme.taskSelection)
                 .contentShape(Rectangle())
@@ -219,7 +219,7 @@ struct PerfPanelView: View {
                 format: String(localized: "up to %d", bundle: .ygbxResources),
                 PerfMetricKind.maxPinned
             ))
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeMuted)
         }
         .padding(.horizontal, 12)
@@ -228,7 +228,7 @@ struct PerfPanelView: View {
 
     private var configCaption: some View {
         Text(LocalizedStringKey("Checked metrics stay in the title bar; unchecked move to Other metrics below."), bundle: .ygbxResources)
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeMuted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -258,7 +258,7 @@ struct PerfPanelView: View {
                 model.perfPinnedMetrics.count,
                 PerfMetricKind.maxPinned
             ))
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeMuted)
             Spacer(minLength: 6)
             Button {
@@ -269,7 +269,7 @@ struct PerfPanelView: View {
                     .foregroundStyle(Theme.chromeForeground)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Theme.chromeHover))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(Theme.chromeHover))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -309,7 +309,7 @@ private struct PerfPanelMetricRow: View {
                     .font(Theme.mono(11, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
                 Text(LocalizedStringKey(kind.subtitleKey), bundle: .ygbxResources)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                 Spacer(minLength: 8)
                 Text(verbatim: value.map(kind.formatted) ?? "—")
@@ -326,9 +326,9 @@ private struct PerfPanelMetricRow: View {
                         .frame(width: geometry.size.width * CGFloat(fraction ?? 0))
                 }
             }
-            .frame(height: 3)
+            .frame(height: 4)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(height: PerfPanelLayout.metricRowHeight)
     }
 }
@@ -353,10 +353,10 @@ private struct PerfConfigRow: View {
                     .foregroundStyle(Theme.chromeForeground)
                 Spacer(minLength: 6)
                 Text(LocalizedStringKey(kind.subtitleKey), bundle: .ygbxResources)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(height: PerfPanelLayout.configRowHeight)
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)

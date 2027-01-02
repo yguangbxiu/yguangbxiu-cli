@@ -232,15 +232,16 @@ final class SidebarCircuitTests: XCTestCase {
         func hex(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> UInt32 {
             UInt32(round(r * 255)) << 16 | UInt32(round(g * 255)) << 8 | UInt32(round(b * 255))
         }
+        // 2027-01-02 侧栏样式优化：调色板统一到全局令牌（panel / raised / accent tint）。
         let darkPairs: [(NSColor, UInt32)] = [
-            (CircuitPalette.projBg, 0x1A202C), (CircuitPalette.projHead, 0x253045),
-            (CircuitPalette.groupBg, 0x181E29), (CircuitPalette.taskBg, 0x1F2634),
-            (CircuitPalette.taskSel, 0x273148),
+            (CircuitPalette.projBg, 0x11151E), (CircuitPalette.projHead, 0x171B26),
+            (CircuitPalette.groupBg, 0x171B26), (CircuitPalette.taskBg, 0x171B26),
+            (CircuitPalette.taskSel, 0x2B2B44),
         ]
         let lightPairs: [(NSColor, UInt32)] = [
-            (CircuitPalette.projBg, 0xEEF1F7), (CircuitPalette.projHead, 0xD9E3F1),
-            (CircuitPalette.groupBg, 0xEBEFF6), (CircuitPalette.taskBg, 0xFFFFFF),
-            (CircuitPalette.taskSel, 0xE9EFFB),
+            (CircuitPalette.projBg, 0xFFFFFF), (CircuitPalette.projHead, 0xF1F3F8),
+            (CircuitPalette.groupBg, 0xF1F3F8), (CircuitPalette.taskBg, 0xF1F3F8),
+            (CircuitPalette.taskSel, 0xE4E3F5),
         ]
         for (color, expected) in darkPairs {
             let c = resolvedRGBA(color, light: false)
@@ -250,17 +251,17 @@ final class SidebarCircuitTests: XCTestCase {
             let c = resolvedRGBA(color, light: true)
             XCTAssertEqual(hex(c.0, c.1, c.2), expected)
         }
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: false).3, 0.07, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: true).3, 0.85, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.projLine, light: false).3, 0.09, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.projLine, light: true).3, 0.10, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: false).3, 0.09, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: true).3, 0.12, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: false).3, 0.072, accuracy: 0.001)
-        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: true).3, 0.09, accuracy: 0.001)
-        XCTAssertEqual(CircuitPalette.projShadow.count, 2)
-        XCTAssertEqual(CircuitPalette.taskShadow.count, 2)
-        XCTAssertEqual(CircuitPalette.taskShadowSel.count, 2)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: false).3, 0.05, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projHl, light: true).3, 0.03, accuracy: 0.001)
+        // 线色改为不透明令牌（line-soft）；普通主题下托盘与任务卡不再投影。
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.projLine, light: false).3, 1.0, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: false).3, 1.0, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.headLine, light: true).3, 1.0, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: false).3, 0.05, accuracy: 0.001)
+        XCTAssertEqual(resolvedRGBA(CircuitPalette.taskLine, light: true).3, 0.08, accuracy: 0.001)
+        XCTAssertEqual(CircuitPalette.projShadow.count, 0)
+        XCTAssertEqual(CircuitPalette.taskShadow.count, 0)
+        XCTAssertEqual(CircuitPalette.taskShadowSel.count, 0)
     }
 
     func testRowSurfaceTintRatiosAndHoverSelected() {

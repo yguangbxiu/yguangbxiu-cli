@@ -247,6 +247,159 @@ final class SavedCommandStoreTests: XCTestCase {
         ))
     }
 
+    // MARK: - Placement (07 运行位置)
+
+    func testPlacementDefaultsToCurrentSplit() throws {
+        let store = makeStore()
+        let saved = try store.add(title: "Pull", command: "git pull", scope: .global)
+        XCTAssertEqual(saved.placement, .currentSplit)
+    }
+
+    func testPlacementRoundTripsThroughTheStore() throws {
+        let store = makeStore()
+        let saved = try store.add(
+            title: "Build", command: "make build", scope: .global, placement: .newTab
+        )
+        XCTAssertEqual(saved.placement, .newTab)
+        XCTAssertEqual(makeStore().commands.first?.placement, .newTab)
+    }
+
+    func testLegacyCommandsJSONWithoutPlacementDecodesAsCurrentSplit() throws {
+        // A commands.json written before the field existed must keep loading.
+        let store = makeStore()
+        _ = try store.add(title: "Legacy", command: "echo hi", scope: .global)
+        var payload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any]
+        )
+        var commands = try XCTUnwrap(payload["commands"] as? [[String: Any]])
+        XCTAssertNotNil(commands[0]["placement"], "new files carry the field")
+        commands[0].removeValue(forKey: "placement")
+        payload["commands"] = commands
+        try JSONSerialization.data(withJSONObject: payload).write(to: fileURL)
+
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.commands.count, 1)
+        XCTAssertEqual(reloaded.commands.first?.placement, .currentSplit)
+        XCTAssertNil(reloaded.commands.first?.shortcut)
+    }
+
+    // MARK: - Directory + last run (07 运行位置 / 运行结果)
+
+    func testDirectoryDefaultsToProjectAndRoundTrips() throws {
+        let store = makeStore()
+        let plain = try store.add(title: "A", command: "echo a", scope: .global)
+        XCTAssertEqual(plain.directory, .project)
+        let fixed = try store.add(
+            title: "B", command: "echo b", scope: .global, directory: .directory("~/work")
+        )
+        let any = try store.add(title: "C", command: "echo c", scope: .global, directory: .any)
+
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.commands.first(where: { $0.id == plain.id })?.directory, .project)
+        XCTAssertEqual(reloaded.commands.first(where: { $0.id == fixed.id })?.directory, .directory("~/work"))
+        XCTAssertEqual(reloaded.commands.first(where: { $0.id == any.id })?.directory, .any)
+    }
+
+    func testLegacyCommandsJSONWithoutDirectoryDecodesAsProject() throws {
+        let store = makeStore()
+        _ = try store.add(title: "Legacy", command: "echo hi", scope: .global)
+        var payload = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any]
+        )
+        var commands = try XCTUnwrap(payload["commands"] as? [[String: Any]])
+        commands[0].removeValue(forKey: "directory")
+        commands[0].removeValue(forKey: "lastRun")
+        payload["commands"] = commands
+        try JSONSerialization.data(withJSONObject: payload).write(to: fileURL)
+
+        let reloaded = makeStore()
+        XCTAssertEqual(reloaded.commands.first?.directory, .project)
+        XCTAssertNil(reloaded.commands.first?.lastRun)
+    }
+
+    func testDirectoryUpdatePersists() throws {
+        let store = makeStore()
+        var saved = try store.add(title: "Build", command: "make", scope: .global)
+        saved.directory = .directory("/tmp/work")
+        try store.update(saved)
+        XCTAssertEqual(makeStore().commands.first?.directory, .directory("/tmp/work"))
+    }
+
+    func testNoteRunRecordsExitDurationAndCountsAsUse() throws {
+        let store = makeStore()
+        let saved = try store.add(title: "Test", command: "swift test", scope: .global)
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        store.noteRun(id: saved.id, command: "swift test", exitCode: 1, duration: 3.4, at: at)
+
+        let reloaded = try XCTUnwrap(makeStore().commands.first(where: { $0.id == saved.id }))
+        XCTAssertEqual(reloaded.lastRun?.command, "swift test")
+        XCTAssertEqual(reloaded.lastRun?.exitCode, 1)
+        XCTAssertEqual(reloaded.lastRun?.duration ?? 0, 3.4, accuracy: 0.001)
+        XCTAssertEqual(reloaded.lastRun?.finishedAt, at)
+        XCTAssertEqual(reloaded.useCount, 1)
+    }
+
+    func testNoteRunIgnoresUnknownCommand() {
+        let store = makeStore()
+        store.noteRun(id: UUID(), command: "echo x", exitCode: 0, duration: 0.1)
+        XCTAssertTrue(store.commands.isEmpty)
+    }
+
+    // MARK: - Shortcut (07 快捷键)
+
+    func testShortcutRoundTripsAndDefaultsToNil() throws {
+        let store = makeStore()
+        let plain = try store.add(title: "A", command: "echo a", scope: .global)
+        XCTAssertNil(plain.shortcut)
+        XCTAssertNil(plain.shortcutBinding)
+        let bound = try store.add(title: "B", command: "echo b", scope: .global, shortcut: "⌥⌘T")
+        XCTAssertEqual(bound.shortcutBinding?.display, "⌥⌘T")
+
+        let reloaded = makeStore()
+        XCTAssertNil(reloaded.commands.first(where: { $0.id == plain.id })?.shortcut)
+        XCTAssertEqual(reloaded.commands.first(where: { $0.id == bound.id })?.shortcut, "⌥⌘T")
+        XCTAssertEqual(reloaded.commands.first(where: { $0.id == bound.id })?.shortcutBinding?.display, "⌥⌘T")
+    }
+
+    func testUpdatePersistsShortcutChanges() throws {
+        let store = makeStore()
+        var saved = try store.add(title: "Build", command: "make", scope: .global)
+        saved.shortcut = "⌃⌥B"
+        try store.update(saved)
+        XCTAssertEqual(makeStore().commands.first?.shortcut, "⌃⌥B")
+
+        saved.shortcut = nil
+        try store.update(saved)
+        XCTAssertNil(makeStore().commands.first?.shortcut)
+    }
+
+    func testUnparseableShortcutReadsAsUnset() {
+        // A hand-edited string that no longer parses must not crash the menu.
+        let command = SavedCommand(title: "X", command: "echo x", scope: .global, shortcut: "not-a-key")
+        XCTAssertNil(command.shortcutBinding)
+    }
+
+    func testShortcutChangesDirtyTheDraft() {
+        let source = SavedCommand(title: "Build", command: "make", scope: .global)
+        var draft = SavedCommandDraft(source)
+        XCTAssertNil(draft.shortcut)
+        draft.shortcut = "⌥⌘T"
+        XCTAssertNotEqual(draft, SavedCommandDraft(source))
+        draft.shortcut = nil
+        XCTAssertEqual(draft, SavedCommandDraft(source))
+    }
+
+    func testPlacementAloneDoesNotMakeADraftDirtyCheckSkipIt() {
+        // Autosave compares the draft (placement included) to the baseline.
+        let source = SavedCommand(title: "Build", command: "make", scope: .global, placement: .currentSplit)
+        var draft = SavedCommandDraft(source)
+        XCTAssertEqual(draft.placement, .currentSplit)
+        draft.placement = .newTab
+        XCTAssertNotEqual(draft, SavedCommandDraft(source))
+        draft.placement = .currentSplit
+        XCTAssertEqual(draft, SavedCommandDraft(source))
+    }
+
     func testRestoreAfterRemove() throws {
         let store = makeStore()
         let saved = try store.add(title: "keep", command: "echo keep", scope: .global)

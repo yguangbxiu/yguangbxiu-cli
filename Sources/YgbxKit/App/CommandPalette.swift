@@ -497,8 +497,8 @@ struct CommandPaletteView: View {
                 .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted.opacity(0.8))
         }
-        .padding(.horizontal, 16)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: Theme.Height.panelHeader)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.chromeHairline).frame(height: 1)
         }
@@ -533,8 +533,8 @@ struct CommandPaletteView: View {
                     return .handled
                 }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 12)
+        .frame(height: Theme.Height.titlebar)
     }
 
     private var resultsList: some View {
@@ -545,7 +545,7 @@ struct CommandPaletteView: View {
                         if showsGroupHeader(at: idx) {
                             groupHeader(item.group)
                         }
-                        CommandPaletteRow(item: item, isSelected: idx == selected)
+                        CommandPaletteRow(item: item, isSelected: idx == selected, isSwitcher: advancesOnTab)
                             .id(item.id)
                             .onTapGesture { activate(item) }
                     }
@@ -553,6 +553,8 @@ struct CommandPaletteView: View {
                         emptyState
                     }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 6)
             }
             .frame(maxHeight: 360)
             .onChange(of: selected) { _, newIdx in
@@ -569,18 +571,18 @@ struct CommandPaletteView: View {
 
     private func groupHeader(_ group: PaletteGroup?) -> some View {
         Text(groupTitle(group) ?? "")
-            .font(Theme.mono(9.5, weight: .medium))
+            .font(Theme.mono(10, weight: .medium))
             .tracking(0.6)
             .foregroundStyle(Theme.chromeMuted.opacity(0.9))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
             .padding(.bottom, 4)
             .overlay(alignment: .bottom) {
                 Rectangle()
                     .fill(Theme.chromeHairline)
                     .frame(height: 1)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 10)
                     .padding(.bottom, 1)
             }
     }
@@ -631,49 +633,75 @@ struct CommandPaletteView: View {
 private struct CommandPaletteRow: View {
     let item: PaletteItem
     let isSelected: Bool
+    /// Task-switcher rows are the taller two-line variant (42pt); the mixed
+    /// palette stays single-line at 34pt with the subtitle folded inline as
+    /// muted mono text.
+    var isSwitcher: Bool = false
     @State private var isHovered: Bool = false
 
+    private var fill: Color {
+        if isSwitcher {
+            return isSelected ? Theme.taskSelection.opacity(0.14)
+                 : isHovered  ? Theme.chromeHover
+                 : Color.clear
+        }
+        return isSelected ? Theme.chromeActive
+             : isHovered  ? Theme.chromeHover
+             : Color.clear
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: isSwitcher ? 9 : 8) {
             AgentIconView(asset: item.iconAsset, fallbackSymbol: item.symbol, size: 14)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            if isSwitcher {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(item.title)
-                        .font(Theme.mono(12.5))
+                        .font(Theme.fontLabel(.medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .lineLimit(1)
-                    if let badge = item.badge {
-                        Text(badge)
-                            .font(Theme.mono(9.5, weight: .medium))
-                            .foregroundStyle(Theme.taskSelection)
-                            .padding(.horizontal, 5)
-                            .frame(height: 16)
-                            .background(
-                                RoundedRectangle(cornerRadius: 4)
-                                    .fill(Theme.taskSelection.opacity(0.14))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 4)
-                                            .strokeBorder(Theme.taskSelection.opacity(0.32), lineWidth: 1)
-                                    )
-                            )
-                            .lineLimit(1)
-                    }
+                    Text(item.subtitle)
+                        .font(Theme.monoCaption())
+                        .foregroundStyle(Theme.chromeMuted)
+                        .lineLimit(1)
                 }
+            } else {
+                Text(item.title)
+                    .font(Theme.fontLabel(.semibold))
+                    .foregroundStyle(Theme.chromeForeground)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                 Text(item.subtitle)
-                    .font(Theme.mono(10.5))
-                    .foregroundStyle(Theme.chromeMuted)
+                    .font(Theme.monoCaption())
+                    .foregroundStyle(Theme.chromeMuted.opacity(0.8))
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+            }
+            if let badge = item.badge {
+                Text(badge)
+                    .font(Theme.monoCaption(.medium))
+                    .foregroundStyle(isSwitcher ? Theme.semanticAccent : Theme.taskSelection)
+                    .padding(.horizontal, 5)
+                    .frame(height: 16)
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm)
+                            .fill((isSwitcher ? Theme.semanticAccent : Theme.taskSelection).opacity(0.14))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: Theme.Radius.sm)
+                                    .strokeBorder((isSwitcher ? Theme.semanticAccent : Theme.taskSelection).opacity(0.32), lineWidth: 1)
+                            )
+                    )
                     .lineLimit(1)
             }
             Spacer(minLength: 12)
             if let trailing = item.trailing {
                 Text(trailing)
-                    .font(Theme.mono(10.5))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(Theme.chromeMuted)
                     .lineLimit(1)
             }
             if let badge = item.keyBadge {
                 Text(verbatim: badge)
-                    .font(Theme.mono(11, weight: .medium))
+                    .font(Theme.monoCaption(.medium))
                     .foregroundStyle(
                         badge == SavedCommandKey.enter.symbol
                             ? Theme.activityFailure
@@ -683,18 +711,16 @@ private struct CommandPaletteRow: View {
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 10)
+        .frame(height: isSwitcher ? 42 : Theme.Height.panelHeader)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(fill))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         // Hover ≠ selection on purpose. Keyboard ↑↓ drives the strong
         // `chromeActive` highlight; mouse hover gives a subtle wash so
         // the row reads as clickable. Decoupling them avoids: (a) the
         // mouse stealing selection mid-keyboard-nav, and (b) the scroll-
         // to-center fire that an onChange(of:selected) would otherwise
         // do on every cursor twitch.
-        .background(isSelected ? Theme.chromeActive
-                  : isHovered  ? Theme.chromeHover
-                  : Color.clear)
-        .contentShape(Rectangle())
         .onHover { isHovered = $0 }
     }
 }
@@ -951,10 +977,10 @@ struct SearchTriggerPill: View {
         .padding(.vertical, 4)
         .frame(width: width, height: 22)
         .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(isHovered ? Theme.chromeActive : Theme.chromeHover)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         .padding(.vertical, 5)
         .onHover { isHovered = $0 }
         .onTapGesture { onOpen() }

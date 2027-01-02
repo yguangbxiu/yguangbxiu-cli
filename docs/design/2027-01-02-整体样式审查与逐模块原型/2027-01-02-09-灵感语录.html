@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>09 · 灵感语录（引用） · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.q-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px;align-items:start}
+.q-panel{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;box-shadow:var(--shadow)}
+.q-cap{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);font-size:11.5px;font-weight:600}
+.q-cap .k{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);font-weight:400;margin-left:auto}
+.term{background:var(--term-bg);padding:12px 14px;font-family:var(--mono);font-size:11px;line-height:1.7;color:var(--ink-2);white-space:pre-wrap}
+.term .pr{color:var(--green)}.term .d{color:var(--ink-faint)}.term .p{color:var(--blue)}.term .ok{color:var(--green)}
+.sel-range{background:rgba(167,139,250,.18);border-top:1px solid var(--accent-line);border-bottom:1px solid var(--accent-line);display:block;margin:0 -14px;padding:0 14px}
+.composer{background:var(--window);padding:10px 12px 12px;border-top:1px solid var(--line-soft)}
+.quote-tray{display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.tray-label{font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--ink-faint)}
+.quote-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--raised);font-family:var(--mono);font-size:10px;color:var(--ink-2);cursor:pointer}
+.quote-chip:hover{border-color:var(--accent-line)}
+.quote-chip.on{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.quote-chip .n{color:var(--ink-faint)}
+.quote-chip .at{color:var(--ink-faint)}
+.input-box{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
+.input-box:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.input-line{font-family:var(--mono);font-size:11px;color:var(--ink-faint);min-height:18px}
+.input-foot{display:flex;align-items:center;gap:6px}
+
+.pop{border:1px solid var(--line);border-radius:var(--r-xl);background:var(--raised);box-shadow:var(--shadow);overflow:hidden;position:relative}
+.pop-arrow{position:absolute;left:32px;top:-6px;width:10px;height:10px;background:var(--raised);border-left:1px solid var(--line);border-top:1px solid var(--line);transform:rotate(45deg)}
+.pop-head{height:38px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.pop-body{padding:10px 12px}
+.quote-preview{background:var(--term-bg);border:1px solid var(--line-soft);border-radius:var(--r-md);padding:8px 10px;font-family:var(--mono);font-size:10px;line-height:1.65;color:var(--ink-dim);white-space:pre-wrap;max-height:96px;overflow:auto}
+.quote-preview .hl{color:var(--accent-ink)}
+.field-lbl{font-family:var(--mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint);margin:10px 0 5px}
+.pop-foot{display:flex;align-items:center;gap:6px;padding:8px 12px;border-top:1px solid var(--line-soft)}
+.sheet{border:1px solid var(--line);border-radius:var(--r-xl);background:var(--window);box-shadow:var(--shadow);overflow:hidden}
+.sheet-head{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;border-bottom:1px solid var(--line-soft)}
+.sheet-head .t{font-size:13px;font-weight:650}
+.sheet-head .meta{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint)}
+.prompt-box{margin:12px 16px;background:var(--term-bg);border:1px solid var(--line-soft);border-radius:var(--r-md);padding:10px 12px;font-family:var(--mono);font-size:10.5px;line-height:1.7;color:var(--ink-2);white-space:pre-wrap;max-height:230px;overflow:auto}
+.prompt-box .h{color:var(--accent-ink)}
+.sheet-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line-soft)}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>09 · 灵感语录（引用）</h1>
+    <p class="lede">引用功能把「终端里看到的东西」变成「给 agent 的上下文」：芯片化托盘、就地编辑浮层、所见即所得的提示词预览。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="q-grid">
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="q-panel">
+      <div class="q-cap">输入区引用托盘 <span class="k">点芯片展开编辑 · 拖选终端输出自动出现「引用」</span></div>
+      <div class="term">
+<span class="d">~/IdeaProjects/yguangbxiu-cli</span>
+<span class="pr">❯</span> swift test --filter SidebarSnapshotTests
+<span class="d">Building for debugging...</span>
+<span class="sel-range"><span class="ok">✔ Test Suite 'SidebarSnapshotTests' passed</span>
+<span class="ok">   Executed 14 tests, with 0 failures (0 unexpected) in 0.82s</span>
+<span class="d">   Test Case '-[SidebarSnapshotTests testFoldSignature]' passed (0.004s)</span></span>
+<span class="d">swift test finished with exit code 0</span>
+      </div>
+      <div class="composer">
+        <div class="quote-tray">
+          <span class="tray-label">QUOTES</span>
+          <span class="quote-chip on">⌘ 测试输出 12 行</span>
+          <span class="quote-chip">✎ 快照 diff <span class="n">8</span><span class="at">@</span></span>
+          <span class="quote-chip">⌁ 最近输出 <span class="n">30</span></span>
+          <span class="spacer"></span>
+          <button class="btn sm ghost">⌁ 最近</button>
+          <button class="icon-btn sm" title="预览将要发送的内容">⌕</button>
+        </div>
+        <div class="input-box">
+          <div class="input-line">继续，并补充一次回归测试</div>
+          <div class="input-foot"><span class="pill">Claude</span><span class="pill">Opus 5.6</span><span class="spacer"></span><span class="kbd">⌘↩</span><button class="btn primary sm">发送</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pop">
+      <div class="pop-arrow"></div>
+      <div class="pop-head"><span>引用设置</span><span class="badge accent">测试输出</span><span class="spacer"></span><button class="icon-btn sm">×</button></div>
+      <div class="pop-body">
+        <div class="quote-preview"><span class="hl">✔ Test Suite 'SidebarSnapshotTests' passed</span>
+   Executed 14 tests, with 0 failures
+   Test Case 'testFoldSignature' passed</div>
+        <div class="field-lbl">补充说明（随引用一起发送）</div>
+        <textarea class="input" style="width:100%;height:54px" placeholder="例如：只看第二段失败原因…">这个用例改完后再跑一次</textarea>
+        <div class="field-lbl">发送方式</div>
+        <div class="seg"><button class="on">内联到消息</button><button>写入临时文件 @</button></div>
+        <div class="hint-line" style="font-size:10.5px;color:var(--ink-faint);margin-top:6px">内联适合 ≤ 30 行；更长内容自动建议写文件，避免撑爆输入框。</div>
+      </div>
+      <div class="pop-foot"><button class="btn sm ghost" style="color:var(--red)">移除引用</button><span class="spacer"></span><button class="btn primary sm">完成</button></div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="sheet">
+      <div class="sheet-head"><span class="t">提示词预览</span><span class="meta">2 条引用 · 约 312 tokens</span><span class="spacer"></span><button class="icon-btn sm">×</button></div>
+      <div class="prompt-box"><span class="h"># 引用的终端输出（12 行）</span>
+✔ Test Suite 'SidebarSnapshotTests' passed
+   Executed 14 tests, with 0 failures in 0.82s
+   Test Case 'testFoldSignature' passed (0.004s)
+
+<span class="h"># 引用说明</span>
+这个用例改完后再跑一次
+
+<span class="h"># 引用文件（@）</span>
+/tmp/ygbx-quote-8f2a.diff（8 行）
+
+<span class="h"># 用户消息</span>
+继续，并补充一次回归测试</div>
+      <div class="sheet-foot">
+        <span class="mono faint" style="font-size:9.5px">按实际发送内容生成，不额外改写</span>
+        <span class="spacer"></span>
+        <button class="btn sm">复制</button>
+        <button class="btn primary sm">关闭</button>
+      </div>
+    </div>
+
+    <div class="sheet">
+      <div class="sheet-head"><span class="t">已发送引用</span><span class="meta">最近 3 条</span><span class="spacer"></span><button class="icon-btn sm">×</button></div>
+      <div style="padding:6px 0">
+        <div class="srow" style="display:flex;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line-soft)">
+          <span class="badge accent">内联</span>
+          <div style="flex:1;min-width:0"><div style="font-size:11.5px;color:var(--ink-2)">测试输出 · 12 行</div><div class="mono faint" style="font-size:9.5px;margin-top:2px">今天 14:08 · Claude · 含说明</div></div>
+          <button class="icon-btn sm" title="复制">⧉</button>
+        </div>
+        <div class="srow" style="display:flex;gap:10px;padding:9px 16px;border-bottom:1px solid var(--line-soft)">
+          <span class="badge">文件 @</span>
+          <div style="flex:1;min-width:0"><div style="font-size:11.5px;color:var(--ink-2)">快照 diff · 8 行</div><div class="mono faint" style="font-size:9.5px;margin-top:2px">今天 13:52 · Codex · 1.2 KB</div></div>
+          <button class="icon-btn sm" title="复制">⧉</button>
+        </div>
+        <div class="srow" style="display:flex;gap:10px;padding:9px 16px">
+          <span class="badge accent">内联</span>
+          <div style="flex:1;min-width:0"><div style="font-size:11.5px;color:var(--ink-2)">最近输出 · 30 行</div><div class="mono faint" style="font-size:9.5px;margin-top:2px">昨天 18:20 · Claude</div></div>
+          <button class="icon-btn sm" title="复制">⧉</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>引用即芯片</h3><p>终端拖选输出后出现「引用」，引用以 24px 高芯片挂在输入框上方；芯片显示来源图标、内容名、行数，文件方式带 @，有说明带铅笔标。</p></div>
+<div class="note-card"><h3><span class="n">02</span>托盘只保留三个动作</h3><p>「最近」（取光标上方约 30 行）、「预览」（查看实际发送内容）与芯片本身；删除放在编辑浮层内，避免误触。</p></div>
+<div class="note-card"><h3><span class="n">03</span>编辑浮层就地展开</h3><p>点芯片在其下方展开 280px 浮层：引用内容预览、补充说明、发送方式（内联 / 文件 @）、移除与完成；每个引用独立浮层。</p></div>
+<div class="note-card"><h3><span class="n">04</span>内联与文件自动建议</h3><p>≤ 30 行走内联，更长自动建议写入临时文件并以 @ 路径引用，防止输入框被长输出撑爆。</p></div>
+<div class="note-card"><h3><span class="n">05</span>预览所见即所得</h3><p>提示词预览按实际发送内容生成：引用块、说明、文件路径、用户消息依次排列，并给出 token 估算。</p></div>
+<div class="note-card"><h3><span class="n">06</span>已发送可追溯</h3><p>已发送引用按时间列出，标明内联 / 文件、来源会话与大小，可一键复制再次使用。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

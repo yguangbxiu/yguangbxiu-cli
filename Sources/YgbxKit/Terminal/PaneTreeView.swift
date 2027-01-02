@@ -654,9 +654,9 @@ private struct PaneStatusBar: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "quote.opening")
-                            .font(.system(size: 8.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text("\(session.quotes.count)")
-                            .font(Theme.mono(9))
+                            .font(Theme.monoCaption())
                     }
                     .foregroundStyle(Theme.taskSelection)
                     .padding(.horizontal, 5)
@@ -679,12 +679,12 @@ private struct PaneStatusBar: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "quote.opening")
-                            .font(.system(size: 8.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text("\(record.quotes.count)")
-                            .font(Theme.mono(9))
+                            .font(Theme.monoCaption())
                         if !record.files.isEmpty {
                             Text("@\(record.files.count)")
-                                .font(Theme.mono(9))
+                                .font(Theme.monoCaption())
                         }
                     }
                     .foregroundStyle(Theme.chromeMuted)
@@ -725,9 +725,10 @@ private struct PaneStatusBar: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .font(Theme.mono(11))
+        .font(Theme.monoCaption())
         .padding(.horizontal, Theme.chromeBarEdgeInset)
-        .padding(.vertical, Theme.chromeBottomBarVerticalPadding)
+        .padding(.vertical, 3)
+        .frame(minHeight: Theme.Height.statusbar)
         .glassChromeBackground()
     }
 
@@ -1545,7 +1546,7 @@ private struct PaneContextMenu: View {
             // only opens new tabs".
             if !askRows.isEmpty {
                 Text(verbatim: QuoteL10n.text("Ask in a new tab"))
-                    .font(Theme.mono(9))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(Theme.chromeMuted)
                     .padding(.horizontal, 8)
                     .padding(.top, 2)
@@ -1668,10 +1669,19 @@ private struct PaneContextMenu: View {
     /// with placeholders raises the fill form first — a half-substituted
     /// command is not the saved command.
     private func insertSavedCommand(_ command: SavedCommand) {
+        let (target, isFreshTab) = CommandInsert.placementTarget(
+            for: command, session: session, workspace: workspace, store: store
+        )
+        let prefix = isFreshTab ? nil : CommandInsert.directoryPrefix(
+            for: command, on: target, workspace: workspace
+        )
         if command.needsFillSheet {
             DispatchQueue.main.async {
                 SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled, values in
-                    guard CommandInsert.deliver(filled, values: values, on: session) else {
+                    guard CommandInsert.deliver(
+                        CommandInsert.preparedText(filled, prefix: prefix),
+                        values: values, on: target, queueIfNotReady: isFreshTab
+                    ) else {
                         NSSound.beep()
                         return
                     }
@@ -1680,7 +1690,10 @@ private struct PaneContextMenu: View {
             }
             return
         }
-        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else {
+        guard CommandInsert.fill(
+            CommandInsert.preparedText(command.command, prefix: prefix),
+            on: target, allowingAgentForeground: true, queueIfNotReady: isFreshTab
+        ) else {
             NSSound.beep()
             return
         }
@@ -1952,7 +1965,7 @@ private struct PaneComposerBar: View {
             }
             if let notice = session.composerNotice {
                 Text(notice)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 2)
@@ -2011,7 +2024,7 @@ private struct PaneComposerBar: View {
                 .font(Theme.mono(9.5, weight: .medium))
                 .foregroundStyle(Theme.chromeForeground.opacity(0.7))
             Text(label)
-                .font(Theme.mono(9.5))
+                .font(Theme.monoCaption())
                 .foregroundStyle(Theme.chromeMuted)
         }
     }

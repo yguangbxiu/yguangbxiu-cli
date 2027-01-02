@@ -55,7 +55,7 @@ struct OpenInButton: View {
                 }
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(chevronHovered ? Theme.chromeForeground : Theme.chromeMuted)
                     .frame(
                         width: Theme.chromeSplitChevronWidth,

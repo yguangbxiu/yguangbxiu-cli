@@ -160,10 +160,10 @@ struct DshHistoryTaskRow: View {
         let stroke: Color = isHovered
             ? Color(nsColor: CircuitPalette.text).opacity(0.13)
             : Color(nsColor: CircuitPalette.taskLine)
-        return RoundedRectangle(cornerRadius: 9, style: .continuous)
+        return RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
             .fill(rowSurface)
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(stroke, lineWidth: 1)
             )
             .modifier(CircuitShadowStack(specs: CircuitPalette.taskShadow))

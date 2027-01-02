@@ -411,7 +411,7 @@ private struct LaunchWheelBody: View {
                     .foregroundStyle(active ? FolderPlusWheelPalette.ink : FolderPlusWheelPalette.inkDim)
                     .position(labelPoint)
                 Text("\(index + 1)")
-                    .font(.system(size: 9, design: .monospaced))
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(FolderPlusWheelPalette.inkFaint)
                     .position(keyPoint)
             }

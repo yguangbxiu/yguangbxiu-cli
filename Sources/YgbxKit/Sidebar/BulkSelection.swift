@@ -32,7 +32,7 @@ struct SidebarBulkBar: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.bulkSelectInk)
             Text(String(localized: "Selected", bundle: .ygbxResources))
-                .font(Theme.sidebarDisplay(10))
+                .font(Theme.sidebarDisplay(11))
                 .foregroundStyle(Theme.chromeMuted)
 
             action(
@@ -67,7 +67,7 @@ struct SidebarBulkBar: View {
             )
         }
         .padding(.horizontal, 8)
-        .frame(height: 23)
+        .frame(height: 26)
         .background(Capsule().fill(Theme.bulkSelect.opacity(0.09)))
         .overlay(Capsule().strokeBorder(Theme.bulkSelect.opacity(0.35), lineWidth: 1))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,10 +81,10 @@ struct SidebarBulkBar: View {
     ) -> some View {
         Button(action: run) {
             Text(title)
-                .font(Theme.sidebarDisplay(10))
+                .font(Theme.sidebarDisplay(11))
                 .foregroundStyle(enabled ? tint : Theme.chromeFaint)
                 .padding(.horizontal, 6)
-                .frame(height: 17)
+                .frame(height: 22)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4)
                         .strokeBorder(Theme.chromeHairline, lineWidth: 1)
@@ -102,9 +102,9 @@ struct SidebarBulkBar: View {
     private func quiet(_ title: String, help: String, run: @escaping () -> Void) -> some View {
         Button(action: run) {
             Text(title)
-                .font(Theme.sidebarDisplay(10))
+                .font(Theme.sidebarDisplay(11))
                 .foregroundStyle(Theme.chromeFaint)
-                .frame(height: 17)
+                .frame(height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -232,7 +232,7 @@ struct BulkCountBadge: View {
 
     var body: some View {
         Text(verbatim: "✓ \(count)")
-            .font(Theme.sidebarMono(9, weight: .bold))
+            .font(Theme.sidebarMono(10, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(Theme.chromeBackground)
             .padding(.horizontal, 5)

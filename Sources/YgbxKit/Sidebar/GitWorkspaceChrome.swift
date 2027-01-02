@@ -130,7 +130,7 @@ struct GitCardIconButton: View {
     private var button: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 14.5, weight: .medium))
+                .font(Theme.fontTitle(.medium))
                 .foregroundStyle(active ? GitChrome.accentStrong : GitChrome.dim)
                 .rotationEffect(.degrees(spinning ? 360 : 0))
                 .animation(
@@ -141,19 +141,19 @@ struct GitCardIconButton: View {
                 )
                 .frame(width: 34, height: 34)
                 .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                         .fill(active ? GitChrome.accentSoft : GitChrome.card)
                         .shadow(color: Color.black.opacity(hovered ? 0.08 : 0.05), radius: hovered ? 4 : 1.5, x: 0, y: 1)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                         .strokeBorder(
                             active ? GitChrome.accentStrong.opacity(0.42) : GitChrome.line,
                             lineWidth: 1
                         )
                 )
                 .opacity(isDisabled ? 0.55 : 1)
-                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -181,11 +181,11 @@ struct GitInlineIconButton: View {
                 .foregroundStyle(hovered ? GitChrome.ink : GitChrome.dim)
                 .frame(width: 24, height: 22)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(hovered ? GitChrome.hover : Color.clear)
                 )
                 .opacity(isDisabled ? 0.38 : 1)
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -211,14 +211,14 @@ struct GitActionButton: View {
     var body: some View {
         Button(action: action) {
             Text(verbatim: title)
-                .font(Theme.display(12, weight: .semibold))
+                .font(Theme.fontLabel(.semibold))
                 .foregroundStyle(foreground)
                 .padding(.horizontal, 11)
                 .frame(height: 30)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(background)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(background)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

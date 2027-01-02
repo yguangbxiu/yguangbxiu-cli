@@ -46,11 +46,11 @@ struct InlineRenameField: View {
             .padding(.horizontal, 6)
             .frame(height: 23)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(GitChrome.card)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(GitChrome.accent, lineWidth: 1)
             )
             .focused($focused)
@@ -99,7 +99,7 @@ struct FileInlineConfirmCard: View {
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                 .fill(GitChrome.hover)
                         )
                 }
@@ -112,7 +112,7 @@ struct FileInlineConfirmCard: View {
                         .padding(.horizontal, 10)
                         .frame(height: 26)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                 .fill(GitChrome.red.opacity(0.16))
                         )
                 }
@@ -126,11 +126,11 @@ struct FileInlineConfirmCard: View {
         .padding(.bottom, 10)
         .frame(width: 286)
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(GitChrome.card)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(GitChrome.red.opacity(0.35), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.28), radius: 18, y: 8)

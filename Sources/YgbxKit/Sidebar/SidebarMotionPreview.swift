@@ -80,8 +80,8 @@ struct SidebarMotionPreview: View {
         }
         .foregroundStyle(Color(nsColor: CircuitPalette.text))
         .padding(10)
-        .background(Color(nsColor: CircuitPalette.projBg), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.chromeHairline))
+        .background(Color(nsColor: CircuitPalette.projBg), in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Theme.chromeHairline))
         .onGeometryChange(for: Bool.self) { proxy in
             guard let viewport = proxy.bounds(of: .scrollView) else { return true }
             return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
@@ -152,8 +152,8 @@ struct SidebarMotionPreview: View {
                 )
             }
         }
-        .background(surface, in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color(nsColor: CircuitPalette.taskLine), lineWidth: 1))
+        .background(surface, in: RoundedRectangle(cornerRadius: Theme.Radius.lg))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).strokeBorder(Color(nsColor: CircuitPalette.taskLine), lineWidth: 1))
         .modifier(CircuitShadowStack(specs: CircuitPalette.taskShadow))
         .padding(.leading, row.rowRect.minX)
         .padding(.top, row.rowRect.minY)

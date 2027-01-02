@@ -337,14 +337,14 @@ struct FolderViewEntryBar: View {
 
                 if isActive {
                     Text(String(localized: "Viewing", bundle: .ygbxResources))
-                        .font(.system(size: 9.5, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(GitChrome.accentStrong)
                         .lineLimit(1)
                         .fixedSize()
                 }
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(emphasized ? GitChrome.accentStrong : GitChrome.faint)
                     .opacity(emphasized ? 1 : 0.75)
                     .rotationEffect(.degrees(isActive ? 90 : 0))
@@ -352,12 +352,12 @@ struct FolderViewEntryBar: View {
             .padding(.horizontal, 6)
             .frame(height: 26)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isActive ? GitChrome.accent.opacity(0.11)
                         : (isHovered ? GitChrome.accent.opacity(0.07) : GitChrome.hover))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(isActive ? GitChrome.accent.opacity(0.30)
                         : (isHovered ? GitChrome.line : GitChrome.lineSoft), lineWidth: 0.75)
             )
@@ -422,7 +422,7 @@ struct FolderViewEntryBar: View {
     private func totalToken(_ total: Int) -> some View {
         HStack(spacing: 1) {
             Text(verbatim: FolderChangeSummary.compactCount(total))
-                .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
                 .foregroundStyle(GitChrome.dim)
             Text(String(localized: "places", bundle: .ygbxResources))
                 .font(.system(size: 10))
@@ -469,7 +469,7 @@ struct FolderViewEntryBar: View {
                     .foregroundStyle(Theme.gitDeletion)
             }
         }
-        .font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+        .font(.system(size: 10, weight: .semibold).monospacedDigit())
         .fixedSize()
     }
 

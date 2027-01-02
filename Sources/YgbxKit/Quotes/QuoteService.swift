@@ -150,13 +150,18 @@ final class QuoteService {
                 failure.bytes
             )))
         case let .ready(plan):
-            session.lastQuoteSend = QuoteSendRecord(
+            let record = QuoteSendRecord(
                 at: Date(),
                 prompt: plan.prompt,
                 quotes: plan.quotes,
                 files: plan.files,
                 failures: plan.failures
             )
+            session.lastQuoteSend = record
+            session.quoteSendHistory.insert(record, at: 0)
+            if session.quoteSendHistory.count > Session.quoteSendHistoryLimit {
+                session.quoteSendHistory.removeLast(session.quoteSendHistory.count - Session.quoteSendHistoryLimit)
+            }
             session.quotes = []
             session.openQuoteID = nil
             session.selectionAnchor = nil
@@ -171,6 +176,12 @@ final class QuoteService {
             record.files = []
             record.purged = true
             session.lastQuoteSend = record
+        }
+        session.quoteSendHistory = session.quoteSendHistory.map { item in
+            var copy = item
+            copy.files = []
+            copy.purged = true
+            return copy
         }
         return removed
     }

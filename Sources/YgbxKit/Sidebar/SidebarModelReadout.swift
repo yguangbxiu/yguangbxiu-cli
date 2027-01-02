@@ -173,11 +173,11 @@ struct SidebarModelReadoutView: View {
                     .padding(.horizontal, 3)
                     .frame(height: 13)
                     .background(
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                             .fill(tint.opacity(0.11))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                             .strokeBorder(tint.opacity(0.22), lineWidth: 1)
                     )
                     .layoutPriority(1)

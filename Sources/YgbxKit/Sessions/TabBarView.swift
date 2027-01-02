@@ -38,7 +38,7 @@ struct TabBarView: View {
                     .padding(.trailing, Theme.space2)
             }
         }
-        .frame(height: Theme.contentHeaderHeight)
+        .frame(height: Theme.Height.tabbar)
         .background {
             TabBarDoubleClickHandler {
                 NSApplication.shared.keyWindow?.performZoom(nil)

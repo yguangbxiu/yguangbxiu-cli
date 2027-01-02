@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>13 · 浮层弹窗与轮盘 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.ov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.ov-card{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);overflow:hidden}
+.ov-cap{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);font-size:11.5px;font-weight:600}
+.ov-cap .k{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);font-weight:400;margin-left:auto}
+.ov-body{padding:16px}
+
+.sheet-title{font-size:15px;font-weight:650;margin:0 0 4px}
+.sheet-desc{font-size:11.5px;color:var(--ink-dim);margin:0 0 14px}
+.pick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.pick-card{border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:12px 10px;cursor:pointer;background:var(--panel);display:flex;flex-direction:column;gap:6px}
+.pick-card:hover{border-color:var(--accent-line)}
+.pick-card.on{border-color:var(--accent);background:var(--accent-bg);box-shadow:0 0 0 2px var(--accent-bg)}
+.pick-card .ic{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:13px;background:var(--raised);border:1px solid var(--line-soft)}
+.pick-card .nm{font-size:12px;font-weight:600;color:var(--ink)}
+.pick-card .d{font-size:10.5px;color:var(--ink-faint);line-height:1.5}
+.form-line{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.form-line .k{width:64px;flex:none;font-size:11px;color:var(--ink-dim)}
+.form-line .input{flex:1}
+.path-preview{font-family:var(--mono);font-size:10px;color:var(--ink-faint);background:var(--raised);border:1px solid var(--line-soft);border-radius:var(--r-md);padding:7px 9px;margin-bottom:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet-actions{display:flex;align-items:center;gap:8px}
+.sheet-actions .spacer{flex:1}
+
+.wheel-stage{position:relative;height:340px;display:grid;place-items:center}
+.wheel{position:relative;width:296px;height:296px;border-radius:50%;background:var(--raised);border:1px solid var(--line);box-shadow:0 24px 60px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04)}
+.wheel::before{content:"";position:absolute;inset:34px;border-radius:50%;border:1px solid var(--line-soft)}
+.wheel .hub{position:absolute;left:50%;top:50%;width:64px;height:64px;transform:translate(-50%,-50%);border-radius:50%;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-family:var(--mono);font-size:8.5px;color:var(--ink-faint);z-index:2}
+.wheel .hub b{font-size:11px;color:var(--ink);font-weight:600}
+.witem{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:8.5px;color:var(--ink-dim);cursor:pointer;transform:translate(var(--tx),var(--ty));transition:transform .15s var(--ease),border-color .15s,box-shadow .15s}
+.witem:hover,.witem.on{transform:translate(var(--tx),var(--ty)) scale(1.12);border-color:var(--accent);color:var(--accent-ink);box-shadow:0 0 0 2px var(--accent-bg),0 10px 24px rgba(0,0,0,.35);z-index:3}
+.witem .g{font-size:15px;line-height:1;font-weight:700}
+.witem .k{font-family:var(--mono);font-size:8px;color:var(--ink-faint)}
+.witem.term .g{color:var(--green)}
+.wheel-note{text-align:center;font-size:10.5px;color:var(--ink-faint);margin-top:2px}
+
+.confirm{border:1px solid rgba(255,107,129,.4);border-radius:var(--r-lg);background:var(--red-bg);padding:12px 14px}
+.confirm.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg)}
+.confirm .t{font-size:12.5px;font-weight:650;color:var(--ink);display:flex;align-items:center;gap:8px}
+.confirm .d{font-size:11px;color:var(--ink-dim);margin:6px 0 10px;line-height:1.6}
+.confirm .acts{display:flex;gap:8px;justify-content:flex-end}
+.undo-demo{position:relative;height:120px;border:1px dashed var(--line);border-radius:var(--r-lg);background:var(--panel);overflow:hidden}
+.undo-toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;height:36px;padding:0 8px 0 14px;border-radius:var(--r-lg);border:1px solid var(--line);background:var(--raised);box-shadow:var(--shadow);font-size:11.5px;white-space:nowrap;overflow:hidden}
+.undo-toast .bar{position:absolute;left:0;bottom:0;height:2px;background:var(--accent);width:62%}
+.vw-pop{margin-top:12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--raised);padding:10px}
+.vw-pop .h{font-size:11.5px;font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.vw-row{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:var(--r-md);font-size:11.5px;color:var(--ink-dim);cursor:pointer}
+.vw-row:hover{background:var(--hover);color:var(--ink)}
+.vw-row.on{background:var(--accent-bg);color:var(--accent-ink)}
+.vw-row .nm{flex:1}
+.vw-row .sub{font-family:var(--mono);font-size:9px;color:var(--ink-faint)}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>13 · 浮层弹窗与轮盘</h1>
+    <p class="lede">浮层是高频动作的「最后一米」：添加项目、新建任务轮盘、危险确认、撤销 toast 与移入分组，统一圆角、描边、投影与键盘行为。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="ov-grid">
+  <div class="ov-card">
+    <div class="ov-cap">添加项目 · 三选一 <span class="k">⌘O · 不新增侧栏按钮</span></div>
+    <div class="ov-body">
+      <div class="sheet-title">添加项目</div>
+      <p class="sheet-desc">选择一种方式，成功后都会出现在侧栏中。</p>
+      <div class="pick-grid">
+        <div class="pick-card on"><span class="ic">▸</span><span class="nm">打开文件夹</span><span class="d">打开磁盘上已有的目录</span></div>
+        <div class="pick-card"><span class="ic">＋</span><span class="nm">新建文件夹</span><span class="d">在指定父目录下创建</span></div>
+        <div class="pick-card"><span class="ic">⎇</span><span class="nm">从 Git 克隆</span><span class="d">HTTPS / SSH 地址</span></div>
+      </div>
+      <div class="form-line"><span class="k">父目录</span><span class="input mono" style="display:flex;align-items:center;color:var(--ink-2)">~/IdeaProjects</span><button class="btn sm">选择…</button></div>
+      <div class="form-line"><span class="k">名称</span><input class="input" value="ygbx-playground" /></div>
+      <div class="path-preview">将创建：~/IdeaProjects/ygbx-playground</div>
+      <div class="sheet-actions"><button class="btn sm ghost">取消</button><span class="spacer"></span><button class="btn primary sm">创建并打开</button></div>
+    </div>
+  </div>
+
+  <div class="ov-card">
+    <div class="ov-cap">新建任务轮盘 <span class="k">⇧⌘K · 盘面 296px</span></div>
+    <div class="ov-body">
+      <div class="wheel-stage">
+        <div class="wheel">
+          <div class="witem term on" style="--tx:0px;--ty:-112px"><span class="g">>_</span><span>Terminal</span><span class="k">1</span></div><div class="witem " style="--tx:79px;--ty:-79px"><span class="g">C</span><span>Claude</span><span class="k">2</span></div><div class="witem " style="--tx:112px;--ty:0px"><span class="g">X</span><span>Codex</span><span class="k">3</span></div><div class="witem " style="--tx:79px;--ty:79px"><span class="g">K</span><span>Kiro</span><span class="k">4</span></div><div class="witem " style="--tx:0px;--ty:112px"><span class="g">…</span><span>更多</span><span class="k">5</span></div><div class="witem " style="--tx:-79px;--ty:79px"><span class="g">↺</span><span>最近使用</span><span class="k">6</span></div><div class="witem " style="--tx:-112px;--ty:0px"><span class="g">D</span><span>DSH</span><span class="k">7</span></div><div class="witem " style="--tx:-79px;--ty:-79px"><span class="g">＋</span><span>自定义</span><span class="k">8</span></div>
+          <div class="hub"><b>&gt;_</b><span>新建任务</span></div>
+        </div>
+      </div>
+      <div class="wheel-note">数字 1–8 直选 · 悬停外弹 8px 并点亮 · Esc 取消 · 选中即在当前文件夹新建</div>
+    </div>
+  </div>
+
+  <div class="ov-card">
+    <div class="ov-cap">危险动作 · 就地确认 <span class="k">不弹系统模态</span></div>
+    <div class="ov-body" style="display:flex;flex-direction:column;gap:12px">
+      <div class="confirm">
+        <div class="t"><span style="color:var(--red)">✕</span>关闭 3 个运行中的任务？</div>
+        <div class="d">这些任务仍在执行命令，关闭会终止子进程并归档会话。未保存的输出将无法恢复。</div>
+        <div class="acts"><button class="btn sm">取消</button><button class="btn sm danger">仍然关闭 3 项</button></div>
+      </div>
+      <div class="confirm warn">
+        <div class="t"><span style="color:var(--orange)">⚠</span>还有未提交的更改</div>
+        <div class="d">yguangbxiu-cli 有 4 个已修改文件。切换分支前建议先提交或暂存。</div>
+        <div class="acts"><button class="btn sm">先去提交</button><button class="btn sm">仍要切换</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="ov-card">
+    <div class="ov-cap">撤销 toast + 移入虚拟工作区 <span class="k">5 秒可撤销</span></div>
+    <div class="ov-body">
+      <div class="undo-demo">
+        <div class="undo-toast"><span class="bar"></span><span>已关闭「整理发布脚本」</span><span class="spacer"></span><button class="btn sm">撤销</button></div>
+      </div>
+      <div class="vw-pop">
+        <div class="h"><span>▣</span>移入虚拟工作区<span class="spacer"></span><button class="icon-btn sm">×</button></div>
+        <div class="vw-row on"><span>▸</span><span class="nm">低频项目</span><span class="sub">6 项 · 已选中</span></div>
+        <div class="vw-row"><span>▸</span><span class="nm">外包项目</span><span class="sub">3 项</span></div>
+        <div class="vw-row"><span>＋</span><span class="nm">新建虚拟工作区…</span><span class="sub"></span></div>
+        <div style="border-top:1px solid var(--line-soft);margin:8px 0 6px"></div>
+        <div class="vw-row"><span>＋</span><span class="nm">从磁盘添加未打开的文件夹…</span><span class="sub">NEW</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>添加项目三选一</h3><p>⌘O 与侧栏 ＋ 收敛为同一浮层：打开本地文件夹 / 新建文件夹 / Git 克隆；三张卡片选择方式，下方只显示该方式的字段与路径预览。</p></div>
+<div class="note-card"><h3><span class="n">02</span>轮盘只放 8 个扇区</h3><p>Terminal 固定 12 点，常用 3 个顺时针排列，6 点「更多」、其下「最近使用」，其余进二级；58px 圆标 + 品牌图标，无扇区刻度与轨道虚线。</p></div>
+<div class="note-card"><h3><span class="n">03</span>悬停只动一项</h3><p>悬停项外弹 8px、描边 2.6px 并点亮字形，中心圆同步显示名称；数字 1–8 直选，Esc 取消。</p></div>
+<div class="note-card"><h3><span class="n">04</span>危险动作就地确认</h3><p>关闭运行中任务、带未提交改动切换分支等危险操作在触发处展开确认卡，说明后果并给出安全选项（先去提交 / 取消）。</p></div>
+<div class="note-card"><h3><span class="n">05</span>5 秒撤销 toast</h3><p>关闭任务、移出虚拟工作区等可逆操作给底部 toast，底部 2px 进度条表示剩余时间，点击撤销即回滚。</p></div>
+<div class="note-card"><h3><span class="n">06</span>移入浮层与添加项目同源</h3><p>移入虚拟工作区浮层支持新建分组与「从磁盘添加未打开的文件夹」，候选以 NEW 置顶并去重，避免两条添加链路割裂。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

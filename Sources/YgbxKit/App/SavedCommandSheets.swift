@@ -621,12 +621,12 @@ private struct FillCommandVariablesView: View {
                                         values[name] = value
                                     } label: {
                                         Text(verbatim: value)
-                                            .font(Theme.mono(9.5))
+                                            .font(Theme.mono(10))
                                             .foregroundStyle(Theme.chromeMuted)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 8)
+                                                RoundedRectangle(cornerRadius: Theme.Radius.lg)
                                                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                                             )
                                     }

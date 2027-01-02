@@ -254,9 +254,9 @@ struct ImagePreviewView: View {
                                 maxWidth: max(80, geo.size.width - 48),
                                 maxHeight: max(80, geo.size.height - 84)
                             )
-                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                             )
                     }
@@ -355,9 +355,9 @@ struct MarkdownBlockView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: CircuitPalette.elev))
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
             )
         case .bulletList(let items):
@@ -374,7 +374,7 @@ struct MarkdownBlockView: View {
             }
         case .blockquote(let text):
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 1)
+                RoundedRectangle(cornerRadius: Theme.Radius.sm)
                     .fill(Color(nsColor: CircuitPalette.wt))
                     .frame(width: 2)
                 Text(FilePreviewStyle.inline(text))
@@ -462,7 +462,7 @@ struct MarkdownBlockView: View {
                 }
             }
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
             )
         }
@@ -635,13 +635,13 @@ struct FileOutlineView: View {
                                 .background(active ? Color(nsColor: CircuitPalette.wt).opacity(0.11) : Color.clear)
                                 .overlay(alignment: .leading) {
                                     if active {
-                                        RoundedRectangle(cornerRadius: 1)
+                                        RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                             .fill(Color(nsColor: CircuitPalette.wt))
                                             .frame(width: 2)
                                             .padding(.vertical, 6)
                                     }
                                 }
-                                .clipShape(RoundedRectangle(cornerRadius: 5))
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

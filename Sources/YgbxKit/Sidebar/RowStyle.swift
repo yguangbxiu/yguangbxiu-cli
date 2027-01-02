@@ -130,7 +130,7 @@ struct YgbxMenuRow<Leading: View>: View {
                         Text(verbatim: title)
                     }
                 }
-                    .font(Theme.display(12.5, weight: .regular))
+                    .font(Theme.display(12, weight: .regular))
                     .foregroundStyle(isDisabled ? Theme.chromeMuted : (titleColor ?? Theme.chromeForeground))
                 Spacer(minLength: 0)
                 if let shortcut {
@@ -138,17 +138,17 @@ struct YgbxMenuRow<Leading: View>: View {
                     // it; in JetBrains Mono they render heavier and off-baseline,
                     // which looks alien next to the row title.
                     Text(shortcut)
-                        .font(.system(size: 11.5, weight: .regular))
-                        .tracking(0.5)
+                        .font(.system(size: 10, weight: .regular))
+                        .tracking(0.4)
                         .foregroundStyle(isDisabled ? Theme.chromeMuted.opacity(0.6) : Theme.chromeMuted)
                         .padding(.leading, Theme.space2)
                 }
             }
-            .padding(.horizontal, Theme.space2 + 2)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Theme.space2)
+            .frame(minHeight: 26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .menuRowHover(isHovered && !isDisabled)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -195,7 +195,7 @@ struct MenuRowGlyph: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 11.5, weight: .regular))
+            .font(.system(size: 11, weight: .regular))
             .foregroundStyle(tint)
             .frame(width: Self.columnWidth, alignment: .center)
             // The title already names the action; a second reading of the
@@ -343,7 +343,7 @@ struct FooterSegment: View {
                     height: Theme.chromeCompactButtonSize
                 )
                 .background(fill)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.chromeButtonCornerRadius))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -457,11 +457,11 @@ struct ReplayCommandMenuRow: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, Theme.space2 + 2)
-            .padding(.vertical, 7)
+            .padding(.horizontal, Theme.space2)
+            .frame(minHeight: 26)
             .frame(maxWidth: .infinity, alignment: .leading)
             .menuRowHover(isHovered)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

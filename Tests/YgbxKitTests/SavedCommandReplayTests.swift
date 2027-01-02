@@ -103,3 +103,187 @@ final class SavedCommandReplayTests: XCTestCase {
         }
     }
 }
+
+@MainActor
+final class SavedCommandPlacementDeliveryTests: XCTestCase {
+    private func freshSession() -> (Session, TestEngine) {
+        let engine = TestEngine()
+        let session = Session(engine: engine, currentDirectory: URL(fileURLWithPath: "/tmp"), agent: .terminal)
+        return (session, engine)
+    }
+
+    func testFillQueuesForAFreshTabAndTypesAtTheFirstPrompt() async throws {
+        let (session, engine) = freshSession()
+        session.pendingSavedCommandGrace = .milliseconds(10)
+        XCTAssertFalse(session.canTypeIntoTerminal)
+
+        // `.newTab`: the fresh tab's shell has not handshaked yet.
+        XCTAssertTrue(CommandInsert.fill(
+            "git status", on: session, allowingAgentForeground: true, queueIfNotReady: true
+        ))
+        XCTAssertTrue(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty, "nothing may be typed before the prompt arrives")
+
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        // A shell that has not announced ZLE yet gets a short grace window —
+        // its first `available` may be a zsh whose `zle` marker is still to come.
+        try await Task.sleep(for: .milliseconds(60))
+
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertEqual(engine.sentInputs, ["git status"])
+    }
+
+    func testFillWithoutQueueStillRefusesAFreshTab() {
+        let (session, engine) = freshSession()
+        // Existing `.currentSplit` behaviour is unchanged: a tab that cannot
+        // take input is refused (and beeps), not queued.
+        XCTAssertFalse(CommandInsert.fill("git status", on: session, allowingAgentForeground: true))
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    func testQueuedSavedCommandWaitsForZleOnShellsThatAnnounceIt() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        session.queueSavedCommand("pnpm test")
+
+        // `available` (precmd) is not enough for zsh's ZLE: the text would be
+        // echoed in cooked mode and swallowed. A `.zle` marker releases it.
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertTrue(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+
+        _ = session.consumeShellControlTitle("ygbx-shell-control:zle:123")
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertEqual(engine.sentInputs, ["pnpm test"])
+    }
+
+    func testQueuedSavedCommandExpiresSoItNeverLandsAtALaterPrompt() {
+        let (session, engine) = freshSession()
+        session.pendingSavedCommandLifetime = .zero
+        engine.foregroundPid = 123
+        session.queueSavedCommand("echo stale")
+
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+    }
+
+    func testDeliverQueuesAFilledCommandAndTypesKeysAtThePrompt() async throws {
+        let (session, engine) = freshSession()
+        session.pendingSavedCommandGrace = .milliseconds(10)
+        XCTAssertTrue(CommandInsert.deliver(
+            "ls {{tab}}{{enter}}", values: [:], on: session, queueIfNotReady: true
+        ))
+        XCTAssertTrue(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertEqual(engine.sentInputs, ["ls "])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.key), [.tab, .enter])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.count), [1, 1])
+    }
+
+    // MARK: - Directory dimension (07 运行位置·目录)
+
+    func testDirectoryPrefixNilForAnyOrSameDirectory() {
+        let (session, _) = freshSession() // /tmp
+        let workspace = Workspace(
+            workingDirectory: URL(fileURLWithPath: "/tmp"),
+            root: PaneNode(pane: Pane())
+        )
+        let any = SavedCommand(title: "A", command: "ls", scope: .global, directory: .any)
+        XCTAssertNil(CommandInsert.directoryPrefix(for: any, on: session, workspace: workspace))
+
+        let project = SavedCommand(title: "P", command: "ls", scope: .global, directory: .project)
+        XCTAssertNil(CommandInsert.directoryPrefix(for: project, on: session, workspace: workspace),
+                     "already in the project root: no cd prefix")
+
+        let other = SavedCommand(
+            title: "D", command: "ls", scope: .global, directory: .directory("/var/tmp")
+        )
+        XCTAssertEqual(
+            CommandInsert.directoryPrefix(for: other, on: session, workspace: workspace),
+            "cd '/var/tmp' && "
+        )
+    }
+
+    func testShellQuotedPathEscapesSingleQuotes() {
+        XCTAssertEqual(CommandInsert.shellQuoted("/tmp/a b"), "'/tmp/a b'")
+        XCTAssertEqual(CommandInsert.shellQuoted("/tmp/it's"), "'/tmp/it'\\''s'")
+    }
+
+    func testPreparedTextOnlyPrependsWhenPrefixGiven() {
+        XCTAssertEqual(CommandInsert.preparedText("git status", prefix: nil), "git status")
+        XCTAssertEqual(
+            CommandInsert.preparedText("git status", prefix: "cd '/proj' && "),
+            "cd '/proj' && git status"
+        )
+    }
+
+    // MARK: - Run (07 运行结果)
+
+    func testRunTypesAndPressesReturnOnReadyShell() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        let id = UUID()
+        XCTAssertTrue(CommandInsert.run("echo hi", on: session, runId: id))
+        XCTAssertEqual(engine.sentInputs, ["echo hi"])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.key), [.enter])
+        XCTAssertEqual(session.pendingSavedRunId, id)
+    }
+
+    func testRunWithKeyTokensPressesThemAndAddsReturnOnlyWhenNeeded() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+
+        // Already submits itself: no extra Return.
+        XCTAssertTrue(CommandInsert.run("ls {{tab}}{{enter}}", on: session))
+        XCTAssertEqual(engine.sentInputs, ["ls "])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.key), [.tab, .enter])
+
+        // Tab only: a Return is appended so ▶ Run really runs.
+        let (second, secondEngine) = freshSession()
+        secondEngine.foregroundPid = 123
+        _ = second.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertTrue(CommandInsert.run("ls {{tab}}", on: second))
+        XCTAssertEqual(secondEngine.sentVirtualKeys.map(\.key), [.tab, .enter])
+    }
+
+    func testRunQueuesOnFreshTabAndRunsWhenPromptArrives() async throws {
+        let (session, engine) = freshSession()
+        session.pendingSavedCommandGrace = .milliseconds(10)
+        let id = UUID()
+        XCTAssertTrue(CommandInsert.run("make build", on: session, queueIfNotReady: true, runId: id))
+        XCTAssertTrue(session.hasPendingSavedCommand)
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertFalse(session.hasPendingSavedCommand)
+        XCTAssertEqual(engine.sentInputs, ["make build"])
+        XCTAssertEqual(engine.sentVirtualKeys.map(\.key), [.enter])
+        XCTAssertEqual(session.pendingSavedRunId, id)
+    }
+
+    func testRunFillsVariablesBeforeTyping() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        XCTAssertTrue(CommandInsert.run("git checkout {{branch}}", values: ["branch": "main"], on: session))
+        XCTAssertEqual(engine.sentInputs, ["git checkout main"])
+    }
+
+    func testDefaultPlacementKeepsTheChosenTab() {
+        let (session, _) = freshSession()
+        let command = SavedCommand(title: "Pull", command: "git pull", scope: .global)
+        XCTAssertEqual(command.placement, .currentSplit)
+    }
+}

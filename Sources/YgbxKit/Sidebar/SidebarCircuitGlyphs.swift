@@ -302,7 +302,7 @@ struct CircuitEffortLabel: View {
     var body: some View {
         if let effort, !effort.isEmpty {
             Text(verbatim: effort)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.78))
                 .lineLimit(1)
                 .fixedSize()

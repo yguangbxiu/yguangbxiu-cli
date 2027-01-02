@@ -1352,25 +1352,25 @@ struct GitWorkspaceView: View {
                     .help(String(format: GitCopy.localized("Synced with %@"), remote))
             }
             Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(GitChrome.faint)
                 .rotationEffect(.degrees(git.branchPickerOpen ? 180 : 0))
         }
         .padding(.horizontal, 10)
         .frame(height: 34)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(GitChrome.card)
                 .shadow(color: Color.black.opacity(0.05), radius: 1.5, x: 0, y: 1)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(
                     git.branchPickerOpen ? GitChrome.accentStrong : GitChrome.line,
                     lineWidth: 1
                 )
         )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
     }
 
     private enum SyncTone {
@@ -1402,12 +1402,12 @@ struct GitWorkspaceView: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(GitChrome.card)
                 .shadow(color: Color.black.opacity(0.05), radius: 1.5, x: 0, y: 1)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(GitChrome.line, lineWidth: 1)
         )
     }
@@ -1453,9 +1453,9 @@ struct GitWorkspaceView: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, 10)
             .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(background))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).fill(background))
             .opacity(disabled ? 0.42 : (active ? 1 : 0.8))
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -1553,7 +1553,7 @@ struct GitWorkspaceView: View {
             leftTabButton(.changes, title: GitCopy.localized("Changes"), count: dirty)
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(GitChrome.track))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).fill(GitChrome.track))
     }
 
     private func leftTabButton(_ tab: GitLeftTab, title: String, count: Int) -> some View {
@@ -1575,11 +1575,11 @@ struct GitWorkspaceView: View {
             .padding(.horizontal, 8)
             .frame(height: 24)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(active ? GitChrome.trackOn : Color.clear)
                     .shadow(color: Color.black.opacity(active ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(title)
@@ -1600,7 +1600,7 @@ struct GitWorkspaceView: View {
             Spacer(minLength: 0)
             VStack(spacing: 8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
                         .fill(GitChrome.mint.opacity(0.16))
                     Image(systemName: "checkmark")
                         .font(.system(size: 20, weight: .semibold))
@@ -1751,11 +1751,11 @@ struct GitWorkspaceView: View {
                 .padding(.horizontal, 7)
                 .frame(height: 22)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(git.historyScope == .author ? GitChrome.accentSoft : GitChrome.hover)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .strokeBorder(
                             git.historyScope == .author
                                 ? GitChrome.accentStrong.opacity(0.32)
@@ -1823,12 +1823,12 @@ struct GitWorkspaceView: View {
                     ForEach(Array(commit.refs.enumerated()), id: \.offset) { idx, ref in
                         let colors = refColors(ref)
                         Text(highlightAttr(ref, indices: hit.indices["ref\(idx)"]))
-                            .font(Theme.mono(9.5, weight: .semibold))
+                            .font(Theme.mono(10, weight: .semibold))
                             .foregroundStyle(colors.foreground)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                     .fill(colors.fill)
                             )
                             .lineLimit(1)
@@ -1862,7 +1862,7 @@ struct GitWorkspaceView: View {
         .frame(height: 44)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(isActive ? GitChrome.accentSoft : Color.clear)
         )
         .contentShape(Rectangle())
@@ -1984,11 +1984,11 @@ struct GitWorkspaceView: View {
                     text.wrappedValue = ""
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(GitChrome.dim)
                         .frame(width: 18, height: 18)
                         .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                 .fill(GitChrome.hover)
                         )
                 }
@@ -2000,11 +2000,11 @@ struct GitWorkspaceView: View {
         .padding(.trailing, 6)
         .frame(height: 30)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(isFocused ? GitChrome.card : GitChrome.inset)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(isFocused ? GitChrome.accentStrong : GitChrome.line, lineWidth: 1)
         )
     }
@@ -2027,7 +2027,7 @@ struct GitWorkspaceView: View {
                     .padding(.horizontal, 9)
                     .frame(height: 26)
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(GitChrome.accentSoft)
                     )
             }
@@ -2111,12 +2111,12 @@ struct GitWorkspaceView: View {
                     ForEach(commit.refs, id: \.self) { ref in
                         let colors = refColors(ref)
                         Text(verbatim: ref)
-                            .font(Theme.mono(9.5, weight: .semibold))
+                            .font(Theme.mono(10, weight: .semibold))
                             .foregroundStyle(colors.foreground)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1.5)
                             .background(
-                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                     .fill(colors.fill)
                             )
                             .lineLimit(1)
@@ -2150,7 +2150,7 @@ struct GitWorkspaceView: View {
         .frame(height: commitRowHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(isActive ? GitChrome.accentSoft : Color.clear)
         )
         .contentShape(Rectangle())
@@ -2260,14 +2260,14 @@ struct GitWorkspaceView: View {
             }
             diffTotals(file.totals)
             Image(systemName: "chevron.right")
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(GitChrome.faint.opacity(hovered ? 1 : 0.55))
                 .frame(width: 10)
         }
         .padding(.horizontal, 8)
         .frame(height: 31)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(hovered ? GitChrome.hover : Color.clear)
         )
         .contentShape(Rectangle())
@@ -2337,7 +2337,7 @@ struct GitWorkspaceView: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(GitChrome.dim)
                     .frame(width: 26, height: 26)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.hover))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.hover))
             }
             .buttonStyle(.plain)
             .help(GitCopy.localized("Back to file list"))
@@ -2350,7 +2350,7 @@ struct GitWorkspaceView: View {
                 .foregroundStyle(codeColor(file.code))
                 .frame(width: 20, height: 20)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(codeColor(file.code).opacity(0.14))
                 )
             Text(verbatim: name)
@@ -2394,7 +2394,7 @@ struct GitWorkspaceView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(GitChrome.dim)
                         .frame(width: 26, height: 26)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.hover))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.hover))
                 }
                 .buttonStyle(.plain)
                 .help(GitCopy.localized("Back to history"))
@@ -2405,7 +2405,7 @@ struct GitWorkspaceView: View {
                     .foregroundStyle(GitChrome.accentStrong)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(GitChrome.accentSoft))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.accentSoft))
                 Text(verbatim: commit.subject)
                     .font(Theme.display(12.5, weight: .semibold))
                     .foregroundStyle(GitChrome.ink)
@@ -2613,10 +2613,10 @@ struct GitWorkspaceView: View {
                     .foregroundStyle(allSelected || partial ? GitChrome.accentStrong : GitChrome.faint)
                     .frame(width: 24, height: 24)
                     .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(hoveredSelectAll && dirty > 0 ? GitChrome.hover : Color.clear)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             }
             .buttonStyle(.plain)
             .disabled(dirty == 0)
@@ -2664,7 +2664,7 @@ struct GitWorkspaceView: View {
             ) { git.changesFlat = true }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.track))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.track))
     }
 
     private func flatIconButton(
@@ -2679,10 +2679,10 @@ struct GitWorkspaceView: View {
                 .foregroundStyle(active ? GitChrome.ink : GitChrome.faint)
                 .frame(width: 22, height: 20)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(active ? GitChrome.trackOn : Color.clear)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -2784,7 +2784,7 @@ struct GitWorkspaceView: View {
             switch row.kind {
             case .dir(let node):
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(GitChrome.faint)
                     .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                     .frame(width: 11)
@@ -2848,12 +2848,12 @@ struct GitWorkspaceView: View {
                 Spacer(minLength: 4)
                 if change.code == "?" {
                     Text(GitCopy.localized("Untracked"))
-                        .font(Theme.display(9.5, weight: .medium))
+                        .font(Theme.display(10, weight: .medium))
                         .foregroundStyle(GitChrome.accentStrong)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                                 .fill(GitChrome.accentSoft)
                         )
                         .fixedSize()
@@ -2866,7 +2866,7 @@ struct GitWorkspaceView: View {
         .padding(.trailing, 10)
         .frame(height: 31)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(isActive ? GitChrome.accentSoft : Color.clear)
         )
         .contentShape(Rectangle())
@@ -2931,10 +2931,10 @@ struct GitWorkspaceView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous).fill(GitChrome.card)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).fill(GitChrome.card)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(
                         commitMessageFocused ? GitChrome.accentStrong.opacity(0.55) : GitChrome.line,
                         lineWidth: 1
@@ -3049,7 +3049,7 @@ struct GitWorkspaceView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(GitChrome.dim)
                         .frame(width: 26, height: 26)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(GitChrome.hover))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.hover))
                 }
                 .buttonStyle(.plain)
                 .help(GitCopy.localized("Back to changes"))
@@ -3061,7 +3061,7 @@ struct GitWorkspaceView: View {
                     .foregroundStyle(codeColor(change.code))
                     .frame(width: 18, height: 18)
                     .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(codeColor(change.code).opacity(0.14))
                     )
                 Text(verbatim: GitCopy.changeStatusLabel(change.code))
@@ -3070,7 +3070,7 @@ struct GitWorkspaceView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(change.code == "?" ? GitChrome.accentSoft : GitChrome.inset)
                     )
                     .fixedSize()
@@ -3117,7 +3117,7 @@ struct GitWorkspaceView: View {
                         .padding(.horizontal, 7)
                         .frame(height: 22)
                         .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                 .fill(selected ? GitChrome.trackOn : Color.clear)
                         )
                 }
@@ -3127,7 +3127,7 @@ struct GitWorkspaceView: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(GitChrome.track)
         )
         .fixedSize()
@@ -3206,7 +3206,7 @@ struct GitWorkspaceView: View {
     private var diffEmptyState: some View {
         VStack(spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.xl, style: .continuous)
                     .fill(GitChrome.accentSoft)
                 Image(systemName: "doc.text")
                     .font(.system(size: 18, weight: .light))
@@ -3488,9 +3488,9 @@ struct GitWorkspaceView: View {
                         .foregroundStyle(GitChrome.ink)
                         .padding(.horizontal, 9)
                         .frame(height: 30)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(GitChrome.card))
+                        .background(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).fill(GitChrome.card))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                                 .strokeBorder(GitChrome.accentStrong, lineWidth: 1)
                         )
                         .focused($newBranchFocused)
@@ -3778,7 +3778,7 @@ struct GitWorkspaceView: View {
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 8.5, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(style.tint)
                     .frame(width: 10)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -3802,11 +3802,11 @@ struct GitWorkspaceView: View {
             .padding(.horizontal, 8)
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(GitChrome.inset)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(GitChrome.lineSoft, lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -3849,19 +3849,19 @@ struct GitWorkspaceView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(GitCopy.localized("More"))
                     .font(Theme.display(11, weight: .semibold))
                 Spacer(minLength: 4)
                 Text(verbatim: String(format: GitCopy.localized("%d remaining"), remaining))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(GitChrome.faint)
             }
             .foregroundStyle(GitChrome.amber)
             .padding(.horizontal, 9)
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(GitChrome.hover)
             )
             .contentShape(Rectangle())
@@ -3880,19 +3880,19 @@ struct GitWorkspaceView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(verbatim: String(format: GitCopy.localized("Show %d more"), step))
                     .font(Theme.display(11, weight: .semibold))
                 Spacer(minLength: 4)
                 Text(verbatim: String(format: GitCopy.localized("%d remaining"), remaining))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(GitChrome.faint)
             }
             .foregroundStyle(GitChrome.accentStrong)
             .padding(.horizontal, 9)
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(GitChrome.hover)
             )
             .contentShape(Rectangle())
@@ -3927,7 +3927,7 @@ struct GitWorkspaceView: View {
                     git.closeMergeComposer()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(GitChrome.dim)
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
@@ -4002,11 +4002,11 @@ struct GitWorkspaceView: View {
         }
         .padding(10)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(GitChrome.inset)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(GitChrome.accentStrong.opacity(0.4), lineWidth: 1)
         )
     }
@@ -4036,7 +4036,7 @@ struct GitWorkspaceView: View {
         } label: {
             HStack(spacing: 5) {
                 Text(verbatim: title)
-                    .font(Theme.mono(9.5, weight: .semibold))
+                    .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(GitChrome.faint)
                 Text(verbatim: selection.isEmpty ? "—" : selection)
                     .font(Theme.mono(11.5))
@@ -4045,18 +4045,18 @@ struct GitWorkspaceView: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 2)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(GitChrome.faint)
             }
             .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(GitChrome.card)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(GitChrome.line, lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -4135,7 +4135,7 @@ struct GitWorkspaceView: View {
                     }
                 } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(GitChrome.faint)
                         .frame(width: 10)
                         .rotationEffect(.degrees(expanded ? 90 : 0))
@@ -4221,7 +4221,7 @@ struct GitWorkspaceView: View {
                             .padding(.horizontal, 8)
                             .frame(height: 24)
                             .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                     .fill(GitChrome.accentSoft)
                             )
                     }
@@ -4237,7 +4237,7 @@ struct GitWorkspaceView: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(hovering ? GitChrome.hover : Color.clear)
             )
             .onHover { inside in
@@ -4310,7 +4310,7 @@ struct GitWorkspaceView: View {
                     .padding(.trailing, 6)
             }
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(hovering ? GitChrome.hover : Color.clear)
             )
             .onHover { inside in
@@ -4334,8 +4334,8 @@ struct GitWorkspaceView: View {
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(GitChrome.dim)
             .frame(width: 22, height: 22)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(GitChrome.hover))
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous).fill(GitChrome.hover))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
     }
 
     private func localBranchActionsMenu(_ entry: GitWorkspaceModel.BranchEntry) -> some View {
@@ -4463,16 +4463,16 @@ struct GitWorkspaceView: View {
             }
             Spacer(minLength: 4)
             Text(verbatim: tag)
-                .font(Theme.mono(9.5, weight: .semibold))
+                .font(Theme.mono(10, weight: .semibold))
                 .foregroundStyle(entry.isCurrent ? GitChrome.accentStrong : GitChrome.faint)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(entry.isCurrent ? GitChrome.accentSoft : Color.clear)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .strokeBorder(entry.isCurrent ? Color.clear : GitChrome.line, lineWidth: 1)
                 )
         }
@@ -4627,7 +4627,7 @@ struct GitWorkspaceView: View {
                                 .padding(.horizontal, 8)
                                 .frame(height: 24)
                                 .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                         .fill(GitChrome.accentSoft)
                                 )
                         }
@@ -4639,7 +4639,7 @@ struct GitWorkspaceView: View {
                 }
             }
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill((hovering || isActive) ? GitChrome.hover : Color.clear)
             )
             .onHover { inside in
@@ -5079,11 +5079,11 @@ struct GitWorkspaceView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(tint.opacity(0.10))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(tint.opacity(0.30), lineWidth: 1)
         )
     }
@@ -5100,7 +5100,7 @@ struct GitWorkspaceView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(confirmFill(style))
                 )
         }
@@ -5160,7 +5160,7 @@ struct GitWorkspaceView: View {
                             git.notice = nil
                         } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(GitChrome.dim)
                                 .frame(width: 18, height: 18)
                                 .contentShape(Rectangle())
@@ -5180,11 +5180,11 @@ struct GitWorkspaceView: View {
                     .frame(maxHeight: 180)
                     .padding(8)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                             .fill(GitChrome.inset)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                             .strokeBorder(GitChrome.line, lineWidth: 1)
                     )
                 }
@@ -5193,12 +5193,12 @@ struct GitWorkspaceView: View {
             .padding(.vertical, 8)
             .frame(maxWidth: isError ? 520 : nil, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(GitChrome.card)
                     .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(GitChrome.line, lineWidth: 1)
             )
             .padding(.horizontal, 16)
@@ -5215,7 +5215,7 @@ struct GitWorkspaceView: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(GitChrome.hover)
                 )
         }

@@ -594,7 +594,7 @@ struct SidebarWorkspaceRow: View {
                                 .foregroundStyle(Theme.chromeForeground)
                             Spacer(minLength: 0)
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 9, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(Theme.chromeFaint)
                                 .rotationEffect(.degrees(showsVirtualWorkspaceTargets ? 90 : 0))
                         }
@@ -602,7 +602,7 @@ struct SidebarWorkspaceRow: View {
                         .padding(.vertical, 7)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .menuRowHover(isVirtualWorkspaceTargetsRowHovered)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -709,9 +709,9 @@ struct SidebarWorkspaceRow: View {
         } label: {
             HStack(spacing: 2) {
                 Image(systemName: "clock")
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                 Text(verbatim: "\(badge.count)")
-                    .font(Theme.sidebarMono(isWorktreeRow ? 10 : 10.5, weight: .medium))
+                    .font(Theme.sidebarMono(10, weight: .medium))
                     .monospacedDigit()
             }
             .foregroundStyle(tint)
@@ -760,7 +760,7 @@ struct SidebarWorkspaceRow: View {
     /// `SidebarNameBranchLayout`.
     private func rowTitle(isWorktreeRow: Bool) -> some View {
         Text(workspace.title)
-            .font(.system(size: isWorktreeRow ? 12 : 14.5, weight: isWorktreeRow ? .semibold : .bold))
+            .font(.system(size: isWorktreeRow ? 13 : 15, weight: .semibold))
             .kerning(isWorktreeRow ? 0 : 0.145)
             .foregroundStyle(Color(nsColor: CircuitPalette.text))
             .lineLimit(1)
@@ -779,7 +779,7 @@ struct SidebarWorkspaceRow: View {
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                 Text(mark.branch)
                     .font(Theme.sidebarMono(11, weight: .medium))
                     .lineLimit(1)
@@ -815,21 +815,21 @@ struct SidebarWorkspaceRow: View {
         // from its project-status tint to the accent palette: accent wash,
         // accent glyph and a bright inset ring, unmistakably "on".
         let tile = ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isActive ? GitChrome.accent.opacity(0.22) : tint.opacity(wash))
             CircuitFolderGlyph(
                 tone: tone,
-                size: 16,
+                size: 15,
                 overrideColor: isActive ? GitChrome.accentStrong : nil
             )
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(
                     isActive ? GitChrome.accent.opacity(0.82) : tint.opacity(hairline),
                     lineWidth: isActive ? 1.5 : 1
                 )
         }
-        .frame(width: 26, height: 26)
-        .shadow(color: isActive ? GitChrome.accent.opacity(0.32) : .clear, radius: 4)
+        .frame(width: 24, height: 24)
+        .shadow(color: isActive ? GitChrome.accent.opacity(0.24) : .clear, radius: 3)
         .contentShape(Rectangle())
         let help = isActive
             ? String(localized: "Hide Project Files", bundle: .ygbxResources)
@@ -872,9 +872,9 @@ struct SidebarWorkspaceRow: View {
                         : Color(nsColor: CircuitPalette.muted)
                 )
                 .rotationEffect(.degrees(collapsed ? -90 : 0))
-                .frame(width: 16, height: 26)
+                .frame(width: 16, height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(
                             isFoldHovered
                                 ? Color(nsColor: CircuitPalette.text).opacity(0.06)
@@ -903,9 +903,14 @@ struct SidebarWorkspaceRow: View {
         return "\(name) · \(count)"
     }
 
+    /// 文件夹头的 ＋ / 钉操作常驻占位、只在 悬停 ∪ 已钉 ∪ 批量 时显现。
+    private var actionsRevealed: Bool {
+        isHovered || workspace.isPinned || bulkSelecting || bulkCount > 0
+    }
+
     private func foldChevron(size: CGFloat, collapsed: Bool) -> some View {
         Image(systemName: "chevron.down")
-            .font(.system(size: 9.5, weight: .semibold))
+            .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(Color(nsColor: CircuitPalette.muted))
             .rotationEffect(.degrees(collapsed ? -90 : 0))
             .frame(width: size, height: size)
@@ -926,7 +931,7 @@ struct SidebarWorkspaceRow: View {
             ? Color(nsColor: CircuitPalette.muted).opacity(0.4)
             : Color(nsColor: CircuitPalette.wt).opacity(0.85))
         .frame(width: 3)
-        .padding(.vertical, collapsed ? 17 : 9)
+        .padding(.vertical, collapsed ? 14 : 6)
         .frame(maxHeight: .infinity)
         .allowsHitTesting(false)
         .animation(.easeOut(duration: 0.16), value: collapsed)
@@ -937,10 +942,10 @@ struct SidebarWorkspaceRow: View {
     /// corners rounded only when the folder is collapsed (flush with tasks otherwise).
     private func headShape(collapsed: Bool) -> UnevenRoundedRectangle {
         UnevenRoundedRectangle(
-            topLeadingRadius: 12,
-            bottomLeadingRadius: collapsed ? 12 : 0,
-            bottomTrailingRadius: collapsed ? 12 : 0,
-            topTrailingRadius: 12,
+            topLeadingRadius: 10,
+            bottomLeadingRadius: collapsed ? 10 : 0,
+            bottomTrailingRadius: collapsed ? 10 : 0,
+            topTrailingRadius: 10,
             style: .continuous
         )
     }
@@ -1010,7 +1015,7 @@ struct SidebarWorkspaceRow: View {
                             branchMarkButton(mark)
                         } else if workspace.sidebarWorktreeDetail != nil {
                             Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 9.5, weight: .medium))
+                                .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(Color(nsColor: CircuitPalette.wt))
                                 .accessibilityHidden(true)
                         }
@@ -1033,7 +1038,7 @@ struct SidebarWorkspaceRow: View {
                 if bulkCount > 0 { BulkCountBadge(count: bulkCount) }
                 if let summary, let profileColor {
                     Text(summary.badgeText)
-                        .font(Theme.sidebarMono(isWorktreeRow ? 11 : 11.5, weight: .semibold))
+                        .font(Theme.sidebarMono(11, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(summary.isSolidAmber ? Color(nsColor: CircuitPalette.onAmber) : profileColor)
                         .padding(.horizontal, isWorktreeRow ? 7 : 8)
@@ -1087,13 +1092,17 @@ struct SidebarWorkspaceRow: View {
                     }
                 }
                 .fixedSize()
+                // 悬停 / 已钉 / 批量时显现；占位固定，只切透明度，避免名称宽度抖动。
+                .opacity(actionsRevealed ? 1 : 0)
+                .allowsHitTesting(actionsRevealed)
+                .animation(.easeOut(duration: 0.15), value: actionsRevealed)
             }
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.leading, 10)
-        .padding(.trailing, isWorktreeRow ? 11 : 12)
-        .padding(.vertical, isWorktreeRow ? 6 : 10)
-        .frame(minHeight: isWorktreeRow ? 32 : 46)
+        .padding(.trailing, isWorktreeRow ? 6 : 6)
+        .padding(.vertical, isWorktreeRow ? 5 : 6)
+        .frame(minHeight: isWorktreeRow ? 30 : 40)
         .overlay(alignment: .leading) {
             // The fold-state rail lives on project heads only; bulk-select
             // mode hands the leading edge to the checkbox.
@@ -1187,7 +1196,7 @@ private struct VirtualWorkspaceTargetMenuRow: View {
             .padding(.leading, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .menuRowHover(isHovered)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

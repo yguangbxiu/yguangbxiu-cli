@@ -26,11 +26,12 @@ struct TabBarItem: View {
             commandStatusDot
             AgentIconView(asset: tab.displayAgent.iconAsset, fallbackSymbol: tab.displayAgent.symbol, size: 15)
             Text(tab.title)
-                .font(Theme.display(12, weight: isActive ? .medium : .regular))
+                .font(Theme.fontLabel(isActive ? .medium : .regular))
                 .lineLimit(1)
+                .truncationMode(.tail)
             HoverableIconButton(
                 systemName: "xmark",
-                fontSize: 9,
+                fontSize: 10,
                 size: 16,
                 help: "Close tab",
                 action: onClose
@@ -38,10 +39,11 @@ struct TabBarItem: View {
             .revealed(isHovered || isActive)
         }
         .foregroundStyle(isActive ? Theme.chromeForeground : Theme.chromeForeground.opacity(0.62))
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .frame(maxWidth: 190, alignment: .leading)
         .background(rowBackground)
-        .clipShape(Theme.chromeSelectionShape)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .contentShape(Rectangle())
         .onTapGesture(perform: onActivate)
         .onHover { isHovered = $0 }
@@ -160,7 +162,7 @@ struct TabBarItem: View {
         if let exit = tab.lastCommandExit, exit != 0 {
             Circle()
                 .fill(Theme.activityFailure)
-                .frame(width: 5, height: 5)
+                .frame(width: 6, height: 6)
                 .help(Self.statusTooltip(exit: exit, duration: tab.lastCommandDuration))
         }
     }

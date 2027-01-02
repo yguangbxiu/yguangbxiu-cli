@@ -59,6 +59,78 @@ enum SavedCommandScope: Hashable, Sendable, Codable {
 /// One row on the command shelf. `command` is a single line of shell text
 /// (never executed by ygbx itself — see `CommandInsert`); `title` is optional
 /// and falls back to the command for display.
+/// 原型 07「运行位置」：填入命令时落在当前分屏还是新开一个标签页。
+/// 只决定「填到哪里」，不改变「只填入、不执行」的契约。
+enum SavedCommandPlacement: String, Hashable, Sendable, Codable {
+    case currentSplit
+    case newTab
+}
+
+extension Notification.Name {
+    /// The shelf changed (add / update / remove / import / restore). The File
+    /// menu's saved-command rows (and their key equivalents) rebuild from it.
+    static let ygbxSavedCommandsChanged = Notification.Name("ygbx.savedCommands.changed")
+}
+
+/// 原型 07「运行位置」的目录维度：当前项目根目录、指定目录、或当前分屏所在
+/// 目录。只决定「填到哪里 / 在哪儿跑」，不改变「只填入、不执行」的契约。
+enum SavedCommandDirectory: Hashable, Sendable, Codable {
+    case project
+    case directory(String)
+    case any
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case path
+    }
+
+    private enum Kind: String, Codable {
+        case project
+        case directory
+        case any
+    }
+
+    var path: String? {
+        if case .directory(let path) = self { return path }
+        return nil
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .project:
+            self = .project
+        case .directory:
+            let path = try container.decode(String.self, forKey: .path)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            self = path.isEmpty ? .project : .directory(path)
+        case .any:
+            self = .any
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .project:
+            try container.encode(Kind.project, forKey: .kind)
+        case .directory(let path):
+            try container.encode(Kind.directory, forKey: .kind)
+            try container.encode(path, forKey: .path)
+        case .any:
+            try container.encode(Kind.any, forKey: .kind)
+        }
+    }
+}
+
+/// 原型 07「运行结果就地反馈」：显式「▶ 运行」留下的最近一次结果。
+struct SavedCommandRun: Hashable, Sendable, Codable {
+    var command: String
+    var exitCode: Int
+    var duration: TimeInterval
+    var finishedAt: Date
+}
+
 struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
     var id: UUID
     var title: String
@@ -80,6 +152,15 @@ struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
     /// command text (`{{branch:main}}`), remembering is an explicit opt-in.
     var remembersVariableValues: Bool
     var lastVariableValues: [String: String]
+    /// 原型 07：当前分屏 / 新标签。旧 commands.json 缺省为当前分屏。
+    var placement: SavedCommandPlacement = .currentSplit
+    /// 原型 07「快捷键」：`ShortcutBinding.stored`（如 `⌥⌘T`）。空表示只能
+    /// 从列表 / 命令面板运行。旧 commands.json 缺省为 nil。
+    var shortcut: String?
+    /// 原型 07「运行位置」目录维度。旧 commands.json 缺省为当前项目。
+    var directory: SavedCommandDirectory = .project
+    /// 最近一次显式运行的结果（仅「▶ 运行」写入；只填入不产生记录）。
+    var lastRun: SavedCommandRun?
 
     init(
         id: UUID = UUID(),
@@ -93,7 +174,11 @@ struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
         lastUsedAt: Date? = nil,
         useCount: Int = 0,
         remembersVariableValues: Bool = false,
-        lastVariableValues: [String: String] = [:]
+        lastVariableValues: [String: String] = [:],
+        placement: SavedCommandPlacement = .currentSplit,
+        shortcut: String? = nil,
+        directory: SavedCommandDirectory = .project,
+        lastRun: SavedCommandRun? = nil
     ) {
         self.id = id
         self.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -107,6 +192,17 @@ struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
         self.useCount = useCount
         self.remembersVariableValues = remembersVariableValues
         self.lastVariableValues = lastVariableValues
+        self.placement = placement
+        self.shortcut = shortcut
+        self.directory = directory
+        self.lastRun = lastRun
+    }
+
+    /// Parsed shortcut, nil when unset or when a hand-edited string no
+    /// longer parses (treated as unset rather than crashing the menu).
+    var shortcutBinding: ShortcutBinding? {
+        guard let shortcut else { return nil }
+        return ShortcutBinding.parse(shortcut)
     }
 
     /// What the palette / menu prints first: the user's name, else the command.
@@ -118,7 +214,8 @@ struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
     private enum CodingKeys: String, CodingKey {
         case id, title, command, scope, aliases
         case isPinned, sortIndex, createdAt, lastUsedAt, useCount
-        case remembersVariableValues, lastVariableValues
+        case remembersVariableValues, lastVariableValues, placement, shortcut
+        case directory, lastRun
     }
 
     /// Hand-edited `commands.json` is a supported escape hatch, so a missing
@@ -138,6 +235,10 @@ struct SavedCommand: Identifiable, Hashable, Sendable, Codable {
         useCount = try container.decodeIfPresent(Int.self, forKey: .useCount) ?? 0
         remembersVariableValues = try container.decodeIfPresent(Bool.self, forKey: .remembersVariableValues) ?? false
         lastVariableValues = try container.decodeIfPresent([String: String].self, forKey: .lastVariableValues) ?? [:]
+        placement = try container.decodeIfPresent(SavedCommandPlacement.self, forKey: .placement) ?? .currentSplit
+        shortcut = try container.decodeIfPresent(String.self, forKey: .shortcut)
+        directory = try container.decodeIfPresent(SavedCommandDirectory.self, forKey: .directory) ?? .project
+        lastRun = try container.decodeIfPresent(SavedCommandRun.self, forKey: .lastRun)
     }
 }
 
@@ -415,7 +516,10 @@ final class SavedCommandStore {
         title: String,
         command: String,
         scope: SavedCommandScope,
-        aliases: [String] = []
+        aliases: [String] = [],
+        placement: SavedCommandPlacement = .currentSplit,
+        shortcut: String? = nil,
+        directory: SavedCommandDirectory = .project
     ) throws -> SavedCommand {
         let command = try validate(command: command, scope: scope, excluding: nil)
         guard commands.count < Self.cap else { throw SavedCommandStoreError.full }
@@ -429,7 +533,10 @@ final class SavedCommandStore {
             command: command,
             scope: scope,
             aliases: aliases,
-            sortIndex: nextIndex
+            sortIndex: nextIndex,
+            placement: placement,
+            shortcut: shortcut,
+            directory: directory
         )
         commands.append(saved)
         save()
@@ -445,6 +552,9 @@ final class SavedCommandStore {
         next.scope = updated.scope
         next.aliases = updated.aliases
         next.isPinned = updated.isPinned
+        next.placement = updated.placement
+        next.shortcut = updated.shortcut
+        next.directory = updated.directory
         commands[index] = next
         save()
     }
@@ -469,6 +579,21 @@ final class SavedCommandStore {
         guard let index = commands.firstIndex(where: { $0.id == id }) else { return }
         commands[index].useCount += 1
         commands[index].lastUsedAt = Date()
+        save()
+    }
+
+    /// Record the outcome of an explicit 「▶ 运行」 for the editor's in-place
+    /// feedback. Counts as a use too: the row's 「最近使用」 should move.
+    func noteRun(id: UUID, command: String, exitCode: Int, duration: TimeInterval, at: Date = Date()) {
+        guard let index = commands.firstIndex(where: { $0.id == id }) else { return }
+        commands[index].lastRun = SavedCommandRun(
+            command: command,
+            exitCode: exitCode,
+            duration: duration,
+            finishedAt: at
+        )
+        commands[index].useCount += 1
+        commands[index].lastUsedAt = at
         save()
     }
 
@@ -624,5 +749,6 @@ final class SavedCommandStore {
             [.posixPermissions: 0o600],
             ofItemAtPath: fileURL.path
         )
+        NotificationCenter.default.post(name: .ygbxSavedCommandsChanged, object: nil)
     }
 }

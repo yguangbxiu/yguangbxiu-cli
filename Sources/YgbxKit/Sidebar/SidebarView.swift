@@ -429,7 +429,7 @@ struct SidebarView: View, @MainActor Equatable {
     private func list(proxy: ScrollViewProxy) -> some View {
         let snapshot = SidebarSnapshot(store: store)
         return ScrollView(showsIndicators: false) {
-            LazyVStack(spacing: 3) {
+            LazyVStack(spacing: 2) {
                 if snapshot.viewDimension == .conversation {
                     SidebarConversationList(
                         store: store,
@@ -445,7 +445,7 @@ struct SidebarView: View, @MainActor Equatable {
                 SidebarArchiveSection(store: store)
             }
             // Prototype `.projects-scroll` (6pt horizontal + 2px `.proj` margin = 8pt visual inset).
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.top, 2)
             .padding(.bottom, 8)
             // The gaps and margins around the rows. Same as the rest of the
@@ -967,15 +967,14 @@ struct SidebarView: View, @MainActor Equatable {
         // dual-layer `--proj-shadow`). Folder head sits flush at top with its own `--proj-head`
         // surface, 1px top highlight and bottom rule.
         .background(Color(nsColor: CircuitPalette.projBg))
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Color(nsColor: CircuitPalette.projLine), lineWidth: 1)
         )
-        .modifier(CircuitShadowStack(specs: CircuitPalette.projShadow))
         .padding(.top, 2)
         .padding(.horizontal, 3)
-        .padding(.bottom, 12)
+        .padding(.bottom, 8)
     }
 
     private func toggleCollapsed(_ id: UUID) {
@@ -1413,7 +1412,7 @@ private struct NewWorkspaceDropOutline: View {
     let hover: SidebarDropHover
 
     var body: some View {
-        DropZoneOutline(shape: RoundedRectangle(cornerRadius: 8), isActive: opensWorkspace)
+        DropZoneOutline(shape: RoundedRectangle(cornerRadius: 10), isActive: opensWorkspace)
     }
 
     private var opensWorkspace: Bool {

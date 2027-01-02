@@ -162,13 +162,13 @@ struct ScheduledTaskRunsWindowView: View {
                     stats.failed,
                     stats.trial
                 ))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .monospacedDigit()
                 .foregroundStyle(Theme.chromeMuted)
             }
             Spacer(minLength: 8)
             Text(String(localized: "History is read-only — re-running adds a new record; editing creates a new rule.", bundle: .ygbxResources))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
@@ -206,7 +206,7 @@ struct ScheduledTaskRunsWindowView: View {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(ScheduledTaskDisplay.groupedByDay(filtered, now: now)) { group in
                                 Text(verbatim: group.label)
-                                    .font(Theme.mono(9, weight: .medium))
+                                    .font(Theme.mono(10, weight: .medium))
                                     .foregroundStyle(Theme.chromeFaint)
                                     .padding(.horizontal, 6)
                                     .padding(.top, 7)
@@ -255,9 +255,9 @@ struct ScheduledTaskRunsWindowView: View {
                 } label: {
                     HStack(spacing: 3) {
                         Text(verbatim: filterTitle(item))
-                            .font(Theme.mono(8.5, weight: on ? .semibold : .regular))
+                            .font(Theme.mono(10, weight: on ? .semibold : .regular))
                         Text(verbatim: "\(item.count(in: entries))")
-                            .font(Theme.mono(8, weight: .medium))
+                            .font(Theme.mono(10, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(on ? Theme.chromeForeground : Theme.chromeFaint)
                     }
@@ -266,7 +266,7 @@ struct ScheduledTaskRunsWindowView: View {
                     .padding(.vertical, 3)
                     .background(on ? Theme.taskSelection.opacity(0.20) : Color.clear)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm)
                             .strokeBorder(
                                 on ? Theme.taskSelection.opacity(0.55) : Theme.chromeHairline.opacity(0.8),
                                 lineWidth: 0.8
@@ -353,7 +353,7 @@ struct ScheduledTaskRunsWindowView: View {
             }
             if let position {
                 Text(verbatim: "\(position.index) / \(position.total)")
-                    .font(Theme.mono(9.5, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(Theme.chromeMuted)
                     .frame(minWidth: 48)
@@ -371,7 +371,7 @@ struct ScheduledTaskRunsWindowView: View {
             }
             Spacer(minLength: 4)
             Text(String(localized: "History is read-only", bundle: .ygbxResources))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
         }
         .padding(.horizontal, 16)
@@ -414,7 +414,7 @@ struct ScheduledTaskRunsWindowView: View {
                     .padding(.vertical, 4)
                     .background(color.opacity(0.14))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 5)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md)
                             .strokeBorder(color.opacity(0.45), lineWidth: 1)
                     )
                 if entry.run.trigger != .schedule {
@@ -428,11 +428,11 @@ struct ScheduledTaskRunsWindowView: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 Text(verbatim: ScheduledTaskDisplay.fullStampLabel(entry.run.at, timeZoneID: entry.timeZoneID))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .monospacedDigit()
                     .foregroundStyle(Theme.chromeMuted)
                 Text(verbatim: entry.timeZoneID)
-                    .font(Theme.mono(8.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
             }
         }
@@ -440,11 +440,11 @@ struct ScheduledTaskRunsWindowView: View {
 
     private func triggerTag(_ trigger: ScheduledTaskRunTrigger) -> some View {
         Text(verbatim: ScheduledTaskDisplay.triggerTitle(trigger))
-            .font(Theme.mono(8))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeFaint)
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
             .fixedSize()
     }
 
@@ -459,7 +459,7 @@ struct ScheduledTaskRunsWindowView: View {
                     String(localized: "Will send and press Return to %@", bundle: .ygbxResources),
                     ScheduledTaskDisplay.targetDetail(rule)
                 ))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.activityAttentionInk)
                 .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 7) {
@@ -511,7 +511,7 @@ struct ScheduledTaskRunsWindowView: View {
                         onOpenRule(entry.taskId)
                     } label: {
                         Text(String(localized: "Open rule →", bundle: .ygbxResources))
-                            .font(Theme.mono(9.5, weight: .medium))
+                            .font(Theme.mono(10, weight: .medium))
                             .foregroundStyle(Theme.chromeMuted)
                             .underline()
                     }
@@ -522,7 +522,7 @@ struct ScheduledTaskRunsWindowView: View {
                 Text(rule.submit
                      ? String(localized: "Running again presses Return for real; risky commands are blocked. Editing copies the rule as a new one — history is never modified.", bundle: .ygbxResources)
                      : String(localized: "Running again fills the input line without pressing Return. Editing copies the rule as a new one — history is never modified.", bundle: .ygbxResources))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -556,11 +556,11 @@ struct ScheduledTaskRunsWindowView: View {
         let color = scheduledRunColor(notice.outcome)
         return HStack(spacing: 7) {
             Text(verbatim: "\(ScheduledTaskDisplay.outcomeIcon(notice.outcome)) \(ScheduledTaskDisplay.outcomeLongTitle(notice.outcome))")
-                .font(Theme.mono(9.5, weight: .semibold))
+                .font(Theme.mono(10, weight: .semibold))
                 .foregroundStyle(color)
                 .fixedSize()
             Text(verbatim: notice.message)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -573,7 +573,7 @@ struct ScheduledTaskRunsWindowView: View {
                     state.selectedRunId = newRunId
                 } label: {
                     Text(String(localized: "Show new run →", bundle: .ygbxResources))
-                        .font(Theme.mono(9, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .underline()
                 }
@@ -584,7 +584,7 @@ struct ScheduledTaskRunsWindowView: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .background(color.opacity(0.10))
-        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(color.opacity(0.35), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).strokeBorder(color.opacity(0.35), lineWidth: 1))
     }
 
     // MARK: Cards
@@ -654,7 +654,7 @@ struct ScheduledTaskRunsWindowView: View {
                     if !rule.content.isEmpty {
                         Rectangle().fill(Theme.chromeHairline.opacity(0.6)).frame(height: 1)
                         Text(String(localized: "Content", bundle: .ygbxResources))
-                            .font(Theme.mono(8.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeFaint)
                         Text(verbatim: rule.content)
                             .font(Theme.mono(10))
@@ -679,11 +679,11 @@ struct ScheduledTaskRunsWindowView: View {
     private func detailRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Text(verbatim: label)
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .frame(width: 64, alignment: .leading)
             Text(verbatim: value)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeForeground)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -778,17 +778,17 @@ private struct ScheduledTaskRunListRow: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Text(verbatim: ScheduledTaskDisplay.localTimeLabel(entry.run.at))
-                                .font(Theme.mono(9.5, weight: .semibold))
+                                .font(Theme.mono(10, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.chromeForeground)
                             Text(verbatim: ScheduledTaskDisplay.outcomeShortTitle(entry.run.outcome))
-                                .font(Theme.mono(8.5, weight: .medium))
+                                .font(Theme.mono(10, weight: .medium))
                                 .foregroundStyle(color)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                             if entry.run.trigger != .schedule {
                                 Text(verbatim: ScheduledTaskDisplay.triggerTitle(entry.run.trigger))
-                                    .font(Theme.mono(8))
+                                    .font(Theme.mono(10))
                                     .foregroundStyle(Theme.chromeFaint)
                                     .lineLimit(1)
                             }
@@ -798,7 +798,7 @@ private struct ScheduledTaskRunListRow: View {
                             .foregroundStyle(Theme.chromeForeground)
                             .lineLimit(1)
                         Text(verbatim: entry.run.message)
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                             .lineLimit(1)
                     }
@@ -842,13 +842,13 @@ private struct ScheduledTaskRunListRow: View {
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
                 .strokeBorder(
                     isSelected ? Theme.taskSelection.opacity(0.45) : Color.clear,
                     lineWidth: 1
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .onHover { hovering = $0 }
     }
 
@@ -871,7 +871,7 @@ private struct ScheduledTaskRunListRow: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(tint)
                 .frame(width: 19, height: 22)
                 .contentShape(Rectangle())
@@ -899,7 +899,7 @@ private struct RunsDetailCard<Content: View>: View {
                     .foregroundStyle(Theme.chromeForeground)
                 if let hint {
                     Text(verbatim: hint)
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeFaint)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

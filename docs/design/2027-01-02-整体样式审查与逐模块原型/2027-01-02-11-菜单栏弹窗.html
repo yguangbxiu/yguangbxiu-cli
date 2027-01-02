@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>11 · 菜单栏弹窗 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.mb-grid{display:grid;grid-template-columns:340px 340px 1fr;gap:16px;align-items:start}
+.popover{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);overflow:hidden}
+.po-head{display:flex;align-items:center;gap:8px;padding:10px 12px 8px}
+.po-logo{width:24px;height:24px;border-radius:7px;background:var(--accent-bg);border:1px solid var(--accent-line);display:grid;place-items:center;font-family:var(--mono);font-size:10px;font-weight:700;color:var(--accent-ink)}
+.po-title{font-size:12.5px;font-weight:650}
+.po-sub{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);margin-left:auto}
+.po-tabs{display:flex;gap:4px;padding:0 10px 8px}
+.po-tab{height:26px;padding:0 9px;border-radius:999px;font-size:11px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:5px;border:1px solid transparent}
+.po-tab:hover{background:var(--hover);color:var(--ink)}
+.po-tab.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-ink);font-weight:600}
+.po-tab .c{font-family:var(--mono);font-size:9px;color:var(--ink-faint)}
+.po-tab.on .c{color:var(--accent-ink)}
+.po-search{margin:0 10px 8px;height:30px}
+.po-list{border-top:1px solid var(--line-soft)}
+.po-row{display:flex;gap:9px;padding:9px 12px;border-bottom:1px solid var(--line-soft);cursor:pointer;position:relative}
+.po-row:hover{background:var(--hover)}
+.po-row.unread::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:2.5px;border-radius:2px;background:var(--amber)}
+.po-row .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:10px;font-weight:700;flex:none;color:#0b0e15}
+.ic.claude{background:#f0a35e}.ic.codex{background:#5bd6a2}.ic.kiro{background:#6ea8fe}.ic.dsh{background:#a78bfa}
+.po-row .body{flex:1;min-width:0}
+.po-row .t{font-size:11.5px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.po-row .m{font-family:var(--mono);font-size:9px;color:var(--ink-faint);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.po-row .time{font-family:var(--mono);font-size:9px;color:var(--ink-faint);flex:none;margin-top:2px}
+.po-empty{padding:26px 16px;text-align:center}
+.po-empty .ic{width:34px;height:34px;border-radius:10px;background:var(--panel);border:1px solid var(--line-soft);display:grid;place-items:center;margin:0 auto 10px;font-size:15px;color:var(--ink-faint)}
+.po-empty .t{font-size:12px;color:var(--ink-2);font-weight:600}
+.po-empty .d{font-size:10.5px;color:var(--ink-faint);margin:4px 0 10px}
+.po-foot{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--line-soft);background:var(--panel)}
+.po-foot .btn{height:24px;font-size:10.5px}
+.po-more{height:28px;display:flex;align-items:center;justify-content:center;font-size:10.5px;color:var(--ink-dim);border-bottom:1px solid var(--line-soft);cursor:pointer}
+.po-more:hover{background:var(--hover);color:var(--ink)}
+.cap-note{font-size:11px;color:var(--ink-faint);margin:8px 2px 0;line-height:1.6}
+.side-note{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.side-note h3{margin:0 0 8px;font-size:12.5px;font-weight:600}
+.side-note ul{margin:0;padding-left:16px;font-size:11.5px;color:var(--ink-dim);line-height:1.8}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>11 · 菜单栏弹窗</h1>
+    <p class="lede">菜单栏弹窗是主窗口的「状态速览」：340px 内完成看状态、过滤、跳转，空态也要给出下一步。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="mb-grid">
+  <div>
+    <div class="popover">
+      <div class="po-head"><span class="po-logo">&gt;_</span><span class="po-title">ygbx</span><span class="po-sub">3 运行中 · 2 待读</span></div>
+      <div class="po-tabs">
+        <button class="po-tab on">全部 <span class="c">73</span></button>
+        <button class="po-tab">运行中 <span class="c">3</span></button>
+        <button class="po-tab">待读 <span class="c">2</span></button>
+        <button class="po-tab">失败 <span class="c">1</span></button>
+      </div>
+      <div class="search po-search"><span>⌕</span><input placeholder="过滤标题、路径、Agent…" /><span class="kbd">Esc</span></div>
+      <div class="po-list">
+        <div class="po-row unread">
+          <span class="ic claude">C</span>
+          <div class="body"><div class="t">接入 Git 分支合并 <span class="badge accent">待读</span></div><div class="m">yguangbxiu-cli · Claude · 2m</div></div>
+          <span class="time">2m</span>
+        </div>
+        <div class="po-row">
+          <span class="ic claude">C</span>
+          <div class="body"><div class="t">修复侧栏性能问题 <span class="dot run"></span></div><div class="m">yguangbxiu-cli · Claude · 运行中</div></div>
+          <span class="time">刚刚</span>
+        </div>
+        <div class="po-row">
+          <span class="ic codex">X</span>
+          <div class="body"><div class="t">重构 GitStatusCoordinator</div><div class="m">yguangbxiu-cli · Codex · 已完成</div></div>
+          <span class="time">26m</span>
+        </div>
+        <div class="po-row unread">
+          <span class="ic kiro">K</span>
+          <div class="body"><div class="t">文件树类型色标 <span class="badge accent">待读</span></div><div class="m">yguangbxiu-cli · Kiro · 1h</div></div>
+          <span class="time">1h</span>
+        </div>
+        <div class="po-row">
+          <span class="ic codex">X</span>
+          <div class="body"><div class="t">发布脚本整理 <span class="badge err">失败</span></div><div class="m">bes-web-console · Codex · 退出码 1</div></div>
+          <span class="time">2h</span>
+        </div>
+      </div>
+      <div class="po-more">查看全部 73 个任务 ›</div>
+      <div class="po-foot">
+        <button class="btn sm">打开主窗口</button>
+        <span class="spacer"></span>
+        <button class="btn sm ghost">主题</button>
+        <button class="btn sm ghost">退出</button>
+      </div>
+    </div>
+    <p class="cap-note">常规态：340px 宽，头部概览 + 胶囊页签 + 搜索 + 任务行（48px）+ 查看全部 + 脚部操作。</p>
+  </div>
+
+  <div>
+    <div class="popover">
+      <div class="po-head"><span class="po-logo">&gt;_</span><span class="po-title">ygbx</span><span class="po-sub">0 运行中 · 0 待读</span></div>
+      <div class="po-tabs">
+        <button class="po-tab on">全部 <span class="c">0</span></button>
+        <button class="po-tab">运行中 <span class="c">0</span></button>
+        <button class="po-tab">待读 <span class="c">0</span></button>
+        <button class="po-tab">失败 <span class="c">0</span></button>
+      </div>
+      <div class="search po-search"><span>⌕</span><input placeholder="过滤标题、路径、Agent…" /></div>
+      <div class="po-empty">
+        <div class="ic">✓</div>
+        <div class="t">当前没有运行中的任务</div>
+        <div class="d">新建任务后，这里会显示实时状态与未读提醒。</div>
+        <button class="btn sm primary">＋ 新建任务</button>
+      </div>
+      <div class="po-foot">
+        <button class="btn sm">打开主窗口</button>
+        <span class="spacer"></span>
+        <button class="btn sm ghost">主题</button>
+        <button class="btn sm ghost">退出</button>
+      </div>
+    </div>
+    <p class="cap-note">空态：单张空态卡说明「为什么空」并给出唯一出口，而不是一片空白或单薄的一行字。</p>
+  </div>
+
+  <div class="side-note">
+    <h3>改造要点</h3>
+    <ul>
+      <li><b>头部一句概览</b>：「3 运行中 · 2 待读」替代四个统计块，一眼判断是否要处理。</li>
+      <li><b>胶囊页签</b>：全部 / 运行中 / 待读 / 失败，计数内嵌，选中态用强调色淡底。</li>
+      <li><b>可实时过滤</b>：搜索框自动聚焦，过滤标题、路径、Agent、标签；Esc 清空，跨页签命中可跳转。</li>
+      <li><b>未读色条</b>：仅 2.5px 琥珀色左条 + 待读徽标，不整行染色。</li>
+      <li><b>单分割线</b>：列表区只保留行间分隔，去掉多余横线；脚部按钮不截断文案。</li>
+      <li><b>主题跟随</b>：弹窗颜色全部走当前主题令牌，与主窗口护眼主题一致。</li>
+    </ul>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>头部只给结论</h3><p>「3 运行中 · 2 待读」用一行等宽小字给出全局状态；品牌标 24px 圆角方块，与标题栏 >_ 视觉一致。</p></div>
+<div class="note-card"><h3><span class="n">02</span>页签胶囊化</h3><p>四个页签用 26px 高胶囊 + 内嵌计数，选中用强调色淡底与描边；点击即筛选，不改变弹窗高度。</p></div>
+<div class="note-card"><h3><span class="n">03</span>搜索自动聚焦</h3><p>搜索框置于页签下方、列表上方，输入即时过滤；Esc 先清空搜索再关闭弹窗，跨页签命中给跳转提示。</p></div>
+<div class="note-card"><h3><span class="n">04</span>任务行信息顺序</h3><p>来源图标 → 标题（可带状态徽标）→ 项目 · Agent · 状态 → 右侧相对时间；未读只加左侧 2.5px 色条。</p></div>
+<div class="note-card"><h3><span class="n">05</span>空态有出口</h3><p>空态给出原因说明与「＋ 新建任务」主按钮；「查看全部」在列表底部作为通往主窗口的桥。</p></div>
+<div class="note-card"><h3><span class="n">06</span>脚部短标签</h3><p>打开主窗口 / 主题 / 退出三个动作，文案不截断；按钮高度 24px 与弹窗紧凑密度一致。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>01 · 侧栏样式交互优化 · ygbx 原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.10);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.12);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.14);
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.12);
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:940px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.kbd{font-family:var(--mono);font-size:10px;padding:1px 5px;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--ink-faint);background:var(--panel);white-space:nowrap;line-height:1.3}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--amber)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}
+
+/* ── 状态面板骨架 ───────────────────────────── */
+.state-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.state{position:relative;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.state-cap{height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);font-size:11.5px;font-weight:600;background:var(--window);white-space:nowrap}
+.state-cap .k{font-family:var(--mono);font-size:10px;color:var(--ink-faint);font-weight:400;margin-left:auto;overflow:hidden;text-overflow:ellipsis}
+
+/* ── 侧栏本体（300 宽面板） ──────────────────── */
+.side{background:var(--sidebar);display:flex;flex-direction:column;min-height:0;min-width:0;height:640px;position:relative;overflow:hidden}
+.side-head{display:flex;align-items:center;gap:4px;padding:10px 8px 6px 10px;flex:none}
+.seg2{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft);flex:none}
+.seg2 button{height:24px;padding:0 10px;border-radius:var(--r-sm);font-size:12px;color:var(--ink-dim);white-space:nowrap;transition:background .15s var(--ease),color .15s var(--ease)}
+.seg2 button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 1px rgba(0,0,0,.18)}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none;transition:background .15s var(--ease),color .15s var(--ease)}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.icon-btn.on{color:var(--accent-ink);background:var(--accent-bg)}
+.side-search{padding:0 8px 6px;flex:none}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 4px 0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11.5px}
+.search.focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.scope{display:inline-flex;align-items:center;gap:3px;height:18px;padding:0 7px;border-radius:999px;border:1px solid var(--accent-line);background:var(--accent-bg);color:var(--accent-ink);font-family:var(--mono);font-size:10px;white-space:nowrap;flex:none}
+.tabs{display:flex;align-items:center;gap:16px;padding:0 12px;height:26px;flex:none;margin-bottom:2px}
+.tab{position:relative;font-size:12px;color:var(--ink-dim);height:26px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.tab:hover{color:var(--ink-2)}
+.tab.on{color:var(--ink);font-weight:600}
+.tab.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:2px;background:var(--accent)}
+.tab .n{font-family:var(--mono);font-size:10px;color:var(--ink-faint);font-weight:400}
+.bulkbar{display:flex;align-items:center;gap:4px;height:26px;margin:0 8px 2px;padding:0 3px 0 10px;border-radius:999px;border:1px solid var(--accent-line);background:var(--raised);font-size:11px;flex:none}
+.bulkbar .n{font-family:var(--mono);color:var(--accent-ink);font-weight:600}
+.bulkbar button{height:20px;padding:0 7px;border-radius:999px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.bulkbar button:hover{background:var(--hover);color:var(--ink)}
+.bulkbar button.danger:hover{color:var(--red);background:var(--red-bg)}
+.scroll{flex:1;overflow:auto;padding:2px 4px 8px;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:6px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
+.grp{padding:10px 8px 4px;font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--ink-faint);display:flex;align-items:center;gap:6px}
+.grp:first-child{padding-top:4px}
+.grp .line{flex:1;height:1px;background:var(--line-soft)}
+.grp .pinmark{width:5px;height:5px;border-radius:50%;background:var(--accent);flex:none}
+
+/* ── 项目托盘与文件夹头 ─────────────────────── */
+.tray{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:4px 3px 8px;margin:0 2px 6px}
+.folder{position:relative;display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 6px 6px 10px;border-radius:var(--r-md);cursor:pointer;transition:background .15s var(--ease)}
+.folder:hover{background:var(--hover)}
+.folder.sel{background:var(--accent-bg)}
+.folder .f-rail{position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:2px;background:var(--accent);opacity:0}
+.folder.sel .f-rail{opacity:1}
+.fold{width:16px;height:26px;display:grid;place-items:center;color:var(--ink-faint);font-size:10px;flex:none}
+.brick{width:24px;height:24px;border-radius:var(--r-md);display:grid;place-items:center;font-size:12px;font-weight:700;color:#0b0e15;flex:none}
+.brick.a{background:#f0a35e}.brick.b{background:#6ea8fe}.brick.c{background:#5bd6a2}.brick.d{background:#a78bfa}.brick.e{background:#ffcc7a}
+:root[data-theme="light"] .brick{color:#fff}
+.fname{font-size:15px;font-weight:650;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:0}
+.branch{display:inline-flex;align-items:center;gap:3px;font-family:var(--mono);font-size:11px;color:var(--ink-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.branch .dirty{width:5px;height:5px;border-radius:50%;background:var(--amber);flex:none}
+.sum{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;border:1px solid var(--line-soft);background:var(--raised);font-family:var(--mono);font-size:11px;color:var(--ink-dim);white-space:nowrap;flex:none}
+.sum.run{color:var(--blue);border-color:rgba(110,168,254,.35)}
+.sched{display:inline-flex;align-items:center;gap:3px;height:20px;padding:0 6px;border-radius:999px;background:var(--accent-bg);color:var(--accent-ink);font-family:var(--mono);font-size:10px;white-space:nowrap;flex:none}
+.f-acts{display:inline-flex;align-items:center;gap:2px;opacity:0;pointer-events:none;transition:opacity .15s var(--ease);flex:none}
+.folder:hover .f-acts,.folder.sel .f-acts,.folder.show-hover .f-acts{opacity:1;pointer-events:auto}
+.folder .pin-pin{color:var(--ink-faint);flex:none}
+.viewbar{display:flex;align-items:center;gap:6px;height:26px;margin:0 3px 2px 10px;padding:0 6px 0 22px;border-radius:var(--r-md);font-size:11.5px;color:var(--ink-dim);transition:background .15s var(--ease)}
+.viewbar:hover{background:var(--hover);color:var(--ink-2)}
+.viewbar .fopen{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;font-size:9px;color:var(--ink-faint);flex:none}
+.viewbar .lbl{font-size:11.5px;color:var(--ink-2);flex:none}
+.viewbar .sep{color:var(--ink-faint);font-family:var(--mono);font-size:10px}
+.viewbar .tok{font-family:var(--mono);font-size:10.5px;white-space:nowrap}
+.tok.add{color:var(--green)}.tok.mod{color:var(--amber)}.tok.del{color:var(--red)}.tok.stat{color:var(--ink-dim)}
+.viewbar .viewing{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--accent-ink);white-space:nowrap}
+
+/* ── 任务卡 ─────────────────────────────────── */
+.tasks{padding:0 2px}
+.task{position:relative;display:flex;align-items:flex-start;gap:0;min-height:44px;padding:5px 6px 5px 26px;border-radius:8px;cursor:pointer;transition:background .15s var(--ease);margin-bottom:2px}
+.task:hover{background:var(--hover)}
+.task.approval{background:var(--amber-bg)}
+.task.question{background:var(--accent-bg)}
+.task.fail{background:var(--red-bg)}
+.task.unread{background:var(--green-bg)}
+.task.sel{background:var(--accent-bg);box-shadow:inset 0 0 0 1.5px var(--accent-line)}
+.task.sel .t-rail{background:var(--accent)}
+.t-rail{position:absolute;left:0;top:7px;bottom:7px;width:3px;border-radius:2px;background:transparent;opacity:0}
+.task.approval .t-rail{background:var(--amber);opacity:1}
+.task.question .t-rail{background:var(--accent);opacity:1}
+.task.fail .t-rail{background:var(--red);opacity:1}
+.task.unread .t-rail{background:var(--green);opacity:1}
+.mark{width:24px;height:24px;border-radius:7px;display:grid;place-items:center;font-size:12px;flex:none;margin-top:1px;background:var(--raised);color:var(--ink-dim);position:relative}
+.task.approval .mark{background:var(--amber-bg);color:var(--amber)}
+.task.question .mark{background:var(--accent-bg);color:var(--accent-ink)}
+.task.fail .mark{background:var(--red-bg);color:var(--red)}
+.task.unread .mark{background:var(--green-bg);color:var(--green)}
+.task.running .mark{background:var(--blue-bg);color:var(--blue)}
+.task .trunk{position:absolute;left:18px;top:29px;bottom:-6px;width:1px;background:var(--line-soft)}
+.task .trunk.live{background:var(--accent-line)}
+.task:last-child .trunk{display:none}
+.t-main{flex:1;min-width:0;margin-left:8px}
+.t-line1{display:flex;align-items:center;gap:5px;min-width:0}
+.t-title{font-size:13px;font-weight:500;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:0}
+.task.sel .t-title,.task.unread .t-title,.task.approval .t-title,.task.fail .t-title,.task.question .t-title{color:var(--ink);font-weight:600}
+.t-pin{font-size:9px;color:var(--ink-faint);flex:none}
+.t-kids{font-family:var(--mono);font-size:10px;color:var(--ink-faint);flex:none;white-space:nowrap}
+.t-unread{width:5px;height:5px;border-radius:50%;background:var(--amber);flex:none}
+.t-time{margin-left:auto;width:50px;flex:none;text-align:right;font-family:var(--mono);font-size:10.5px;color:var(--ink-faint);white-space:nowrap;padding-top:1px}
+.task.running .t-time{color:var(--blue)}
+.t-acts{position:absolute;right:4px;top:7px;display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity .15s var(--ease)}
+.task:hover .t-acts,.task.sel .t-acts,.task.show-hover .t-acts{opacity:1;pointer-events:auto}
+.task:hover .t-time,.task.sel .t-time,.task.show-hover .t-time{opacity:0}
+.t-acts .icon-btn{background:var(--panel);border:1px solid var(--line-soft)}
+.task.sel .t-acts .icon-btn{background:var(--panel)}
+.t-acts .icon-btn.danger:hover{color:var(--red)}
+.t-line2{display:flex;align-items:center;gap:6px;margin-top:2px;height:16px;font-family:var(--mono);font-size:11px;color:var(--ink-dim);min-width:0}
+.t-line2 .wt{display:inline-flex;align-items:center;gap:3px;color:var(--blue);flex:none;font-size:10.5px}
+.t-line2 .brand{width:20px;height:16px;border-radius:var(--r-sm);display:grid;place-items:center;font-size:10px;flex:none}
+.brand.claude{background:rgba(217,119,87,.16);color:#e08a63}
+.brand.deepseek{background:var(--blue-bg);color:var(--blue)}
+.brand.codex{background:var(--green-bg);color:var(--green)}
+.t-line2 .model{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:0}
+.t-line2 .effort{font-size:10px;color:var(--ink-faint);flex:none}
+.more-row{display:flex;align-items:center;gap:6px;height:24px;padding:0 8px 0 26px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);border-radius:var(--r-sm)}
+.more-row:hover{background:var(--hover);color:var(--ink-dim)}
+.child-idle{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px 0 26px;font-size:12px;color:var(--ink-dim);border-radius:var(--r-md)}
+.child-idle:hover{background:var(--hover);color:var(--ink)}
+.child-idle .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ── 虚拟工作区 ─────────────────────────────── */
+.vws{margin:0 2px 6px;border:1px solid var(--line-soft);border-radius:var(--r-lg);background:var(--panel);overflow:hidden}
+.vws.collapsed{border-style:dashed;border-color:var(--line)}
+.vws-head{display:flex;align-items:center;gap:7px;height:40px;padding:0 6px 0 10px}
+.vws-ico{width:24px;height:24px;border-radius:var(--r-md);background:var(--accent-bg);color:var(--accent-ink);display:grid;place-items:center;font-size:11px;flex:none}
+.vws-name{font-size:15px;font-weight:650;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vws .count{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;border:1px solid var(--line-soft);background:var(--raised);font-family:var(--mono);font-size:11px;color:var(--ink-dim);flex:none}
+.vws .dots{display:inline-flex;gap:3px}
+.vws .member{position:relative;display:flex;align-items:center;gap:6px;height:30px;padding:0 8px 0 26px;font-size:13px;color:var(--ink-dim)}
+.vws .member::before{content:"";position:absolute;left:20px;top:0;bottom:0;width:1px;background:var(--line-soft)}
+.vws .member:hover{background:var(--hover);color:var(--ink)}
+.vws .member .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vws .member .cnt{font-family:var(--mono);font-size:10px;color:var(--ink-faint);flex:none}
+.hit{background:var(--amber-bg);color:var(--amber);border-radius:2px;padding:0 2px}
+
+/* ── 归档区 ─────────────────────────────────── */
+.arc-head{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px;font-family:var(--mono);font-size:10px;color:var(--ink-faint);letter-spacing:.04em}
+.arc-row{display:flex;align-items:center;gap:8px;height:32px;padding:0 6px 0 8px;border-radius:var(--r-md);cursor:pointer}
+.arc-row:hover{background:var(--hover)}
+.arc-row.sel{background:var(--accent-bg);border-radius:8px}
+.arc-av{width:22px;height:22px;border-radius:var(--r-md);background:var(--raised);display:grid;place-items:center;font-size:10px;color:var(--ink-dim);opacity:.72;flex:none}
+.arc-title{font-size:12px;color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.arc-row:hover .arc-title{color:var(--ink)}
+.arc-badge{font-family:var(--mono);font-size:10px;padding:1px 4px;border:1px solid var(--line-soft);border-radius:var(--r-sm);color:var(--ink-faint);flex:none}
+.arc-time{width:50px;text-align:right;font-family:var(--mono);font-size:10px;color:var(--ink-faint);flex:none}
+.arc-acts{display:none;gap:2px}
+.arc-row:hover .arc-acts,.arc-row.sel .arc-acts{display:flex}
+
+/* ── 会话维度 ───────────────────────────────── */
+.conv{display:flex;align-items:center;gap:8px;height:48px;padding:0 10px;border-radius:var(--r-lg);cursor:pointer}
+.conv:hover{background:var(--hover)}
+.conv.sel{background:var(--accent-bg);box-shadow:inset 2px 0 0 var(--accent)}
+.conv-av{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;font-size:11px;flex:none;background:var(--raised);color:var(--ink-dim)}
+.conv.sel .conv-av{background:var(--accent-bg);color:var(--accent-ink)}
+.conv-main{flex:1;min-width:0}
+.conv-title{font-size:13px;font-weight:500;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conv.sel .conv-title{color:var(--ink);font-weight:600}
+.conv-meta{font-family:var(--mono);font-size:11px;color:var(--ink-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+.conv .t-time{padding-top:0}
+
+/* ── 底部 ───────────────────────────────────── */
+.side-foot{margin-top:auto;border-top:1px solid var(--line-soft);padding:5px 8px;display:flex;gap:6px;align-items:center;font-size:11px;color:var(--ink-faint);flex:none}
+.foot-btn{width:26px;height:22px;display:grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:11px}
+.foot-btn:hover{background:var(--hover);color:var(--ink)}
+
+/* ── 批量复选框 ─────────────────────────────── */
+.selbox{width:14px;height:14px;border-radius:var(--r-sm);border:1px solid var(--line);display:grid;place-items:center;font-size:9px;color:#0b0e15;flex:none;background:var(--panel);margin-right:6px}
+.selbox.on{background:var(--accent);border-color:transparent}
+.task.bulk{padding-left:10px;align-items:center;min-height:36px}
+.task.bulk .t-main{margin-left:0}
+.task.bulk .t-line2{margin-top:0}
+.task.bulk .mark{width:22px;height:22px;margin-top:0}
+.task.bulk .t-acts{display:none}
+
+/* ── 右键菜单 ───────────────────────────────── */
+.ctx{position:absolute;right:10px;top:118px;width:196px;border:1px solid var(--line);border-radius:var(--r-xl);background:var(--raised);box-shadow:var(--shadow);padding:4px;font-size:12px;z-index:6}
+.ctx .mi{display:flex;align-items:center;gap:8px;height:26px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink-2);white-space:nowrap}
+.ctx .mi:hover,.ctx .mi.on{background:var(--hover);color:var(--ink)}
+.ctx .mi.on{background:var(--accent-bg);color:var(--accent-ink)}
+.ctx .mi .g{width:14px;text-align:center;font-size:10px;color:var(--ink-faint);flex:none}
+.ctx .mi .k{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.ctx .sep{height:1px;background:var(--line-soft);margin:4px 6px}
+.ctx .mi.danger{color:var(--red)}
+.ctx .mi.danger:hover{background:var(--red-bg)}
+
+/* ── 说明卡片 ───────────────────────────────── */
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:var(--r-sm);padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+@media (max-width:1100px){.state-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.state-grid,.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 侧栏样式交互优化</div>
+    <h1>01 · 侧栏样式交互优化</h1>
+    <p class="lede">保留电路托盘、双行任务卡、文件夹摘要行、虚拟工作区、归档区与批量选择；把字号收敛为 5 档、圆角收敛为 4 档，节奏收紧到 40 / 44，悬停操作常驻占位只切透明度，颜色全部改读 2027-01-02 统一样式令牌。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="state-grid">
+
+  <!-- ───────────── 1. 常规态 ───────────── -->
+  <div class="state">
+    <div class="state-cap">常规态 · 选中 + 悬停 <span class="k">文件夹 40 · 任务 44 · 砖块 24</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button class="on">项目</button><button>会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="定位当前工作区 ⌘L">⌖</button>
+        <button class="icon-btn" title="全部展开">▾</button>
+        <button class="icon-btn" title="全部折叠">▸</button>
+        <button class="icon-btn" title="排序">⇅</button>
+        <button class="icon-btn" title="添加项目">＋</button>
+        <button class="icon-btn" title="批量选择">☑</button>
+        <button class="icon-btn" title="更多">⋯</button>
+      </div>
+      <div class="side-search">
+        <div class="search"><span>⌕</span><input placeholder="筛选项目与任务" /><span class="kbd">⌘F</span></div>
+      </div>
+      <div class="tabs">
+        <button class="tab on">全部</button>
+        <button class="tab">待处理 <span class="n">2</span></button>
+        <button class="tab">未读 <span class="n">3</span></button>
+        <button class="tab">运行 <span class="n">1</span></button>
+      </div>
+      <div class="scroll">
+        <div class="tray">
+          <div class="folder sel">
+            <span class="f-rail"></span>
+            <span class="fold">▾</span>
+            <span class="brick a">y</span>
+            <span class="fname">yguangbxiu-cli</span>
+            <span class="branch">⑂ main <i class="dirty"></i></span>
+            <span class="sum run"><i class="dot run"></i>3/5</span>
+            <span class="f-acts">
+              <button class="icon-btn sm" title="新建任务">＋</button>
+              <button class="icon-btn sm" title="更多">⋯</button>
+            </span>
+          </div>
+          <div class="viewbar">
+            <span class="fopen">◧</span>
+            <span class="lbl">Files</span>
+            <span class="tok stat">8 处</span><span class="sep">·</span>
+            <span class="tok add">新3</span><span class="tok mod">改5</span><span class="tok del">删1</span><span class="sep">·</span>
+            <span class="tok add">+128</span><span class="tok del">−34</span>
+            <span class="viewing">查看中 ›</span>
+          </div>
+          <div class="tasks">
+            <div class="task sel running">
+              <span class="t-rail"></span><span class="trunk live"></span>
+              <span class="mark">✦</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">修复侧栏性能问题</span><span class="t-kids">› 2</span></div>
+                <div class="t-line2"><span class="brand claude">✦</span><span class="model">sonnet-5.6</span><span class="effort">高</span></div>
+              </div>
+              <span class="t-time">02:14</span>
+              <span class="t-acts">
+                <button class="icon-btn sm" title="置顶">⌖</button>
+                <button class="icon-btn sm" title="归档">▤</button>
+                <button class="icon-btn sm danger" title="删除">✕</button>
+              </span>
+            </div>
+            <div class="task unread show-hover">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">✦</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">接入 Git 分支合并</span><i class="t-unread"></i></div>
+                <div class="t-line2"><span class="wt">⑂ feat/git-merge</span><span class="brand claude">✦</span><span class="model">opus-5.6</span><span class="effort">中</span></div>
+              </div>
+              <span class="t-time">2m</span>
+              <span class="t-acts">
+                <button class="icon-btn sm" title="置顶">⌖</button>
+                <button class="icon-btn sm" title="归档">▤</button>
+                <button class="icon-btn sm danger" title="删除">✕</button>
+              </span>
+            </div>
+            <div class="task">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">◈</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">定时任务错峰窗口</span></div>
+                <div class="t-line2"><span class="brand codex">◆</span><span class="model">gpt-5.2-codex</span><span class="effort">高</span></div>
+              </div>
+              <span class="t-time">18m</span>
+            </div>
+          </div>
+          <div class="more-row">更多 2 条 ▾</div>
+          <div class="more-row">较早记录 · 41 ▸</div>
+        </div>
+
+        <div class="tray">
+          <div class="folder">
+            <span class="f-rail"></span>
+            <span class="fold">▸</span>
+            <span class="brick b">b</span>
+            <span class="fname">bes-web-console</span>
+            <span class="sum"><i class="dot ok"></i>8</span>
+          </div>
+        </div>
+
+        <div class="grp">虚拟工作区 <span class="line"></span></div>
+        <div class="vws collapsed">
+          <div class="vws-head">
+            <span class="fold">▸</span>
+            <span class="vws-ico">◫</span>
+            <span class="vws-name">低频项目</span>
+            <span class="count">6 项</span>
+            <span class="dots"><i class="dot ok"></i><i class="dot warn"></i></span>
+          </div>
+        </div>
+        <div class="grp">已归档 <span class="line"></span><span>12</span></div>
+      </div>
+      <div class="side-foot">
+        <span class="mono" style="font-size:10px">v1.9.2</span>
+        <span class="spacer"></span>
+        <button class="foot-btn" title="保存的命令">▣</button>
+        <button class="foot-btn" title="设置">⚙</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 2. 任务卡状态谱 ───────────── -->
+  <div class="state">
+    <div class="state-cap">任务卡状态谱 <span class="k">tint + 左轨 · 无投影</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button class="on">项目</button><button>会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="更多">⋯</button>
+      </div>
+      <div class="side-search">
+        <div class="search focus"><span>⌕</span><input placeholder="筛选项目与任务" value="" /><span class="scope">仅：yguangbxiu-cli</span></div>
+      </div>
+      <div class="tabs"><button class="tab on">全部</button><button class="tab">待处理 <span class="n">2</span></button><button class="tab">未读 <span class="n">3</span></button><button class="tab">运行 <span class="n">1</span></button></div>
+      <div class="scroll">
+        <div class="tray">
+          <div class="folder">
+            <span class="f-rail"></span><span class="fold">▾</span>
+            <span class="brick a">y</span><span class="fname">yguangbxiu-cli</span>
+            <span class="branch">⑂ main <i class="dirty"></i></span>
+            <span class="f-acts"><button class="icon-btn sm">＋</button><button class="icon-btn sm">⋯</button></span>
+          </div>
+          <div class="tasks">
+            <div class="task approval">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">!</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">允许写入 .env 配置？</span><span class="t-unread"></span></div>
+                <div class="t-line2"><span class="brand claude">✦</span><span class="model">sonnet-5.6</span><span class="effort">待审批</span></div>
+              </div>
+              <span class="t-time">1m</span>
+            </div>
+            <div class="task question">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">?</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">选哪套配色方案？</span></div>
+                <div class="t-line2"><span class="wt">⑂ feat/side</span><span class="brand claude">✦</span><span class="model">opus-5.6</span><span class="effort">待回答</span></div>
+              </div>
+              <span class="t-time">4m</span>
+            </div>
+            <div class="task fail">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">✕</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">构建失败：缺少图标资源</span></div>
+                <div class="t-line2"><span class="brand codex">◆</span><span class="model">gpt-5.2-codex</span><span class="effort">失败</span></div>
+              </div>
+              <span class="t-time">12m</span>
+            </div>
+            <div class="task unread">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">✦</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">接入 Git 分支合并</span><i class="t-unread"></i></div>
+                <div class="t-line2"><span class="brand deepseek">◇</span><span class="model">deepseek-v3</span><span class="effort">中</span></div>
+              </div>
+              <span class="t-time">2m</span>
+            </div>
+            <div class="task running">
+              <span class="t-rail"></span><span class="trunk live"></span>
+              <span class="mark">✦</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">修复侧栏性能问题</span><span class="t-kids">› 2</span></div>
+                <div class="t-line2"><span class="brand claude">✦</span><span class="model">sonnet-5.6</span><span class="effort">高</span></div>
+              </div>
+              <span class="t-time">02:14</span>
+            </div>
+            <div class="task">
+              <span class="t-rail"></span><span class="trunk"></span>
+              <span class="mark">◈</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">整理发布脚本</span><span class="t-pin">⌖</span></div>
+                <div class="t-line2"><span class="brand codex">◆</span><span class="model">gpt-5.2</span><span class="effort">低</span></div>
+              </div>
+              <span class="t-time">2h</span>
+            </div>
+          </div>
+          <div class="more-row">更多 4 条 ▾</div>
+        </div>
+        <div class="grp">工作树 <span class="line"></span></div>
+        <div class="tray">
+          <div class="folder" style="min-height:30px;padding-top:3px;padding-bottom:3px">
+            <span class="f-rail"></span><span class="fold">▾</span>
+            <span class="branch" style="color:var(--blue)">⑂ feat/sidebar-opt</span>
+            <span class="spacer"></span>
+            <span class="sum"><i class="dot run"></i>1/2</span>
+          </div>
+          <div class="task" style="min-height:36px;padding-left:30px">
+            <span class="t-rail"></span>
+            <span class="mark" style="width:22px;height:22px">✦</span>
+            <div class="t-main">
+              <div class="t-line1"><span class="t-title">侧栏令牌化</span></div>
+            </div>
+            <span class="t-time">36m</span>
+          </div>
+        </div>
+      </div>
+      <div class="side-foot">
+        <span class="mono" style="font-size:10px">v1.9.2</span>
+        <span class="spacer"></span>
+        <button class="foot-btn" title="保存的命令">▣</button>
+        <button class="foot-btn" title="设置">⚙</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 3. 搜索 + 虚拟工作区展开 ───────────── -->
+  <div class="state">
+    <div class="state-cap">搜索 + 虚拟工作区展开 <span class="k">命中高亮 · 自动展开</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button class="on">项目</button><button>会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="更多">⋯</button>
+      </div>
+      <div class="side-search">
+        <div class="search focus">
+          <span>⌕</span><input value="git" />
+          <span class="scope">仅：folder · 搜索全部 ⇧⌘F</span>
+          <button class="icon-btn sm" style="width:18px;height:18px" title="清空">✕</button>
+        </div>
+      </div>
+      <div class="tabs"><button class="tab on">全部</button><button class="tab">未读 <span class="n">1</span></button></div>
+      <div class="scroll">
+        <div class="grp">匹配 3 <span class="line"></span><span class="kbd">Esc</span></div>
+        <div class="task sel">
+          <span class="t-rail"></span>
+          <span class="mark">✦</span>
+          <div class="t-main">
+            <div class="t-line1"><span class="t-title">接入 <span class="hit">Git</span> 分支合并</span></div>
+            <div class="t-line2"><span class="brand claude">✦</span><span class="model">opus-5.6</span><span class="effort">中</span></div>
+          </div>
+          <span class="t-time">2m</span>
+        </div>
+        <div class="task">
+          <span class="t-rail"></span>
+          <span class="mark">◈</span>
+          <div class="t-main">
+            <div class="t-line1"><span class="t-title">重构 <span class="hit">Git</span>StatusCoordinator</span></div>
+            <div class="t-line2"><span class="brand codex">◆</span><span class="model">gpt-5.2-codex</span><span class="effort">高</span></div>
+          </div>
+          <span class="t-time">26m</span>
+        </div>
+        <div class="task">
+          <span class="t-rail"></span>
+          <span class="mark">✦</span>
+          <div class="t-main">
+            <div class="t-line1"><span class="t-title">修复 <span class="hit">git</span> 推送失败</span></div>
+            <div class="t-line2"><span class="brand claude">✦</span><span class="model">sonnet-5.6</span><span class="effort">低</span></div>
+          </div>
+          <span class="t-time">1d</span>
+        </div>
+        <div class="grp">yguangbxiu-cli <span class="line"></span></div>
+        <div class="vws">
+          <div class="vws-head">
+            <span class="fold">▾</span>
+            <span class="vws-ico">◫</span>
+            <span class="vws-name">低频项目</span>
+            <span class="count">6 项</span>
+            <span class="spacer"></span>
+            <span class="dots"><i class="dot ok"></i><i class="dot warn"></i></span>
+          </div>
+          <div class="member"><span class="nm"><span class="hit">git</span>-hooks 工具</span><i class="dot ok"></i><span class="cnt">4 任务</span></div>
+          <div class="member"><span class="nm">bes-web-console</span><i class="dot idle"></i><span class="cnt">3 任务</span></div>
+          <div class="member"><span class="nm">agent-gateway</span><i class="dot warn"></i><span class="cnt">2 任务</span></div>
+        </div>
+      </div>
+      <div class="side-foot">
+        <span class="kbd">↑↓</span><span class="faint" style="font-size:10px">选择</span>
+        <span class="kbd">↵</span><span class="faint" style="font-size:10px">打开</span>
+        <span class="kbd">Esc</span><span class="faint" style="font-size:10px">清空</span>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 4. 批量选择态 ───────────── -->
+  <div class="state">
+    <div class="state-cap">批量选择态 <span class="k">复选框 14 · 头部替换为批量条</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button class="on">项目</button><button>会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="更多">⋯</button>
+      </div>
+      <div class="side-search">
+        <div class="search"><span>⌕</span><input placeholder="筛选项目与任务" /><span class="kbd">Esc</span></div>
+      </div>
+      <div class="bulkbar">
+        <span>已选 <span class="n">3</span> 项</span>
+        <span class="spacer"></span>
+        <button>全选</button>
+        <button>反选</button>
+        <button>归档</button>
+        <button class="danger">删除</button>
+        <button>取消</button>
+      </div>
+      <div class="scroll">
+        <div class="grp">yguangbxiu-cli <span class="line"></span><span>5</span></div>
+        <div class="task bulk sel">
+          <span class="selbox on">✓</span><i class="dot run"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">修复侧栏性能问题</span></div></div>
+          <span class="t-time">02:14</span>
+        </div>
+        <div class="task bulk sel">
+          <span class="selbox on">✓</span><i class="dot warn"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">接入 Git 分支合并</span></div></div>
+          <span class="t-time">2m</span>
+        </div>
+        <div class="task bulk">
+          <span class="selbox"></span><i class="dot ok"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">定时任务错峰窗口</span></div></div>
+          <span class="t-time">18m</span>
+        </div>
+        <div class="task bulk">
+          <span class="selbox"></span><i class="dot ok"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">文件树类型色标</span></div></div>
+          <span class="t-time">1h</span>
+        </div>
+        <div class="task bulk sel">
+          <span class="selbox on">✓</span><i class="dot err"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">整理发布脚本</span></div></div>
+          <span class="t-time">2h</span>
+        </div>
+        <div class="grp">bes-web-console <span class="line"></span><span>3</span></div>
+        <div class="task bulk">
+          <span class="selbox"></span><i class="dot run"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">修复登录跳转</span></div></div>
+          <span class="t-time">6m</span>
+        </div>
+        <div class="task bulk">
+          <span class="selbox"></span><i class="dot idle"></i>
+          <div class="t-main"><div class="t-line1"><span class="t-title">升级构建镜像</span></div></div>
+          <span class="t-time">1d</span>
+        </div>
+      </div>
+      <div class="side-foot">
+        <span class="kbd">空格</span><span class="faint" style="font-size:10px">勾选</span>
+        <span class="kbd">⇧</span><span class="faint" style="font-size:10px">连选</span>
+        <span class="kbd">Esc</span><span class="faint" style="font-size:10px">退出</span>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 5. 会话维度 ───────────── -->
+  <div class="state">
+    <div class="state-cap">会话维度 <span class="k">行高 48 · 头像 26 · 标题 13</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button>项目</button><button class="on">会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="新建会话">＋</button>
+        <button class="icon-btn" title="批量选择">☑</button>
+      </div>
+      <div class="side-search">
+        <div class="search"><span>⌕</span><input placeholder="搜索历史会话" /><span class="kbd">⌘F</span></div>
+      </div>
+      <div class="tabs"><button class="tab on">全部</button><button class="tab">待处理 <span class="n">1</span></button><button class="tab">未读 <span class="n">2</span></button></div>
+      <div class="scroll">
+        <div class="grp"><span class="pinmark"></span>置顶 <span class="line"></span></div>
+        <div class="conv sel">
+          <span class="conv-av">✦</span>
+          <div class="conv-main">
+            <div class="conv-title">侧栏电路视觉重做讨论</div>
+            <div class="conv-meta">yguangbxiu-cli · 12 条消息</div>
+          </div>
+          <span class="t-time">刚刚</span>
+        </div>
+        <div class="grp">今天 <span class="line"></span></div>
+        <div class="conv">
+          <span class="conv-av">✦</span>
+          <div class="conv-main">
+            <div class="conv-title">样式摸底：字号与圆角收敛</div>
+            <div class="conv-meta">yguangbxiu-cli · 34 条消息</div>
+          </div>
+          <span class="t-time">14:20</span>
+        </div>
+        <div class="conv" style="position:relative">
+          <span class="conv-av">◆</span>
+          <div class="conv-main">
+            <div class="conv-title">Codex 评审批量选择流程</div>
+            <div class="conv-meta">bes-web-console · 8 条消息</div>
+          </div>
+          <span class="t-time">11:05</span>
+          <span class="t-acts">
+            <button class="icon-btn sm" title="置顶">⌖</button>
+            <button class="icon-btn sm" title="归档">▤</button>
+          </span>
+        </div>
+        <div class="grp">更早 <span class="line"></span></div>
+        <div class="conv">
+          <span class="conv-av">◇</span>
+          <div class="conv-main">
+            <div class="conv-title">GitStatusCoordinator 重构</div>
+            <div class="conv-meta">agent-gateway · 21 条消息</div>
+          </div>
+          <span class="t-time">昨天</span>
+        </div>
+        <div class="conv">
+          <span class="conv-av">✦</span>
+          <div class="conv-main">
+            <div class="conv-title">发布脚本整理记录</div>
+            <div class="conv-meta">yguangbxiu-cli · 5 条消息</div>
+          </div>
+          <span class="t-time">周一</span>
+        </div>
+      </div>
+      <div class="side-foot">
+        <span class="mono" style="font-size:10px">v1.9.2</span>
+        <span class="spacer"></span>
+        <button class="foot-btn" title="保存的命令">▣</button>
+        <button class="foot-btn" title="设置">⚙</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ───────────── 6. 右键菜单 + 归档 + 底部 ───────────── -->
+  <div class="state">
+    <div class="state-cap">右键菜单 · 归档区 <span class="k">菜单行 26 · 菜单圆角 14 · 归档行 32</span></div>
+    <aside class="side">
+      <div class="side-head">
+        <div class="seg2"><button class="on">项目</button><button>会话</button></div>
+        <span class="spacer"></span>
+        <button class="icon-btn" title="添加项目">＋</button>
+        <button class="icon-btn" title="更多">⋯</button>
+      </div>
+      <div class="side-search">
+        <div class="search"><span>⌕</span><input placeholder="筛选项目与任务" /><span class="kbd">⌘F</span></div>
+      </div>
+      <div class="tabs"><button class="tab on">全部</button><button class="tab">待处理</button><button class="tab">未读</button><button class="tab">运行</button></div>
+      <div class="scroll">
+        <div class="tray">
+          <div class="folder sel">
+            <span class="f-rail"></span><span class="fold">▾</span>
+            <span class="brick a">y</span><span class="fname">yguangbxiu-cli</span>
+            <span class="branch">⑂ main <i class="dirty"></i></span>
+            <span class="f-acts"><button class="icon-btn sm">＋</button><button class="icon-btn sm">⋯</button></span>
+          </div>
+          <div class="viewbar">
+            <span class="fopen">◧</span><span class="lbl">Files</span>
+            <span class="tok stat">无变更</span>
+          </div>
+          <div class="tasks">
+            <div class="task">
+              <span class="t-rail"></span>
+              <span class="mark">✦</span>
+              <div class="t-main">
+                <div class="t-line1"><span class="t-title">侧栏样式令牌化</span></div>
+                <div class="t-line2"><span class="brand claude">✦</span><span class="model">sonnet-5.6</span><span class="effort">高</span></div>
+              </div>
+              <span class="t-time">9m</span>
+            </div>
+          </div>
+        </div>
+        <div class="grp">已归档 <span class="line"></span><span>12</span></div>
+        <div class="arc-row sel">
+          <span class="arc-av">✦</span>
+          <span class="arc-title">旧版侧栏字体清理</span>
+          <span class="arc-badge">ygbx</span>
+          <span class="arc-time">昨天</span>
+          <span class="arc-acts">
+            <button class="icon-btn sm" title="恢复">↩</button>
+            <button class="icon-btn sm danger" title="删除">✕</button>
+          </span>
+        </div>
+        <div class="arc-row">
+          <span class="arc-av">◆</span>
+          <span class="arc-title">修复菜单溢出顺序</span>
+          <span class="arc-badge">bes</span>
+          <span class="arc-time">3d</span>
+          <span class="arc-acts">
+            <button class="icon-btn sm" title="恢复">↩</button>
+            <button class="icon-btn sm danger" title="删除">✕</button>
+          </span>
+        </div>
+        <div class="arc-row">
+          <span class="arc-av">◇</span>
+          <span class="arc-title">整理发布脚本</span>
+          <span class="arc-badge">gw</span>
+          <span class="arc-time">1w</span>
+          <span class="arc-acts">
+            <button class="icon-btn sm" title="恢复">↩</button>
+            <button class="icon-btn sm danger" title="删除">✕</button>
+          </span>
+        </div>
+      </div>
+      <div class="side-foot">
+        <span class="mono" style="font-size:10px">v1.9.2</span>
+        <span class="spacer"></span>
+        <button class="foot-btn" title="保存的命令">▣</button>
+        <button class="foot-btn" title="设置">⚙</button>
+      </div>
+    </aside>
+    <div class="ctx">
+      <div class="mi"><span class="g">＋</span>新建任务<span class="k">⌘T</span></div>
+      <div class="mi"><span class="g">◉</span>新建任务轮盘<span class="k">⇧⌘K</span></div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">⌖</span>置顶</div>
+      <div class="mi"><span class="g">◫</span>移入虚拟工作区…</div>
+      <div class="mi"><span class="g">◷</span>设置定时任务…</div>
+      <div class="mi"><span class="g">◐</span>颜色标签</div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">⌕</span>在文件夹中搜索<span class="k">⌥⌘F</span></div>
+      <div class="mi"><span class="g">⑂</span>创建 Worktree</div>
+      <div class="mi"><span class="g">✎</span>重命名<span class="k">⌘⇧R</span></div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">▤</span>Go to Source</div>
+      <div class="mi"><span class="g">▣</span>在 Finder 中显示</div>
+      <div class="sep"></div>
+      <div class="mi"><span class="g">✕</span>关闭工作区<span class="k">⌘⇧W</span></div>
+      <div class="mi"><span class="g">⊘</span>关闭其他</div>
+      <div class="sep"></div>
+      <div class="mi danger"><span class="g">⌫</span>删除工作区</div>
+    </div>
+  </div>
+
+</div>
+</main>
+
+<div class="section-title">设计要点</div>
+<section class="notes">
+  <div class="note-card"><h3><span class="n">01</span>令牌统一，电路只留语义</h3><p>侧栏不再自持十六进制：托盘 <code>--panel</code>、描边 <code>--line-soft</code>、悬停 <code>--hover</code>、选中 <code>--accent-bg</code> + 左轨 <code>--accent</code>；<code>CircuitPalette</code> 只保留「电路语义 → 令牌」映射（品牌标除外），深浅色与护眼主题自动跟随。</p></div>
+  <div class="note-card"><h3><span class="n">02</span>5 档字号 · 4 档圆角</h3><p>字号收敛为 15 / 13 / 11.5（等宽 11）/ 10 / 10（键帽），取消 8~9.5 全部并入 10；圆角只留 <code>4 / 6 / 10 / 14</code> 与胶囊。层级靠档位与 <code>ink-2 / dim / faint</code> 三档墨色表达。</p></div>
+  <div class="note-card"><h3><span class="n">03</span>节奏收紧 15%</h3><p>文件夹头 46→40（worktree 30）、任务卡 48→44、归档 36→32、虚拟工作区聚合头 46→40、砖块 26→24；列表行距 3→2。同屏多约 1 个文件夹 + 2 条任务。</p></div>
+  <div class="note-card"><h3><span class="n">04</span>状态 = tint + 左轨，去阴影</h3><p>去掉任务卡投影与多余描边；待审批 amber、提问 accent、失败 red、未读 green 只改底色 tint 与左轨 3px，选中统一为 accent + 1.5px 描边，一眼可辨。</p></div>
+  <div class="note-card"><h3><span class="n">05</span>悬停操作常驻占位</h3><p>＋ / ⋯ 与 置顶 / 归档 / 删除 固定占 22pt 热区，只切 <code>opacity</code>；选中行时间列切换为操作，不产生标题抖动与宽度位移。菜单行 26 高、按 新建 → 收纳 → 工作树 → 系统 → 关闭 → 危险 分组。</p></div>
+  <div class="note-card"><h3><span class="n">06</span>搜索即过滤 · 批量独立模式</h3><p>搜索框内嵌 scope 胶囊并带 focus 光晕，命中标题 amber 高亮，虚拟工作区命中时自动展开；批量模式用 14px 复选框与 26 高批量条替换页签行，Esc 退出。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+</body>
+</html>

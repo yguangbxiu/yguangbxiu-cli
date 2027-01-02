@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>07 · 保存命令 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.sc-win{display:grid;grid-template-columns:288px minmax(0,1fr);height:620px;background:var(--window)}
+.sc-list{border-right:1px solid var(--line-soft);background:var(--sidebar);display:flex;flex-direction:column;min-height:0}
+.sc-list-head{padding:12px 12px 8px;display:flex;align-items:center;gap:8px}
+.sc-list-head .t{font-size:13px;font-weight:650}
+.sc-list .search{margin:0 10px 8px;height:28px}
+.sc-filters{display:flex;gap:4px;padding:0 10px 8px;flex-wrap:wrap}
+.chipbtn{height:22px;padding:0 8px;border:1px solid var(--line-soft);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel)}
+.chipbtn.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-ink)}
+.sc-rows{flex:1;overflow:auto;padding:0 6px 8px}
+.sc-row{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:var(--r-md);cursor:pointer;position:relative}
+.sc-row:hover{background:var(--hover)}
+.sc-row.on{background:var(--accent-bg);box-shadow:inset 2px 0 0 var(--accent)}
+.sc-row .top{display:flex;align-items:center;gap:6px}
+.sc-row .nm{font-size:12px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-row .sc{margin-left:auto;font-family:var(--mono);font-size:9px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);flex:none}
+.sc-row.on .sc{border-color:var(--accent-line);color:var(--accent-ink)}
+.sc-row .cmd{font-family:var(--mono);font-size:10px;color:var(--ink-faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sc-row .meta{display:flex;gap:6px;align-items:center;font-family:var(--mono);font-size:9px;color:var(--ink-faint)}
+.sc-edit{display:flex;flex-direction:column;min-width:0;min-height:0}
+.sc-edit-head{height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line-soft);flex:none}
+.sc-edit-head .nm{font-size:13px;font-weight:650}
+.sc-edit-body{flex:1;overflow:auto;padding:14px 16px 20px}
+.form-row{display:flex;gap:10px;margin-bottom:12px;align-items:flex-start}
+.form-row .k{width:86px;flex:none;padding-top:6px;font-size:11px;color:var(--ink-dim)}
+.form-row .v{flex:1;min-width:0}
+.var-table{border:1px solid var(--line-soft);border-radius:var(--r-md);overflow:hidden;background:var(--panel)}
+.var-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--line-soft);font-size:11px}
+.var-row:last-child{border-bottom:0}
+.var-row .tok{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px}
+.var-row .val{font-family:var(--mono);font-size:10px;color:var(--ink-dim);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.var-row .kind{font-family:var(--mono);font-size:9px;color:var(--ink-faint)}
+.run-out{margin-top:12px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--term-bg);font-family:var(--mono);font-size:10.5px;line-height:1.65;padding:10px 12px;color:var(--ink-dim);white-space:pre-wrap}
+.run-out .ok{color:var(--green)}
+.hint-line{font-size:10.5px;color:var(--ink-faint);margin-top:6px}
+.sc-foot{border-top:1px solid var(--line-soft);padding:7px 14px;display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--ink-faint);flex:none}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>07 · 保存命令</h1>
+    <p class="lede">保存命令是「把常用终端操作变成一键动作」：左侧可扫、右侧可改，变量与运行位置用表单而不是记忆。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="win">
+  <div class="win-bar">
+    <span class="lights"><i class="light r"></i><i class="light y"></i><i class="light g"></i></span>
+    <span class="mono faint" style="font-size:11px;margin-left:6px">ygbx · 设置 / 保存命令</span>
+    <span class="spacer"></span>
+    <span class="kbd">⌘,</span>
+  </div>
+  <div class="sc-win">
+    <aside class="sc-list">
+      <div class="sc-list-head"><span class="t">保存命令</span><span class="count">18</span><span class="spacer"></span><button class="icon-btn sm" title="新建命令">＋</button></div>
+      <div class="search"><span>⌕</span><input placeholder="搜索命令、标签、快捷键…" /></div>
+      <div class="sc-filters"><span class="chipbtn on">全部 18</span><span class="chipbtn">收藏 5</span><span class="chipbtn">最近 6</span><span class="chipbtn">项目</span></div>
+      <div class="sc-rows scroll">
+        <div class="sc-row on">
+          <div class="top"><span class="nm">运行单元测试</span><span class="sc">⌥⌘T</span></div>
+          <div class="cmd">swift test --filter {{filter}}</div>
+          <div class="meta"><span>2 变量</span><span>·</span><span>当前项目</span><span>·</span><span>2m 前</span></div>
+        </div>
+        <div class="sc-row">
+          <div class="top"><span class="nm">提交并推送</span><span class="sc">⌥⌘G</span></div>
+          <div class="cmd">git add -A && git commit -m "{{message}}" && git push</div>
+          <div class="meta"><span>1 变量</span><span>·</span><span>当前项目</span><span>·</span><span>昨天</span></div>
+        </div>
+        <div class="sc-row">
+          <div class="top"><span class="nm">发布到测试环境</span><span class="sc">⌥⌘D</span></div>
+          <div class="cmd">./scripts/deploy.sh {{env}} --tag {{version}}</div>
+          <div class="meta"><span>2 变量</span><span>·</span><span>当前项目</span></div>
+        </div>
+        <div class="sc-row">
+          <div class="top"><span class="nm">查看监听端口</span><span class="sc">—</span></div>
+          <div class="cmd">lsof -nP -iTCP -sTCP:LISTEN | grep {{port}}</div>
+          <div class="meta"><span>1 变量</span><span>·</span><span>任意目录</span></div>
+        </div>
+        <div class="sc-row">
+          <div class="top"><span class="nm">清理构建产物</span><span class="sc">—</span></div>
+          <div class="cmd">rm -rf .build dist && swift build</div>
+          <div class="meta"><span>危险</span><span>·</span><span>当前项目</span></div>
+        </div>
+        <div class="sc-row">
+          <div class="top"><span class="nm">查看 Git 状态</span><span class="sc">⌥⌘S</span></div>
+          <div class="cmd">git status --short --branch</div>
+          <div class="meta"><span>无变量</span><span>·</span><span>当前项目</span></div>
+        </div>
+      </div>
+      <div class="sc-foot"><span>⇧⌘L 以列表运行</span><span class="spacer"></span><span>⌘K 命令面板</span></div>
+    </aside>
+
+    <section class="sc-edit">
+      <div class="sc-edit-head">
+        <span class="nm">运行单元测试</span>
+        <span class="badge accent">⌥⌘T</span>
+        <span class="badge">当前项目</span>
+        <span class="spacer"></span>
+        <button class="btn sm">在终端填入</button>
+        <button class="btn primary sm">▶ 运行</button>
+      </div>
+      <div class="sc-edit-body scroll">
+        <div class="form-row">
+          <div class="k">名称</div>
+          <div class="v"><input class="input" style="width:100%" value="运行单元测试" /></div>
+        </div>
+        <div class="form-row">
+          <div class="k">命令</div>
+          <div class="v">
+            <textarea class="input" style="width:100%;height:88px" spellcheck="false">swift test --filter {{filter}}</textarea>
+            <div class="hint-line">使用 <span class="mono accent">{{变量}}</span> 插入参数；运行时逐项填写，历史值自动记忆。</div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="k">变量</div>
+          <div class="v">
+            <div class="var-table">
+              <div class="var-row"><span class="tok">{{filter}}</span><span class="val">SidebarSnapshotTests</span><span class="kind">文本 · 上次值</span><button class="icon-btn sm">×</button></div>
+              <div class="var-row"><span class="tok">{{cwd}}</span><span class="val">~/IdeaProjects/yguangbxiu-cli</span><span class="kind">内置 · 当前目录</span></div>
+              <div class="var-row"><span class="tok">＋ 添加变量</span><span class="val faint">branch / date / 选择列表…</span><span class="kind">7 种内置</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="k">运行位置</div>
+          <div class="v" style="display:flex;gap:8px;align-items:center">
+            <div class="seg"><button class="on">当前项目</button><button>指定目录</button><button>任意</button></div>
+            <span class="hint-line" style="margin:0">新标签页 / 当前分屏</span>
+            <div class="seg" style="margin-left:auto"><button class="on">当前分屏</button><button>新标签</button></div>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="k">快捷键</div>
+          <div class="v" style="display:flex;gap:8px;align-items:center">
+            <button class="btn sm mono">⌥⌘T</button>
+            <span class="hint-line" style="margin:0">冲突时提示替换；留空表示仅从列表运行</span>
+          </div>
+        </div>
+        <div class="run-out">
+<span class="faint">$ swift test --filter SidebarSnapshotTests</span>
+Building for debugging...
+<span class="ok">✔ Test Suite 'SidebarSnapshotTests' passed — 14 tests in 0.82s</span>
+<span class="faint">退出码 0 · 耗时 3.4s · 2 分钟前</span>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>左列表 + 右编辑器</h3><p>列表 288px 固定宽：搜索、筛选胶囊（全部 / 收藏 / 最近 / 项目）、命令行显示名称、快捷键、命令预览与变量数；右侧是完整编辑器。</p></div>
+<div class="note-card"><h3><span class="n">02</span>命令预览用等宽</h3><p>列表中的命令文本用 10px 等宽并单行截断，便于快速辨认；选中行以强调色淡底 + 2px 左条标识。</p></div>
+<div class="note-card"><h3><span class="n">03</span>变量表格化</h3><p>{{变量}} 以强调色胶囊显示，下方表格列出名称、上次值、类型（文本 / 内置 / 选择列表），支持一键清除与添加。</p></div>
+<div class="note-card"><h3><span class="n">04</span>运行位置与快捷键</h3><p>运行位置用三段分段（当前项目 / 指定目录 / 任意），新标签 / 当前分屏独立分段；快捷键以等宽按钮呈现，冲突即提示。</p></div>
+<div class="note-card"><h3><span class="n">05</span>运行结果就地反馈</h3><p>编辑器底部直接给出最近一次运行输出与退出码、耗时；危险命令在列表中标「危险」，运行前二次确认。</p></div>
+<div class="note-card"><h3><span class="n">06</span>两种入口一致</h3><p>列表（⇧⌘L）与命令面板（⌘K）共用同一份命令数据与变量表单，保证从任何入口触发行为一致。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

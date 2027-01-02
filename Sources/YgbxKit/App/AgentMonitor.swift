@@ -309,7 +309,7 @@ struct RightPanelHeader<Trailing: View>: View {
                 trailing()
             }
             .padding(.horizontal, 14)
-            .frame(height: Theme.contentHeaderHeight)
+            .frame(height: Theme.Height.panelHeader)
             Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
         }
     }

@@ -27,13 +27,13 @@ struct SidebarArchiveSection: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "archivebox")
-                            .font(Theme.sidebarSystem(size: 9))
-                            .frame(width: 10, height: 10)
+                            .font(Theme.sidebarSystem(size: 10))
+                            .frame(width: 11, height: 11)
                         Text(String(localized: "Archived", bundle: .ygbxResources))
-                            .font(Theme.sidebarDisplay(10))
+                            .font(Theme.sidebarMono(10))
                         Spacer(minLength: 0)
                         Text(verbatim: "\(entries.count)")
-                            .font(Theme.sidebarMono(9))
+                            .font(Theme.sidebarMono(10))
                         Image(systemName: "chevron.right")
                             .font(Theme.sidebarSystem(size: 8, weight: .semibold))
                             .rotationEffect(.degrees(isExpanded ? 0 : -90))
@@ -108,7 +108,7 @@ private struct SidebarArchivedRow: View {
                 .opacity(0.72)
 
             Text(title)
-                .font(Theme.sidebarDisplay(12.5))
+                .font(Theme.sidebarDisplay(12))
                 .foregroundStyle(Theme.chromeMuted)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -116,9 +116,9 @@ private struct SidebarArchivedRow: View {
 
             HStack(spacing: 3) {
                 Image(systemName: "folder")
-                    .font(Theme.sidebarSystem(size: 8))
+                    .font(Theme.sidebarSystem(size: 9))
                 Text(entry.workspaceTitle)
-                    .font(Theme.sidebarMono(9))
+                    .font(Theme.sidebarMono(10))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -129,7 +129,7 @@ private struct SidebarArchivedRow: View {
             RelativeTimeLabel(
                 date: entry.task.archivedAt,
                 width: Theme.sidebarMetaColumnWidth,
-                size: 11,
+                size: 10,
                 label: String(localized: "Archived", bundle: .ygbxResources)
             )
             .help(String.localizedStringWithFormat(
@@ -141,20 +141,20 @@ private struct SidebarArchivedRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
-        .frame(minHeight: Theme.sidebarArchiveRowHeight)
+        .frame(minHeight: SidebarRowHeight.archive)
         .background {
             if isDetailOpen {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Theme.sidebarSelectedCardFill)
             } else if isHovered {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(Theme.chromeForeground.opacity(0.045))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: isDetailOpen ? 9 : 6, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: isDetailOpen ? 8 : 6, style: .continuous))
         .overlay {
             if isDetailOpen {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 1)
             }
         }
@@ -188,7 +188,7 @@ private struct SidebarArchivedRow: View {
                     store.restoreArchivedEntry(entry)
                 } label: {
                     Text(String(localized: "Restore", bundle: .ygbxResources))
-                        .font(Theme.sidebarDisplay(10.5))
+                        .font(Theme.sidebarDisplay(10))
                         .foregroundStyle(isDeleteHovered ? Theme.activitySuccess : Theme.chromeMuted)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
@@ -216,7 +216,7 @@ private struct SidebarArchivedRow: View {
                 .help(String(localized: "Delete record (cannot be undone; agent conversation files are kept)", bundle: .ygbxResources))
             }
             .padding(.horizontal, 1)
-            .background(Theme.chromeBackground, in: RoundedRectangle(cornerRadius: 5))
+            .background(Theme.chromeBackground, in: RoundedRectangle(cornerRadius: 6))
             .opacity(isHovered ? 1 : 0)
             .allowsHitTesting(isHovered)
         }

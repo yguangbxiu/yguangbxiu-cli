@@ -464,7 +464,7 @@ struct CreateWorktreeSheet: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .rotationEffect(.degrees(isOptionsExpanded ? 90 : 0))
                 Text(String(localized: "options", bundle: .ygbxResources))
                     .font(Theme.mono(10, weight: .medium))

@@ -218,7 +218,7 @@ struct InboxView: View {
                 .foregroundStyle(Theme.chromeForeground)
             if inbox.unreadCount > 0 {
                 Text("\(inbox.unreadCount)")
-                    .font(Theme.mono(9.5, weight: .semibold))
+                    .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(Theme.activityFailure)
                     .padding(.horizontal, 5.5)
                     .padding(.vertical, 1.5)
@@ -302,7 +302,7 @@ private struct InboxRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            RoundedRectangle(cornerRadius: 2)
+            RoundedRectangle(cornerRadius: Theme.Radius.sm)
                 .fill(accent.opacity(event.isRead ? 0.22 : 1))
                 .frame(width: 3, height: 30)
             AgentIconView(asset: event.agentIcon, fallbackSymbol: event.agentSymbol, size: 15)

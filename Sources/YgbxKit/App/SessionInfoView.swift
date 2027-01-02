@@ -444,7 +444,7 @@ private struct SessionInfoSection<Content: View>: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 10, weight: .bold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                         .frame(width: 8)
                     Text(LocalizedStringKey(title), bundle: .ygbxResources)
@@ -583,7 +583,7 @@ private struct PortLink: View {
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(isHovered ? Theme.chromeActive : Theme.chromeHover)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -677,7 +677,7 @@ private struct FieldCopyButton: View {
             }
         } label: {
             Text("\(Image(systemName: copied ? "checkmark" : "doc.on.doc"))")
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(
                     copied
                         ? Theme.activitySuccess
@@ -847,7 +847,7 @@ private struct LastCommandField: View {
             .padding(.vertical, 7)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.chromeHover)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
@@ -961,7 +961,7 @@ private struct AskFixButton: View {
                 picker = PopoverPresentation(value: askFix.agents)
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.chromeForeground.opacity(chevronHovered ? 1 : 0.6))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 6)
@@ -984,7 +984,7 @@ private struct AskFixButton: View {
         // its surface, the same relationship every active row has to its
         // hovered neighbors.
         .background(Theme.chromeActive)
-        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
         .hoverCursor(.pointingHand)
     }
 }
@@ -1054,11 +1054,11 @@ private enum SessionInfo {
 
     static let valueSize: CGFloat = 11
 
-    static var titleFont: Font { Theme.mono(12, weight: .medium) }
-    static var sectionFont: Font { Theme.mono(9, weight: .medium) }
-    static var valueFont: Font { Theme.mono(valueSize) }
-    static var labelFont: Font { Theme.mono(10) }
-    static var stateFont: Font { Theme.mono(9.5, weight: .medium) }
+    static var titleFont: Font { Theme.fontLabel(.semibold) }
+    static var sectionFont: Font { Theme.monoCaption(.medium) }
+    static var valueFont: Font { Theme.monoMeta() }
+    static var labelFont: Font { Theme.monoCaption() }
+    static var stateFont: Font { Theme.monoCaption(.medium) }
 
     static let sectionTracking: CGFloat = 1.2
     static var sectionText: Color { Theme.chromeMuted.opacity(0.7) }
@@ -1089,7 +1089,7 @@ struct SessionInfoTrigger: View {
         )
         .popover(isPresented: $store.isSessionInfoPresented, arrowEdge: .bottom) {
             SessionInfoView(store: store) { store.closeSessionInfo() }
-                .frame(width: 286)
+                .frame(width: 280)
                 .frame(maxHeight: 460)
                 .glassChromeBackground()
                 .preferredColorScheme(Theme.chromeColorScheme)

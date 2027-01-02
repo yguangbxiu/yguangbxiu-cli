@@ -85,6 +85,13 @@ enum QuotePromptBuilder {
         return out
     }
 
+    /// Rough token estimate for the preview header: Latin text averages ~4
+    /// bytes per token, CJK ~3 bytes — one blended divisor keeps the number
+    /// honest without pretending to be a tokenizer.
+    static func estimatedTokens(_ text: String) -> Int {
+        max(1, text.utf8.count / 4)
+    }
+
     private static let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

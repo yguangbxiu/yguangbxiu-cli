@@ -55,7 +55,7 @@ struct ScheduledTaskPill: View {
                     .lineLimit(1)
                 if pending > 0 {
                     Text(verbatim: "\(pending)")
-                        .font(Theme.mono(9, weight: .bold))
+                        .font(Theme.mono(10, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(badgeText)
                         .padding(.horizontal, 4)
@@ -243,7 +243,7 @@ struct ScheduledTasksPanelView: View {
                 onOpenRuns()
             } label: {
                 Text(String(localized: "All runs →", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
             }
             .buttonStyle(.plain)
@@ -358,18 +358,18 @@ struct ScheduledTasksPanelView: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 Text(verbatim: ScheduledTaskDisplay.alertKindTitle(alert.kind))
-                    .font(Theme.mono(9.5, weight: .semibold))
+                    .font(Theme.mono(10, weight: .semibold))
                     .foregroundStyle(tagTextColor)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1.5)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(accent))
+                    .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(accent))
                 Text(verbatim: name)
                     .font(Theme.mono(11.5, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                 Spacer(minLength: 6)
                 Text(verbatim: ScheduledTaskDisplay.dayTimeLabel(alert.time, timeZoneID: zone, now: now))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .monospacedDigit()
                     .foregroundStyle(Theme.chromeFaint)
             }
@@ -395,10 +395,10 @@ struct ScheduledTasksPanelView: View {
         .padding(10)
         .background(accent.opacity(0.10))
         .overlay(
-            RoundedRectangle(cornerRadius: 9)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg)
                 .strokeBorder(accent.opacity(0.45), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
     }
 
     private func retry(_ alert: ScheduledTaskAlert) {
@@ -447,17 +447,17 @@ struct ScheduledTasksPanelView: View {
             Text(task.submit
                  ? String(localized: "Auto-submit", bundle: .ygbxResources)
                  : String(localized: "Fill only", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(Theme.chromeFaint.opacity(0.10))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg)
                 .strokeBorder(Theme.chromeHairline.opacity(0.7), lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
     }
 
     private func footer(hasAlerts: Bool) -> some View {

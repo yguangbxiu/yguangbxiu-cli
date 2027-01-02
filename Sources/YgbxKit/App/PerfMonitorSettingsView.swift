@@ -27,14 +27,20 @@ struct PerfMonitorSettingsView: View {
     private var monitoringSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSection(title: "Monitoring") {
-                SettingsRow(label: "continuous-monitoring") {
+                SettingsRow(
+                    label: "continuous-monitoring",
+                    onReset: model.perfMonitoringEnabled ? nil : { model.perfMonitoringEnabled = true }
+                ) {
                     Toggle("", isOn: $model.perfMonitoringEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
                 if model.perfMonitoringEnabled {
                     SettingsHairline()
-                    SettingsRow(label: "title-bar-readout") {
+                    SettingsRow(
+                        label: "title-bar-readout",
+                        onReset: model.perfHudEnabled ? nil : { model.setPerfHudEnabled(true) }
+                    ) {
                         Toggle("", isOn: Binding(
                             get: { model.perfHudEnabled },
                             set: { model.setPerfHudEnabled($0) }
@@ -188,7 +194,7 @@ private struct PerfMetricCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(LocalizedStringKey(label), bundle: .ygbxResources)
-                .font(Theme.mono(9.5, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .tracking(1.3)
                 .foregroundStyle(Theme.chromeMuted)
                 .lineLimit(1)
@@ -284,7 +290,7 @@ private struct PerfSpanHeader: View {
             Text(LocalizedStringKey("max"), bundle: .ygbxResources)
                 .frame(width: 70, alignment: .trailing)
         }
-        .font(Theme.mono(9.5, weight: .medium))
+        .font(Theme.mono(10, weight: .medium))
         .foregroundStyle(Theme.chromeMuted)
         .padding(.horizontal, 28)
         .padding(.top, 2)
@@ -330,7 +336,7 @@ private struct PerfProcessHeader: View {
             Text(LocalizedStringKey("memory"), bundle: .ygbxResources)
                 .frame(width: 72, alignment: .trailing)
         }
-        .font(Theme.mono(9.5, weight: .medium))
+        .font(Theme.mono(10, weight: .medium))
         .foregroundStyle(Theme.chromeMuted)
         .padding(.horizontal, 28)
         .padding(.top, 8)
@@ -350,7 +356,7 @@ private struct PerfProcessRow: View {
                     .lineLimit(1)
                 if let session = process.session, !session.isEmpty {
                     Text(verbatim: session)
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                         .lineLimit(1)
                 }

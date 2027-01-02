@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>10 · 性能监测 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.tb-mock{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--window);margin-bottom:16px}
+.tb-mock .brand{font-family:var(--mono);font-size:11.5px;font-weight:600}
+.tb-mock .chips{display:flex;gap:8px;margin-left:auto;align-items:center}
+.perf-chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);font-family:var(--mono);font-size:10px;color:var(--ink-2)}
+.perf-chip .k{color:var(--ink-faint);font-size:9px}
+.perf-chip i{width:5px;height:5px;border-radius:50%;display:inline-block}
+.perf-grid{display:grid;grid-template-columns:360px minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);overflow:hidden}
+.panel-head{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);font-size:12.5px;font-weight:650}
+.panel-note{padding:7px 12px;border-bottom:1px solid var(--line-soft);font-size:10px;color:var(--ink-faint);display:flex;align-items:center;gap:6px}
+.sec-label{padding:8px 12px 2px;font-family:var(--mono);font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint)}
+.mrow{padding:9px 12px;border-bottom:1px solid var(--line-soft)}
+.mrow .top{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--ink-2)}
+.mrow .top .v{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--ink)}
+.mrow .bar{height:4px;border-radius:2px;background:var(--raised);margin-top:7px;overflow:hidden}
+.mrow .bar b{display:block;height:100%;border-radius:2px}
+.panel-foot{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:10.5px;color:var(--ink-faint)}
+.cfg-row{display:flex;align-items:center;gap:8px;height:30px;padding:0 12px;font-size:11px;color:var(--ink-dim)}
+.cfg-row .ck{width:14px;height:14px;border-radius:4px;border:1px solid var(--line);display:grid;place-items:center;font-size:9px;color:#0b0e15;flex:none}
+.cfg-row .ck.on{background:var(--accent);border-color:transparent}
+.cfg-row .nm{flex:1}
+
+.detail{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);overflow:hidden}
+.d-head{height:44px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft)}
+.d-head .t{font-size:12.5px;font-weight:650}
+.chart-card{padding:10px 12px 12px;border-bottom:1px solid var(--line-soft)}
+.chart-top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.chart-top .nm{font-size:11.5px;font-weight:600}
+.chart-top .val{font-family:var(--mono);font-size:10px;color:var(--ink-faint)}
+.chart-wrap{position:relative}
+.chart-wrap svg{display:block;width:100%;height:132px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;padding:8px 12px;font-size:10.5px;color:var(--ink-dim);align-items:center}
+.legend .lg{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.legend .lg i{width:10px;height:3px;border-radius:2px;display:inline-block}
+.legend .lg.off{opacity:.4}
+.d-foot{display:flex;align-items:center;gap:8px;padding:9px 12px;font-size:10.5px;color:var(--ink-faint)}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>10 · 性能监测</h1>
+    <p class="lede">性能监测要「一眼可见、按需展开」：标题栏胶囊回答现在是否健康，面板与详情回答是谁、持续了多久。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="tb-mock">
+  <span class="brand"><b class="accent">&gt;_</b> ygbx</span>
+  <div class="chips">
+    <span class="perf-chip"><i style="background:var(--blue)"></i><span class="k">CPU</span>12%</span>
+    <span class="perf-chip"><i style="background:var(--green)"></i><span class="k">MEM</span>1.8G</span>
+    <span class="perf-chip"><i style="background:var(--accent)"></i><span class="k">GPU</span>9%</span>
+    <button class="icon-btn sm" title="性能面板">◔</button>
+  </div>
+</div>
+
+<div class="perf-grid">
+  <div class="panel">
+    <div class="panel-head"><span>◔</span><span>性能监测</span><span class="spacer"></span><button class="icon-btn sm" title="常驻项配置">⚙</button><button class="icon-btn sm" title="隐藏读数">◌</button></div>
+    <div class="panel-note"><i class="dot ok"></i>每 2 秒采样 · 上次 1 秒前<span class="spacer"></span><span class="kbd">⌘⇧M</span></div>
+    <div class="sec-label">指标</div>
+    <div class="mrow">
+      <div class="top"><i class="dot" style="background:var(--blue)"></i>应用 CPU<span class="v">12.4%</span></div>
+      <div class="bar"><b style="width:12%;background:var(--blue)"></b></div>
+    </div>
+    <div class="mrow">
+      <div class="top"><i class="dot" style="background:var(--green)"></i>应用内存<span class="v">1.82 GB</span></div>
+      <div class="bar"><b style="width:23%;background:var(--green)"></b></div>
+    </div>
+    <div class="mrow">
+      <div class="top"><i class="dot" style="background:var(--accent)"></i>GPU 利用率<span class="v">9.0%</span></div>
+      <div class="bar"><b style="width:9%;background:var(--accent)"></b></div>
+    </div>
+    <div class="mrow">
+      <div class="top"><i class="dot" style="background:var(--orange)"></i>系统内存<span class="v">11.4 / 16 GB</span></div>
+      <div class="bar"><b style="width:71%;background:var(--orange)"></b></div>
+    </div>
+    <div class="mrow">
+      <div class="top"><i class="dot" style="background:var(--red)"></i>系统 CPU<span class="v">4.8%</span></div>
+      <div class="bar"><b style="width:5%;background:var(--red)"></b></div>
+    </div>
+    <div class="sec-label">常驻在标题栏</div>
+    <div class="cfg-row"><span class="ck on">✓</span><i class="dot" style="background:var(--blue)"></i><span class="nm">CPU</span><span class="mono faint" style="font-size:9px">12%</span></div>
+    <div class="cfg-row"><span class="ck on">✓</span><i class="dot" style="background:var(--green)"></i><span class="nm">内存</span><span class="mono faint" style="font-size:9px">1.8G</span></div>
+    <div class="cfg-row"><span class="ck on">✓</span><i class="dot" style="background:var(--accent)"></i><span class="nm">GPU</span><span class="mono faint" style="font-size:9px">9%</span></div>
+    <div class="cfg-row"><span class="ck"></span><i class="dot" style="background:var(--orange)"></i><span class="nm">系统内存</span></div>
+    <div class="cfg-row"><span class="ck"></span><i class="dot" style="background:var(--red)"></i><span class="nm">系统 CPU</span></div>
+    <div class="panel-foot"><button class="btn sm">性能详情</button><span class="spacer"></span><span>1–5 项可勾选</span></div>
+  </div>
+
+  <div class="detail">
+    <div class="d-head">
+      <span class="t">性能详情</span>
+      <div class="seg" style="margin-left:8px"><button>1m</button><button>5m</button><button class="on">15m</button><button>1h</button></div>
+      <span class="spacer"></span>
+      <button class="btn sm">暂停</button>
+      <button class="icon-btn sm">×</button>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-top"><span class="nm">CPU / GPU</span><span class="val">当前 12.4% · 峰值 68% · 80% 阈值</span><span class="spacer"></span><span class="mono faint" style="font-size:9px">悬停查看读数</span></div>
+      <div class="chart-wrap">
+        <svg viewBox="0 0 640 132" preserveAspectRatio="none" aria-label="CPU 与 GPU 趋势">
+          <defs>
+            <linearGradient id="gCpu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--blue)" stop-opacity=".28"/><stop offset="1" stop-color="var(--blue)" stop-opacity="0"/></linearGradient>
+          </defs>
+          <g stroke="var(--line-soft)" stroke-width="1">
+            <line x1="0" y1="26" x2="640" y2="26"/><line x1="0" y1="52" x2="640" y2="52"/><line x1="0" y1="78" x2="640" y2="78"/><line x1="0" y1="104" x2="640" y2="104"/>
+          </g>
+          <line x1="0" y1="24" x2="640" y2="24" stroke="var(--orange)" stroke-width="1" stroke-dasharray="4 4" opacity=".7"/>
+          <text x="4" y="20" fill="var(--ink-faint)" font-size="8" font-family="ui-monospace,monospace">80%</text>
+          <path d="M0,112 L40,104 L80,98 L120,108 L160,92 L200,96 L240,84 L280,100 L320,90 L360,102 L400,94 L440,106 L480,98 L520,108 L560,100 L600,104 L640,104 L640,132 L0,132 Z" fill="url(#gCpu)"/>
+          <path d="M0,112 L40,104 L80,98 L120,108 L160,92 L200,96 L240,84 L280,100 L320,90 L360,102 L400,94 L440,106 L480,98 L520,108 L560,100 L600,104 L640,104" fill="none" stroke="var(--blue)" stroke-width="1.6"/>
+          <path d="M0,122 L40,120 L80,118 L120,122 L160,116 L200,119 L240,114 L280,120 L320,118 L360,121 L400,117 L440,120 L480,118 L520,122 L560,119 L600,120 L640,120" fill="none" stroke="var(--accent)" stroke-width="1.4" opacity=".85"/>
+          <line x1="452" y1="0" x2="452" y2="132" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="3 3"/>
+          <circle cx="452" cy="102" r="3" fill="var(--blue)"/>
+          <g transform="translate(410,6)"><rect width="92" height="34" rx="5" fill="var(--raised)" stroke="var(--line)"/><text x="7" y="13" fill="var(--ink-2)" font-size="8.5" font-family="ui-monospace,monospace">14:21:30</text><text x="7" y="26" fill="var(--ink-dim)" font-size="8.5" font-family="ui-monospace,monospace">CPU 12% GPU 9%</text></g>
+        </svg>
+      </div>
+    </div>
+
+    <div class="chart-card">
+      <div class="chart-top"><span class="nm">内存</span><span class="val">当前 1.82 GB · 系统 11.4 GB</span></div>
+      <div class="chart-wrap">
+        <svg viewBox="0 0 640 132" preserveAspectRatio="none" aria-label="内存趋势">
+          <g stroke="var(--line-soft)" stroke-width="1">
+            <line x1="0" y1="26" x2="640" y2="26"/><line x1="0" y1="52" x2="640" y2="52"/><line x1="0" y1="78" x2="640" y2="78"/><line x1="0" y1="104" x2="640" y2="104"/>
+          </g>
+          <path d="M0,96 L40,94 L80,92 L120,94 L160,90 L200,92 L240,88 L280,92 L320,90 L360,94 L400,90 L440,92 L480,90 L520,94 L560,92 L600,94 L640,94 L640,132 L0,132 Z" fill="var(--green)" opacity=".10"/>
+          <path d="M0,96 L40,94 L80,92 L120,94 L160,90 L200,92 L240,88 L280,92 L320,90 L360,94 L400,90 L440,92 L480,90 L520,94 L560,92 L600,94 L640,94" fill="none" stroke="var(--green)" stroke-width="1.6"/>
+          <path d="M0,54 L40,52 L80,50 L120,52 L160,48 L200,50 L240,46 L280,50 L320,48 L360,52 L400,48 L440,50 L480,48 L520,52 L560,50 L600,52 L640,52" fill="none" stroke="var(--orange)" stroke-width="1.4" opacity=".8"/>
+          <line x1="452" y1="0" x2="452" y2="132" stroke="var(--ink-faint)" stroke-width="1" stroke-dasharray="3 3"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="legend">
+      <span class="lg"><i style="background:var(--blue)"></i>应用 CPU</span>
+      <span class="lg"><i style="background:var(--accent)"></i>GPU</span>
+      <span class="lg"><i style="background:var(--green)"></i>应用内存</span>
+      <span class="lg off"><i style="background:var(--orange)"></i>系统内存</span>
+      <span class="lg off"><i style="background:var(--red)"></i>系统 CPU</span>
+    </div>
+    <div class="d-foot"><span>数据仅保存在内存，最多 1 小时；关闭面板即停止采样。</span><span class="spacer"></span><span class="mono" style="font-size:9px">2s 采样 · 1h 环形缓冲</span></div>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>标题栏读数即入口</h3><p>标题栏只常驻用户勾选的 1–5 项指标（24px 胶囊，等宽 10px），2 秒刷新；窄窗口从尾部自动丢弃，不挤占工具按钮。</p></div>
+<div class="note-card"><h3><span class="n">02</span>一个指标一种颜色</h3><p>CPU 蓝、内存绿、GPU 强调紫、系统内存琥珀、系统 CPU 红；读数、进度条、图例、详情曲线全部复用同一色。</p></div>
+<div class="note-card"><h3><span class="n">03</span>面板 360px 两段</h3><p>上半是指标条形读数，下半是常驻项勾选；底部固定「性能详情」入口，⌘⇧M 一键隐藏 / 恢复标题栏读数。</p></div>
+<div class="note-card"><h3><span class="n">04</span>详情连续趋势</h3><p>详情 760×620：时间窗 1m / 5m / 15m / 1h，CPU/GPU 与内存双图上下排列，80% 阈值虚线，悬停同步准线与读数。</p></div>
+<div class="note-card"><h3><span class="n">05</span>图例即筛选</h3><p>图例可点击开关对应曲线，关闭项降低透明度；峰值、当前值与阈值在同一行摘要里给出。</p></div>
+<div class="note-card"><h3><span class="n">06</span>采样有边界</h3><p>数据只保存在内存、最多 1 小时；面板关闭即停止采样，避免后台空转与隐私外泄。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

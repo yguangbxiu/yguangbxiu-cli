@@ -11,9 +11,10 @@ struct QuoteTrayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 6) {
-                Text(verbatim: QuoteL10n.text("Quotes"))
-                    .font(Theme.mono(9, weight: .medium))
-                    .foregroundStyle(Theme.chromeMuted)
+                Text(verbatim: QuoteL10n.text("Quotes").uppercased())
+                    .font(Theme.mono(10, weight: .medium))
+                    .tracking(0.6)
+                    .foregroundStyle(Theme.chromeFaint)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
                         ForEach(session.quotes) { quote in
@@ -22,18 +23,18 @@ struct QuoteTrayView: View {
                     }
                     .padding(.vertical, 1)
                 }
-                .frame(height: 22)
+                .frame(height: 24)
 
                 Button {
                     QuoteService.shared.addRecentOutput(session: session)
                 } label: {
                     Text(verbatim: "⌁ " + QuoteL10n.text("Recent"))
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
-                        .padding(.horizontal, 6)
-                        .frame(height: 19)
+                        .padding(.horizontal, 7)
+                        .frame(height: 24)
                         .background(
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                 .stroke(Theme.chromeHairline, lineWidth: 1)
                         )
                 }
@@ -46,9 +47,9 @@ struct QuoteTrayView: View {
                     Image(systemName: "doc.text.magnifyingglass")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.chromeMuted)
-                        .frame(width: 22, height: 19)
+                        .frame(width: 24, height: 24)
                         .background(
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                 .stroke(Theme.chromeHairline, lineWidth: 1)
                         )
                 }
@@ -60,7 +61,7 @@ struct QuoteTrayView: View {
             QuotePromptSheet(
                 title: QuoteL10n.text("Prompt preview"),
                 prompt: QuoteService.shared.preview(session: session, draft: session.composerDraft),
-                meta: QuoteL10n.format("%d quotes", session.quotes.count)
+                meta: QuoteTrayView.previewMeta(quotes: session.quotes, prompt: QuoteService.shared.preview(session: session, draft: session.composerDraft))
             )
         }
     }
@@ -68,60 +69,47 @@ struct QuoteTrayView: View {
     private func chip(_ quote: QuoteItem) -> some View {
         let isOpen = session.openQuoteID == quote.id
         let title = quote.chipLabel.isEmpty ? quote.source : quote.chipLabel
-        return HStack(spacing: 0) {
-            Button {
-                session.openQuoteID = isOpen ? nil : quote.id
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: quote.origin == .recentOutput
-                        ? "clock.arrow.circlepath"
-                        : "text.cursor")
-                        .font(.system(size: 8, weight: .semibold))
-                    // The chip names the CONTENT, not a generic capture mode:
-                    // two quotes from the same pane must read differently.
-                    // `chipLabel` (not `previewLine`) so an inline image badge
-                    // keeps its default form — see `QuoteItem.chipLabel`.
-                    Text(verbatim: title)
-                        .lineLimit(1)
-                        .frame(maxWidth: 150, alignment: .leading)
-                    Text("\(quote.rowCount)")
-                        .foregroundStyle(Theme.chromeMuted)
-                    if quote.delivery == .file {
-                        Text("@")
-                            .foregroundStyle(Theme.chromeMuted)
-                    }
-                    if !quote.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 7.5, weight: .semibold))
-                            .foregroundStyle(Theme.chromeMuted)
-                    }
-                }
-                .font(Theme.mono(9.5))
-                .foregroundStyle(Theme.chromeForeground)
-                .padding(.leading, 6)
-                .frame(height: 19)
-                .contentShape(Rectangle())
-            }
-            .help(QuoteL10n.format("%@ · %d rows · %@", quote.source, quote.rowCount, byteText(quote.byteCount)))
-
-            Button {
-                onRemove(quote.id)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .semibold))
+        return Button {
+            session.openQuoteID = isOpen ? nil : quote.id
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: quote.origin == .recentOutput
+                    ? "clock.arrow.circlepath"
+                    : "text.cursor")
+                    .font(.system(size: 10, weight: .semibold))
+                // The chip names the CONTENT, not a generic capture mode:
+                // two quotes from the same pane must read differently.
+                // `chipLabel` (not `previewLine`) so an inline image badge
+                // keeps its default form — see `QuoteItem.chipLabel`.
+                Text(verbatim: title)
+                    .lineLimit(1)
+                    .frame(maxWidth: 150, alignment: .leading)
+                Text("\(quote.rowCount)")
                     .foregroundStyle(Theme.chromeMuted)
-                    .frame(width: 19, height: 19)
-                    .contentShape(Rectangle())
+                if quote.delivery == .file {
+                    Text("@")
+                        .foregroundStyle(Theme.chromeMuted)
+                }
+                if !quote.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.chromeMuted)
+                }
             }
-            .accessibilityLabel(Text(verbatim: QuoteL10n.text("Remove") + " " + title))
-            .help(QuoteL10n.text("Remove"))
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.chromeForeground)
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(QuoteL10n.format("%@ · %d rows · %@", quote.source, quote.rowCount, byteText(quote.byteCount)))
+        .accessibilityLabel(Text(verbatim: title))
         .background(
-            RoundedRectangle(cornerRadius: 5)
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
                 .fill(isOpen ? Theme.chromeActive : Theme.chromeHover.opacity(0.6))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md)
                         .stroke(Theme.chromeHairline, lineWidth: 1)
                 )
         )
@@ -132,6 +120,12 @@ struct QuoteTrayView: View {
                 // lands on the first quote — "reply 1 + reply 2 together".
                 .id(quote.id)
         }
+    }
+
+    static func previewMeta(quotes: [QuoteItem], prompt: String) -> String {
+        let tokens = QuotePromptBuilder.estimatedTokens(prompt)
+        return QuoteL10n.format("%d quotes", quotes.count)
+            + " · " + QuoteL10n.format("~%d tokens", tokens)
     }
 
     private func binding(for id: UUID) -> Binding<Bool> {
@@ -172,7 +166,7 @@ private struct QuoteEditorPopover: View {
                         .lineLimit(1)
                     if quote.origin == .selection {
                         Text(verbatim: QuoteL10n.text("Selected text"))
-                            .font(Theme.mono(8))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                             .padding(.horizontal, 4)
                             .frame(height: 14)
@@ -183,18 +177,18 @@ private struct QuoteEditorPopover: View {
                     }
                     Spacer(minLength: 4)
                     Text(verbatim: QuoteL10n.format("%d rows · %@", quote.rowCount, byteText(quote.byteCount)))
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                     // Close where the eye already is. The popover is large
                     // enough to bury the chip, so "click the chip again" is a
                     // guess; Esc does the same thing.
                     Button(action: close) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 8.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.chromeMuted)
                             .frame(width: 17, height: 15)
                             .background(
-                                RoundedRectangle(cornerRadius: 4)
+                                RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                     .fill(Theme.chromeHover)
                             )
                     }
@@ -212,17 +206,17 @@ private struct QuoteEditorPopover: View {
                 .frame(height: 108)
                 .padding(6)
                 .background(
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md)
                         .fill(Theme.chromeBackground)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 5)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md)
                                 .stroke(Theme.chromeHairline, lineWidth: 1)
                         )
                 )
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(verbatim: QuoteL10n.text("Note for this block"))
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                     TextEditor(text: noteBinding)
                         .font(Theme.mono(10.5))
@@ -245,10 +239,10 @@ private struct QuoteEditorPopover: View {
                             doneButton
                         }
                         .background(
-                            RoundedRectangle(cornerRadius: 5)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md)
                                 .fill(Theme.chromeBackground)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
+                                    RoundedRectangle(cornerRadius: Theme.Radius.md)
                                         .stroke(Theme.chromeHairline, lineWidth: 1)
                                 )
                         )
@@ -262,11 +256,18 @@ private struct QuoteEditorPopover: View {
                 .labelsHidden()
                 .disabled(QuoteService.shared.requiresInline(session))
 
+                Text(verbatim: QuoteL10n.text(
+                    "Inline suits ≤ 30 rows; longer content is suggested as a file so the input isn't flooded."
+                ))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.chromeFaint)
+                .fixedSize(horizontal: false, vertical: true)
+
                 if QuoteService.shared.requiresInline(session) {
                     Text(verbatim: QuoteL10n.text(
                         "SSH session: file delivery is disabled — the remote agent cannot read a local path."
                     ))
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -286,7 +287,7 @@ private struct QuoteEditorPopover: View {
                 }
             }
             .padding(10)
-            .frame(width: 360)
+            .frame(width: 280)
             // Esc closes from anywhere inside, including while the caret is in
             // the note field (an NSTextView swallows plain key handling; the
             // exit command is the one path that still reaches us).
@@ -304,7 +305,7 @@ private struct QuoteEditorPopover: View {
                 QuotePromptSheet(
                     title: QuoteL10n.text("Prompt preview"),
                     prompt: QuoteService.shared.preview(session: session, draft: session.composerDraft),
-                    meta: QuoteL10n.format("%d quotes", session.quotes.count)
+                    meta: QuoteTrayView.previewMeta(quotes: session.quotes, prompt: QuoteService.shared.preview(session: session, draft: session.composerDraft))
                 )
             }
         }
@@ -322,7 +323,7 @@ private struct QuoteEditorPopover: View {
             HStack(spacing: 4) {
                 Text(verbatim: "⌘ ↵")
                     .padding(.horizontal, 4)
-                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: 3))
+                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 Text(verbatim: QuoteL10n.text("Done"))
             }
             .font(Theme.mono(10))
@@ -378,7 +379,7 @@ struct SelectionQuoteBar: View {
                     .padding(.horizontal, 8)
                     .frame(height: 22)
                     .background(
-                        RoundedRectangle(cornerRadius: 5)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md)
                             .fill(Theme.chromeHover)
                     )
             }
@@ -395,10 +396,10 @@ struct SelectionQuoteBar: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg)
                 .fill(Theme.chromeBackground.opacity(0.98))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
+                    RoundedRectangle(cornerRadius: Theme.Radius.lg)
                         .stroke(Theme.chromeHairline, lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
@@ -421,7 +422,7 @@ struct QuotePromptSheet: View {
                     .font(.system(size: 13, weight: .medium))
                 Spacer()
                 Text(meta)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
             }
             ScrollView {
@@ -432,10 +433,10 @@ struct QuotePromptSheet: View {
             }
             .padding(8)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: Theme.Radius.md)
                     .fill(Theme.chromeBackground)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md)
                             .stroke(Theme.chromeHairline, lineWidth: 1)
                     )
             )
@@ -457,6 +458,7 @@ struct QuoteSentSheet: View {
     let record: QuoteSendRecord
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingPurge = false
+    @State private var showingHistory = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -465,8 +467,20 @@ struct QuoteSentSheet: View {
                     .font(.system(size: 13, weight: .medium))
                 Spacer()
                 Text(meta)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
+                if session.quoteSendHistory.count > 1 {
+                    Button {
+                        showingHistory = true
+                    } label: {
+                        Text(verbatim: QuoteL10n.format("Sent (%d)", session.quoteSendHistory.count))
+                            .font(Theme.mono(10, weight: .medium))
+                            .foregroundStyle(Theme.semanticAccent)
+                    }
+                    .buttonStyle(.plain)
+                    .hoverCursor(.pointingHand)
+                    .help(QuoteL10n.text("Recently sent quotes"))
+                }
             }
 
             ScrollView {
@@ -483,7 +497,7 @@ struct QuoteSentSheet: View {
                                 failure.url.lastPathComponent,
                                 failure.reason
                             ))
-                            .font(Theme.mono(9.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(.orange)
                         }
                     }
@@ -491,28 +505,28 @@ struct QuoteSentSheet: View {
                     if !record.files.isEmpty {
                         Divider()
                         Text(verbatim: QuoteL10n.text("Files"))
-                            .font(Theme.mono(9, weight: .medium))
+                            .font(Theme.mono(10, weight: .medium))
                             .foregroundStyle(Theme.chromeMuted)
                         ForEach(record.files, id: \.url) { ref in
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack {
                                     Text(ref.url.path)
-                                        .font(Theme.mono(9.5))
+                                        .font(Theme.mono(10))
                                         .textSelection(.enabled)
                                     Spacer()
                                     Text(verbatim: QuoteL10n.format("%d rows · %@", ref.rows, byteText(ref.bytes)))
-                                        .font(Theme.mono(9))
+                                        .font(Theme.mono(10))
                                         .foregroundStyle(Theme.chromeMuted)
                                 }
                                 Text(QuoteService.shared.contents(of: ref)
                                     ?? QuoteL10n.text("(cleaned up — this path no longer exists)"))
-                                    .font(Theme.mono(9.5))
+                                    .font(Theme.mono(10))
                                     .foregroundStyle(Theme.chromeMuted)
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(5)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 4)
+                                        RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                             .fill(Theme.chromeBackground)
                                     )
                             }
@@ -523,17 +537,17 @@ struct QuoteSentSheet: View {
                         Text(verbatim: QuoteL10n.text(
                             "Files have been cleaned up. The @path in the prompt above only existed at send time."
                         ))
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                     }
                 }
             }
             .padding(8)
             .background(
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: Theme.Radius.md)
                     .fill(Theme.chromeBackground)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md)
                             .stroke(Theme.chromeHairline, lineWidth: 1)
                     )
             )
@@ -550,6 +564,9 @@ struct QuoteSentSheet: View {
         }
         .padding(14)
         .frame(width: 680, height: 560)
+        .sheet(isPresented: $showingHistory) {
+            QuoteSentHistorySheet(session: session)
+        }
         .confirmationDialog(
             QuoteL10n.text("Delete the files behind this prompt?"),
             isPresented: $confirmingPurge,
@@ -583,4 +600,105 @@ private func byteText(_ bytes: Int) -> String {
     if bytes < 1024 { return "\(bytes) B" }
     if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024) }
     return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
+}
+
+
+/// 原型 09：已发送引用按时间列出，标明内联 / 文件、来源、行数与时间，
+/// 可一键复制再次使用。
+struct QuoteSentHistorySheet: View {
+    @Bindable var session: Session
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: QuoteL10n.text("Sent quotes"))
+                    .font(.system(size: 13, weight: .medium))
+                Spacer()
+                Text(verbatim: QuoteL10n.format("%d quotes", session.quoteSendHistory.count))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.chromeMuted)
+            }
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(session.quoteSendHistory) { item in
+                        row(item)
+                        if item.id != session.quoteSendHistory.last?.id {
+                            Rectangle()
+                                .fill(Theme.chromeHairline.opacity(0.6))
+                                .frame(height: 1)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.md)
+                        .fill(Theme.chromeBackground)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: Theme.Radius.md)
+                                .stroke(Theme.chromeHairline, lineWidth: 1)
+                        )
+                )
+            }
+            HStack {
+                Spacer()
+                Button(QuoteL10n.text("Done")) { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(14)
+        .frame(width: 460, height: 400)
+    }
+
+    private func row(_ item: QuoteSendRecord) -> some View {
+        let first = item.quotes.first
+        let isFile = first?.delivery == .file || !item.files.isEmpty
+        let title = (first?.chipLabel.isEmpty == false ? first?.chipLabel : first?.source) ?? QuoteL10n.text("Quote")
+        let rows = item.quotes.reduce(0) { $0 + $1.rowCount }
+        let hasNote = item.quotes.contains { !$0.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let time = Self.timeFormatter.string(from: item.at)
+        return HStack(spacing: 10) {
+            Text(verbatim: isFile ? "File @" : QuoteL10n.text("Inline"))
+                .font(Theme.mono(10, weight: .medium))
+                .foregroundStyle(Theme.chromeMuted)
+                .padding(.horizontal, 5)
+                .frame(height: 16)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm)
+                        .strokeBorder(Theme.chromeHairline, lineWidth: 1)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: "\(title) · \(QuoteL10n.format("%d rows", rows))")
+                    .font(Theme.mono(11, weight: .medium))
+                    .foregroundStyle(Theme.chromeForeground)
+                    .lineLimit(1)
+                Text(verbatim: [time, hasNote ? QuoteL10n.text("with note") : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Button {
+                writeToGeneralPasteboard(item.prompt)
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .hoverCursor(.pointingHand)
+            .help(QuoteL10n.text("Copy prompt"))
+        }
+        .padding(.vertical, 8)
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .short
+        formatter.timeStyle = .short
+        return formatter
+    }()
 }

@@ -95,11 +95,11 @@ private struct VirtualWorkspaceSuggestionsSheet: View {
                     }
                     .frame(height: min(240, max(44, CGFloat(candidates.count) * 31 + 8)))
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(Theme.chromeBackground)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                     )
                     .padding(1)
@@ -161,7 +161,7 @@ private struct VirtualWorkspaceSuggestionsSheet: View {
             .frame(height: 30)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(isOn ? Theme.sidebarFlowInput.opacity(0.08) : Color.clear)
             )
             .contentShape(Rectangle())

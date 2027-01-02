@@ -191,7 +191,7 @@ private struct SidebarConversationRow: View {
     @State private var rowRect: CGRect = .zero
 
     private var titleFont: Font {
-        Theme.sidebarDisplay(13.5, weight: isSelected || activity.isRunning || hasUnread ? .medium : .regular)
+        Theme.sidebarDisplay(13, weight: isSelected || activity.isRunning || hasUnread ? .semibold : .medium)
     }
 
     private var session: Session { entry.row.session }
@@ -252,7 +252,7 @@ private struct SidebarConversationRow: View {
                     // a promoted orphan is a top-level row now.
                     if entry.parentTitle != nil {
                         Text(verbatim: "↳")
-                            .font(Theme.sidebarDisplay(9))
+                            .font(Theme.sidebarMono(10))
                             .foregroundStyle(Theme.chromeFaint)
                     }
                     Text(title)
@@ -278,8 +278,8 @@ private struct SidebarConversationRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .background {
             if isBulkSelecting {
                 GeometryReader { proxy in
@@ -303,10 +303,10 @@ private struct SidebarConversationRow: View {
             // lightening — no violet bar, no state wash, no flowing frame.
             ZStack {
                 if isSelected {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Theme.sidebarSelectedCardFill)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
                                 .strokeBorder(Theme.sidebarSelectedCardStroke, lineWidth: 2)
                         )
                         .overlay(alignment: .leading) {
@@ -317,7 +317,7 @@ private struct SidebarConversationRow: View {
                                 .padding(.leading, 3)
                         }
                 } else if isBulkChecked {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .fill(Theme.taskSelectionStyle.fill.opacity(0.45))
                 } else if isHovered {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -433,9 +433,9 @@ private struct SidebarConversationRow: View {
 
             HStack(spacing: 4) {
                 Image(systemName: "folder")
-                    .font(Theme.sidebarSystem(size: 10.5))
+                    .font(Theme.sidebarSystem(size: 10))
                 Text(entry.workspace.title)
-                    .font(Theme.sidebarMono(10.5))
+                    .font(Theme.sidebarMono(10))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

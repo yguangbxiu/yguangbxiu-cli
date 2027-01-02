@@ -65,7 +65,7 @@ struct SavedCommandVariableTools: View {
                 entries: SavedCommandVariableCatalog.keys
             )
             Text(String(localized: "Repeat with {{delete:3}} (1–20 times). {{enter}} must be last.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -75,7 +75,7 @@ struct SavedCommandVariableTools: View {
     private func cheatGroup(title: String, entries: [SavedCommandVariableCatalog.Entry]) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(verbatim: title)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
                       alignment: .leading, spacing: 5) {
@@ -103,7 +103,7 @@ struct SavedCommandVariableTools: View {
                 insert(token)
             } label: {
                 Text(String(localized: "Insert", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
             }
             .buttonStyle(.plain)
             .hoverCursor(.pointingHand)
@@ -114,7 +114,7 @@ struct SavedCommandVariableTools: View {
                 Text(copiedToken == token
                      ? String(localized: "Copied", bundle: .ygbxResources)
                      : String(localized: "Copy", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
             }
             .buttonStyle(.plain)
             .hoverCursor(.pointingHand)
@@ -152,15 +152,15 @@ struct SavedCommandVariableTools: View {
                     Text(isPlaying
                          ? String(localized: "Pause", bundle: .ygbxResources)
                          : String(localized: "Play", bundle: .ygbxResources))
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                 }
                 .buttonStyle(.plain).hoverCursor(.pointingHand)
                 Button { stopPlayback(); stepForward() } label: {
-                    Text(String(localized: "Next", bundle: .ygbxResources)).font(Theme.mono(9.5))
+                    Text(String(localized: "Next", bundle: .ygbxResources)).font(Theme.mono(10))
                 }
                 .buttonStyle(.plain).hoverCursor(.pointingHand)
                 Button { stopPlayback(); replayStep = 0 } label: {
-                    Text(String(localized: "Reset", bundle: .ygbxResources)).font(Theme.mono(9.5))
+                    Text(String(localized: "Reset", bundle: .ygbxResources)).font(Theme.mono(10))
                 }
                 .buttonStyle(.plain).hoverCursor(.pointingHand)
             }
@@ -172,7 +172,7 @@ struct SavedCommandVariableTools: View {
                     Text(String.localizedStringWithFormat(
                         String(localized: "Step %d of %d", bundle: .ygbxResources),
                         replayStep + 1, all.count
-                    )).font(Theme.mono(9)).foregroundStyle(Theme.chromeFaint)
+                    )).font(Theme.mono(10)).foregroundStyle(Theme.chromeFaint)
                     Text(current.lineAfter.isEmpty
                          ? String(localized: "(input line cleared)", bundle: .ygbxResources)
                          : current.lineAfter)
@@ -184,7 +184,7 @@ struct SavedCommandVariableTools: View {
                         .bracketBorder()
                     if let noteKey = current.noteKey {
                         Text(String(localized: String.LocalizationValue(noteKey), bundle: .ygbxResources))
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(current.role == .submit ? Theme.activityFailureInk : Theme.chromeFaint)
                     }
                 }

@@ -165,7 +165,7 @@ struct SidebarKeyHintChip: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(Theme.sidebarMono(9))
+            .font(Theme.sidebarMono(10))
             .monospacedDigit()
             .foregroundStyle(Theme.taskSelection)
             .padding(.horizontal, 5)

@@ -3,6 +3,13 @@ import Foundation
 import Observation
 import os
 
+
+/// Active folder changed — menu rows scoped to the current project's saved
+/// commands rebuild from it (AppDelegate observes).
+extension Notification.Name {
+    static let ygbxActiveWorkspaceChanged = Notification.Name("ygbx.workspace.activated")
+}
+
 extension Array {
     /// Step `direction` from `current`, wrapping at both ends. Used by tab
     /// and pane cycling. Direction can be any non-zero `Int`; positive walks
@@ -2645,6 +2652,9 @@ final class WorkspaceStore {
             TaskMRU.shared.touch(session.id)
         }
         scheduleSave()
+        // The File menu lists this project's saved commands — rebuild so a
+        // project-scoped command's shortcut appears with its folder.
+        NotificationCenter.default.post(name: .ygbxActiveWorkspaceChanged, object: nil)
     }
 
     private func restoreClosedArchives(_ persisted: [ClosedWorkspaceArchive]?) {
@@ -5479,6 +5489,20 @@ final class WorkspaceStore {
                     session.celebrateDone()
                 } else {
                     session.clearDoneCelebration()
+                }
+                // 原型 07「▶ 运行」: write the exit code + duration back to the
+                // saved command that was launched, so its editor shows the
+                // last run in place.
+                if let runId = session.pendingSavedRunId {
+                    session.pendingSavedRunId = nil
+                    let completed = session.lastCompletedCommand
+                    SavedCommandStore.shared.noteRun(
+                        id: runId,
+                        command: completed?.text ?? session.lastCommandText ?? "",
+                        exitCode: exit,
+                        duration: duration,
+                        at: completed?.finishedAt ?? Date()
+                    )
                 }
             }
             // A non-zero exit on a backgrounded tab is worth a nudge;

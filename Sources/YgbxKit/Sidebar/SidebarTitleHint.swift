@@ -307,11 +307,11 @@ struct SidebarTitleHintCard: View {
             // can be translucent when the window is glass, and a floating card
             // that lets the terminal read through it cannot be read at all.
             ZStack {
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg)
                     .fill(.regularMaterial)
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg)
                     .fill(Theme.chromeBackground.opacity(0.92))
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg)
                     .strokeBorder(Theme.chromeHairline.opacity(0.9), lineWidth: 1)
             }
             .compositingGroup()

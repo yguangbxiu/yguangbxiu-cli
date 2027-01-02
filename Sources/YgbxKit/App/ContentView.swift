@@ -187,7 +187,7 @@ struct ContentView: View {
             }
             .padding(.trailing, Theme.chromeBarEdgeInset)
         }
-        .frame(height: 32)
+        .frame(height: Theme.Height.titlebar)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: TopStripWidthKey.self, value: proxy.size.width)

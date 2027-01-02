@@ -90,7 +90,7 @@ struct PerfDetailView: View {
                     .font(Theme.mono(13.5, weight: .semibold))
                     .foregroundStyle(Theme.chromeForeground)
                 Text(LocalizedStringKey("Continuous sampling trend · 2s interval"), bundle: .ygbxResources)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
             }
             Spacer(minLength: 12)
@@ -122,7 +122,7 @@ struct PerfDetailView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 5)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md)
                         .fill(isOn ? Theme.chromeSelection : Color.clear)
                 )
                 .contentShape(Rectangle())
@@ -309,7 +309,7 @@ struct PerfDetailView: View {
             Spacer(minLength: 8)
             Text(verbatim: hint)
         }
-        .font(Theme.mono(9.5))
+        .font(Theme.mono(10))
         .foregroundStyle(Theme.chromeMuted)
         .frame(height: 18)
     }
@@ -344,7 +344,7 @@ private struct PerfStatCard: View {
                     .fill(kind.tint)
                     .frame(width: 5, height: 5)
                 Text(LocalizedStringKey(titleKey), bundle: .ygbxResources)
-                    .font(Theme.mono(9, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .tracking(1.0)
                     .foregroundStyle(Theme.chromeMuted)
             }
@@ -353,15 +353,15 @@ private struct PerfStatCard: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.chromeForeground)
             Text(verbatim: detail)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .monospacedDigit()
                 .foregroundStyle(Theme.chromeMuted)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.chromeHover.opacity(0.6)))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.chromeHairline, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(Theme.chromeHover.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.chromeHairline, lineWidth: 1))
     }
 }
 
@@ -389,8 +389,8 @@ private struct PerfChartCard<Chart: View>: View {
         .padding(.horizontal, 12)
         .padding(.top, 9)
         .padding(.bottom, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.chromeHover.opacity(0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.chromeHairline, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.lg).fill(Theme.chromeHover.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.lg).stroke(Theme.chromeHairline, lineWidth: 1))
     }
 
     private func legendButton(_ item: PerfLegendItem) -> some View {
@@ -402,12 +402,12 @@ private struct PerfChartCard<Chart: View>: View {
                     .fill(item.color.opacity(item.isOn ? 1 : 0.3))
                     .frame(width: 5, height: 5)
                 Text(LocalizedStringKey(item.labelKey), bundle: .ygbxResources)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(item.isOn ? Theme.chromeForeground : Theme.chromeMuted.opacity(0.65))
             }
             .padding(.horizontal, 5)
             .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 4).fill(item.isOn ? Theme.chromeHover : Color.clear))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(item.isOn ? Theme.chromeHover : Color.clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -512,7 +512,7 @@ private struct PerfChartView: View {
             line.addLine(to: CGPoint(x: plot.maxX, y: y))
             context.stroke(line, with: .color(gridColor), lineWidth: 0.5)
             let label = Text(formatY(tick))
-                .font(.system(size: 8.5, design: .monospaced))
+                .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(axisColor)
             context.draw(label, at: CGPoint(x: plot.minX - 5, y: y), anchor: .trailing)
         }
@@ -530,7 +530,7 @@ private struct PerfChartView: View {
                     ? .topLeading
                     : (fraction == 1 ? .topTrailing : .top)
                 let label = Text(perfFormatClock(points[index].time))
-                    .font(.system(size: 8, design: .monospaced))
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(axisColor)
                 context.draw(label, at: CGPoint(x: x, y: plot.maxY + 5), anchor: anchor)
             }
@@ -606,14 +606,14 @@ private struct PerfChartView: View {
         let width: CGFloat = 196
         let left = min(max(6, x + 10), max(6, size.width - width - 6))
         return Text(verbatim: tooltip(points[index]))
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeForeground)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .frame(width: width, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 5).fill(surface.opacity(0.97)))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.chromeHairline, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.md).fill(surface.opacity(0.97)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.chromeHairline, lineWidth: 1))
             .offset(x: left, y: 4)
             .allowsHitTesting(false)
     }

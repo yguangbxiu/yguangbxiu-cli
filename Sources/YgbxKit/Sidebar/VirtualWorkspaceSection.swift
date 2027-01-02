@@ -86,7 +86,7 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
             }
             if isOpen {
                 content()
-                    .padding(.leading, 10)
+                    .padding(.leading, 12)
                     .padding(.top, 2)
                     .background(alignment: .topLeading) {
                         GeometryReader { geo in
@@ -98,7 +98,7 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
                     }
             }
         }
-        .padding(.bottom, isOpen ? 0 : 12)
+        .padding(.bottom, isOpen ? 0 : 8)
     }
 
     // MARK: - Header
@@ -117,8 +117,8 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
                         base: Color(nsColor: CircuitPalette.text),
                         accent: accent
                     )
-                    .font(.system(size: 14.5, weight: .bold))
-                    .kerning(0.145)
+                    .font(.system(size: 15, weight: .semibold))
+                    .kerning(0.1)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(0)
@@ -137,13 +137,13 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.leading, 10)
-        .padding(.trailing, 12)
-        .padding(.vertical, 10)
-        .frame(minHeight: 46)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .frame(minHeight: 40)
         .background(headerBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(
                     dropActive ? accent : Color(nsColor: CircuitPalette.projLine),
                     lineWidth: dropActive ? 1.5 : 1
@@ -230,9 +230,9 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(isFoldHovered ? Color(nsColor: CircuitPalette.text) : Color(nsColor: CircuitPalette.muted))
                 .rotationEffect(.degrees(isOpen ? 0 : -90))
-                .frame(width: 16, height: 26)
+                .frame(width: 16, height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(isFoldHovered ? Color(nsColor: CircuitPalette.text).opacity(0.06) : Color.clear)
                 )
                 .contentShape(Rectangle())
@@ -246,15 +246,15 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
 
     private var iconPlate: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(accent.opacity(0.15))
             Image(systemName: "square.stack")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(accent)
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(accent.opacity(0.28), lineWidth: 1)
         }
-        .frame(width: 26, height: 26)
+        .frame(width: 24, height: 24)
         .accessibilityHidden(true)
     }
 
@@ -319,11 +319,11 @@ struct VirtualWorkspaceFolderView<Content: View>: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .fill(Theme.chromeBackground)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
                     .strokeBorder(accent.opacity(0.85), lineWidth: 1)
             )
             .focused($renameFocused)

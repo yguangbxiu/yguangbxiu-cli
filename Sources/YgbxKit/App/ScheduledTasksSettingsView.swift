@@ -190,7 +190,7 @@ struct ScheduledTasksSettingsView: View {
             }
             Spacer(minLength: 0)
             Text(String(localized: "Right-click a folder in the sidebar to set a scheduled task for it.", bundle: .ygbxResources))
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(8)
@@ -240,15 +240,15 @@ struct ScheduledTasksSettingsView: View {
                 if count > 0 {
                     HStack(spacing: 1) {
                         Image(systemName: "clock")
-                            .font(.system(size: 8, weight: .medium))
+                            .font(.system(size: 10, weight: .medium))
                         Text(verbatim: "\(count)")
-                            .font(Theme.mono(9, weight: .medium))
+                            .font(Theme.mono(10, weight: .medium))
                             .monospacedDigit()
                     }
                     .foregroundStyle(countColor)
                 } else {
                     Text(verbatim: "·")
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeFaint)
                 }
             }
@@ -277,7 +277,7 @@ struct ScheduledTasksSettingsView: View {
                     beginNew(folder: folderFilter)
                 } label: {
                     Text(String(localized: "+ New", bundle: .ygbxResources))
-                        .font(Theme.mono(9.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
@@ -328,7 +328,7 @@ struct ScheduledTasksSettingsView: View {
 
     private func paneCaption(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(Theme.mono(9, weight: .medium))
+            .font(Theme.mono(10, weight: .medium))
             .tracking(0.8)
             .foregroundStyle(Theme.chromeFaint)
     }
@@ -336,14 +336,14 @@ struct ScheduledTasksSettingsView: View {
     private func filterChip(_ path: String) -> some View {
         HStack(spacing: 3) {
             Text(verbatim: ScheduledTaskDisplay.folderName(path))
-                .font(Theme.mono(8.5, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .foregroundStyle(Theme.chromeForeground)
                 .lineLimit(1)
             Button {
                 folderFilter = nil
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 7, weight: .bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(Theme.chromeMuted)
                     .frame(width: 12, height: 12)
                     .contentShape(Rectangle())
@@ -366,7 +366,7 @@ struct ScheduledTasksSettingsView: View {
                 .font(Theme.mono(10.5))
                 .foregroundStyle(Theme.chromeForeground)
             Text(String(localized: "Right-click a folder in the sidebar, or press + New.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -598,7 +598,7 @@ private struct ScheduledRuleRowView: View {
                     Spacer(minLength: 0)
                 }
                 Text(verbatim: "\(ScheduledTaskDisplay.scheduleSummary(rule)) · \(targetLabel)")
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -648,13 +648,13 @@ private struct ScheduledRuleRowView: View {
         if let last = rule.lastRun {
             HStack(spacing: 3) {
                 Text(verbatim: ScheduledTaskDisplay.outcomeIcon(last.outcome))
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(verbatim: String.localizedStringWithFormat(
                     String(localized: "Last %@ · %@", bundle: .ygbxResources),
                     ScheduledTaskDisplay.stampLabel(last.at, timeZoneID: rule.timeZoneID),
                     ScheduledTaskDisplay.outcomeShortTitle(last.outcome)
                 ))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .lineLimit(1)
                 .truncationMode(.tail)
             }
@@ -662,9 +662,9 @@ private struct ScheduledRuleRowView: View {
         } else {
             HStack(spacing: 3) {
                 Text(verbatim: "○")
-                    .font(.system(size: 8))
+                    .font(.system(size: 10))
                 Text(String(localized: "Never run", bundle: .ygbxResources))
-                    .font(Theme.mono(8.5))
+                    .font(Theme.mono(10))
             }
             .foregroundStyle(Theme.chromeFaint)
         }
@@ -694,12 +694,12 @@ private struct ScheduledRuleRowView: View {
 
     private func chip(_ text: String, color: Color, ink: Color) -> some View {
         Text(verbatim: text)
-            .font(Theme.mono(8.5, weight: .medium))
+            .font(Theme.mono(10, weight: .medium))
             .foregroundStyle(ink)
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(color.opacity(0.14))
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(color.opacity(0.30), lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(color.opacity(0.30), lineWidth: 0.8))
             .lineLimit(1)
     }
 }
@@ -830,10 +830,10 @@ private struct ScheduledTaskEditor: View {
     private func sourceBanner(_ folder: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: "clock")
-                .font(.system(size: 9.5))
+                .font(.system(size: 10))
                 .foregroundStyle(Theme.taskSelection)
             Text(String(localized: "Created from the folder menu — this folder is prefilled as the target; you can still switch to an existing task.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -860,7 +860,7 @@ private struct ScheduledTaskEditor: View {
                     selection: $draft.frequency
                 )
                 Text(verbatim: ScheduledTaskDisplay.frequencyNote(draft.frequency))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
                     .fixedSize(horizontal: false, vertical: true)
                 if draft.frequency == .weekly {
@@ -869,7 +869,7 @@ private struct ScheduledTaskEditor: View {
                         weekdayPicker
                             .frame(width: 168)
                         Text(verbatim: ScheduledTaskDisplay.weekdayTitle(draft.weekday))
-                            .font(Theme.mono(9.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                         Spacer(minLength: 0)
                     }
@@ -927,7 +927,7 @@ private struct ScheduledTaskEditor: View {
                     .font(Theme.mono(10.5, weight: .medium))
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.chromeFaint)
             }
             .foregroundStyle(Theme.chromeForeground)
@@ -960,7 +960,7 @@ private struct ScheduledTaskEditor: View {
                     .font(Theme.mono(10.5, weight: .medium))
                     .monospacedDigit()
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 7.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.chromeFaint)
             }
             .foregroundStyle(Theme.chromeForeground)
@@ -992,7 +992,7 @@ private struct ScheduledTaskEditor: View {
                     applyQuick(delta)
                 } label: {
                     Text(verbatim: ScheduledTaskDisplay.quickChipTitle(delta))
-                        .font(Theme.mono(8.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2.5)
@@ -1006,7 +1006,7 @@ private struct ScheduledTaskEditor: View {
                 .help(String(localized: "Switches to Once and sets the time relative to now", bundle: .ygbxResources))
             }
             Text(String(localized: "Switches to Once", bundle: .ygbxResources))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -1032,29 +1032,29 @@ private struct ScheduledTaskEditor: View {
             switch summary.state {
             case .scheduled:
                 Image(systemName: "clock")
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.activitySuccessInk)
                 Text(verbatim: scheduledText)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeForeground)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             case .past:
                 Image(systemName: "clock")
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.activityFailureInk)
                 Text(verbatim: String.localizedStringWithFormat(
                     String(localized: "That time has passed (%@) — pick a future time, or", bundle: .ygbxResources),
                     summary.dayText
                 ))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.activityFailureInk)
                 .fixedSize(horizontal: false, vertical: true)
                 Button {
                     applyQuick(5)
                 } label: {
                     Text(String(localized: "Change to 5 minutes later", bundle: .ygbxResources))
-                        .font(Theme.mono(9.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .underline()
                 }
@@ -1063,19 +1063,19 @@ private struct ScheduledTaskEditor: View {
                 Spacer(minLength: 0)
             case .missingDate:
                 Image(systemName: "clock")
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.chromeFaint)
                 Text(String(localized: "Pick a date and time, or use the quick buttons below (5 / 10 minutes later).", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             case .invalid:
                 Image(systemName: "clock")
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.activityFailureInk)
                 Text(String(localized: "Invalid date — pick it again.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.activityFailureInk)
                 Spacer(minLength: 0)
             }
@@ -1126,7 +1126,7 @@ private struct ScheduledTaskEditor: View {
                     draft.weekday = day
                 } label: {
                     Text(verbatim: ScheduledTaskDisplay.weekdayShortTitles[day - 1])
-                        .font(Theme.mono(9.5, weight: on ? .semibold : .regular))
+                        .font(Theme.mono(10, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Theme.chromeForeground : Theme.chromeMuted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
@@ -1152,10 +1152,10 @@ private struct ScheduledTaskEditor: View {
     private var peakRow: some View {
         HStack(spacing: 6) {
             Image(systemName: "sparkles")
-                .font(.system(size: 9.5))
+                .font(.system(size: 10))
                 .foregroundStyle(Theme.activityAttentionInk)
             Text(String(localized: "DeepSeek off-peak window 00:30–08:30 (Beijing time)", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -1164,7 +1164,7 @@ private struct ScheduledTaskEditor: View {
                 draft.timeZoneID = "Asia/Shanghai"
             } label: {
                 Text(String(localized: "Apply 01:00", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(Theme.chromeForeground)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
@@ -1272,7 +1272,7 @@ private struct ScheduledTaskEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             if targetOptions.isEmpty {
                 Text(String(localized: "No open tasks to inject into — open one first, or switch the target to a folder.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -1289,7 +1289,7 @@ private struct ScheduledTaskEditor: View {
             }
             if !draft.taskId.isEmpty && !selectedExists {
                 Text(String(localized: "The selected task is closed right now — pick another task or switch to a folder target.", bundle: .ygbxResources))
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.activityFailureInk)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1312,11 +1312,11 @@ private struct ScheduledTaskEditor: View {
                             .foregroundStyle(Theme.chromeForeground)
                             .lineLimit(1)
                         Text(verbatim: ScheduledTaskDisplay.stateTitle(option.state))
-                            .font(Theme.mono(8.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                     }
                     Text(verbatim: "\(option.workspaceTitle) · \(ScheduledTaskPaths.abbreviated(option.cwd))")
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeFaint)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1357,7 +1357,7 @@ private struct ScheduledTaskEditor: View {
                 )
                 .modifier(ScheduledFieldStyle())
                 Text(String(localized: "One line only — a newline would act as Return.", bundle: .ygbxResources))
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
                 HStack(spacing: 8) {
                     FieldLabel(text: String(localized: "Ready policy", bundle: .ygbxResources))
@@ -1423,12 +1423,12 @@ private struct ScheduledTaskEditor: View {
     private var submitWarningBox: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(String(localized: "⚠ Unattended auto-submit really runs commands and spends quota — it only applies to rules you explicitly authorize.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.activityAttentionInk)
                 .fixedSize(horizontal: false, vertical: true)
             Toggle(isOn: $draft.confirmed) {
                 Text(String(localized: "I confirm this rule may auto-submit, and I have checked its target and content.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1440,7 +1440,7 @@ private struct ScheduledTaskEditor: View {
                     String(localized: "High-risk command detected (%@): saving will be blocked; switch to fill-only or run it manually.", bundle: .ygbxResources),
                     reason
                 ))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.activityFailureInk)
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -1466,7 +1466,7 @@ private struct ScheduledTaskEditor: View {
             hint: String(localized: "Actually run by launchd → ygbx-cli", bundle: .ygbxResources)
         ) {
             Text(verbatim: preview)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1496,7 +1496,7 @@ private struct ScheduledTaskEditor: View {
                             HStack(spacing: 6) {
                                 runBadge(last.outcome)
                                 Text(verbatim: ScheduledTaskDisplay.stampLabel(last.at, timeZoneID: draft.timeZoneID))
-                                    .font(Theme.mono(9.5))
+                                    .font(Theme.mono(10))
                                     .monospacedDigit()
                                     .foregroundStyle(Theme.chromeFaint)
                                 if last.trigger != .schedule {
@@ -1504,7 +1504,7 @@ private struct ScheduledTaskEditor: View {
                                 }
                             }
                             Text(verbatim: last.message)
-                                .font(Theme.mono(9.5))
+                                .font(Theme.mono(10))
                                 .foregroundStyle(Theme.chromeMuted)
                                 .fixedSize(horizontal: false, vertical: true)
                         } else {
@@ -1514,7 +1514,7 @@ private struct ScheduledTaskEditor: View {
                             Text(draft.enabled
                                  ? String(localized: "Waiting for the schedule; you can also run now or try a trial run.", bundle: .ygbxResources)
                                  : String(localized: "The rule is paused and will not fire; run it manually or try a trial run.", bundle: .ygbxResources))
-                                .font(Theme.mono(9.5))
+                                .font(Theme.mono(10))
                                 .foregroundStyle(Theme.chromeFaint)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1523,7 +1523,7 @@ private struct ScheduledTaskEditor: View {
                                 String(localized: "Recent trial: %@ · not counted as scheduled runs", bundle: .ygbxResources),
                                 ScheduledTaskDisplay.stampLabel(trial.at, timeZoneID: draft.timeZoneID)
                             ))
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeFaint)
                             .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1550,7 +1550,7 @@ private struct ScheduledTaskEditor: View {
                                 String(localized: "All runs (%d) →", bundle: .ygbxResources),
                                 stats.total
                             ))
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeForeground)
                             .underline()
                         }
@@ -1566,7 +1566,7 @@ private struct ScheduledTaskEditor: View {
                             String(localized: "Will send and press Return to %@", bundle: .ygbxResources),
                             ScheduledTaskDisplay.targetDescription(draft, options: targetOptions)
                         ))
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.activityAttentionInk)
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
@@ -1586,7 +1586,7 @@ private struct ScheduledTaskEditor: View {
                             Text(draft.submit
                                  ? String(localized: "▶ Run now", bundle: .ygbxResources)
                                  : String(localized: "▶ Run now (fill only)", bundle: .ygbxResources))
-                                .font(Theme.mono(9.5, weight: .semibold))
+                                .font(Theme.mono(10, weight: .semibold))
                                 .foregroundStyle(Theme.activitySuccessInk)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3.5)
@@ -1601,7 +1601,7 @@ private struct ScheduledTaskEditor: View {
                         Text(draft.submit
                              ? String(localized: "Submits and presses Return for real; risky commands are blocked.", bundle: .ygbxResources)
                              : String(localized: "Fills the input line without pressing Return.", bundle: .ygbxResources))
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeFaint)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -1616,7 +1616,7 @@ private struct ScheduledTaskEditor: View {
 
     private func statText(_ value: Int, format: String, color: Color) -> some View {
         Text(verbatim: String.localizedStringWithFormat(format, value))
-            .font(Theme.mono(9))
+            .font(Theme.mono(10))
             .monospacedDigit()
             .foregroundStyle(value > 0 ? color : Theme.chromeFaint)
     }
@@ -1627,12 +1627,12 @@ private struct ScheduledTaskEditor: View {
             ? ScheduledTaskDisplay.outcomeShortTitle(outcome)
             : ScheduledTaskDisplay.outcomeLongTitle(outcome)
         return Text(verbatim: "\(ScheduledTaskDisplay.outcomeIcon(outcome)) \(label)")
-            .font(Theme.mono(8.5, weight: .semibold))
+            .font(Theme.mono(10, weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)
             .background(color.opacity(0.12))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.32), lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(color.opacity(0.32), lineWidth: 0.8))
             .lineLimit(1)
             .fixedSize()
     }
@@ -1648,11 +1648,11 @@ private struct ScheduledTaskEditor: View {
 
     private func triggerTag(_ trigger: ScheduledTaskRunTrigger) -> some View {
         Text(verbatim: ScheduledTaskDisplay.triggerTitle(trigger))
-            .font(Theme.mono(8))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeFaint)
             .padding(.horizontal, 3.5)
             .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
             .fixedSize()
     }
 
@@ -1674,7 +1674,7 @@ private struct ScheduledTaskEditor: View {
             VStack(alignment: .leading, spacing: 2) {
                 if history.isEmpty {
                     Text(String(localized: "No run history yet — trial-run to verify (fill only) or run now; results show up here.", bundle: .ygbxResources))
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.vertical, 3)
@@ -1684,14 +1684,14 @@ private struct ScheduledTaskEditor: View {
                     }
                     HStack(spacing: 8) {
                         Text(String(localized: "Click a run to show details; re-run or edit it as a new rule.", bundle: .ygbxResources))
-                            .font(Theme.mono(8.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeFaint)
                         Spacer(minLength: 4)
                         Button {
                             onOpenRuns(.all)
                         } label: {
                             Text(String(localized: "All rules' run history →", bundle: .ygbxResources))
-                                .font(Theme.mono(9))
+                                .font(Theme.mono(10))
                                 .foregroundStyle(Theme.chromeForeground)
                         }
                         .buttonStyle(.plain)
@@ -1760,12 +1760,12 @@ private struct ScheduledTaskEditor: View {
             }
             if let notice {
                 Text(verbatim: notice)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(noticeIsError ? Theme.activityFailureInk : Theme.activitySuccessInk)
                     .fixedSize(horizontal: false, vertical: true)
             } else if hasUnsavedChanges {
                 Text(String(localized: "Unsaved changes — press Save rule to apply.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
             }
         }
@@ -1931,7 +1931,7 @@ private struct ScheduledEditorCard<Content: View>: View {
                     .foregroundStyle(Theme.chromeForeground)
                 if let hint {
                     Text(verbatim: hint)
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeFaint)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1973,7 +1973,7 @@ private struct ScheduledSegmented<Value: Hashable>: View {
                         .frame(maxWidth: .infinity)
                         .background(on ? Theme.taskSelection.opacity(0.18) : Color.clear)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                 .strokeBorder(on ? Theme.taskSelection.opacity(0.5) : Color.clear, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
@@ -2013,7 +2013,7 @@ private struct ScheduledRadioRow: View {
                         .font(Theme.mono(10.5, weight: selected ? .semibold : .regular))
                         .foregroundStyle(Theme.chromeForeground)
                     Text(verbatim: detail)
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
@@ -2039,7 +2039,7 @@ private struct FieldLabel: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeFaint)
             .fixedSize()
     }
@@ -2099,7 +2099,7 @@ private struct ScheduledWheelColumn: View {
             }
         ), anchor: .center)
         .overlay(alignment: .center) {
-            RoundedRectangle(cornerRadius: 6)
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
                 .fill(Theme.chromeFaint.opacity(0.14))
                 .frame(height: rowHeight)
                 .allowsHitTesting(false)
@@ -2143,7 +2143,7 @@ private struct ScheduledTimePickerPopover: View {
                     setToNow()
                 } label: {
                     Text(String(localized: "Set to now", bundle: .ygbxResources))
-                        .font(Theme.mono(9.5, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                         .underline()
                 }
@@ -2159,7 +2159,7 @@ private struct ScheduledTimePickerPopover: View {
             }
             .frame(maxWidth: .infinity)
             Text(String(localized: "Common times", bundle: .ygbxResources))
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4),
@@ -2171,14 +2171,14 @@ private struct ScheduledTimePickerPopover: View {
                         time = preset
                     } label: {
                         Text(verbatim: preset)
-                            .font(Theme.mono(9, weight: on ? .semibold : .regular))
+                            .font(Theme.mono(10, weight: on ? .semibold : .regular))
                             .monospacedDigit()
                             .foregroundStyle(on ? Theme.chromeForeground : Theme.chromeMuted)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 3)
                             .background(on ? Theme.taskSelection.opacity(0.20) : Theme.chromeFaint.opacity(0.08))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 4)
+                                RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                     .strokeBorder(on ? Theme.taskSelection.opacity(0.55) : Theme.chromeHairline.opacity(0.7), lineWidth: 0.8)
                             )
                             .contentShape(Rectangle())
@@ -2192,7 +2192,7 @@ private struct ScheduledTimePickerPopover: View {
                     String(localized: "In %@ time zone", bundle: .ygbxResources),
                     timeZoneID
                 ))
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -2263,7 +2263,7 @@ private struct ScheduledDatePickerPopover: View {
                     selectDay(offset: 0)
                 } label: {
                     Text(String(localized: "Today", bundle: .ygbxResources))
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
@@ -2275,7 +2275,7 @@ private struct ScheduledDatePickerPopover: View {
                     selectDay(offset: 1)
                 } label: {
                     Text(String(localized: "Tomorrow", bundle: .ygbxResources))
-                        .font(Theme.mono(9))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeForeground)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
@@ -2296,7 +2296,7 @@ private struct ScheduledDatePickerPopover: View {
             HStack(spacing: 0) {
                 ForEach(ScheduledTaskCalendar.weekdayHeaders, id: \.self) { title in
                     Text(verbatim: title)
-                        .font(Theme.mono(8.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeFaint)
                         .frame(maxWidth: .infinity)
                 }
@@ -2311,7 +2311,7 @@ private struct ScheduledDatePickerPopover: View {
             }
             HStack(spacing: 8) {
                 Text(verbatim: footerText)
-                    .font(Theme.mono(8.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -2351,7 +2351,7 @@ private struct ScheduledDatePickerPopover: View {
     private func monthNavButton(systemName: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.chromeMuted)
                 .frame(width: 22, height: 20)
                 .contentShape(Rectangle())
@@ -2366,17 +2366,17 @@ private struct ScheduledDatePickerPopover: View {
             date = cell.dateString
         } label: {
             Text(verbatim: "\(cell.day)")
-                .font(Theme.mono(9.5, weight: cell.isSelected ? .semibold : .regular))
+                .font(Theme.mono(10, weight: cell.isSelected ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(dayTextColor(cell))
                 .frame(maxWidth: .infinity)
                 .frame(height: 22)
                 .background(cell.isSelected ? Theme.taskSelection.opacity(0.38) : Color.clear)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm)
                         .strokeBorder(dayBorderColor(cell), lineWidth: 1)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

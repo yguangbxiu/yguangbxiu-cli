@@ -86,7 +86,7 @@ struct ArchivedRecordDetailView: View {
                 recordSection
                 conversationSection
                 Text(String(localized: "Viewing details does not restore the task.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -146,7 +146,7 @@ struct ArchivedRecordDetailView: View {
             ArchiveDetailInlineField(label: String(localized: "Project", bundle: .ygbxResources), value: detail.workspaceTitle)
             if detail.isClosedFolder {
                 Text(String(localized: "Folder is closed — restoring reopens it.", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -186,7 +186,7 @@ struct ArchivedRecordDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(String(localized: "Agent conversation files are kept and stay in History.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -221,7 +221,7 @@ private struct ArchiveDetailSectionTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(verbatim: title.uppercased())
-                .font(Theme.mono(9, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .tracking(1.2)
                 .foregroundStyle(Theme.chromeMuted.opacity(0.7))
                 .fixedSize()
@@ -295,11 +295,11 @@ private struct ArchiveDetailActionButton: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm)
                         .fill(isHovered ? Theme.chromeHover : .clear)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm)
                         .strokeBorder(tint.opacity(isHovered ? 0.65 : 0.35), lineWidth: 1)
                 )
         }

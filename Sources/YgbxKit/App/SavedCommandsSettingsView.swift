@@ -19,12 +19,27 @@ struct SavedCommandsSettingsView: View {
 
     @State private var target: SavedCommandTarget?
     @State private var filter = ""
+    @State private var listFilter: ListFilter = .all
+
+    /// 原型 07 的筛选胶囊：全部 / 收藏 / 最近 / 项目。
+    private enum ListFilter: CaseIterable {
+        case all, pinned, recent, project
+
+        var title: String {
+            switch self {
+            case .all: return String(localized: "All", bundle: .ygbxResources)
+            case .pinned: return String(localized: "Pinned", bundle: .ygbxResources)
+            case .recent: return String(localized: "Recent", bundle: .ygbxResources)
+            case .project: return String(localized: "Project", bundle: .ygbxResources)
+            }
+        }
+    }
     @State private var removed: SavedCommand?
     @State private var undoTask: Task<Void, Never>?
     @State private var draggingId: UUID?
     @State private var notice: String?
 
-    private let listWidth: CGFloat = 216
+    private let listWidth: CGFloat = 288
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,6 +86,7 @@ struct SavedCommandsSettingsView: View {
     private var listPane: some View {
         VStack(spacing: 0) {
             filterField
+            filterChips
             hairline
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -97,7 +113,7 @@ struct SavedCommandsSettingsView: View {
     private var filterField: some View {
         HStack(spacing: 5) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 9.5))
+                .font(.system(size: 10))
                 .foregroundStyle(Theme.chromeFaint)
             TextField(String(localized: "filter", bundle: .ygbxResources), text: $filter)
                 .textFieldStyle(.plain)
@@ -111,10 +127,37 @@ struct SavedCommandsSettingsView: View {
         .padding(8)
     }
 
+    private var filterChips: some View {
+        HStack(spacing: 4) {
+            ForEach(ListFilter.allCases, id: \.self) { mode in
+                let isOn = listFilter == mode
+                Button {
+                    listFilter = mode
+                } label: {
+                    Text(verbatim: mode.title)
+                        .font(Theme.mono(10, weight: isOn ? .semibold : .regular))
+                        .foregroundStyle(isOn ? Theme.semanticAccent : Theme.chromeMuted)
+                        .padding(.horizontal, 7)
+                        .frame(height: 20)
+                        .background(
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                                .fill(isOn ? Theme.semanticAccent.opacity(0.14) : Color.clear)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 7)
+    }
+
     private var sectionRows: some View {
         ForEach(sections, id: \.title) { section in
             Text(verbatim: section.title)
-                .font(Theme.mono(9, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .tracking(0.8)
                 .foregroundStyle(Theme.chromeFaint)
                 .padding(.horizontal, 12)
@@ -287,6 +330,17 @@ struct SavedCommandsSettingsView: View {
                     .contains(needle)
             }
         }
+        switch listFilter {
+        case .all:
+            break
+        case .pinned:
+            visible = visible.filter(\.isPinned)
+        case .recent:
+            visible = visible.filter { $0.lastUsedAt != nil }
+                .sorted { ($0.lastUsedAt ?? .distantPast) > ($1.lastUsedAt ?? .distantPast) }
+        case .project:
+            visible = visible.filter { $0.scope != .global }
+        }
 
         var ordered: [Section] = []
         let global = visible.filter { $0.scope == .global }
@@ -430,6 +484,9 @@ struct SavedCommandDraft: Equatable {
     var command: String = ""
     var aliases: String = ""
     var scope: SavedCommandScope = .global
+    var placement: SavedCommandPlacement = .currentSplit
+    var shortcut: String?
+    var directory: SavedCommandDirectory = .project
 
     init() {}
 
@@ -438,6 +495,9 @@ struct SavedCommandDraft: Equatable {
         command = source.command
         aliases = source.aliases.joined(separator: ", ")
         scope = source.scope
+        placement = source.placement
+        shortcut = source.shortcut
+        directory = source.directory
     }
 
     /// Same rules as the save sheet: split on ASCII or Chinese commas, trim,
@@ -501,31 +561,95 @@ private struct SavedCommandListRow: View {
 
     @State private var isHovered = false
 
+    private var variableCount: Int {
+        SavedCommandVariables.fields(in: command.command).count
+    }
+
+    private var isRisky: Bool {
+        ShellCommandRisk.assess(command.command) != nil
+    }
+
+    /// 原型 07 列表元信息：当前项目 / 指定目录 / 任意目录。
+    private var directoryLabel: String {
+        switch command.directory {
+        case .project:
+            return String(localized: "Current project", bundle: .ygbxResources)
+        case .directory(let path):
+            let expanded = (path as NSString).expandingTildeInPath
+            let name = URL(fileURLWithPath: expanded).lastPathComponent
+            return name.isEmpty ? path : name
+        case .any:
+            return String(localized: "Any directory", bundle: .ygbxResources)
+        }
+    }
+
+    private var lastUsedLabel: String? {
+        guard let last = command.lastUsedAt else { return nil }
+        return SidebarListRules.shortTime(last)
+    }
+
+    private var metaParts: [String] {
+        var parts: [String] = []
+        if variableCount > 0 {
+            parts.append(String.localizedStringWithFormat(
+                String(localized: "%d vars", bundle: .ygbxResources), variableCount
+            ))
+        }
+        parts.append(directoryLabel)
+        if let lastUsedLabel { parts.append(lastUsedLabel) }
+        return parts
+    }
+
     var body: some View {
         Button(action: onSelect) {
             HStack(alignment: .top, spacing: 6) {
                 Text(verbatim: command.isPinned ? "★" : "·")
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(command.isPinned ? Theme.taskSelection : Theme.chromeFaint)
                     .frame(width: 10, alignment: .center)
                     .padding(.top, 1)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: command.displayTitle)
-                        .font(Theme.mono(11.5))
-                        .foregroundStyle(Theme.chromeForeground)
-                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(verbatim: command.displayTitle)
+                            .font(Theme.mono(11.5))
+                            .foregroundStyle(Theme.chromeForeground)
+                            .lineLimit(1)
+                        if isRisky {
+                            Text(String(localized: "Dangerous", bundle: .ygbxResources))
+                                .font(Theme.mono(10, weight: .medium))
+                                .foregroundStyle(Theme.activityFailureInk)
+                                .padding(.horizontal, 4)
+                                .frame(height: 14)
+                                .background(
+                                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
+                                        .fill(Theme.activityFailure.opacity(0.14))
+                                )
+                                .lineLimit(1)
+                        }
+                    }
                     if command.displayTitle != command.command {
                         Text(verbatim: command.command)
-                            .font(Theme.mono(9.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
+                    Text(verbatim: metaParts.joined(separator: " · "))
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.chromeFaint)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if let shortcut = command.shortcutBinding?.display {
+                    Text(verbatim: shortcut)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.chromeMuted)
+                        .lineLimit(1)
+                        .padding(.top, 1)
+                }
             }
             .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(rowBackground)
             .overlay(alignment: .leading) {
@@ -575,6 +699,10 @@ private struct SavedCommandDetail: View {
     @State private var statusTask: Task<Void, Never>?
     @FocusState private var focus: Field?
     @State private var showVariableTools = false
+    @State private var isRecordingShortcut = false
+    @State private var shortcutMonitor: Any?
+    @State private var shortcutComplaint: String?
+    @State private var pendingConflictBinding: ShortcutBinding?
 
     private enum Field: Hashable {
         case command
@@ -597,11 +725,15 @@ private struct SavedCommandDetail: View {
                         scopeField
                         aliasesField
                     }
+                    directoryField
+                    placementField
+                    shortcutField
                     previewField
                     SavedCommandVariableTools(
                         command: $draft.command,
                         isExpanded: $showVariableTools
                     )
+                    runFeedbackField
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 15)
@@ -611,6 +743,7 @@ private struct SavedCommandDetail: View {
             statusBar
         }
         .onAppear { load(target) }
+        .onDisappear { stopShortcutRecording() }
         .onChange(of: target) { _, next in
             guard next != currentTarget else { return }
             load(next)
@@ -656,6 +789,30 @@ private struct SavedCommandDetail: View {
                 .padding(.vertical, 3)
                 .background(Theme.chromeFaint.opacity(0.18))
                 .bracketBorder()
+
+            Button(String(localized: "Fill", bundle: .ygbxResources)) {
+                fillStoredCommand()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.chromeMuted)
+            .hoverCursor(.pointingHand)
+            .help(String(
+                localized: "Type the command into the terminal input line — you press Return.",
+                bundle: .ygbxResources
+            ))
+
+            Button("▶ " + String(localized: "Run", bundle: .ygbxResources)) {
+                runStoredCommand()
+            }
+            .buttonStyle(.plain)
+            .font(Theme.mono(10, weight: .semibold))
+            .foregroundStyle(Theme.semanticAccent)
+            .hoverCursor(.pointingHand)
+            .help(String(
+                localized: "Fill the command and press Return for you. Risky commands ask first.",
+                bundle: .ygbxResources
+            ))
 
             Button(String(localized: "Copy", bundle: .ygbxResources)) {
                 onNotice(copyToPasteboard(draft.command))
@@ -704,7 +861,7 @@ private struct SavedCommandDetail: View {
                     }
                 }
             Text(verbatim: commandHint)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(hintColor)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -725,6 +882,298 @@ private struct SavedCommandDetail: View {
         }
     }
 
+    /// 原型 07「运行位置·目录」：当前项目 / 指定目录 / 任意。
+    private var directoryField: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            fieldLabel(String(localized: "Directory", bundle: .ygbxResources))
+            Picker("", selection: directorySelection) {
+                Text(String(localized: "Current project", bundle: .ygbxResources))
+                    .tag(SavedCommandDirectory.project)
+                Text(String(localized: "Specific folder", bundle: .ygbxResources))
+                    .tag(SavedCommandDirectory.directory(draft.directory.path ?? defaultDirectoryPath))
+                Text(String(localized: "Any directory", bundle: .ygbxResources))
+                    .tag(SavedCommandDirectory.any)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+
+            if case .directory(let path) = draft.directory {
+                TextField(
+                    String(localized: "~/path or /abs/path", bundle: .ygbxResources),
+                    text: Binding(
+                        get: { path },
+                        set: { draft.directory = .directory($0) }
+                    )
+                )
+                .textFieldStyle(.plain)
+                .font(Theme.mono(11))
+                .foregroundStyle(Theme.chromeForeground)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(Theme.chromeFaint.opacity(0.16))
+                .bracketBorder()
+            }
+
+            Text(String(
+                localized: "Where the command lands: the project root, a fixed folder, or wherever the tab already is.",
+                bundle: .ygbxResources
+            ))
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.chromeFaint)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var defaultDirectoryPath: String {
+        projectPath ?? "~"
+    }
+
+    private var directorySelection: Binding<SavedCommandDirectory> {
+        Binding(
+            get: {
+                switch draft.directory {
+                case .project: return .project
+                case .directory: return .directory(draft.directory.path ?? defaultDirectoryPath)
+                case .any: return .any
+                }
+            },
+            set: { next in
+                switch next {
+                case .directory(let path) where path.isEmpty:
+                    draft.directory = .directory(defaultDirectoryPath)
+                default:
+                    draft.directory = next
+                }
+            }
+        )
+    }
+
+    /// 原型 07「运行结果就地反馈」：最近一次「▶ 运行」的退出码与耗时。
+    private var runFeedbackField: some View {
+        Group {
+            if let run = storedCommand?.lastRun {
+                VStack(alignment: .leading, spacing: 5) {
+                    fieldLabel(String(localized: "Last run", bundle: .ygbxResources))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "$ " + run.command)
+                            .foregroundStyle(Theme.chromeMuted)
+                            .lineLimit(2)
+                        Text(verbatim: runSummary(run))
+                            .foregroundStyle(run.exitCode == 0 ? Theme.semanticGreen : Theme.activityFailureInk)
+                    }
+                    .font(Theme.mono(10.5))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(Theme.chromeFaint.opacity(0.12))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                            .stroke(Theme.chromeHairline.opacity(0.8), lineWidth: 1)
+                    )
+                }
+            }
+        }
+    }
+
+    private func runSummary(_ run: SavedCommandRun) -> String {
+        let exit = String.localizedStringWithFormat(
+            String(localized: "exit %d", bundle: .ygbxResources), run.exitCode
+        )
+        let duration = String(format: "%.1fs", run.duration)
+        let when = SidebarListRules.shortTime(run.finishedAt)
+        return (run.exitCode == 0 ? "✔ " : "✘ ") + exit + " · " + duration + " · " + when
+    }
+
+    private func fillStoredCommand() {
+        guard let command = commitAndReturnStored() else { return }
+        guard let app = NSApp.delegate as? AppDelegate, app.fillSavedCommand(command) else {
+            onNotice(String(localized: "Open a terminal window first.", bundle: .ygbxResources))
+            return
+        }
+    }
+
+    private func runStoredCommand() {
+        guard let command = commitAndReturnStored() else { return }
+        guard let app = NSApp.delegate as? AppDelegate, app.runSavedCommand(command) else {
+            onNotice(String(localized: "Open a terminal window first.", bundle: .ygbxResources))
+            return
+        }
+    }
+
+    /// Flush the debounced edit first so Fill/Run act on what the editor shows.
+    private func commitAndReturnStored() -> SavedCommand? {
+        guard !draft.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            NSSound.beep()
+            return nil
+        }
+        commit()
+        return storedCommand
+    }
+
+    /// 原型 07「运行位置」：填入到当前分屏还是新开一个终端标签。
+    private var placementField: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            fieldLabel(String(localized: "Run in", bundle: .ygbxResources))
+            Picker("", selection: $draft.placement) {
+                Text(String(localized: "Current split", bundle: .ygbxResources)).tag(SavedCommandPlacement.currentSplit)
+                Text(String(localized: "New tab", bundle: .ygbxResources)).tag(SavedCommandPlacement.newTab)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .fixedSize()
+            Text(String(localized: "Where the command is typed. It is still only filled in — you press Return.", bundle: .ygbxResources))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.chromeFaint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// 原型 07「快捷键」：等宽按钮录制组合键；与别的快捷方式冲突时先提示，
+    /// 再按一次同一组合即替换那条命令的快捷键。留空表示只从列表 / 面板运行。
+    private var shortcutField: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            fieldLabel(String(localized: "Shortcut", bundle: .ygbxResources))
+            HStack(spacing: 8) {
+                Button(action: toggleShortcutRecording) {
+                    Text(verbatim: shortcutCaption)
+                        .font(Theme.mono(11.5, weight: .medium))
+                        .foregroundStyle(isRecordingShortcut ? Theme.taskSelection : Theme.chromeForeground)
+                        .lineLimit(1)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            isRecordingShortcut
+                                ? Theme.taskSelection.opacity(0.14)
+                                : Theme.chromeFaint.opacity(0.16)
+                        )
+                        .bracketBorder()
+                }
+                .buttonStyle(.plain)
+                .hoverCursor(.pointingHand)
+                .help(String(
+                    localized: "Click, then press the combination. Esc cancels.",
+                    bundle: .ygbxResources
+                ))
+                if draft.shortcut != nil {
+                    BracketButton("Clear", action: {
+                        draft.shortcut = nil
+                        shortcutComplaint = nil
+                        pendingConflictBinding = nil
+                        stopShortcutRecording()
+                    })
+                }
+                if let shortcutComplaint {
+                    Text(verbatim: shortcutComplaint)
+                        .font(Theme.mono(10))
+                        .foregroundStyle(Theme.activityFailureInk)
+                        .lineLimit(1)
+                }
+            }
+            Text(String(
+                localized: "Leave empty to run only from the list. A clash asks before replacing.",
+                bundle: .ygbxResources
+            ))
+            .font(Theme.mono(10))
+            .foregroundStyle(Theme.chromeFaint)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var shortcutCaption: String {
+        if isRecordingShortcut {
+            return String(localized: "Press keys…", bundle: .ygbxResources)
+        }
+        return draft.shortcut.flatMap(ShortcutBinding.parse)?.display
+            ?? String(localized: "Not set", bundle: .ygbxResources)
+    }
+
+    private func toggleShortcutRecording() {
+        if isRecordingShortcut {
+            stopShortcutRecording()
+            return
+        }
+        shortcutComplaint = nil
+        pendingConflictBinding = nil
+        isRecordingShortcut = true
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            captureShortcut(event)
+        }
+    }
+
+    private func captureShortcut(_ event: NSEvent) -> NSEvent? {
+        // Esc backs out instead of trying to bind a bare Esc.
+        if event.keyCode == 53 {
+            stopShortcutRecording()
+            return nil
+        }
+        guard let binding = ShortcutBinding(event: event) else {
+            shortcutComplaint = String(localized: "Needs ⌘, ⌃ or ⌥", bundle: .ygbxResources)
+            return nil
+        }
+        if binding == draft.shortcut.flatMap(ShortcutBinding.parse) {
+            stopShortcutRecording()
+            return nil
+        }
+        // Another saved command holds the keys: first press warns, the same
+        // press again takes the shortcut over (its old owner is cleared).
+        if let other = store.commands.first(where: {
+            $0.id != storedCommand?.id && $0.shortcutBinding == binding
+        }) {
+            if pendingConflictBinding == binding {
+                var updated = other
+                updated.shortcut = nil
+                try? store.update(updated)
+                acceptShortcut(binding)
+                return nil
+            }
+            pendingConflictBinding = binding
+            shortcutComplaint = String.localizedStringWithFormat(
+                String(localized: "Already used by “%@” — press again to replace", bundle: .ygbxResources),
+                other.displayTitle
+            )
+            return nil
+        }
+        // System commands keep their keys: only a saved command can be taken over.
+        let settings = YgbxSettingsModel.shared
+        if let action = ShortcutAction.allCases.first(where: { settings.shortcuts.binding(for: $0) == binding }) {
+            pendingConflictBinding = nil
+            shortcutComplaint = String.localizedStringWithFormat(
+                String(localized: "Already used by “%@”", bundle: .ygbxResources),
+                action.title
+            )
+            return nil
+        }
+        if let taken = NSApp.mainMenu?.item(
+            owning: binding,
+            skipping: draft.shortcut.flatMap(ShortcutBinding.parse)
+        ) {
+            pendingConflictBinding = nil
+            shortcutComplaint = String.localizedStringWithFormat(
+                String(localized: "Already in the menu: “%@”", bundle: .ygbxResources),
+                taken.title
+            )
+            return nil
+        }
+        acceptShortcut(binding)
+        return nil
+    }
+
+    private func acceptShortcut(_ binding: ShortcutBinding) {
+        pendingConflictBinding = nil
+        shortcutComplaint = nil
+        draft.shortcut = binding.stored
+        stopShortcutRecording()
+    }
+
+    private func stopShortcutRecording() {
+        isRecordingShortcut = false
+        if let shortcutMonitor {
+            NSEvent.removeMonitor(shortcutMonitor)
+            self.shortcutMonitor = nil
+        }
+    }
+
     private var aliasesField: some View {
         VStack(alignment: .leading, spacing: 5) {
             fieldLabel(String(localized: "aliases (optional)", bundle: .ygbxResources))
@@ -741,7 +1190,7 @@ private struct SavedCommandDetail: View {
                 HStack(spacing: 4) {
                     ForEach(draft.parsedAliases, id: \.self) { alias in
                         Text(verbatim: alias)
-                            .font(Theme.mono(9))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -767,7 +1216,7 @@ private struct SavedCommandDetail: View {
             Text(verbatim: looksSensitive
                  ? String(localized: "This looks like a credential — it is stored as plain text in commands.json.", bundle: .ygbxResources)
                  : String(localized: "Typed into the input line. It is never run for you.", bundle: .ygbxResources))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(looksSensitive ? Theme.activityAttentionInk : Theme.chromeFaint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -778,7 +1227,7 @@ private struct SavedCommandDetail: View {
     private var statusBar: some View {
         HStack(spacing: 8) {
             Text(verbatim: usageLine)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineLimit(1)
             Spacer(minLength: 10)
@@ -919,7 +1368,7 @@ private struct SavedCommandDetail: View {
 
     private func fieldLabel(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(Theme.mono(9.5))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeFaint)
     }
 
@@ -1071,7 +1520,10 @@ private struct SavedCommandDetail: View {
                     title: draft.title,
                     command: command,
                     scope: draft.scope,
-                    aliases: draft.parsedAliases
+                    aliases: draft.parsedAliases,
+                    placement: draft.placement,
+                    shortcut: draft.shortcut,
+                    directory: draft.directory
                 )
                 currentTarget = .existing(saved.id)
                 baseline = draft
@@ -1083,6 +1535,9 @@ private struct SavedCommandDetail: View {
                 updated.command = command
                 updated.scope = draft.scope
                 updated.aliases = draft.parsedAliases
+                updated.placement = draft.placement
+                updated.shortcut = draft.shortcut
+                updated.directory = draft.directory
                 try store.update(updated)
                 baseline = draft
                 flashSaved()

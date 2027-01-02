@@ -45,40 +45,34 @@ enum CircuitPalette {
     /// NSColor allocation on every body evaluation.
     @MainActor
     private enum Legacy {
-        static let projBg = dynamic(0x1A202C, 0xEEF1F7)
-        static let projHead = dynamic(0x253045, 0xD9E3F1)
-        static let elev = dynamic(0x1C2230, 0xECEEF3)
-        static let sel = dynamic(0x1D2534, 0xE7ECF5)
-        static let text = dynamic(0xE7EAF0, 0x1A1F2B)
-        static let taskText = dynamic(0xD8DDE8, 0x2B3342)
-        static let muted = dynamic(0x8D96A8, 0x697286)
-        static let amber = dynamic(0xEAB35C, 0xC97900)
-        static let violet = dynamic(0xB197FC, 0x7A4DFF)
-        static let cyan = dynamic(0x56C2E6, 0x0284C7)
-        static let red = dynamic(0xF07575, 0xDC2626)
-        static let mint = dynamic(0x4FD1A5, 0x0E9F6E)
-        static let green = dynamic(0x52C496, 0x159957)
-        static let wire = dynamic(0x333D4F, 0xD3D9E4)
-        static let wireLive = dynamic(0x5A6D87, 0x9AA9BD)
-        static let wt = dynamic(0x6F94B8, 0x5D84AD)
+        static let projBg = dynamic(0x11151E, 0xFFFFFF)
+        static let projHead = dynamic(0x171B26, 0xF1F3F8)
+        static let elev = dynamic(0x171B26, 0xF1F3F8)
+        static let sel = dynamic(0x26263D, 0xF0EDFB)
+        static let text = dynamic(0xD8DCE8, 0x1E2430)
+        static let taskText = dynamic(0xB3BACB, 0x3C4456)
+        static let muted = dynamic(0x8B92A6, 0x5D6678)
+        static let amber = dynamic(0xFFCC7A, 0xA87412)
+        static let violet = dynamic(0xA78BFA, 0x6D4FD8)
+        static let cyan = dynamic(0x6EA8FE, 0x2C6FD6)
+        static let red = dynamic(0xFF6B81, 0xCF3F57)
+        static let mint = dynamic(0x5BD6A2, 0x148F63)
+        static let green = dynamic(0x5BD6A2, 0x148F63)
+        static let wire = dynamic(0x1A1F2C, 0xE8EBF2)
+        static let wireLive = dynamic(0x6E5AC8, 0x8A70E0)
+        static let wt = dynamic(0x6EA8FE, 0x2C6FD6)
         static let claude = dynamic(0xD98A6C, 0xC96042)
         static let deepseek = dynamic(0x6C94F2, 0x3B67E8)
         static let codex = dynamic(0x3AB596, 0x0D8F6C)
         static let onAmber = dynamic(0x261800, 0xFFFFFF)
 
-        static let projLine = dynamicOverlay(
-            NSColor(white: 1, alpha: 0.09),
-            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.10)
-        )
-        static let headLine = dynamicOverlay(
-            NSColor(white: 1, alpha: 0.09),
-            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.12)
-        )
+        static let projLine = dynamic(0x1A1F2C, 0xE8EBF2)
+        static let headLine = dynamic(0x1A1F2C, 0xE8EBF2)
         static let projHl = dynamicOverlay(
-            NSColor(white: 1, alpha: 0.07),
-            NSColor(white: 1, alpha: 0.85)
+            NSColor(white: 1, alpha: 0.05),
+            NSColor(white: 0, alpha: 0.03)
         )
-        static let groupBg = dynamic(0x181E29, 0xEBEFF6)
+        static let groupBg = dynamic(0x171B26, 0xF1F3F8)
         static let groupInsetShadow = dynamicOverlay(
             NSColor(white: 0, alpha: 0.22),
             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.045)
@@ -87,11 +81,11 @@ enum CircuitPalette {
             NSColor(white: 1, alpha: 0.03),
             NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.03)
         )
-        static let taskBg = dynamic(0x1F2634, 0xFFFFFF)
-        static let taskSel = dynamic(0x273148, 0xE9EFFB)
+        static let taskBg = dynamic(0x171B26, 0xF1F3F8)
+        static let taskSel = dynamic(0x2B2B44, 0xE4E3F5)
         static let taskLine = dynamicOverlay(
-            NSColor(white: 1, alpha: 0.072),
-            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.09)
+            NSColor(white: 1, alpha: 0.05),
+            NSColor(srgbRed: 18/255, green: 24/255, blue: 38/255, alpha: 0.08)
         )
 
         static let projShadow: [ShadowSpec] = [
@@ -157,26 +151,28 @@ enum CircuitPalette {
     static var taskSel: NSColor { ec?.taskSel ?? Legacy.taskSel }
     static var taskLine: NSColor { ec?.taskLine ?? Legacy.taskLine }
 
+    // 2027-01-02 侧栏优化：普通主题下托盘与任务卡不再投影 —— 层次交给底色与描边。
+    // 护眼主题保留其原有的投影配置（见 EyeCarePaletteTests）。
     static var projShadow: [ShadowSpec] {
         if let ec { return [
             ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.45), radius: 2, x: 0, y: 1),
             ShadowSpec(color: ec.shadowColor, radius: 10, x: 0, y: 7),
         ] }
-        return Legacy.projShadow
+        return []
     }
     static var taskShadow: [ShadowSpec] {
         if let ec { return [
             ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.55), radius: 2, x: 0, y: 1),
             ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.35), radius: 6, x: 0, y: 2),
         ] }
-        return Legacy.taskShadow
+        return []
     }
     static var taskShadowSel: [ShadowSpec] {
         if let ec { return [
             ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.70), radius: 5, x: 0, y: 2),
             ShadowSpec(color: ec.shadowColor.withAlphaComponent(0.45), radius: 11, x: 0, y: 5),
         ] }
-        return Legacy.taskShadowSel
+        return []
     }
 
     static func nsColor(for tone: CircuitTone) -> NSColor {

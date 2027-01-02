@@ -221,7 +221,7 @@ private struct DshTranscriptEntryView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
             }
         case .assistant(let text, let reasoning, let toolCalls, let interrupted):
             VStack(alignment: .leading, spacing: 6) {
@@ -257,18 +257,18 @@ private struct DshRoleLine: View {
                 .foregroundStyle(tint ?? Theme.chromeMuted)
             if interrupted {
                 Text(String(localized: "interrupted", bundle: .ygbxResources))
-                    .font(Theme.mono(9, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(Theme.activityFailure)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(
                         Theme.activityFailure.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                     )
             }
             if let time {
                 Text(verbatim: time.formatted(.dateTime.month(.defaultDigits).day().hour().minute()))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted.opacity(0.75))
             }
         }
@@ -302,12 +302,12 @@ private struct DshReasoningView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .frame(width: 9)
                     Text(String(localized: "thinking", bundle: .ygbxResources))
                         .font(Theme.mono(10, weight: .medium))
                     Text(verbatim: "\(text.count)")
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted.opacity(0.7))
                 }
                 .foregroundStyle(Theme.chromeMuted)
@@ -324,7 +324,7 @@ private struct DshReasoningView: View {
                     .padding(10)
                     .background(
                         Theme.chromeHover.opacity(0.55),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     )
             }
         }
@@ -342,11 +342,11 @@ private struct DshToolCallView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .frame(width: 8)
                         .foregroundStyle(Theme.chromeMuted)
                     Image(systemName: "wrench.and.screwdriver")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.chromeMuted)
                     Text(verbatim: call.name)
                         .font(Theme.mono(10, weight: .semibold))
@@ -393,7 +393,7 @@ private struct DshToolCallView: View {
                         )
                     } else {
                         Text(String(localized: "no result recorded", bundle: .ygbxResources))
-                            .font(Theme.mono(9.5))
+                            .font(Theme.mono(10))
                             .foregroundStyle(Theme.chromeMuted)
                     }
                 }
@@ -403,10 +403,10 @@ private struct DshToolCallView: View {
         }
         .background(
             Theme.chromeHover.opacity(0.5),
-            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
     }
@@ -416,16 +416,16 @@ private struct DshToolCallView: View {
         if let result = call.result {
             if result.isError {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 9))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.activityFailure)
             } else {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 8.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.activitySuccess)
             }
         } else {
             Image(systemName: "minus")
-                .font(.system(size: 8, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Theme.chromeMuted.opacity(0.6))
         }
     }
@@ -449,7 +449,7 @@ private struct DshOrphanToolResultView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .frame(width: 8)
                             .foregroundStyle(Theme.chromeMuted)
                         Text(result.isError
@@ -481,10 +481,10 @@ private struct DshOrphanToolResultView: View {
             }
             .background(
                 Theme.chromeHover.opacity(0.5),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
             )
         }
@@ -503,13 +503,13 @@ private struct DshLabeledCodeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(verbatim: label)
-                    .font(Theme.mono(9.5, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(isError ? Theme.activityFailure : Theme.chromeMuted)
                 if imageCount > 0 {
                     Text(String.localizedStringWithFormat(
                         String(localized: "%d images", bundle: .ygbxResources), imageCount
                     ))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                 }
                 Spacer(minLength: 0)
@@ -525,10 +525,10 @@ private struct DshLabeledCodeBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 isError ? Theme.activityFailure.opacity(0.08) : Color(nsColor: CircuitPalette.elev),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(
                         isError ? Theme.activityFailure.opacity(0.35) : Theme.chromeHairline,
                         lineWidth: 1
@@ -539,7 +539,7 @@ private struct DshLabeledCodeBlock: View {
                     String(localized: "truncated (showing %d of %d characters)", bundle: .ygbxResources),
                     text.count, characterCount
                 ))
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
             }
         }

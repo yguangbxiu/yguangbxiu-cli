@@ -49,10 +49,10 @@ struct ScheduledTaskRunRowView: View {
         }
         .background(style == .card ? Theme.chromeFaint.opacity(0.08) : Color.clear)
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg)
                 .strokeBorder(style == .card ? Theme.chromeHairline.opacity(0.7) : Color.clear, lineWidth: 1)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg))
         .onChange(of: isExpanded) { _, expanded in
             if !expanded { confirmRun = false }
         }
@@ -79,12 +79,12 @@ struct ScheduledTaskRunRowView: View {
                     triggerTag
                 }
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 7.5, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.chromeFaint)
             }
             if !isExpanded {
                 Text(verbatim: run.message)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .lineLimit(style == .card ? 2 : 1)
                     .truncationMode(.tail)
@@ -104,23 +104,23 @@ struct ScheduledTaskRunRowView: View {
             ? ScheduledTaskDisplay.outcomeLongTitle(run.outcome)
             : ScheduledTaskDisplay.outcomeShortTitle(run.outcome)
         return Text(verbatim: "\(ScheduledTaskDisplay.outcomeIcon(run.outcome)) \(label)")
-            .font(Theme.mono(8.5, weight: .semibold))
+            .font(Theme.mono(10, weight: .semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 4)
             .padding(.vertical, 1.5)
             .background(color.opacity(0.12))
-            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(color.opacity(0.32), lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(color.opacity(0.32), lineWidth: 0.8))
             .lineLimit(1)
             .fixedSize()
     }
 
     private var triggerTag: some View {
         Text(verbatim: ScheduledTaskDisplay.triggerTitle(run.trigger))
-            .font(Theme.mono(8))
+            .font(Theme.mono(10))
             .foregroundStyle(Theme.chromeFaint)
             .padding(.horizontal, 3.5)
             .padding(.vertical, 1)
-            .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).strokeBorder(Theme.chromeHairline, lineWidth: 0.8))
             .fixedSize()
     }
 
@@ -132,7 +132,7 @@ struct ScheduledTaskRunRowView: View {
                 .fill(Theme.chromeHairline.opacity(0.6))
                 .frame(height: 1)
             Text(verbatim: run.message)
-                .font(Theme.mono(9.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeForeground)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -155,7 +155,7 @@ struct ScheduledTaskRunRowView: View {
                 }
             } else {
                 Text(String(localized: "The rule for this run was deleted — history is kept for reference.", bundle: .ygbxResources))
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -180,11 +180,11 @@ struct ScheduledTaskRunRowView: View {
     private func detailRow(label: String, value: String, lineLimit: Int = 2) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(verbatim: label)
-                .font(Theme.mono(8.5))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .frame(width: 48, alignment: .leading)
             Text(verbatim: value)
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeMuted)
                 .lineLimit(lineLimit)
                 .fixedSize(horizontal: false, vertical: true)
@@ -203,7 +203,7 @@ struct ScheduledTaskRunRowView: View {
                     String(localized: "Will send and press Return to %@", bundle: .ygbxResources),
                     confirmTargetText ?? String(localized: "the rule's target", bundle: .ygbxResources)
                 ))
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.activityAttentionInk)
                 .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {
@@ -253,7 +253,7 @@ struct ScheduledTaskRunRowView: View {
                 if let onOpenRule {
                     Button(action: onOpenRule) {
                         Text(String(localized: "Open rule →", bundle: .ygbxResources))
-                            .font(Theme.mono(9, weight: .medium))
+                            .font(Theme.mono(10, weight: .medium))
                             .foregroundStyle(Theme.chromeMuted)
                             .underline()
                     }
@@ -274,7 +274,7 @@ struct ScheduledTaskRunRowView: View {
     ) -> some View {
         Button(action: action) {
             Text(verbatim: title)
-                .font(Theme.mono(9, weight: emphasized ? .semibold : .medium))
+                .font(Theme.mono(10, weight: emphasized ? .semibold : .medium))
                 .foregroundStyle(tint)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)

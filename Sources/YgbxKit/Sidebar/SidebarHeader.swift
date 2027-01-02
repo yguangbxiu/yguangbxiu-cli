@@ -417,11 +417,11 @@ private struct SidebarDimensionSwitch: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Theme.chromeForeground.opacity(0.035))
+            RoundedRectangle(cornerRadius: 6)
+                .fill(Theme.chromeForeground.opacity(0.04))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: 6)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
     }
@@ -437,16 +437,16 @@ private struct SidebarSegmentButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(Theme.sidebarDisplay(11.5))
+                .font(Theme.sidebarDisplay(12, weight: isOn ? .semibold : .regular))
                 .foregroundStyle(
                     isOn
                         ? Theme.sidebarAccentText
                         : (isHovered ? Theme.chromeForeground : Theme.chromeMuted)
                 )
                 .padding(.horizontal, 10)
-                .frame(height: 26)
+                .frame(height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: 4)
                         .fill(isOn ? Theme.taskSelection.opacity(0.16) : .clear)
                 )
                 .contentShape(Rectangle())
@@ -507,19 +507,19 @@ private struct SidebarSearchField: View {
             .padding(.trailing, 26)
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 6)
                     .fill(Theme.chromeForeground.opacity(0.032))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7)
+                RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(
                         isFocused ? Theme.taskSelection.opacity(0.55) : Theme.chromeHairline,
                         lineWidth: 1
                     )
             )
             .shadow(
-                color: isFocused ? Theme.taskSelection.opacity(0.08) : .clear,
-                radius: 3
+                color: isFocused ? Theme.taskSelection.opacity(0.14) : .clear,
+                radius: 0
             )
             .overlay(alignment: .trailing) {
                 if !store.sidebarQuery.isEmpty {
@@ -558,9 +558,9 @@ private struct SidebarSearchField: View {
     private func scopeChip(_ title: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "folder")
-                .font(Theme.sidebarSystem(size: 8.5, weight: .medium))
+                .font(Theme.sidebarSystem(size: 9, weight: .medium))
             Text(title)
-                .font(Theme.sidebarDisplay(10.5))
+                .font(Theme.sidebarDisplay(10))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 2)
@@ -568,7 +568,7 @@ private struct SidebarSearchField: View {
                 store.sidebarSearchScope = .all
             } label: {
                 Text(String(localized: "Search all", bundle: .ygbxResources))
-                    .font(Theme.sidebarDisplay(10.5))
+                    .font(Theme.sidebarDisplay(10))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -674,7 +674,7 @@ private struct FilterUnderlineTab: View {
                     .foregroundStyle(Color(nsColor: isOn || isHovered ? CircuitPalette.text : CircuitPalette.muted))
                     .lineLimit(1)
                 Rectangle()
-                    .fill(isOn ? Color(nsColor: CircuitPalette.text) : Color.clear)
+                    .fill(isOn ? Color(nsColor: CircuitPalette.violet) : Color.clear)
                     .frame(height: 2)
                     .offset(y: 1)
             }
@@ -725,7 +725,7 @@ private struct SidebarSortMenu: View {
                 .padding(.top, 4)
 
             Text(String(localized: "Click the current item again to flip the direction", bundle: .ygbxResources))
-                .font(Theme.sidebarDisplay(9.5))
+                .font(Theme.sidebarDisplay(10))
                 .foregroundStyle(Theme.chromeFaint)
                 .lineSpacing(1.5)
                 .padding(.horizontal, 8)

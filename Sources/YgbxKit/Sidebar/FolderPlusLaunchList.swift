@@ -372,7 +372,7 @@ private struct FolderPlusLaunchListRow: View {
                         .padding(.vertical, 3)
                         .frame(minWidth: 32)
                         .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                 .fill(selected ? FolderPlusWheelPalette.rowHover : FolderPlusWheelPalette.rowHover.opacity(0.6))
                         )
                 }
@@ -381,11 +381,11 @@ private struct FolderPlusLaunchListRow: View {
             .padding(.leading, -2)
             .frame(maxWidth: .infinity, minHeight: FolderPlusLaunchListRules.rowHeight, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(selected ? FolderPlusWheelPalette.rowHover : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(selected ? FolderPlusWheelPalette.violet.opacity(0.35) : Color.clear, lineWidth: 1)
             )
             .contentShape(Rectangle())

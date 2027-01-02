@@ -247,6 +247,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             name: .ygbxShortcutsChanged,
             object: nil
         )
+        // Saved commands carry their own shortcuts (File → Saved Commands), so
+        // an edit to the shelf or a folder switch rebuilds the menu too.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleShortcutsChanged),
+            name: .ygbxSavedCommandsChanged,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleShortcutsChanged),
+            name: .ygbxActiveWorkspaceChanged,
+            object: nil
+        )
         // Wire the CLI verb executor before the socket opens so the first
         // request can't race an unset handler. The isTerminating guard is
         // the same discipline as the deep-link path: during the ⌘Q drain a
@@ -1398,6 +1412,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             selfRow("Quote Selection", #selector(handleQuoteSelection), action: .quoteSelection),
             .separator,
             selfRow("Save Last Command as Saved Command…", #selector(handleSaveLastCommand)),
+        ] + savedCommandsMenuEntries() + [
             selfRow("Saved Commands…", #selector(handleShowSavedCommands), action: .savedCommands),
         ])))
 
@@ -1848,6 +1863,49 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
         openSettings(category: .commands)
     }
 
+    /// File → Saved Commands: one row per visible command, carrying its own
+    /// shortcut as the key equivalent. The submenu only appears once the
+    /// shelf has at least one command.
+    private func savedCommandsMenuEntries() -> [MenuEntry] {
+        guard let menu = buildSavedCommandsMenu() else { return [] }
+        return [.sub(menu), .separator]
+    }
+
+    private func buildSavedCommandsMenu() -> NSMenu? {
+        let projectPath = activeStore?.active?.rootDirectory.path
+        let cwdPath = activeStore?.active?.activeSession?.currentDirectory.path
+        let commands = SavedCommandStore.shared.visible(projectPath: projectPath, cwd: cwdPath)
+        guard !commands.isEmpty else { return nil }
+        let menu = NSMenu(title: String(localized: "Saved Commands", bundle: .ygbxResources))
+        for command in commands {
+            let binding = command.shortcutBinding
+            let item = NSMenuItem(
+                title: command.displayTitle,
+                action: #selector(handleRunSavedCommand(_:)),
+                keyEquivalent: binding?.menuKeyEquivalent ?? ""
+            )
+            item.keyEquivalentModifierMask = binding?.eventFlags ?? []
+            item.target = self
+            item.representedObject = command.id.uuidString
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    /// File → Saved Commands item: same fill-only path as a palette pick.
+    @objc private func handleRunSavedCommand(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let id = UUID(uuidString: raw),
+              let command = SavedCommandStore.shared.commands.first(where: { $0.id == id }) else { return }
+        revealHiddenWindow()
+        guard let store = activeStore, let workspace = store.active,
+              let session = workspace.activeSession else {
+            NSSound.beep()
+            return
+        }
+        _ = fillSavedCommand(command, on: session, workspace: workspace, store: store)
+    }
+
     /// Edit menu: shelve the active task's last completed command.
     @objc private func handleSaveLastCommand() {
         guard let store = activeStore,
@@ -1926,8 +1984,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             return true
         case .savedCommand(let id):
             guard let command = SavedCommandStore.shared.commands.first(where: { $0.id == id }),
-                  let session = activeStore?.active?.activeSession else { return false }
-            return fillSavedCommand(command, on: session)
+                  let store = activeStore, let workspace = store.active,
+                  let session = workspace.activeSession else { return false }
+            return fillSavedCommand(command, on: session, workspace: workspace, store: store)
         case .saveCommandDraft(let text):
             // Async: the palette closes first (this returns true), then the
             // sheet attaches to the main window with the panel already gone.
@@ -1950,11 +2009,24 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
     /// Saved-command picks stop at the input line: `CommandInsert` types the
     /// text, the user presses Return. Variables get their own small form
     /// first, because a half-substituted command is not the saved command.
-    private func fillSavedCommand(_ command: SavedCommand, on session: Session) -> Bool {
+    private func fillSavedCommand(
+        _ command: SavedCommand, on session: Session, workspace: Workspace, store: WorkspaceStore
+    ) -> Bool {
+        let (target, isFreshTab) = CommandInsert.placementTarget(
+            for: command, session: session, workspace: workspace, store: store
+        )
+        // 原型 07「运行位置·目录」: a current-split fill lands in the asked-for
+        // directory by prefixing `cd '<dir>' && `; a fresh tab is spawned there.
+        let prefix = isFreshTab ? nil : CommandInsert.directoryPrefix(
+            for: command, on: target, workspace: workspace
+        )
         if command.needsFillSheet {
             DispatchQueue.main.async {
                 SavedCommandSheetPresenter.presentVariables(command: command) { filled, values in
-                    guard CommandInsert.deliver(filled, values: values, on: session) else {
+                    let text = CommandInsert.preparedText(filled, prefix: prefix)
+                    guard CommandInsert.deliver(
+                        text, values: values, on: target, queueIfNotReady: isFreshTab
+                    ) else {
                         NSSound.beep()
                         return
                     }
@@ -1963,8 +2035,83 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             }
             return true
         }
-        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else { return false }
+        guard CommandInsert.fill(
+            CommandInsert.preparedText(command.command, prefix: prefix),
+            on: target,
+            allowingAgentForeground: true,
+            queueIfNotReady: isFreshTab
+        ) else { return false }
         SavedCommandStore.shared.noteUse(id: command.id)
+        return true
+    }
+
+    /// Settings editor's 「填入」: same fill-only path as a palette pick, on
+    /// the active task.
+    @discardableResult
+    func fillSavedCommand(_ command: SavedCommand) -> Bool {
+        revealHiddenWindow()
+        guard let store = activeStore, let workspace = store.active,
+              let session = workspace.activeSession else { return false }
+        return fillSavedCommand(command, on: session, workspace: workspace, store: store)
+    }
+
+    /// 原型 07「▶ 运行」: the explicit run from the saved-command editor.
+    /// Variables go through the same fill sheet first; a risky command asks
+    /// for confirmation (`ShellCommandRisk` / `ConfirmReplayCommand`); the
+    /// shell's finish writes the exit code + duration back to the shelf.
+    @discardableResult
+    func runSavedCommand(_ command: SavedCommand) -> Bool {
+        revealHiddenWindow()
+        guard let store = activeStore, let workspace = store.active,
+              let session = workspace.activeSession else {
+            NSSound.beep()
+            return false
+        }
+        if command.needsFillSheet {
+            DispatchQueue.main.async {
+                SavedCommandSheetPresenter.presentVariables(
+                    command: command, projectTitle: workspace.title
+                ) { _, values in
+                    _ = self.executeRunSavedCommand(
+                        command, values: values, on: session, workspace: workspace, store: store
+                    )
+                }
+            }
+            return true
+        }
+        return executeRunSavedCommand(
+            command, values: [:], on: session, workspace: workspace, store: store
+        )
+    }
+
+    @discardableResult
+    private func executeRunSavedCommand(
+        _ command: SavedCommand,
+        values: [String: String],
+        on session: Session,
+        workspace: Workspace,
+        store: WorkspaceStore
+    ) -> Bool {
+        let (target, isFreshTab) = CommandInsert.placementTarget(
+            for: command, session: session, workspace: workspace, store: store
+        )
+        let prefix = isFreshTab ? nil : CommandInsert.directoryPrefix(
+            for: command, on: target, workspace: workspace
+        )
+        let text = CommandInsert.preparedText(command.command, prefix: prefix)
+        let launch: @MainActor () -> Void = {
+            if !CommandInsert.run(
+                text, values: values, on: target, queueIfNotReady: isFreshTab, runId: command.id
+            ) {
+                NSSound.beep()
+            }
+        }
+        let shown = SavedCommandVariables.fill(text, values: values)
+        if let finding = ShellCommandRisk.assess(shown) {
+            ConfirmReplayCommand.request(command: shown, finding: finding, onConfirm: launch)
+        } else {
+            launch()
+        }
         return true
     }
 

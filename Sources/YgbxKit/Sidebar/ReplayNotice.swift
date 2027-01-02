@@ -92,9 +92,9 @@ private struct ReplayNoticeView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
         .background(Theme.chromeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 7))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
                 .stroke(Theme.chromeHairline, lineWidth: 1)
         }
         .preferredColorScheme(Theme.chromeColorScheme)

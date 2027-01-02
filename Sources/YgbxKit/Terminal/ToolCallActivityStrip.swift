@@ -60,7 +60,7 @@ private struct ToolDurationText: View {
 
     var body: some View {
         Text(label)
-            .font(Theme.mono(11, weight: .regular))
+            .font(Theme.monoMeta())
             .foregroundStyle(event.state.presentation.textColor)
             .fixedSize(horizontal: true, vertical: false)
     }
@@ -86,7 +86,7 @@ struct ToolCallActivityPill: View {
         Button { historyOpen = true } label: {
             pillContent
                 .background(
-                    RoundedRectangle(cornerRadius: 4).fill(fill)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm).fill(fill)
                 )
         }
         .buttonStyle(.plain)
@@ -123,12 +123,12 @@ struct ToolCallActivityPill: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             icon(for: event)
             Text(event.toolName)
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(event.state.presentation.textColor)
                 .fixedSize(horizontal: true, vertical: false)
             separator
             Text(event.identifier.isEmpty ? "—" : event.identifier)
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(event.state.presentation.textColor)
                 .fixedSize(horizontal: true, vertical: false)
             separator
@@ -143,7 +143,7 @@ struct ToolCallActivityPill: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             icon(for: event)
             Text(event.identifier.isEmpty ? "—" : event.identifier)
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(event.state.presentation.textColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -171,7 +171,7 @@ struct ToolCallActivityPill: View {
                 .imageScale(.small)
                 .foregroundStyle(Theme.chromeMuted)
             Text(String(localized: "waiting", bundle: .ygbxResources))
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(Theme.chromeMuted)
         }
         .padding(.horizontal, 8)
@@ -192,7 +192,7 @@ struct ToolCallActivityPill: View {
 
     private func glyph(for event: ToolCallEvent) -> some View {
         Text(event.state.presentation.glyph)
-            .font(Theme.mono(11, weight: .medium))
+            .font(Theme.monoMeta(.medium))
             .foregroundStyle(event.state.presentation.glyphColor)
     }
 
@@ -360,7 +360,7 @@ private struct ToolCallHistoryPopover: View {
                     .imageScale(.small)
                     .foregroundStyle(Theme.chromeMuted)
                 Text(sessionElapsedLabel)
-                    .font(Theme.mono(11, weight: .medium))
+                    .font(Theme.monoMeta(.medium))
                     .foregroundStyle(Theme.chromeForeground)
             }
         }
@@ -378,7 +378,7 @@ private struct ToolCallHistoryPopover: View {
                 .imageScale(.small)
                 .foregroundStyle(Theme.chromeMuted)
             Text("\(count)")
-                .font(Theme.mono(11, weight: .medium))
+                .font(Theme.monoMeta(.medium))
                 .foregroundStyle(Theme.chromeForeground)
             Text(verbatim: localizedLabel)
                 .font(Theme.mono(10, weight: .regular))
@@ -401,7 +401,7 @@ private struct ToolCallHistoryPopover: View {
                 .imageScale(.medium)
                 .foregroundStyle(Theme.chromeMuted)
             Text(String(localized: "waiting for tool calls", bundle: .ygbxResources))
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(Theme.chromeMuted)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -415,11 +415,11 @@ private struct ToolCallHistoryPopover: View {
                 .foregroundStyle(Theme.chromeMuted)
                 .frame(width: 14)
             Text(event.toolName)
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(event.state.presentation.textColor)
                 .frame(width: 64, alignment: .leading)
             Text(event.identifier.isEmpty ? "—" : event.identifier)
-                .font(Theme.mono(11, weight: .regular))
+                .font(Theme.monoMeta())
                 .foregroundStyle(event.state.presentation.textColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -427,7 +427,7 @@ private struct ToolCallHistoryPopover: View {
             ToolDurationText(event: event)
                 .frame(width: 56, alignment: .trailing)
             Text(event.state.presentation.glyph)
-                .font(Theme.mono(11, weight: .medium))
+                .font(Theme.monoMeta(.medium))
                 .foregroundStyle(event.state.presentation.glyphColor)
                 .frame(width: 14)
         }

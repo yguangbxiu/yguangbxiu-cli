@@ -280,7 +280,7 @@ struct FileTreeView: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                                 .strokeBorder(GitChrome.line, lineWidth: 1)
                         )
                     Text(String(localized: "Back to Terminal", bundle: .ygbxResources))
@@ -539,7 +539,7 @@ struct FileTreeView: View {
         }
         .padding(3)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(GitChrome.track)
         )
         .frame(maxWidth: stretch ? .infinity : nil, alignment: .leading)
@@ -579,11 +579,11 @@ struct FileTreeView: View {
             .frame(height: 28)
             .frame(minWidth: stretch ? 58 : 58, maxWidth: stretch ? .infinity : nil)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(active ? GitChrome.trackOn : Color.clear)
                     .shadow(color: Color.black.opacity(active ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
             .opacity(isDisabled ? 0.42 : 1)
         }
         .buttonStyle(.plain)
@@ -594,7 +594,7 @@ struct FileTreeView: View {
     private func branchChip(_ branch: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "arrow.triangle.branch")
-                .font(.system(size: 9.5, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
             Text(branch)
                 .font(Theme.mono(11, weight: .medium))
                 .lineLimit(1)
@@ -604,7 +604,7 @@ struct FileTreeView: View {
         .padding(.horizontal, 6)
         .frame(height: 22)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(GitChrome.accentSoft)
         )
         .help(branch)
@@ -874,7 +874,7 @@ struct FileTreeView: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(GitChrome.track)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous).fill(GitChrome.track)
         )
     }
 
@@ -890,11 +890,11 @@ struct FileTreeView: View {
                 .foregroundStyle(active ? GitChrome.ink : GitChrome.faint)
                 .frame(width: 24, height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(active ? GitChrome.trackOn : Color.clear)
                         .shadow(color: Color.black.opacity(active ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -1238,12 +1238,12 @@ struct FileTreeView: View {
             }
             if preview.url != nil {
                 Text(preview.kind.tagLabel)
-                    .font(Theme.mono(9.5, weight: .medium))
+                    .font(Theme.mono(10, weight: .medium))
                     .foregroundStyle(GitChrome.faint)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                             .strokeBorder(GitChrome.line, lineWidth: 1)
                     )
             }
@@ -1265,7 +1265,7 @@ struct FileTreeView: View {
                     .foregroundStyle(Theme.chromeMuted)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: 4))
+                    .background(Theme.chromeHover, in: RoundedRectangle(cornerRadius: Theme.Radius.sm))
             }
             .buttonStyle(.plain)
             .help(String(localized: "Discard unsaved changes", bundle: .ygbxResources))
@@ -1280,7 +1280,7 @@ struct FileTreeView: View {
                     .padding(.vertical, 3)
                     .background(
                         Color(nsColor: CircuitPalette.wt).opacity(0.16),
-                        in: RoundedRectangle(cornerRadius: 4)
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.sm)
                     )
             }
             .buttonStyle(.plain)
@@ -1296,11 +1296,11 @@ struct FileTreeView: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(Theme.chromeBackground.opacity(0.6))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
     }
@@ -1316,9 +1316,9 @@ struct FileTreeView: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(active ? Theme.chromeActive : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4)
+                    RoundedRectangle(cornerRadius: Theme.Radius.sm)
                         .strokeBorder(
                             active ? Color(nsColor: CircuitPalette.wt).opacity(0.25) : Color.clear,
                             lineWidth: 1
@@ -1691,7 +1691,7 @@ private struct FileSearchHitRow: View {
             }
         }
         .background(isHovered ? Theme.chromeHover : .clear)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .contentShape(Rectangle())
         .onTapGesture(perform: onPick)
         .onHover { isHovered = $0 }
@@ -1883,7 +1883,7 @@ private struct FileTreeRowView: View {
             ZStack {
                 if node.isDirectory {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(chevronColor(selected: isSelected))
                         .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                 }
@@ -1945,7 +1945,7 @@ private struct FileTreeRowView: View {
         }
         .animation(.easeOut(duration: 0.15), value: row.isExpanded)
         .hoverableRowBackground(isActive: isSelected, isHovered: isHovered)
-        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .contentShape(Rectangle())
         // Drag carries the raw file URL (public.file-url). The terminal pane's
         // `performDragOperation` reads exactly this and backslash-escapes the
@@ -2034,11 +2034,11 @@ private struct FileTreeRowView: View {
     /// carry one).
     private var ignoredTag: some View {
         Text(String(localized: "Ignored", bundle: .ygbxResources))
-            .font(Theme.mono(9.5, weight: .medium))
+            .font(Theme.mono(10, weight: .medium))
             .foregroundStyle(Theme.chromeFaint)
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.chromeHover))
+            .background(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous).fill(Theme.chromeHover))
             .padding(.leading, 6)
             .fixedSize()
     }
@@ -2059,8 +2059,8 @@ private struct FileTreeRowView: View {
         .padding(.horizontal, Theme.space2)
         .padding(.vertical, Theme.space1)
         .background(Theme.chromeBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.chromeHairline, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.md).stroke(Theme.chromeHairline, lineWidth: 1))
     }
 
     /// Target handed to the shared menu: a Files-tree node plus its working
@@ -2133,10 +2133,10 @@ private struct FileTreeLoadingSkeleton: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(widths.enumerated()), id: \.offset) { index, width in
                     HStack(spacing: 7) {
-                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                             .fill(Theme.chromeHairline)
                             .frame(width: 12, height: 12)
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                             .fill(Theme.chromeHairline)
                             .frame(width: width, height: 9)
                             .opacity(1 - Double(index % 3) * 0.14)
@@ -2153,7 +2153,7 @@ private struct FileTreeLoadingSkeleton: View {
                         .mask(
                             VStack(alignment: .leading, spacing: 4) {
                                 ForEach(Array(widths.enumerated()), id: \.offset) { _, width in
-                                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                                         .frame(width: width + 19, height: 9)
                                         .padding(.horizontal, 8)
                                         .frame(maxWidth: .infinity, alignment: .leading)

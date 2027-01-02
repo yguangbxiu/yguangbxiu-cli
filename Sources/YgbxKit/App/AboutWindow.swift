@@ -43,13 +43,13 @@ struct AboutView: View {
                 YgbxApp.copyrightYear,
                 YgbxApp.name
             ))
-                .font(Theme.mono(9))
+                .font(Theme.mono(10))
                 .foregroundStyle(Theme.chromeFaint)
             HStack(spacing: 0) {
                 Text(String(localized: "Built with ❤️ by ", bundle: .ygbxResources))
-                    .font(Theme.mono(9))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
-                aboutLink(YgbxApp.author, url: YgbxApp.authorURL, font: Theme.mono(9))
+                aboutLink(YgbxApp.author, url: YgbxApp.authorURL, font: Theme.mono(10))
             }
             .padding(.top, 4)
         }

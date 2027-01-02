@@ -37,7 +37,7 @@ struct PaneTaskHeader: View {
             )
 
             Text(workspace.taskTitles[session.id] ?? session.title)
-                .font(Theme.mono(9.5))
+                .font(Theme.monoCaption(.medium))
                 .foregroundStyle(
                     isFocused ? Theme.chromeForeground : Theme.chromeForeground.opacity(0.62)
                 )
@@ -54,7 +54,7 @@ struct PaneTaskHeader: View {
                 SidebarModelReadoutView(readout: readout)
             } else {
                 Text(session.displayAgent.title)
-                    .font(Theme.mono(9.5))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(Theme.chromeMuted.opacity(0.7))
                     .lineLimit(1)
             }
@@ -74,7 +74,7 @@ struct PaneTaskHeader: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 8)
-        .frame(height: 27)
+        .frame(height: Theme.Height.taskHeader)
         .background(isFocused ? Theme.chromeForeground.opacity(0.03) : Color.clear)
         .background(Theme.chromeBackground)
         // `.pane.active { box-shadow: inset 0 1px 0 rgba(110,168,254,.35) }`
@@ -93,12 +93,12 @@ struct PaneTaskHeader: View {
         return Text(isSide
                     ? String(localized: "S", bundle: .ygbxResources)
                     : String(localized: "M", bundle: .ygbxResources))
-            .font(Theme.mono(8.5))
+            .font(Theme.monoCaption(.medium))
             .foregroundStyle(isSide ? Theme.taskSelection : Theme.chromeMuted)
             .padding(.horizontal, 4)
-            .frame(height: 13)
+            .frame(height: 16)
             .overlay(
-                RoundedRectangle(cornerRadius: 3)
+                RoundedRectangle(cornerRadius: Theme.Radius.sm)
                     .strokeBorder(
                         isSide ? Theme.taskSelection.opacity(0.3) : Theme.chromeHairline,
                         lineWidth: 1
@@ -130,7 +130,7 @@ struct PaneTaskHeader: View {
         }
         return HStack(spacing: 5) {
             Text(label.text)
-                .font(Theme.mono(9.5))
+                .font(Theme.monoCaption())
                 .foregroundStyle(label.color)
                 .lineLimit(1)
             if activity.isRunning {
@@ -143,7 +143,7 @@ struct PaneTaskHeader: View {
     private func closeButton(for session: Session) -> some View {
         HoverableIconButton(
             systemName: "xmark",
-            fontSize: 8,
+            fontSize: 10,
             size: 16,
             help: session.parentId != nil
                 ? String(localized: "Put this block away (archives the side task)", bundle: .ygbxResources)

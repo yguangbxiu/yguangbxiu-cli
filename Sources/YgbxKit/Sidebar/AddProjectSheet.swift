@@ -284,7 +284,7 @@ struct ProjectIntentSheet: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                         Text(String(localized: "Back", bundle: .ygbxResources))
                             .font(Theme.mono(11.5, weight: .semibold))
                     }
@@ -396,7 +396,7 @@ struct ProjectIntentSheet: View {
                                  ? String(localized: "Expand", bundle: .ygbxResources)
                                  : String(localized: "Collapse", bundle: .ygbxResources))
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 8.5, weight: .semibold))
+                                .font(.system(size: 10, weight: .semibold))
                                 .rotationEffect(.degrees(isPickCollapsed ? 0 : 90))
                         }
                         .font(Theme.mono(10.5, weight: .semibold))
@@ -422,7 +422,7 @@ struct ProjectIntentSheet: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 16)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                     )
                 } else {
@@ -449,11 +449,11 @@ struct ProjectIntentSheet: View {
                     }
                     .frame(height: listHeight(rowCount: projection.rows.count, isEmpty: projection.rows.isEmpty))
                     .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .fill(Theme.chromeBackground)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                             .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                     )
 
@@ -474,7 +474,7 @@ struct ProjectIntentSheet: View {
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 6)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                                         .strokeBorder(
                                             Theme.chromeHairline,
                                             style: StrokeStyle(lineWidth: 1, dash: [3, 2])
@@ -539,7 +539,7 @@ struct ProjectIntentSheet: View {
         .padding(.horizontal, 8)
         .frame(height: 30)
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
     }
@@ -568,7 +568,7 @@ struct ProjectIntentSheet: View {
                         String(localized: "Now in “%@”", bundle: .ygbxResources),
                         owner
                     ))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeFaint)
                     .lineLimit(1)
                 }
@@ -622,7 +622,7 @@ struct ProjectIntentSheet: View {
             HStack(spacing: 4) {
                 if let systemName {
                     Image(systemName: systemName)
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                 }
                 Text(verbatim: title)
                     .font(Theme.mono(10.5, weight: .semibold))
@@ -631,17 +631,17 @@ struct ProjectIntentSheet: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(highlighted ? Theme.sidebarFlowInput.opacity(0.10) : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .strokeBorder(
                         highlighted ? Theme.sidebarFlowInput.opacity(0.65) : Theme.chromeHairline,
                         lineWidth: 1
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)
@@ -993,14 +993,14 @@ struct ProjectIntentSheet: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(Theme.sidebarFlowInput.opacity(disabled ? 0.06 : 0.18))
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .strokeBorder(Theme.sidebarFlowInput.opacity(disabled ? 0.35 : 1), lineWidth: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous))
         }
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)
@@ -1326,7 +1326,7 @@ private struct ProjectIntentOptionRow: View {
         Button(action: action) {
             HStack(spacing: 11) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                         .fill(Theme.sidebarFlowInput.opacity(0.13))
                     Image(systemName: icon)
                         .font(.system(size: 14, weight: .medium))
@@ -1349,17 +1349,17 @@ private struct ProjectIntentOptionRow: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 10)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(isHovered ? Theme.sidebarFlowInput.opacity(0.08) : Color.clear)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(
                         isHovered ? Theme.sidebarFlowInput.opacity(0.7) : Theme.chromeHairline,
                         lineWidth: 1
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         }
         .buttonStyle(.plain)
         .hoverCursor(.pointingHand)

@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>04 · 文件与 Git 面板 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.fg-shell{display:flex;flex-direction:column;height:640px;background:var(--window)}
+.fg-top{height:38px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);flex:none}
+.branch{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border:1px solid var(--line);border-radius:999px;background:var(--panel);font-family:var(--mono);font-size:10.5px;color:var(--ink-2);white-space:nowrap}
+.branch b{color:var(--accent-ink);font-weight:600}
+.branch .ok{color:var(--green)}
+.fg-body{flex:1;display:grid;grid-template-columns:340px minmax(0,1fr);gap:10px;padding:10px;min-height:0;background:var(--window)}
+.col{display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.card{display:flex;flex-direction:column;min-height:0}
+.card-head{height:34px;flex:none}
+.card-head .nm{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-body{flex:1;min-height:0;padding:0}
+.tree{font-size:11.5px}
+.trow{display:flex;align-items:center;gap:6px;height:26px;padding:0 8px 0 0;color:var(--ink-dim);cursor:pointer;white-space:nowrap;position:relative}
+.trow:hover{background:var(--hover);color:var(--ink)}
+.trow.sel{background:var(--accent-bg);color:var(--ink);box-shadow:inset 2px 0 0 var(--accent)}
+.trow.sel .fn{font-weight:600}
+.trow .chev{width:12px;text-align:center;color:var(--ink-faint);font-size:9px;flex:none}
+.trow .fi{width:14px;text-align:center;font-size:10px;flex:none}
+.trow .fn{overflow:hidden;text-overflow:ellipsis}
+.trow .tag{margin-left:auto;font-family:var(--mono);font-size:9px;padding:0 4px;border-radius:3px;flex:none}
+.tag.a{color:var(--green);background:var(--green-bg)}.tag.m{color:var(--orange);background:var(--orange-bg)}.tag.d{color:var(--red);background:var(--red-bg)}
+.f-amber{color:var(--orange)}.f-mint{color:var(--green)}.f-violet{color:var(--accent)}.f-red{color:var(--red)}.f-dim{color:var(--ink-faint)}
+.guide{position:absolute;top:0;bottom:0;width:1px;background:var(--line-soft)}
+.preview-head{display:flex;align-items:center;gap:8px;padding:0 10px;height:34px;border-bottom:1px solid var(--line-soft);flex:none}
+.preview-head .path{font-family:var(--mono);font-size:10.5px;color:var(--ink-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.seg.sm button{height:22px;font-size:10.5px;padding:0 8px}
+.diff{font-family:var(--mono);font-size:11px;line-height:1.65;overflow:auto;flex:1;padding:6px 0}
+.dl{display:flex;padding:0 10px;white-space:pre}
+.dl .ln{width:34px;text-align:right;padding-right:10px;color:var(--ink-faint);user-select:none;flex:none}
+.dl.add{background:var(--green-bg);color:var(--ink)}
+.dl.del{background:var(--red-bg);color:var(--ink)}
+.dl.hunk{color:var(--accent-ink);background:var(--accent-bg);font-size:10.5px;padding-top:2px;padding-bottom:2px}
+.dl .sign{width:12px;flex:none;color:var(--ink-faint)}
+.dl.add .sign{color:var(--green)}.dl.del .sign{color:var(--red)}
+.commit{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-bottom:1px solid var(--line-soft);cursor:pointer}
+.commit:hover{background:var(--hover)}
+.commit.sel{background:var(--accent-bg);box-shadow:inset 2px 0 0 var(--accent)}
+.commit .ct{font-size:11.5px;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.commit .ct span.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.commit .cm{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);display:flex;gap:8px}
+.commit .sha{color:var(--accent-ink)}
+.ref{font-family:var(--mono);font-size:8.5px;padding:0 4px;border-radius:3px;border:1px solid var(--accent-line);color:var(--accent-ink);background:var(--accent-bg);flex:none}
+.ref.remote{border-color:var(--line);color:var(--ink-faint);background:transparent}
+.section-sep{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint)}
+.hidden{display:none!important}
+.narrow .fg-body{grid-template-columns:minmax(0,1fr)}
+.narrow .preview-col{display:none}
+.legend-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>04 · 文件与 Git 面板</h1>
+    <p class="lede">中栏的文件 / Git 面板承担「看清项目状态并完成提交」：左列导航、右列阅读，两列之间用 10px 间距与卡片边界说话。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="win">
+  <div class="win-bar">
+    <span class="lights"><i class="light r"></i><i class="light y"></i><i class="light g"></i></span>
+    <button class="icon-btn">◧</button>
+    <span class="brand"><b class="accent">&gt;_</b> ygbx</span>
+    <div class="drag"><button class="search-pill"><span>⌕ 搜索或跳转</span><span class="kbd">⌘P</span></button></div>
+    <button class="pill accent"><i class="dot run"></i>3 运行</button>
+    <button class="icon-btn">▥</button>
+  </div>
+  <div class="fg-shell" id="fgShell">
+    <div class="fg-top">
+      <div class="seg" id="viewSeg">
+        <button class="on" data-view="git">Git</button>
+        <button data-view="files">文件</button>
+      </div>
+      <button class="icon-btn sm" title="刷新">↻</button>
+      <button class="icon-btn sm" title="切换窄栏">▤</button>
+      <span class="spacer"></span>
+      <span class="branch"><span>⎇</span><b>main</b><span class="faint">→</span><span>origin/main</span><span class="ok">✓</span></span>
+      <button class="btn sm">↓ 拉取</button>
+      <button class="btn sm">↑ 推送 <span class="badge accent">2</span></button>
+    </div>
+
+    <!-- Git 视图 -->
+    <div class="fg-body" id="viewGit">
+      <div class="col">
+        <div class="card" style="flex:1">
+          <div class="card-head">
+            <span class="nm">历史</span>
+            <div class="seg sm" style="margin-left:auto">
+              <button class="on">历史</button><button>更改 <span class="mono" style="font-size:9px;color:var(--orange)">4</span></button>
+            </div>
+          </div>
+          <div class="search" style="margin:8px 10px"><span>⌕</span><input placeholder="搜索提交、作者、文件…" /><span class="kbd">⌘F</span></div>
+          <div class="card-body scroll">
+            <div class="commit sel">
+              <div class="ct"><span class="sha mono" style="font-size:9.5px">0d0565e</span><span class="t">Refactor: S-5 视图渲染路径改读 SidebarSnapshot</span></div>
+              <div class="cm"><span class="ref">HEAD → main</span><span>ygliu</span><span>2 小时前</span></div>
+            </div>
+            <div class="commit">
+              <div class="ct"><span class="sha mono" style="font-size:9.5px">b0187b5</span><span class="t">Refactor: 抽 GitStatusCoordinator 与 PersistenceController</span></div>
+              <div class="cm"><span>ygliu</span><span>昨天</span></div>
+            </div>
+            <div class="commit">
+              <div class="ct"><span class="sha mono" style="font-size:9.5px">fd15830</span><span class="t">Perf: bulkSelectableIds 记忆化</span></div>
+              <div class="cm"><span>ygliu</span><span>2 天前</span></div>
+            </div>
+            <div class="commit">
+              <div class="ct"><span class="sha mono" style="font-size:9.5px">0075821</span><span class="t">Perf: 纯 UI 轮询随窗口可见性暂停</span></div>
+              <div class="cm"><span>ygliu</span><span>3 天前</span></div>
+            </div>
+            <div class="section-sep">该提交改动 · 3 文件</div>
+            <div class="trow sel"><span class="fi f-amber">◆</span><span class="fn">SidebarView.swift</span><span class="tag m">M</span><span class="mono" style="font-size:9px;color:var(--ink-faint)">+18 −6</span></div>
+            <div class="trow"><span class="fi f-amber">◆</span><span class="fn">SidebarSnapshot.swift</span><span class="tag m">M</span><span class="mono" style="font-size:9px;color:var(--ink-faint)">+42 −12</span></div>
+            <div class="trow"><span class="fi f-mint">◆</span><span class="fn">SidebarSnapshotTests.swift</span><span class="tag a">A</span><span class="mono" style="font-size:9px;color:var(--ink-faint)">+56</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="col preview-col">
+        <div class="card" style="flex:1">
+          <div class="preview-head">
+            <span class="mono" style="font-size:10px;color:var(--accent-ink)">M</span>
+            <span class="path">Sources/YgbxKit/Sidebar/SidebarView.swift</span>
+            <span class="spacer"></span>
+            <div class="seg sm"><button class="on">差异</button><button>全文</button></div>
+            <button class="icon-btn sm" title="在 Finder 中显示">↗</button>
+          </div>
+          <div class="diff scroll">
+            <div class="dl hunk"><span class="ln"></span><span class="sign"></span>@@ -412,9 +412,14 @@ struct SidebarView: View</div>
+            <div class="dl"><span class="ln">412</span><span class="sign"> </span>    var body: some View {</div>
+            <div class="dl"><span class="ln">413</span><span class="sign"> </span>        VStack(spacing: 0) {</div>
+            <div class="dl del"><span class="ln">414</span><span class="sign">−</span>            SidebarHeader(store: store)</div>
+            <div class="dl del"><span class="ln">415</span><span class="sign">−</span>            SidebarListModel.rebuild(store)</div>
+            <div class="dl add"><span class="ln">414</span><span class="sign">+</span>            SidebarHeader(snapshot: snapshot)</div>
+            <div class="dl add"><span class="ln">415</span><span class="sign">+</span>            // 派生数据由 snapshot 提供，视图 body 不再重算</div>
+            <div class="dl add"><span class="ln">416</span><span class="sign">+</span>            ForEach(snapshot.folders) { folder in</div>
+            <div class="dl add"><span class="ln">417</span><span class="sign">+</span>                FolderSection(folder: folder, snapshot: snapshot)</div>
+            <div class="dl add"><span class="ln">418</span><span class="sign">+</span>            }</div>
+            <div class="dl"><span class="ln">419</span><span class="sign"> </span>        }</div>
+            <div class="dl"><span class="ln">420</span><span class="sign"> </span>        .equatable()</div>
+            <div class="dl"><span class="ln">421</span><span class="sign"> </span>    }</div>
+            <div class="dl"><span class="ln">422</span><span class="sign"> </span>}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 文件视图 -->
+    <div class="fg-body hidden" id="viewFiles">
+      <div class="col">
+        <div class="card" style="flex:1">
+          <div class="card-head">
+            <span class="nm">yguangbxiu-cli</span>
+            <span class="spacer"></span>
+            <button class="icon-btn sm" title="折叠全部">⇤</button>
+            <button class="icon-btn sm" title="定位当前文件">◎</button>
+            <button class="icon-btn sm" title="Finder">↗</button>
+            <button class="icon-btn sm" title="更多">⋯</button>
+          </div>
+          <div class="search" style="margin:8px 10px"><span>⌕</span><input placeholder="搜索文件…" /><button class="badge">文档</button></div>
+          <div class="card-body scroll">
+            <div class="tree" style="padding:4px 0">
+              <div class="trow" style="padding-left:10px"><span class="chev">▾</span><span class="fi f-amber">▸</span><span class="fn">Sources</span></div>
+              <div class="trow" style="padding-left:26px"><span class="chev">▾</span><span class="fi f-amber">▸</span><span class="fn">YgbxKit</span></div>
+              <div class="trow" style="padding-left:42px"><span class="chev">▾</span><span class="fi f-amber">▸</span><span class="fn">Sidebar</span></div>
+              <div class="trow" style="padding-left:58px"><span class="chev"></span><span class="fi f-amber">◆</span><span class="fn">SidebarView.swift</span></div>
+              <div class="trow sel" style="padding-left:58px"><span class="chev"></span><span class="fi f-amber">◆</span><span class="fn">SidebarHeader.swift</span></div>
+              <div class="trow" style="padding-left:58px"><span class="chev"></span><span class="fi f-amber">◆</span><span class="fn">FileTreeView.swift</span></div>
+              <div class="trow" style="padding-left:58px"><span class="chev"></span><span class="fi f-amber">◆</span><span class="fn">GitWorkspaceView.swift</span></div>
+              <div class="trow" style="padding-left:42px"><span class="chev">▸</span><span class="fi f-amber">▸</span><span class="fn">App</span></div>
+              <div class="trow" style="padding-left:42px"><span class="chev">▸</span><span class="fi f-amber">▸</span><span class="fn">Sessions</span></div>
+              <div class="trow" style="padding-left:42px"><span class="chev">▸</span><span class="fi f-amber">▸</span><span class="fn">Terminal</span></div>
+              <div class="trow" style="padding-left:10px"><span class="chev">▾</span><span class="fi f-mint">▸</span><span class="fn">docs</span></div>
+              <div class="trow" style="padding-left:26px"><span class="chev"></span><span class="fi f-mint">◆</span><span class="fn">README.md</span></div>
+              <div class="trow" style="padding-left:26px"><span class="chev"></span><span class="fi f-mint">◆</span><span class="fn">CHANGELOG.md</span></div>
+              <div class="trow" style="padding-left:10px"><span class="chev">▸</span><span class="fi f-violet">▸</span><span class="fn">docs/prototypes</span><span class="tag" style="color:var(--ink-faint);background:var(--raised)">12</span></div>
+              <div class="trow" style="padding-left:10px"><span class="chev"></span><span class="fi f-amber">◆</span><span class="fn">Package.swift</span></div>
+              <div class="trow" style="padding-left:10px"><span class="chev"></span><span class="fi f-dim">◆</span><span class="fn">.gitignore</span></div>
+              <div class="trow" style="padding-left:10px"><span class="chev"></span><span class="fi f-red">◆</span><span class="fn">AppIcon.png</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col preview-col">
+        <div class="card" style="flex:1">
+          <div class="preview-head">
+            <span class="path">Sources/YgbxKit/Sidebar/SidebarHeader.swift</span>
+            <span class="spacer"></span>
+            <div class="seg sm"><button class="on">源代码</button><button>预览</button></div>
+            <button class="icon-btn sm" title="在编辑器中打开">↗</button>
+          </div>
+          <div class="diff scroll" style="padding:10px 12px">
+<div class="dl"><span class="ln" style="width:26px">1</span><span class="sign"></span><span style="color:var(--accent)">import</span> <span style="color:var(--ink)">SwiftUI</span></div>
+<div class="dl"><span class="ln" style="width:26px">2</span><span class="sign"></span></div>
+<div class="dl"><span class="ln" style="width:26px">3</span><span class="sign"></span><span style="color:var(--ink-faint)">/// 侧栏头部：项目计数、搜索、添加与设置入口。</span></div>
+<div class="dl"><span class="ln" style="width:26px">4</span><span class="sign"></span><span style="color:var(--accent)">struct</span> <span style="color:var(--ink)">SidebarHeader</span>: <span style="color:var(--ink)">View</span> {</div>
+<div class="dl"><span class="ln" style="width:26px">5</span><span class="sign"></span>    <span style="color:var(--accent)">let</span> snapshot: <span style="color:var(--ink)">SidebarSnapshot</span></div>
+<div class="dl"><span class="ln" style="width:26px">6</span><span class="sign"></span>    <span style="color:var(--accent)">var</span> body: <span style="color:var(--ink)">some View</span> {</div>
+<div class="dl"><span class="ln" style="width:26px">7</span><span class="sign"></span>        HStack(spacing: 8) {</div>
+<div class="dl"><span class="ln" style="width:26px">8</span><span class="sign"></span>            Text(<span style="color:var(--green)">"项目"</span>).font(.system(size: 12, weight: .semibold))</div>
+<div class="dl"><span class="ln" style="width:26px">9</span><span class="sign"></span>            Text(<span style="color:var(--green)">"\(snapshot.folderCount)"</span>).font(.system(size: 10, design: .monospaced))</div>
+<div class="dl"><span class="ln" style="width:26px">10</span><span class="sign"></span>            Spacer()</div>
+<div class="dl"><span class="ln" style="width:26px">11</span><span class="sign"></span>            IconButton(<span style="color:var(--green)">"magnifyingglass"</span>)</div>
+<div class="dl"><span class="ln" style="width:26px">12</span><span class="sign"></span>            IconButton(<span style="color:var(--green)">"plus"</span>)</div>
+<div class="dl"><span class="ln" style="width:26px">13</span><span class="sign"></span>        }</div>
+<div class="dl"><span class="ln" style="width:26px">14</span><span class="sign"></span>    }</div>
+<div class="dl"><span class="ln" style="width:26px">15</span><span class="sign"></span>}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function(){
+  var seg=document.getElementById('viewSeg');
+  var git=document.getElementById('viewGit'), files=document.getElementById('viewFiles');
+  seg.addEventListener('click',function(e){
+    var b=e.target.closest('button[data-view]'); if(!b) return;
+    seg.querySelectorAll('button').forEach(function(x){x.classList.toggle('on',x===b);});
+    git.classList.toggle('hidden',b.dataset.view!=='git');
+    files.classList.toggle('hidden',b.dataset.view!=='files');
+  });
+})();
+</script>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>顶栏分段铺满</h3><p>文件 / Git 用 6px 圆角分段切换，右侧固定分支胶囊与拉取 / 推送；分支胶囊合并显示 main → origin/main ✓，窄栏下只保留分段与刷新。</p></div>
+<div class="note-card"><h3><span class="n">02</span>左卡承载导航</h3><p>Git 左卡内「历史 / 更改」二级分段；提交行显示 sha、标题、作者与相对时间，选中态用 2px 强调色左条，右侧下钻文件清单与增删行数。</p></div>
+<div class="note-card"><h3><span class="n">03</span>差异即阅读</h3><p>差异行等宽 11px、行号弱灰，增删用绿 / 红 10% 淡底而非高饱和整行；hunk 头单独一行强调色，支持「差异 / 全文」两态切换。</p></div>
+<div class="note-card"><h3><span class="n">04</span>文件树类型色标</h3><p>只给类型着色：源码 / 配置琥珀、文档薄荷、标记 / CSS / HTML 紫、图片红、其余中性；选中行左侧 2px 强调条并加粗文件名。</p></div>
+<div class="note-card"><h3><span class="n">05</span>层级导轨与折叠</h3><p>目录缩进 16px 一档，折叠箭头占 12px 独立热区；标题行右侧直接放「折叠全部 / 定位 / Finder / 更多」，不再另开工具栏。</p></div>
+<div class="note-card"><h3><span class="n">06</span>空态与窄栏</h3><p>无变更时显示单卡空态并给出下一步（查看历史 / 刷新）；窄栏自动隐藏预览列，只保留列表与就地展开的差异。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

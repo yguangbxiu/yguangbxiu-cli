@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>08 · 定时任务 · ygbx 样式审查原型</title>
+<script>try{if(localStorage.getItem('ygbx-proto-theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}</script>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0}
+:root{
+  color-scheme:dark;
+  --page:#07080c; --window:#0e1118; --panel:#11151e; --raised:#171b26; --sidebar:#0c0f16;
+  --hover:rgba(255,255,255,.05); --active:rgba(255,255,255,.085);
+  --line:#222838; --line-soft:#1a1f2c;
+  --ink:#d8dce8; --ink-2:#b3bacb; --ink-dim:#8b92a6; --ink-faint:#5f6679;
+  --accent:#a78bfa; --accent-ink:#c4b5fd; --accent-bg:rgba(167,139,250,.14); --accent-line:rgba(167,139,250,.4);
+  --blue:#6ea8fe; --blue-bg:rgba(110,168,254,.13);
+  --green:#5bd6a2; --green-bg:rgba(91,214,162,.13);
+  --orange:#f0a35e; --orange-bg:rgba(240,163,94,.13);
+  --red:#ff6b81; --red-bg:rgba(255,107,129,.13);
+  --amber:#ffcc7a; --amber-bg:rgba(255,204,122,.12);
+  --term-bg:#0b0e15;
+  --shadow:0 30px 80px rgba(0,0,0,.55);
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --r-sm:4px; --r-md:6px; --r-lg:10px; --r-xl:14px;
+}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --page:#eef0f5; --window:#f8f9fc; --panel:#ffffff; --raised:#f1f3f8; --sidebar:#f4f5f9;
+  --hover:rgba(20,30,60,.05); --active:rgba(20,30,60,.09);
+  --line:#d9deea; --line-soft:#e8ebf2;
+  --ink:#1e2430; --ink-2:#3c4456; --ink-dim:#5d6678; --ink-faint:#8b93a5;
+  --accent:#6d4fd8; --accent-ink:#573cc0; --accent-bg:rgba(109,79,216,.10); --accent-line:rgba(109,79,216,.35);
+  --blue:#2c6fd6; --blue-bg:rgba(44,111,214,.10);
+  --green:#148f63; --green-bg:rgba(20,143,99,.10);
+  --orange:#b96a18; --orange-bg:rgba(185,106,24,.10);
+  --red:#cf3f57; --red-bg:rgba(207,63,87,.10);
+  --amber:#a87412; --amber-bg:rgba(168,116,18,.10);
+  --term-bg:#fbfbfd;
+  --shadow:0 24px 60px rgba(30,40,70,.16);
+}
+body{
+  min-height:100vh; padding:28px 24px 56px; color:var(--ink);
+  font-family:var(--sans); font-size:13px; line-height:1.5;
+  background:radial-gradient(900px 520px at 50% -10%,rgba(90,75,160,.18),transparent 70%),var(--page);
+}
+:root[data-theme="light"] body{background:radial-gradient(900px 520px at 50% -10%,rgba(109,79,216,.10),transparent 70%),var(--page)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
+.doc-head{max-width:1280px;margin:0 auto 18px;display:flex;justify-content:space-between;align-items:flex-end;gap:24px}
+.crumb{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint)}
+h1{font-size:22px;margin:6px 0 6px;letter-spacing:.01em;font-weight:650}
+.lede{margin:0;color:var(--ink-dim);font-size:13px;max-width:900px}
+.theme-btn{border:1px solid var(--line);background:var(--panel);padding:7px 12px;border-radius:999px;font-size:12px;color:var(--ink-dim);white-space:nowrap}
+.theme-btn:hover{color:var(--ink);border-color:var(--accent-line)}
+.stage{max-width:1280px;margin:0 auto}
+.mono{font-family:var(--mono)}
+.muted{color:var(--ink-dim)}
+.faint{color:var(--ink-faint)}
+.accent{color:var(--accent-ink)}
+.spacer{flex:1}
+.win{width:100%;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;background:var(--window);box-shadow:var(--shadow)}
+.win-bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);background:var(--window);user-select:none}
+.lights{display:flex;gap:7px;margin-right:6px}
+.light{width:11px;height:11px;border-radius:50%}
+.light.r{background:#ff5f57}.light.y{background:#febc2e}.light.g{background:#28c840}
+.brand{font-family:var(--mono);font-size:11.5px;font-weight:600;display:inline-flex;gap:5px;align-items:center}
+.drag{flex:1;display:flex;justify-content:center;min-width:0}
+.search-pill{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 6px 0 10px;border:1px solid var(--line-soft);border-radius:999px;background:var(--panel);color:var(--ink-faint);font-size:11px;min-width:220px}
+.search-pill .kbd{margin-left:auto}
+.icon-btn{width:26px;height:26px;display:inline-grid;place-items:center;border-radius:var(--r-md);color:var(--ink-dim);font-size:12px;flex:none}
+.icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn.sm{width:22px;height:22px;font-size:11px}
+.kbd{font-family:var(--mono);font-size:9.5px;padding:1px 5px;border:1px solid var(--line);border-radius:4px;color:var(--ink-faint);background:var(--panel);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel);white-space:nowrap}
+.pill:hover{color:var(--ink);border-color:var(--line)}
+.pill.accent{border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent-ink)}
+.pill.warn{border-color:rgba(240,163,94,.45);background:var(--orange-bg);color:var(--orange)}
+.pill.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.btn{height:28px;padding:0 12px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--panel);font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--accent-line);color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.btn.primary:hover{color:#0b0e15;filter:brightness(1.06)}
+.btn.danger{border-color:rgba(255,107,129,.4);color:var(--red);background:var(--red-bg)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--ink-dim)}
+.btn.ghost:hover{background:var(--hover);color:var(--ink);border-color:transparent}
+.btn.sm{height:24px;padding:0 9px;font-size:11px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none;display:inline-block}
+.dot.run{background:var(--blue)}.dot.ok{background:var(--green)}.dot.warn{background:var(--orange)}.dot.err{background:var(--red)}.dot.idle{background:var(--ink-faint)}.dot.unread{background:var(--amber)}
+.badge{font-family:var(--mono);font-size:9px;padding:1px 4px;border:1px solid var(--line);border-radius:3px;color:var(--ink-faint);white-space:nowrap}
+.badge.accent{color:var(--accent-ink);border-color:var(--accent-line);background:var(--accent-bg)}
+.badge.ok{color:var(--green);border-color:rgba(91,214,162,.4);background:var(--green-bg)}
+.badge.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.badge.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--panel);color:var(--ink-faint);font-size:11px}
+.search:focus-within{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+.search input{flex:1;border:0;background:transparent;outline:none;font-size:11.5px;color:var(--ink);min-width:0}
+.search input::placeholder{color:var(--ink-faint)}
+.seg{display:inline-flex;padding:2px;border-radius:var(--r-md);background:var(--raised);border:1px solid var(--line-soft)}
+.seg button{height:24px;padding:0 10px;border-radius:4px;font-size:11px;color:var(--ink-dim);white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.switch{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--ink-dim);transition:.15s}
+.switch.on{background:var(--accent)}
+.switch.on::after{left:14px;background:#0b0e15}
+.input{height:28px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:12px;color:var(--ink);outline:none;min-width:0}
+.input:focus{border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg)}
+textarea.input{height:auto;padding:8px 9px;resize:none;font-family:var(--mono);font-size:11.5px;line-height:1.65}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg)}
+.card-head{height:34px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--line-soft);font-size:12px;font-weight:600}
+.card-body{padding:10px}
+.setting-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 12px;border-bottom:1px solid var(--line-soft)}
+.setting-row:last-child{border-bottom:0}
+.setting-row .grow{flex:1;min-width:0}
+.field-label{font-size:12px;color:var(--ink)}
+.field-desc{font-size:11px;color:var(--ink-faint);margin-top:2px}
+.notes{max-width:1280px;margin:26px auto 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.note-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-lg);padding:14px 16px}
+.note-card h3{margin:0 0 6px;font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+.note-card h3 .n{font-family:var(--mono);font-size:10px;color:var(--accent-ink);background:var(--accent-bg);border:1px solid var(--accent-line);border-radius:4px;padding:1px 5px;flex:none}
+.note-card p{margin:0;font-size:11.5px;color:var(--ink-dim);line-height:1.65}
+.note-card code{font-family:var(--mono);font-size:10.5px;color:var(--accent-ink)}
+.section-title{max-width:1280px;margin:28px auto 12px;font-size:11px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:10px}
+.section-title::after{content:"";flex:1;height:1px;background:var(--line-soft)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--ink-dim);align-items:center}
+.scroll{overflow:auto;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px;height:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--line);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+@media (max-width:1000px){.notes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:700px){.notes{grid-template-columns:1fr}.doc-head{flex-direction:column;align-items:flex-start}}
+
+
+.pill-strip{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px;padding:12px 14px;border:1px solid var(--line-soft);border-radius:var(--r-lg);background:var(--panel)}
+.pill-strip .cap{font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint);margin-right:4px}
+.pill.big{height:26px;padding:0 10px;font-size:11px}
+.sch-grid{display:grid;grid-template-columns:380px minmax(0,1fr);gap:16px;align-items:start}
+.panel{background:var(--window);border:1px solid var(--line);border-radius:var(--r-xl);box-shadow:var(--shadow);overflow:hidden}
+.panel-head{height:42px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--line-soft);font-size:12.5px;font-weight:650}
+.panel-sub{padding:8px 12px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--ink-faint)}
+.sec{padding:8px 10px 4px;font-family:var(--mono);font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint);display:flex;align-items:center;gap:6px}
+.sec .n{font-family:var(--mono);font-size:9px;padding:0 5px;border-radius:999px;border:1px solid var(--line);color:var(--ink-faint)}
+.sec .n.err{color:var(--red);border-color:rgba(255,107,129,.4);background:var(--red-bg)}
+.sec .n.warn{color:var(--orange);border-color:rgba(240,163,94,.4);background:var(--orange-bg)}
+.srow{display:flex;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line-soft);cursor:pointer;align-items:flex-start}
+.srow:hover{background:var(--hover)}
+.srow.on{background:var(--accent-bg);box-shadow:inset 2px 0 0 var(--accent)}
+.srow .st{width:6px;height:6px;border-radius:50%;margin-top:5px;flex:none}
+.srow .st.err{background:var(--red)}.srow .st.warn{background:var(--orange)}.srow .st.ok{background:var(--green)}.srow .st.idle{background:var(--ink-faint)}
+.srow .body{flex:1;min-width:0}
+.srow .t{font-size:11.5px;color:var(--ink-2);display:flex;gap:6px;align-items:center}
+.srow .t .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .m{font-family:var(--mono);font-size:9.5px;color:var(--ink-faint);margin-top:2px;display:flex;gap:6px;flex-wrap:wrap}
+.srow .acts{display:flex;gap:4px;flex:none}
+.panel-foot{border-top:1px solid var(--line-soft);padding:8px 12px;display:flex;gap:8px;align-items:center;font-size:10.5px;color:var(--ink-faint)}
+
+.editor{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r-xl);overflow:hidden}
+.ed-head{height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid var(--line-soft)}
+.ed-head .t{font-size:13px;font-weight:650}
+.ed-body{padding:14px 16px 18px}
+.ed-row{display:flex;gap:12px;margin-bottom:14px;align-items:flex-start}
+.ed-row .k{width:78px;flex:none;padding-top:5px;font-size:11px;color:var(--ink-dim)}
+.ed-row .v{flex:1;min-width:0}
+.week{display:flex;gap:6px}
+.day{width:32px;height:32px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:11px;color:var(--ink-dim);background:var(--panel)}
+.day:hover{border-color:var(--accent-line);color:var(--ink)}
+.day.on{background:var(--accent);border-color:transparent;color:#0b0e15;font-weight:600}
+.wheel{display:inline-flex;gap:6px;padding:6px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--raised);align-items:center}
+.wheel .col{display:flex;flex-direction:column;align-items:center;gap:2px;font-family:var(--mono);font-size:11px;width:44px}
+.wheel .col .o{color:var(--ink-faint);font-size:10px;opacity:.6}
+.wheel .col .s{height:28px;display:grid;place-items:center;width:100%;border-radius:5px;background:var(--panel);border:1px solid var(--accent-line);color:var(--accent-ink);font-weight:600;font-size:13px}
+.wheel .colon{font-family:var(--mono);color:var(--ink-faint)}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.quick .q{height:24px;padding:0 9px;border:1px solid var(--line-soft);border-radius:999px;font-size:10.5px;color:var(--ink-dim);background:var(--panel)}
+.quick .q:hover{border-color:var(--accent-line);color:var(--ink)}
+.summary{margin-top:10px;border:1px solid var(--line-soft);border-radius:var(--r-md);background:var(--raised);padding:9px 11px;font-size:11px;color:var(--ink-dim);display:flex;align-items:center;gap:8px}
+.summary b{color:var(--ink);font-family:var(--mono);font-size:11px}
+.summary.err{border-color:rgba(255,107,129,.45);background:var(--red-bg);color:var(--red)}
+.folder-line{display:flex;align-items:center;gap:8px;height:30px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-family:var(--mono);font-size:10.5px;color:var(--ink-2)}
+
+</style>
+</head>
+<body>
+<header class="doc-head">
+  <div>
+    <div class="crumb">YGUANGBXIU CLI · 2027-01-02 · 样式摸底与逐模块原型</div>
+    <h1>08 · 定时任务</h1>
+    <p class="lede">定时任务的关键是「可信」：标题栏一个胶囊说明下次何时跑，面板异常优先，编辑器把触发、时间、目标讲清楚。</p>
+  </div>
+  <button class="theme-btn" onclick="toggleTheme()">☀ 浅色</button>
+</header>
+<main class="stage">
+
+<div class="pill-strip">
+  <span class="cap">标题栏胶囊 · 四种状态</span>
+  <button class="pill big"><i class="dot ok"></i>◷ 下次 02:00</button>
+  <button class="pill big err"><i class="dot err"></i>◷ 2 项异常</button>
+  <button class="pill big warn"><i class="dot warn"></i>◷ 1 项未执行</button>
+  <button class="pill big accent"><i class="dot run"></i>◷ 正在执行 1 项</button>
+  <span class="spacer"></span>
+  <span class="mono faint" style="font-size:9.5px">点击展开异常优先面板 · 常态只显示下次触发</span>
+</div>
+
+<div class="sch-grid">
+  <div class="panel">
+    <div class="panel-head"><span>◷</span><span>定时任务</span><span class="count">7</span><span class="spacer"></span><button class="icon-btn sm" title="新建规则">＋</button></div>
+    <div class="panel-sub"><span>异常优先</span><span class="spacer"></span><span>失败 → 未执行 → 最近 → 即将</span></div>
+    <div class="sec">失败 <span class="n err">2</span></div>
+    <div class="srow on">
+      <span class="st err"></span>
+      <div class="body"><div class="t"><span class="nm">夜间回归测试</span><span class="badge err">失败</span></div><div class="m"><span>02:00</span><span>·</span><span>yguangbxiu-cli</span><span>·</span><span>退出码 1 · 12m 前</span></div></div>
+      <div class="acts"><button class="btn sm">重试</button></div>
+    </div>
+    <div class="srow">
+      <span class="st err"></span>
+      <div class="body"><div class="t"><span class="nm">文档站构建</span><span class="badge err">失败</span></div><div class="m"><span>03:30</span><span>·</span><span>docs-site</span><span>·</span><span>退出码 2 · 昨天</span></div></div>
+      <div class="acts"><button class="btn sm">重试</button></div>
+    </div>
+    <div class="sec">未执行 <span class="n warn">1</span></div>
+    <div class="srow">
+      <span class="st warn"></span>
+      <div class="body"><div class="t"><span class="nm">错峰同步依赖</span><span class="badge warn">已跳过</span></div><div class="m"><span>04:00</span><span>·</span><span>bes-web-console</span><span>·</span><span>机器休眠</span></div></div>
+      <div class="acts"><button class="btn sm">忽略本次</button></div>
+    </div>
+    <div class="sec">即将执行 <span class="n">3</span></div>
+    <div class="srow">
+      <span class="st ok"></span>
+      <div class="body"><div class="t"><span class="nm">夜间回归测试</span></div><div class="m"><span>明天 02:00</span><span>·</span><span>yguangbxiu-cli</span><span>·</span><span>每周一至五</span></div></div>
+    </div>
+    <div class="srow">
+      <span class="st ok"></span>
+      <div class="body"><div class="t"><span class="nm">DeepSeek 错峰窗口</span></div><div class="m"><span>明天 00:30</span><span>·</span><span>全部项目</span><span>·</span><span>每天</span></div></div>
+    </div>
+    <div class="srow">
+      <span class="st idle"></span>
+      <div class="body"><div class="t"><span class="nm">清理过期构建</span></div><div class="m"><span>周日 06:00</span><span>·</span><span>agent-gateway</span><span>·</span><span>仅一次</span></div></div>
+    </div>
+    <div class="panel-foot"><span>共 7 条规则 · 2 个文件夹</span><span class="spacer"></span><span class="kbd">Esc</span></div>
+  </div>
+
+  <div class="editor">
+    <div class="ed-head">
+      <span class="t">夜间回归测试</span>
+      <span class="badge accent">yguangbxiu-cli</span>
+      <span class="spacer"></span>
+      <button class="btn sm">立即运行</button>
+      <button class="btn primary sm">保存</button>
+    </div>
+    <div class="ed-body">
+      <div class="ed-row">
+        <div class="k">触发</div>
+        <div class="v">
+          <div class="seg"><button>每天</button><button class="on">每周</button><button>仅一次</button></div>
+          <div class="week" style="margin-top:10px">
+            <span class="day on">一</span><span class="day on">二</span><span class="day on">三</span><span class="day on">四</span><span class="day on">五</span><span class="day">六</span><span class="day">日</span>
+          </div>
+        </div>
+      </div>
+      <div class="ed-row">
+        <div class="k">时间</div>
+        <div class="v">
+          <div class="wheel">
+            <div class="col"><span class="o">01</span><span class="s">02</span><span class="o">03</span></div>
+            <span class="colon">:</span>
+            <div class="col"><span class="o">15</span><span class="s">30</span><span class="o">45</span></div>
+          </div>
+          <div class="quick">
+            <button class="q">当前时间</button><button class="q">5 分钟后</button><button class="q">10 分钟后</button><button class="q">30 分钟后</button><button class="q">1 小时后</button>
+          </div>
+        </div>
+      </div>
+      <div class="ed-row">
+        <div class="k">时区</div>
+        <div class="v"><div class="pick" style="display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 9px;border:1px solid var(--line);border-radius:6px;font-size:12px;min-width:200px;justify-content:space-between"><span>Asia/Shanghai (UTC+8)</span><span class="faint">▾</span></div></div>
+      </div>
+      <div class="ed-row">
+        <div class="k">目标</div>
+        <div class="v">
+          <div class="folder-line"><span class="brick a" style="width:18px;height:18px;font-size:9px;border-radius:4px">y</span>yguangbxiu-cli <span class="spacer"></span><span class="faint">新建任务</span></div>
+        </div>
+      </div>
+      <div class="ed-row">
+        <div class="k">命令</div>
+        <div class="v">
+          <textarea class="input" style="width:100%;height:56px" spellcheck="false">swift test --filter RegressionTests</textarea>
+        </div>
+      </div>
+      <div class="summary"><span>下次触发</span><b>明天 02:00</b><span class="faint">· 还有 11 小时 24 分</span><span class="spacer"></span><span class="faint">按 Asia/Shanghai 计算</span></div>
+    </div>
+  </div>
+</div>
+
+</main>
+<section class="notes">
+<div class="note-card"><h3><span class="n">01</span>标题栏只放一个胶囊</h3><p>定时任务常态只显示「下次触发时间」；失败染红、未执行染琥珀并带计数，点击展开异常优先面板，不再单独占一个入口。</p></div>
+<div class="note-card"><h3><span class="n">02</span>异常优先排序</h3><p>面板按「失败 → 未执行 → 最近执行 → 即将执行」排序，失败行直接给「重试」，未执行行给「忽略本次」，减少排查跳转。</p></div>
+<div class="note-card"><h3><span class="n">03</span>规则编辑三段式</h3><p>触发（每天 / 每周 / 仅一次）、时间、目标三段自上而下；每周用 7 个 32px 圆形日按钮，仅一次走月历弹层。</p></div>
+<div class="note-card"><h3><span class="n">04</span>时间选择器可键盘化</h3><p>双列滚轮 44px 宽、吸附滚动，右侧「当前时间 / 5 分钟后 / 10 分钟后 / 30 分钟后 / 1 小时后」一键切到仅一次并填好时间。</p></div>
+<div class="note-card"><h3><span class="n">05</span>下次触发即时摘要</h3><p>编辑区底部实时计算「下次触发 + 倒计时 + 时区」；过期时整条染红并给一键改为 5 分钟后的修正按钮。</p></div>
+<div class="note-card"><h3><span class="n">06</span>错峰窗口一键套用</h3><p>提供「DeepSeek 00:30–08:30 错峰窗口」快捷模板；文件夹行显示 ◷ 规则数与异常色标，点击即可按文件夹筛选。</p></div>
+</section>
+
+<script>
+(function(){
+  var k='ygbx-proto-theme';
+  try{ if(localStorage.getItem(k)==='light') document.documentElement.dataset.theme='light'; }catch(e){}
+  function sync(){var light=document.documentElement.dataset.theme==='light';document.querySelectorAll('.theme-btn').forEach(function(b){b.textContent=light?'🌙 深色':'☀ 浅色';});}
+  window.toggleTheme=function(){
+    var r=document.documentElement;var next=r.dataset.theme==='light'?'':'light';
+    if(next) r.dataset.theme=next; else delete r.dataset.theme;
+    try{localStorage.setItem(k,next||'dark');}catch(e){}
+    sync();
+  };
+  document.addEventListener('DOMContentLoaded',sync);
+})();
+</script>
+
+</body>
+</html>

@@ -28,15 +28,15 @@ struct RestoredCommandBar: View {
         if let restored = session.restoredCommand, !restored.isDismissed {
             HStack(spacing: 8) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 9.5))
+                    .font(.system(size: 10))
                     .foregroundStyle(Theme.chromeMuted)
 
                 Text(String(localized: "Last", bundle: .ygbxResources))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(Theme.chromeMuted)
 
                 Text(restored.command)
-                    .font(Theme.mono(10))
+                    .font(Theme.monoCaption(.medium))
                     .foregroundStyle(Theme.chromeForeground)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -47,19 +47,19 @@ struct RestoredCommandBar: View {
                     Text(String.localizedStringWithFormat(
                         String(localized: "Failed %d", bundle: .ygbxResources), exit
                     ))
-                        .font(Theme.mono(8.5))
+                        .font(Theme.monoCaption(.medium))
                         .foregroundStyle(Theme.activityFailureInk)
                         .padding(.horizontal, 4)
-                        .frame(height: 13)
+                        .frame(height: 16)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 3)
+                            RoundedRectangle(cornerRadius: Theme.Radius.sm)
                                 .strokeBorder(Theme.activityFailure.opacity(0.35), lineWidth: 1)
                         )
                 }
 
                 if let at = restored.at {
                     Text(InboxTime.relative(from: at))
-                        .font(Theme.mono(9))
+                        .font(Theme.monoCaption())
                         .foregroundStyle(Theme.chromeMuted.opacity(0.8))
                 }
 
@@ -94,7 +94,7 @@ struct RestoredCommandBar: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(height: 24)
+            .frame(height: Theme.Height.restoredBar)
             .background(Theme.chromeBackground)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Theme.chromeSeparator).frame(height: 1)
@@ -109,7 +109,7 @@ struct RestoredCommandBar: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Theme.chromeMuted)
                 .frame(width: 16, height: 16)
                 .contentShape(Rectangle())

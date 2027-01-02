@@ -1091,6 +1091,37 @@ final class Session: Identifiable {
     /// stale commands minutes later. Released the moment the shell reports it
     /// is back at the prompt. Runtime-only, like the pending slot.
     @ObservationIgnored private var queuedReplayCommand: String?
+    /// A saved command placed in a fresh tab (`.newTab` placement) waiting
+    /// for that tab's shell to finish its handshake. Unlike a replay this
+    /// never submits on its own: `CommandInsert.deliver` types the text (and
+    /// presses only the key tokens the command itself carries, which already
+    /// passed the fill sheet). One slot, newest wins; the deadline drops a
+    /// command whose shell never reports ready so it cannot resurface at an
+    /// unrelated prompt minutes later. Runtime-only.
+    @ObservationIgnored private var pendingSavedCommand: PendingSavedCommand?
+    /// One queued saved command: text + fill values + whether it runs
+    /// (`▶ 运行`) or is only typed (fill-only), plus the command id a run
+    /// writes its result back to.
+    private struct PendingSavedCommand {
+        var command: String
+        var values: [String: String]
+        var submit: Bool
+        var runId: UUID?
+        var deadline: ContinuousClock.Instant
+    }
+    /// 原型 07「▶ 运行」: the saved command currently awaiting its shell
+    /// finish, so exit code + duration can be written back to the shelf.
+    /// Runtime-only.
+    @ObservationIgnored var pendingSavedRunId: UUID?
+    /// How long a queued saved command waits for the prompt before giving up.
+    @ObservationIgnored var pendingSavedCommandLifetime: Duration = .seconds(10)
+    /// Grace window after a non-ZLE `available` before treating the shell as
+    /// bash/fish. A fresh zsh tab's first `available` (precmd) fires before
+    /// the prompt is drawn and before its `zle` marker; typing in that gap is
+    /// echoed and swallowed. `.zle` releases at once; this timer only covers
+    /// shells that will never send one.
+    @ObservationIgnored var pendingSavedCommandGrace: Duration = .milliseconds(120)
+    @ObservationIgnored private var pendingSavedReleaseTask: Task<Void, Never>?
     /// Watchdog for a stop-and-replay: SIGTERM fallback when the Ctrl-C the
     /// interrupt path wrote to the PTY was trapped or ignored.
     @ObservationIgnored private var interruptEscalationTask: Task<Void, Never>?
@@ -1277,6 +1308,72 @@ final class Session: Identifiable {
         return true
     }
 
+    /// True while a saved command is waiting for a fresh tab's prompt.
+    var hasPendingSavedCommand: Bool { pendingSavedCommand != nil }
+
+    /// Hold a saved command until `session` can take input (a tab opened for
+    /// `.newTab` placement has not handshaked yet). Delivered immediately when
+    /// the terminal is already ready. Returns false only when the slot could
+    /// not be armed at all.
+    @discardableResult
+    func queueSavedCommand(
+        _ command: String,
+        values: [String: String] = [:],
+        submit: Bool = false,
+        runId: UUID? = nil,
+        now: ContinuousClock.Instant = .now
+    ) -> Bool {
+        pendingSavedCommand = PendingSavedCommand(
+            command: command,
+            values: values,
+            submit: submit,
+            runId: runId,
+            deadline: now + pendingSavedCommandLifetime
+        )
+        _ = drainPendingSavedCommand(now: now)
+        return true
+    }
+
+    /// Release a queued saved command once the terminal can take input. Safe
+    /// to call on every marker: a successful delivery clears the slot. An
+    /// expired entry is dropped, and a command the delivery gate still
+    /// refuses (bad plan, unsafe fragment) is discarded rather than retried
+    /// forever.
+    @discardableResult
+    private func drainPendingSavedCommand(now: ContinuousClock.Instant = .now) -> Bool {
+        guard let pending = pendingSavedCommand else { return false }
+        guard now < pending.deadline else {
+            pendingSavedCommand = nil
+            return false
+        }
+        guard canTypeIntoTerminal else { return false }
+        pendingSavedCommand = nil
+        if pending.submit {
+            return CommandInsert.run(
+                pending.command,
+                values: pending.values,
+                on: self,
+                runId: pending.runId
+            )
+        }
+        return CommandInsert.deliver(pending.command, values: pending.values, on: self)
+    }
+
+    /// Starts the grace timer for a pending saved command on a shell that has
+    /// not yet announced ZLE. `.zle` cancels it and drains immediately.
+    private func armPendingSavedCommandGraceDrain() {
+        guard pendingSavedCommand != nil, !shellAnnouncesZle else { return }
+        pendingSavedReleaseTask?.cancel()
+        let grace = pendingSavedCommandGrace
+        pendingSavedReleaseTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: grace)
+            guard let self, !Task.isCancelled,
+                  self.pendingSavedCommand != nil, !self.shellAnnouncesZle else { return }
+            self.pendingSavedReleaseTask = nil
+            _ = self.drainPendingSavedCommand()
+        }
+    }
+
     /// A real `133;D` result closed the command boundary; forget any
     /// replay-widget ownership so the widget's trailing `finished` stays a
     /// no-op.
@@ -1379,7 +1476,14 @@ final class Session: Identifiable {
             shellZleReady = false
             // Shells that never announce ZLE (bash, fish, an older wrapper
             // rc) have only this marker, so keep the old release point.
-            if !shellAnnouncesZle { _ = drainQueuedReplay() }
+            if !shellAnnouncesZle {
+                _ = drainQueuedReplay()
+                // A saved command queued for a fresh tab: a fresh zsh sends
+                // `available` BEFORE its first `zle`, so draining here could
+                // type into a cooked tty. Wait a short grace instead; `.zle`
+                // cancels it, bash/fish release when it fires.
+                armPendingSavedCommandGraceDrain()
+            }
         case .zle:
             guard marker.pid == shellControlPID else { break }
             shellAnnouncesZle = true
@@ -1388,6 +1492,9 @@ final class Session: Identifiable {
             // agent/command held the foreground. `drainQueuedReplay`
             // re-checks `canRunShellCommand`, including the foreground pid.
             _ = drainQueuedReplay()
+            pendingSavedReleaseTask?.cancel()
+            pendingSavedReleaseTask = nil
+            _ = drainPendingSavedCommand()
         case .finished:
             if marker.pid == shellControlPID {
                 pendingShellCommand = nil
@@ -1414,6 +1521,9 @@ final class Session: Identifiable {
                 // The widget's command has returned: same safety net as
                 // `onCommandFinished` for shells that emit no `133;D`.
                 revertPromotedAgentToShell()
+                pendingSavedReleaseTask?.cancel()
+                pendingSavedReleaseTask = nil
+                _ = drainPendingSavedCommand()
             }
         }
         return true
@@ -1533,6 +1643,10 @@ final class Session: Identifiable {
     /// closes. Runtime-only; `prompt` may reference files that GC removes,
     /// which is why `purged` exists.
     var lastQuoteSend: QuoteSendRecord?
+    /// 原型 09：已发送引用的最近记录（新→旧，最多 20 条），供「已发送引用」
+    /// 列表追溯与一键复制。运行期数据，不落盘。
+    var quoteSendHistory: [QuoteSendRecord] = []
+    static let quoteSendHistoryLimit = 20
     /// Inline error under the composer (e.g. an aborted send). Cleared on the
     /// next keystroke.
     var composerNotice: String?

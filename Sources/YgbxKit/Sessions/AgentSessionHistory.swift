@@ -655,25 +655,35 @@ struct SessionHistoryView: View {
                 )
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(visible) { record in
-                            SessionHistoryRow(
-                                record: record,
-                                isHidden: history.hiddenIds.contains(record.id),
-                                onReadTranscript: readTranscriptAction(for: record),
-                                onResume: {
-                                    switch store.resumeAgentSession(record) {
-                                    case .success:
-                                        resumeError = nil
-                                    case .failure(let refusal):
-                                        resumeError = refusal.message(
-                                            agentId: record.agentId,
-                                            conversationId: record.conversationId
-                                        )
-                                    }
-                                },
-                                onSetHidden: { history.setHidden($0, for: record) }
-                            )
+                    LazyVStack(spacing: 0, pinnedViews: []) {
+                        ForEach(HistoryDayGroup.group(visible)) { group in
+                            Text(verbatim: group.title)
+                                .font(Theme.mono(10, weight: .medium))
+                                .tracking(0.6)
+                                .foregroundStyle(Theme.chromeFaint)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 8)
+                                .padding(.bottom, 3)
+                            ForEach(group.records) { record in
+                                SessionHistoryRow(
+                                    record: record,
+                                    isHidden: history.hiddenIds.contains(record.id),
+                                    onReadTranscript: readTranscriptAction(for: record),
+                                    onResume: {
+                                        switch store.resumeAgentSession(record) {
+                                        case .success:
+                                            resumeError = nil
+                                        case .failure(let refusal):
+                                            resumeError = refusal.message(
+                                                agentId: record.agentId,
+                                                conversationId: record.conversationId
+                                            )
+                                        }
+                                    },
+                                    onSetHidden: { history.setHidden($0, for: record) }
+                                )
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -727,7 +737,7 @@ struct SessionHistoryView: View {
                 Spacer(minLength: 0)
                 Button { self.resumeError = nil } label: {
                     Image(systemName: "xmark")
-                        .font(Theme.mono(9, weight: .medium))
+                        .font(Theme.mono(10, weight: .medium))
                 }
                 .buttonStyle(.plain)
             }
@@ -766,7 +776,7 @@ struct SessionHistoryView: View {
     private var searchField: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Theme.chromeMuted)
             // Hand-drawn placeholder: on macOS a `prompt` Text ignores its
             // color modifiers and renders at the system placeholder
@@ -787,7 +797,7 @@ struct SessionHistoryView: View {
         .padding(.horizontal, 8)
         .frame(height: 24)
         .background(Theme.chromeHover)
-        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.md))
         .padding(.horizontal, 10)
         .padding(.top, 8)
     }
@@ -884,6 +894,39 @@ private struct HistoryFilterChip: View {
     }
 }
 
+/// 原型 05：历史按「今天 / 昨天 / 更早」分组，组内保持列表原有顺序。
+private struct HistoryDayGroup: Identifiable {
+    let id: String
+    let title: String
+    let records: [AgentSessionRecord]
+
+    static func group(_ records: [AgentSessionRecord], now: Date = Date(), calendar: Calendar = .current) -> [HistoryDayGroup] {
+        let todayStart = calendar.startOfDay(for: now)
+        let yesterdayStart = calendar.date(byAdding: .day, value: -1, to: todayStart) ?? todayStart
+        var buckets: [String: [AgentSessionRecord]] = [:]
+        for record in records {
+            let key: String
+            if record.lastActivity >= todayStart {
+                key = "today"
+            } else if record.lastActivity >= yesterdayStart {
+                key = "yesterday"
+            } else {
+                key = "earlier"
+            }
+            buckets[key, default: []].append(record)
+        }
+        let order: [(String, String)] = [
+            ("today", String(localized: "Today", bundle: .ygbxResources)),
+            ("yesterday", String(localized: "Yesterday", bundle: .ygbxResources)),
+            ("earlier", String(localized: "Earlier", bundle: .ygbxResources)),
+        ]
+        return order.compactMap { key, title in
+            guard let list = buckets[key], !list.isEmpty else { return nil }
+            return HistoryDayGroup(id: key, title: title, records: list)
+        }
+    }
+}
+
 private struct SessionHistoryRow: View {
     let record: AgentSessionRecord
     let isHidden: Bool
@@ -902,11 +945,11 @@ private struct SessionHistoryRow: View {
                 AgentIconView(asset: template?.iconAsset, fallbackSymbol: template?.symbol ?? "sparkles", size: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(record.title.isEmpty ? String(localized: "untitled", bundle: .ygbxResources) : record.title)
-                        .font(Theme.mono(12, weight: .medium))
+                        .font(Theme.fontLabel(.medium))
                         .foregroundStyle(record.title.isEmpty ? Theme.chromeMuted : Theme.chromeForeground)
                         .lineLimit(1)
                     Text("\(record.cwd.lastPathComponent) · \(relativeActivityLabel(record.lastActivity))")
-                        .font(Theme.mono(10))
+                        .font(Theme.monoCaption())
                         .foregroundStyle(Theme.chromeMuted.opacity(0.75))
                         .lineLimit(1)
                 }
@@ -935,8 +978,9 @@ private struct SessionHistoryRow: View {
             )
             .revealed(isHovered)
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 46)
         .hoverableRowBackground(isHovered: isHovered)
         .contentShape(Rectangle())
         .onTapGesture(perform: onResume)

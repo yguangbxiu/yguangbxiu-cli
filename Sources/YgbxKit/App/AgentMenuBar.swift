@@ -357,9 +357,21 @@ struct AgentMenuBarList {
     }
 }
 
-enum AgentMenuBarTab: Hashable {
-    case unread
+enum AgentMenuBarTab: Hashable, CaseIterable {
     case all
+    case running
+    case unread
+    case failed
+
+    /// 原型 11 的胶囊页签文案。
+    var title: String {
+        switch self {
+        case .all: return String(localized: "All", bundle: .ygbxResources)
+        case .running: return String(localized: "Running", bundle: .ygbxResources)
+        case .unread: return String(localized: "Unread", bundle: .ygbxResources)
+        case .failed: return String(localized: "Failed", bundle: .ygbxResources)
+        }
+    }
 }
 
 enum AgentMenuBarLayout {
@@ -440,8 +452,7 @@ struct AgentMenuBarPanel: View {
     let onPreferredHeightChange: (CGFloat) -> Void
 
     @State private var tab: AgentMenuBarTab = .unread
-    @State private var expandedUnread = false
-    @State private var expandedAll = false
+    @State private var expandedTabs: Set<AgentMenuBarTab> = []
     @State private var query = ""
     @State private var taskWindow: MenuBarTaskWindow
     @FocusState private var isSearchFocused: Bool
@@ -480,14 +491,32 @@ struct AgentMenuBarPanel: View {
     private var allEntries: [AgentMonitor.Entry] {
         AgentMenuBarList.withinWindow(monitor.entries, window: taskWindow)
     }
-    private var tabEntries: [AgentMonitor.Entry] { tab == .unread ? unreadEntries : allEntries }
+    private var runningEntries: [AgentMonitor.Entry] {
+        allEntries.filter { $0.state == .running }
+    }
+    private var failedEntries: [AgentMonitor.Entry] {
+        allEntries.filter { $0.state == .failed }
+    }
+    private var tabEntries: [AgentMonitor.Entry] {
+        switch tab {
+        case .all: return allEntries
+        case .running: return runningEntries
+        case .unread: return unreadEntries
+        case .failed: return failedEntries
+        }
+    }
     /// Tasks excluded by the time window, used to offer a one-click switch to
     /// 「All time」 in the empty state. The header, badge and 「Mark all read」
     /// stay whole-app counts.
     private var hiddenCount: Int {
-        tab == .unread
-            ? monitor.unreadEntries.count - unreadEntries.count
-            : monitor.entries.count - allEntries.count
+        let total: Int
+        switch tab {
+        case .all: total = monitor.entries.count
+        case .running: total = monitor.entries.filter { $0.state == .running }.count
+        case .unread: total = monitor.unreadEntries.count
+        case .failed: total = monitor.entries.filter { $0.state == .failed }.count
+        }
+        return max(0, total - tabEntries.count)
     }
     private var isSearching: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -497,7 +526,7 @@ struct AgentMenuBarPanel: View {
             ? tabEntries.filter { AgentMenuBarList.matches($0, query: query) }
             : tabEntries
     }
-    private var isExpanded: Bool { tab == .unread ? expandedUnread : expandedAll }
+    private var isExpanded: Bool { expandedTabs.contains(tab) }
     /// Search shows every hit immediately (still scroll-capped) — no extra
     /// 「More」 tap between typing and finding the task.
     private var effectiveExpanded: Bool { isSearching || isExpanded }
@@ -554,7 +583,7 @@ struct AgentMenuBarPanel: View {
     private var header: some View {
         HStack(spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                     .fill(Theme.chromeSelection)
                 Text("Y")
                     .font(Theme.mono(11, weight: .bold))
@@ -585,55 +614,51 @@ struct AgentMenuBarPanel: View {
 
     private var tabBar: some View {
         HStack(spacing: 4) {
-            tabButton(.unread, title: "Unread", count: unreadEntries.count)
-            tabButton(.all, title: "All", count: allEntries.count)
+            ForEach(AgentMenuBarTab.allCases, id: \.self) { target in
+                tabButton(target, count: count(for: target))
+            }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
         .frame(height: AgentMenuBarLayout.tabBarHeight)
     }
 
-    private func tabButton(_ target: AgentMenuBarTab, title: String, count: Int) -> some View {
+    private func count(for target: AgentMenuBarTab) -> Int {
+        switch target {
+        case .all: return allEntries.count
+        case .running: return runningEntries.count
+        case .unread: return unreadEntries.count
+        case .failed: return failedEntries.count
+        }
+    }
+
+    private func tabButton(_ target: AgentMenuBarTab, count: Int) -> some View {
         let selected = tab == target
+        let accent = target == .unread ? Theme.taskUnread : Theme.taskSelection
         return Button {
             tab = target
         } label: {
-            HStack(spacing: 6) {
-                Text(String(localized: String.LocalizationValue(title), bundle: .ygbxResources))
-                    .font(Theme.display(11.5, weight: .medium))
-                if count > 0 {
-                    if target == .unread {
-                        Text("\(count)")
-                            .font(Theme.mono(9.5, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.taskUnreadBadgeInk)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Theme.taskUnread))
-                    } else {
-                        Text("\(count)")
-                            .font(Theme.mono(10))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.chromeMuted)
-                    }
-                }
+            HStack(spacing: 5) {
+                Text(verbatim: target.title)
+                    .font(Theme.display(11.5, weight: selected ? .semibold : .regular))
+                Text("\(count)")
+                    .font(Theme.mono(10, weight: selected ? .semibold : .regular))
+                    .monospacedDigit()
             }
-            .foregroundStyle(selected ? Theme.chromeForeground : Theme.chromeMuted)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .foregroundStyle(selected ? accent : Theme.chromeMuted)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(
+                Capsule()
+                    .fill(selected ? accent.opacity(0.14) : Color.clear)
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(selected ? accent.opacity(0.42) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Capsule())
         }
-        .menuBarButton()
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(selected ? Theme.chromeSelection : Color.clear)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(
-                    selected ? Theme.taskSelection.opacity(0.55) : Color.clear,
-                    lineWidth: 1
-                )
-        )
+        .menuBarButton(cornerRadius: 13)
         .focusEffectDisabled(true)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -663,7 +688,7 @@ struct AgentMenuBarPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if isSearching {
                 Text("\(activeEntries.count)")
-                    .font(Theme.mono(9.5, weight: .semibold))
+                    .font(Theme.mono(10, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.chromeMuted)
             }
@@ -673,12 +698,12 @@ struct AgentMenuBarPanel: View {
                     isSearchFocused = true
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8.5, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.chromeMuted)
                         .frame(width: 16, height: 16)
                         .contentShape(Rectangle())
                 }
-                .menuBarButton(cornerRadius: 4)
+                .menuBarButton(cornerRadius: Theme.Radius.sm)
                 .focusEffectDisabled(true)
                 .help(String(localized: "Clear search", bundle: .ygbxResources))
             }
@@ -686,11 +711,11 @@ struct AgentMenuBarPanel: View {
         .padding(.horizontal, 8)
         .frame(height: 28)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(Theme.chromeHover)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .strokeBorder(
                     isSearchFocused ? Theme.taskSelection.opacity(0.6) : Theme.chromeHairline,
                     lineWidth: 1
@@ -725,8 +750,24 @@ struct AgentMenuBarPanel: View {
     /// A hit in the other tab (e.g. an already-read task while on 「Unread」)
     /// is one click away without losing the typed query.
     private var otherTabMatchCount: Int {
-        let other = tab == .unread ? allEntries : unreadEntries
-        return other.filter { AgentMenuBarList.matches($0, query: query) }.count
+        otherTabMatches.count
+    }
+
+    /// (tab, count) of the first other tab whose rows match the query.
+    private var otherTabMatches: [(tab: AgentMenuBarTab, count: Int)] {
+        AgentMenuBarTab.allCases
+            .filter { $0 != tab }
+            .compactMap { candidate in
+                let base: [AgentMonitor.Entry]
+                switch candidate {
+                case .all: base = allEntries
+                case .running: base = runningEntries
+                case .unread: base = unreadEntries
+                case .failed: base = failedEntries
+                }
+                let n = base.filter { AgentMenuBarList.matches($0, query: query) }.count
+                return n > 0 ? (candidate, n) : nil
+            }
     }
 
     // MARK: List
@@ -765,14 +806,12 @@ struct AgentMenuBarPanel: View {
             : (hiddenCount > 0
                 ? String(localized: "No tasks in this window", bundle: .ygbxResources)
                 : String(
-                    localized: String.LocalizationValue(
-                        tab == .unread ? "All caught up" : "No agents running"
-                    ),
+                    localized: String.LocalizationValue(emptyTitleKey),
                     bundle: .ygbxResources
                 ))
         let symbol = isSearching
             ? "magnifyingglass"
-            : (tab == .unread ? "checkmark" : "sparkles")
+            : (tab == .unread ? "checkmark" : (tab == .failed ? "exclamationmark.triangle" : "sparkles"))
         VStack(spacing: 5) {
             ZStack {
                 Circle()
@@ -786,18 +825,14 @@ struct AgentMenuBarPanel: View {
                 .font(Theme.display(12.5, weight: .semibold))
                 .foregroundStyle(Theme.chromeForeground)
             if isSearching {
-                if otherTabMatchCount > 0 {
-                    let hint = tab == .unread
-                        ? String.localizedStringWithFormat(
-                            String(localized: "%d matches in All", bundle: .ygbxResources),
-                            otherTabMatchCount
-                        )
-                        : String.localizedStringWithFormat(
-                            String(localized: "%d matches in Unread", bundle: .ygbxResources),
-                            otherTabMatchCount
-                        )
+                if let firstMatch = otherTabMatches.first {
+                    let hint = String.localizedStringWithFormat(
+                        String(localized: "%d matches in %@", bundle: .ygbxResources),
+                        firstMatch.count,
+                        firstMatch.tab.title
+                    )
                     Button {
-                        tab = tab == .unread ? .all : .unread
+                        tab = firstMatch.tab
                     } label: {
                         Text(hint)
                             .font(Theme.display(11))
@@ -841,14 +876,22 @@ struct AgentMenuBarPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 12)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(Theme.chromeHover)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
         .padding(.horizontal, 12)
+    }
+
+    private var emptyTitleKey: String {
+        switch tab {
+        case .unread: return "All caught up"
+        case .failed: return "No failed tasks"
+        case .running, .all: return "No agents running"
+        }
     }
 
     private func moreRow(_ remaining: Int) -> some View {
@@ -857,7 +900,7 @@ struct AgentMenuBarPanel: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(String.localizedStringWithFormat(
                     String(localized: "More (%d)", bundle: .ygbxResources),
                     remaining
@@ -880,7 +923,7 @@ struct AgentMenuBarPanel: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "chevron.up")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .semibold))
                 Text(String(localized: "Show less", bundle: .ygbxResources))
                 Spacer(minLength: 0)
             }
@@ -895,10 +938,10 @@ struct AgentMenuBarPanel: View {
     }
 
     private func setExpanded(_ expanded: Bool) {
-        if tab == .unread {
-            expandedUnread = expanded
+        if expanded {
+            expandedTabs.insert(tab)
         } else {
-            expandedAll = expanded
+            expandedTabs.remove(tab)
         }
     }
 
@@ -915,11 +958,11 @@ struct AgentMenuBarPanel: View {
             .foregroundStyle(Theme.chromeForeground)
             .frame(maxWidth: .infinity, minHeight: 28)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(Theme.chromeHover)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .strokeBorder(Theme.chromeHairline, lineWidth: 1)
             )
             .contentShape(Rectangle())
@@ -941,11 +984,11 @@ struct AgentMenuBarPanel: View {
         }
         .padding(2)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(Theme.chromeHover)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .strokeBorder(Theme.chromeHairline, lineWidth: 1)
         )
     }
@@ -962,13 +1005,13 @@ struct AgentMenuBarPanel: View {
                 .padding(.vertical, 4)
                 .contentShape(Rectangle())
         }
-        .menuBarButton(cornerRadius: 6)
+        .menuBarButton(cornerRadius: Theme.Radius.md)
         .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(selected ? Theme.chromeSelection : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .strokeBorder(
                     selected ? Theme.taskSelection.opacity(0.55) : Color.clear,
                     lineWidth: 1
@@ -1037,13 +1080,13 @@ struct AgentMenuBarPanel: View {
                 .padding(.vertical, 5)
                 .contentShape(Rectangle())
         }
-        .menuBarButton(cornerRadius: 7)
+        .menuBarButton(cornerRadius: Theme.Radius.md)
         .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .fill(primary ? Theme.chromeSelection : Color.clear)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                 .strokeBorder(
                     primary ? Theme.taskSelection.opacity(0.55) : Theme.chromeHairline,
                     lineWidth: 1
@@ -1068,7 +1111,7 @@ private struct AgentMenuBarRow: View {
                 )
                 .frame(width: 22, height: 22)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
                         .fill(isHovered ? Theme.chromeActive : Theme.chromeHover)
                 )
                 VStack(alignment: .leading, spacing: 2) {
@@ -1077,19 +1120,19 @@ private struct AgentMenuBarRow: View {
                         .foregroundStyle(Theme.chromeForeground)
                         .lineLimit(1)
                     Text(entry.locationPathLabel)
-                        .font(Theme.mono(9.5))
+                        .font(Theme.mono(10))
                         .foregroundStyle(Theme.chromeMuted.opacity(0.85))
                         .lineLimit(1)
                         .truncationMode(.head)
                 }
                 Spacer(minLength: 6)
                 Text(SidebarListRules.shortTime(entry.lastActivityAt))
-                    .font(Theme.mono(9.5))
+                    .font(Theme.mono(10))
                     .foregroundStyle(Theme.chromeMuted.opacity(0.8))
                     .lineLimit(1)
                 if entry.unreadCount > 0 {
                     Text("\(entry.unreadCount)")
-                        .font(Theme.mono(9.5, weight: .bold))
+                        .font(Theme.mono(10, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.taskUnreadBadgeInk)
                         .padding(.horizontal, 5)
@@ -1101,7 +1144,7 @@ private struct AgentMenuBarRow: View {
             .padding(.trailing, 9)
             .frame(height: AgentMenuBarLayout.rowHeight)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                     .fill(isHovered ? Theme.chromeHover : Color.clear)
             )
             .overlay(alignment: .leading) {

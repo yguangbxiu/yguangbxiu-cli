@@ -96,8 +96,9 @@ struct CloseUndoToast: View {
                 // shell as text. The bar is click/tap-only on purpose.
                 .help(undoHelp)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(height: 36)
 
             // One hairline draining left → right. Not a progress "bar" with a
             // track: a single line is enough to say "this is going away", and
@@ -114,14 +115,14 @@ struct CloseUndoToast: View {
         }
         .frame(maxWidth: 380)
         .background(
-            RoundedRectangle(cornerRadius: Theme.chromeSelectionCornerRadius)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(Theme.chromeBackground)
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.chromeSelectionCornerRadius)
+                    RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                         .strokeBorder(Theme.chromeHairline, lineWidth: 1)
                 }
         )
-        .clipShape(RoundedRectangle(cornerRadius: Theme.chromeSelectionCornerRadius))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: accessibilityText))
     }

@@ -62,7 +62,7 @@ struct HoverableIconButton<Label: View>: View {
                         ? Theme.chromeHover
                         : (activeTint != nil && activePlate ? activeTint?.opacity(0.1) ?? .clear : .clear)
                 )
-                .clipShape(RoundedRectangle(cornerRadius: Theme.chromeButtonCornerRadius))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
                 .contentShape(Rectangle())
                 .opacity(isEnabled ? 1 : 0.35)
         }

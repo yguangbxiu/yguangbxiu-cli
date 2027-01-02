@@ -236,12 +236,12 @@ private struct CodexUsageDetailPopover: View {
                 Spacer()
                 if let plan = usage.planType, !plan.isEmpty {
                     Text(plan.uppercased())
-                        .font(Theme.mono(9, weight: .medium))
+                        .font(Theme.monoCaption(.medium))
                         .tracking(0.5)
                         .foregroundStyle(Theme.chromeMuted)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(Theme.chromeFaint, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.sm).stroke(Theme.chromeFaint, lineWidth: 1))
                 }
             }
 
@@ -299,7 +299,7 @@ private struct CodexUsageDetailPopover: View {
                         .font(Theme.mono(12, weight: .medium))
                         .foregroundStyle(Theme.chromeForeground)
                     Text(String(localized: "used", bundle: .ygbxResources))
-                        .font(Theme.mono(9))
+                        .font(Theme.monoCaption())
                         .foregroundStyle(Theme.chromeMuted)
                 }
             }
@@ -333,7 +333,7 @@ private struct CodexUsageDetailPopover: View {
                     .font(Theme.mono(12, weight: .medium))
                     .foregroundStyle(color)
                 Text(String(localized: "left", bundle: .ygbxResources))
-                    .font(Theme.mono(9))
+                    .font(Theme.monoCaption())
                     .foregroundStyle(Theme.chromeMuted)
             }
             UsageBar(percent: remaining, color: color)

@@ -615,7 +615,7 @@ private struct MoreAgentsPanel: View {
         }
         .frame(width: FolderPlusWheelRules.morePanelWidth)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
             shape
                 .fill(FolderPlusWheelPalette.panel)
                 .overlay {
@@ -665,7 +665,7 @@ private struct MoreAgentsPanel: View {
         .padding(.vertical, 6)
         .frame(height: FolderPlusWheelRules.moreRowHeight - 2, alignment: .leading)
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
                 .fill(isHovered ? FolderPlusWheelPalette.rowHover : .clear)
         }
         .contentShape(Rectangle())

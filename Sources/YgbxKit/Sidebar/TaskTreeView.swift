@@ -278,7 +278,7 @@ struct TaskTreeView: View, @MainActor Equatable {
     /// behind all task cards and the circuit wire — the lowest layer of the task group.
     private var groupTrough: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(nsColor: CircuitPalette.groupBg))
             VStack(spacing: 0) {
                 LinearGradient(
@@ -292,10 +292,10 @@ struct TaskTreeView: View, @MainActor Equatable {
                 .frame(height: 3)
                 Spacer(minLength: 0)
             }
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Color(nsColor: CircuitPalette.groupLine), lineWidth: 1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .padding(.top, 2)
         .padding(.leading, 2)
         .padding(.bottom, 4)
@@ -581,13 +581,13 @@ private struct SidebarShowMoreRow: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(Theme.sidebarMono(10, weight: .medium))
                 .foregroundStyle(Color(nsColor: isHovered ? CircuitPalette.text : CircuitPalette.muted))
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered ? Color(nsColor: CircuitPalette.elev) : Color.clear)
                 )
                 .contentShape(Rectangle())
@@ -637,17 +637,17 @@ private struct SidebarEarlierRecordsRow: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Color(nsColor: isHovered ? CircuitPalette.text : CircuitPalette.wt))
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(Theme.sidebarMono(10, weight: .medium))
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isHovered ? Color(nsColor: CircuitPalette.elev) : Color.clear)
             )
             .contentShape(Rectangle())
@@ -805,7 +805,7 @@ private struct TaskRowView: View {
 
                 if session.isPinned && !isBulkSelecting {
                     Image(systemName: "pin.fill")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.85))
                         .accessibilityHidden(true)
                 }
@@ -817,12 +817,12 @@ private struct TaskRowView: View {
                     // disclosure; keeping it visible when expanded marks the row as
                     // collapsible and stops a bare digit reading as title text.
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Color(nsColor: CircuitPalette.muted))
                         .rotationEffect(.degrees(isKidsCollapsed ? -90 : 0))
                         .accessibilityHidden(true)
                     Text(verbatim: "\(kidsCount)")
-                        .font(Theme.sidebarMono(11, weight: .medium))
+                        .font(Theme.sidebarMono(10, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(Color(nsColor: CircuitPalette.muted).opacity(0.92))
                         .fixedSize()
@@ -859,7 +859,7 @@ private struct TaskRowView: View {
             }
             CircuitBrandSlot(template: session.displayAgent)
             Text(modelLineText)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(Theme.sidebarMono(11))
                 .foregroundStyle(Color(nsColor: CircuitPalette.muted))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -940,15 +940,15 @@ private struct TaskRowView: View {
         let strokeWidth: CGFloat = showsSelection ? 2 : 1
         let shadows = showsSelection ? CircuitPalette.taskShadowSel : CircuitPalette.taskShadow
         return ZStack(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color(nsColor: rowSurfaceNS))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(strokeColor, lineWidth: strokeWidth)
                 )
                 .modifier(CircuitShadowStack(specs: shadows))
             if isBulkChecked {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Theme.taskSelectionStyle.fill.opacity(0.45))
             }
             SidebarCircuitRowFXView(
@@ -1071,7 +1071,7 @@ private struct TaskRowView: View {
                     .contentShape(Circle())
                     .help(presentation.stateText)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 lineOne
                 lineTwo
             }
@@ -1081,9 +1081,9 @@ private struct TaskRowView: View {
             }
         }
         .padding(.leading, leadingPad)
-        .padding(.trailing, 9)
-        .padding(.vertical, 7)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .background { rowBackdrop }
         .background { if isBulkSelecting { bulkFrameReport } }
         .background { titleHintAnchorReport }
@@ -1118,8 +1118,8 @@ private struct TaskRowView: View {
             }
         }
         // Locate highlight pulse (`⌘L` / 回到当前任务).
-        .locateHighlight(active: isFlashing, pulse: locatePulse, cornerRadius: 9)
-        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 9)
+        .locateHighlight(active: isFlashing, pulse: locatePulse, cornerRadius: 8)
+        .activityFlash(signature: activity.signature, tint: activity.tint, cornerRadius: 8)
         .opacity(isContext ? 0.62 : 1)
         // Status flips (approval → running → quiet) repaint the card fill,
         // stroke and mark colour. Cross-fade them so a state change reads as a
@@ -1256,11 +1256,19 @@ private struct TaskRowView: View {
     }
 
     private func insertSavedCommand(_ command: SavedCommand) {
-        let session = row.session
+        let (session, isFreshTab) = CommandInsert.placementTarget(
+            for: command, session: row.session, workspace: workspace, store: store
+        )
+        let prefix = isFreshTab ? nil : CommandInsert.directoryPrefix(
+            for: command, on: session, workspace: workspace
+        )
         if command.needsFillSheet {
             DispatchQueue.main.async {
                 SavedCommandSheetPresenter.presentVariables(command: command, projectTitle: workspace.title) { filled, values in
-                    guard CommandInsert.deliver(filled, values: values, on: session) else {
+                    guard CommandInsert.deliver(
+                        CommandInsert.preparedText(filled, prefix: prefix),
+                        values: values, on: session, queueIfNotReady: isFreshTab
+                    ) else {
                         NSSound.beep()
                         return
                     }
@@ -1269,7 +1277,10 @@ private struct TaskRowView: View {
             }
             return
         }
-        guard CommandInsert.fill(command.command, on: session, allowingAgentForeground: true) else {
+        guard CommandInsert.fill(
+            CommandInsert.preparedText(command.command, prefix: prefix),
+            on: session, allowingAgentForeground: true, queueIfNotReady: isFreshTab
+        ) else {
             NSSound.beep()
             return
         }

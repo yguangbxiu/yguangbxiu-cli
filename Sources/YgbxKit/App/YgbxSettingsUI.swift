@@ -1338,6 +1338,32 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// 原型 06：12 个分类按「通用 / 智能体 / 自动化 / 系统 / 高级」分组。
+    enum Group: String, CaseIterable {
+        case general, agents, automation, system, advanced
+
+        @MainActor
+        var title: String {
+            switch self {
+            case .general: return String(localized: "General", bundle: .ygbxResources)
+            case .agents: return String(localized: "Agents", bundle: .ygbxResources)
+            case .automation: return String(localized: "Automation", bundle: .ygbxResources)
+            case .system: return String(localized: "System", bundle: .ygbxResources)
+            case .advanced: return String(localized: "Advanced", bundle: .ygbxResources)
+            }
+        }
+    }
+
+    var group: Group {
+        switch self {
+        case .general, .appearance, .shortcuts: return .general
+        case .codingAgents, .terminalPresets: return .agents
+        case .commands, .scheduled: return .automation
+        case .openIn, .statusBar, .notifications, .performance: return .system
+        case .advanced: return .advanced
+        }
+    }
+
     @MainActor
     var title: String {
         switch self {
@@ -1384,6 +1410,7 @@ struct YgbxSettingsView: View {
     var storeProvider: () -> WorkspaceStore? = { nil }
     let onOpenInTab: () -> Void
     @State private var selected: SettingsCategory = .general
+    @State private var sidebarQuery = ""
     @Bindable private var navigation = SettingsNavigation.shared
 
     var body: some View {
@@ -1457,37 +1484,103 @@ struct YgbxSettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(String(localized: "SETTINGS", bundle: .ygbxResources))
+        let trimmed = sidebarQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(String(localized: "Settings", bundle: .ygbxResources).uppercased())
                 .font(Theme.mono(10, weight: .medium))
                 .tracking(1.6)
                 .foregroundStyle(Theme.chromeMuted.opacity(0.85))
                 .padding(.horizontal, 18)
                 .padding(.top, 22)
-                .padding(.bottom, 18)
-            ForEach(SettingsCategory.allCases) { category in
-                sidebarRow(category)
+                .padding(.bottom, 10)
+            sidebarSearchField
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(SettingsCategory.Group.allCases, id: \.self) { group in
+                        let categories = SettingsCategory.allCases.filter {
+                            $0.group == group && (trimmed.isEmpty || $0.title.lowercased().contains(trimmed))
+                        }
+                        if !categories.isEmpty {
+                            Text(verbatim: group.title.uppercased())
+                                .font(Theme.mono(10, weight: .medium))
+                                .tracking(0.8)
+                                .foregroundStyle(Theme.chromeFaint)
+                                .padding(.horizontal, 18)
+                                .padding(.top, 10)
+                                .padding(.bottom, 3)
+                            ForEach(categories) { category in
+                                sidebarRow(category)
+                            }
+                        }
+                    }
+                    if SettingsCategory.allCases.allSatisfy({
+                        !(trimmed.isEmpty || $0.title.lowercased().contains(trimmed))
+                    }) {
+                        Text(String(localized: "No settings match", bundle: .ygbxResources))
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.chromeMuted)
+                            .padding(.horizontal, 18)
+                            .padding(.top, 10)
+                    }
+                }
+                .padding(.bottom, 8)
             }
-            Spacer()
+            Spacer(minLength: 0)
+            Text(String(localized: "Changes save immediately — no Apply needed", bundle: .ygbxResources))
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.chromeFaint)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
         }
-        .frame(width: 168, alignment: .topLeading)
+        .frame(width: 184, alignment: .topLeading)
         .background(Theme.chromeFaint.opacity(0.08))
+    }
+
+    private var sidebarSearchField: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Theme.chromeFaint)
+            TextField(String(localized: "Search settings", bundle: .ygbxResources), text: $sidebarQuery)
+                .textFieldStyle(.plain)
+                .font(Theme.fontCaption())
+                .foregroundStyle(Theme.chromeForeground)
+        }
+        .padding(.horizontal, 7)
+        .frame(height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .fill(Theme.chromeBackground.opacity(0.7))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                .strokeBorder(Theme.chromeHairline, lineWidth: 1)
+        )
     }
 
     private func sidebarRow(_ category: SettingsCategory) -> some View {
         let isSelected = selected == category
         return HStack(spacing: 0) {
             Text(isSelected ? "▸" : " ")
-                .font(Theme.mono(11, weight: .medium))
-                .foregroundStyle(isSelected ? Theme.chromeForeground : Color.clear)
+                .font(Theme.monoMeta(.medium))
+                .foregroundStyle(isSelected ? Theme.semanticAccent : Color.clear)
                 .frame(width: 14, alignment: .leading)
             Text(category.title)
-                .font(Theme.mono(12, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? Theme.chromeForeground : Theme.chromeMuted)
+                .font(Theme.fontLabel(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Theme.semanticAccent : Theme.chromeMuted)
             Spacer()
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.md)
+                .fill(isSelected ? Theme.semanticAccent.opacity(0.14) : Color.clear)
+        )
+        .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .onTapGesture { selected = category }
     }
@@ -1579,7 +1672,7 @@ struct YgbxSettingsView: View {
     private var appearanceDetail: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSection(title: "Appearance") {
-                SettingsRow(label: "mode") {
+                SettingsRow(label: "mode", onReset: model.appearanceMode == .system ? nil : { model.appearanceMode = .system }) {
                     Picker("", selection: $model.appearanceMode) {
                         Text(String(localized: "Follow System", bundle: .ygbxResources)).tag(YgbxAppearanceMode.system)
                         Text(String(localized: "Light", bundle: .ygbxResources)).tag(YgbxAppearanceMode.light)
@@ -1609,8 +1702,12 @@ struct YgbxSettingsView: View {
                 }
             }
 
+            SettingsSection(title: "Eye Care") {
+                EyeCareThemeGrid(model: model)
+            }
+
             SettingsSection(title: "Terminal") {
-                SettingsRow(label: "font-family") {
+                SettingsRow(label: "font-family", onReset: model.fontFamily.isEmpty ? nil : { model.fontFamily = "" }) {
                     Picker("", selection: $model.fontFamily) {
                         Text(String(localized: "Default", bundle: .ygbxResources)).tag("")
                         Divider()
@@ -1623,7 +1720,7 @@ struct YgbxSettingsView: View {
                     .frame(minWidth: 180, alignment: .trailing)
                 }
                 SettingsHairline()
-                SettingsRow(label: "font-size") {
+                SettingsRow(label: "font-size", onReset: model.fontSize == nil ? nil : { model.fontSize = nil }) {
                     HStack(spacing: 8) {
                         Text("\(model.fontSize ?? Self.defaultFontSize)")
                             .font(Theme.mono(12))
@@ -1635,7 +1732,7 @@ struct YgbxSettingsView: View {
                     }
                 }
                 SettingsHairline()
-                SettingsRow(label: "cursor-style") {
+                SettingsRow(label: "cursor-style", onReset: model.cursorStyle == "block" ? nil : { model.cursorStyle = "block" }) {
                     Picker("", selection: $model.cursorStyle) {
                         Text(String(localized: "Block", bundle: .ygbxResources)).tag("block")
                         Text(String(localized: "Underline", bundle: .ygbxResources)).tag("underline")
@@ -1678,7 +1775,11 @@ struct YgbxSettingsView: View {
             .padding(.top, 22)
 
             SettingsSection(title: "Sidebar") {
-                SettingsRow(label: "font-size") {
+                SettingsRow(
+                    label: "font-size",
+                    onReset: model.sidebarFontSize == YgbxSettingsModel.defaultSidebarFontSize
+                        ? nil : { model.sidebarFontSize = YgbxSettingsModel.defaultSidebarFontSize }
+                ) {
                     HStack(spacing: 8) {
                         Text("\(model.sidebarFontSize)")
                             .font(Theme.mono(12))
@@ -1695,7 +1796,10 @@ struct YgbxSettingsView: View {
                 }
                 SettingsCaption("Scales text in the left sidebar only — terminal font has its own setting above.")
                 SettingsHairline()
-                SettingsRow(label: "task-window") {
+                SettingsRow(
+                    label: "task-window",
+                    onReset: model.sidebarTaskWindow == .default ? nil : { model.sidebarTaskWindow = .default }
+                ) {
                     Picker("", selection: $model.sidebarTaskWindow) {
                         ForEach(SidebarTaskWindow.allCases) { window in
                             Text(window.title).tag(window)
@@ -1707,7 +1811,11 @@ struct YgbxSettingsView: View {
                 }
                 SettingsCaption("Only tasks from this range show in each folder; earlier records stay behind a one-click “Earlier records” row.")
                 SettingsHairline()
-                SettingsRow(label: "visible-tasks") {
+                SettingsRow(
+                    label: "visible-tasks",
+                    onReset: model.sidebarVisibleTasks == YgbxSettingsModel.defaultSidebarVisibleTasks
+                        ? nil : { model.sidebarVisibleTasks = YgbxSettingsModel.defaultSidebarVisibleTasks }
+                ) {
                     HStack(spacing: 8) {
                         Text("\(model.sidebarVisibleTasks)")
                             .font(Theme.mono(12))
@@ -1729,7 +1837,7 @@ struct YgbxSettingsView: View {
             .padding(.top, 22)
 
             SettingsSection(title: "Window Chrome") {
-                SettingsRow(label: "show-search-pill") {
+                SettingsRow(label: "show-search-pill", onReset: model.showSearchPill ? nil : { model.showSearchPill = true }) {
                     Toggle("", isOn: $model.showSearchPill)
                         .labelsHidden()
                         .toggleStyle(.switch)
@@ -1794,7 +1902,7 @@ struct YgbxSettingsView: View {
             SettingsSection(title: "Startup") {
                 LaunchAtLoginSettingsRow()
                 SettingsHairline()
-                SettingsRow(label: "default-new-tab") {
+                SettingsRow(label: "default-new-tab", onReset: model.defaultAgentId == nil ? nil : { model.defaultAgentId = nil }) {
                     Picker("", selection: $model.defaultAgentId) {
                         Text(String(localized: "Ask each time", bundle: .ygbxResources)).tag(String?.none)
                         Divider()
@@ -1806,7 +1914,11 @@ struct YgbxSettingsView: View {
                     .pickerStyle(.menu)
                     .frame(minWidth: 180, alignment: .trailing)
                 }
-                SettingsRow(label: "default-new-task") {
+                SettingsRow(
+                    label: "default-new-task",
+                    onReset: model.newTaskAgentId == AgentTemplate.terminal.id
+                        ? nil : { model.newTaskAgentId = AgentTemplate.terminal.id }
+                ) {
                     // ⌘N / ⌘T ship as a plain Terminal task. Unlike the `+`
                     // popover above there is deliberately no "ask each time"
                     // here — the keyboard gesture must always create a task.
@@ -1827,7 +1939,7 @@ struct YgbxSettingsView: View {
             .padding(.top, 22)
 
             SettingsSection(title: "Clipboard") {
-                SettingsRow(label: "copy-on-select") {
+                SettingsRow(label: "copy-on-select", onReset: model.copyOnSelect ? nil : { model.copyOnSelect = true }) {
                     Toggle("", isOn: $model.copyOnSelect)
                         .labelsHidden()
                         .toggleStyle(.switch)
@@ -1837,13 +1949,16 @@ struct YgbxSettingsView: View {
             .padding(.top, 22)
 
             SettingsSection(title: "Menu Bar") {
-                SettingsRow(label: "show-in-menu-bar") {
+                SettingsRow(label: "show-in-menu-bar", onReset: model.showInMenuBar ? nil : { model.showInMenuBar = true }) {
                     Toggle("", isOn: $model.showInMenuBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
                 SettingsHairline()
-                SettingsRow(label: "Task window") {
+                SettingsRow(
+                    label: "Task window",
+                    onReset: model.menuBarTaskWindow == .default ? nil : { model.menuBarTaskWindow = .default }
+                ) {
                     Picker("", selection: $model.menuBarTaskWindow) {
                         ForEach(MenuBarTaskWindow.allCases) { window in
                             Text(window.title).tag(window)
@@ -1883,7 +1998,7 @@ struct YgbxSettingsView: View {
                 // SSH remote agent detection lives here now (it was its own
                 // one-toggle category before). The settings.json key stays
                 // `ssh.remoteAgentDetection`; only the UI home moved.
-                SettingsRow(label: "remote-agent-detection") {
+                SettingsRow(label: "remote-agent-detection", onReset: model.sshRemoteAgentDetection ? { model.sshRemoteAgentDetection = false } : nil) {
                     Toggle("", isOn: $model.sshRemoteAgentDetection)
                         .labelsHidden()
                         .toggleStyle(.switch)
@@ -1923,7 +2038,10 @@ struct YgbxSettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 AgentReorderList(model: model)
                 SettingsHairline()
-                SettingsRow(label: "resume-conversation-when-reopen") {
+                SettingsRow(
+                    label: "resume-conversation-when-reopen",
+                    onReset: model.resumeConversations ? nil : { model.resumeConversations = true }
+                ) {
                     Toggle("", isOn: $model.resumeConversations)
                         .labelsHidden()
                         .toggleStyle(.switch)
@@ -2181,15 +2299,21 @@ struct SidebarMotionSettings: View {
 struct SettingsRow<Trailing: View>: View {
     let label: String
     let localizesLabel: Bool
+    /// 原型 06「即时保存 + 可重置」：非 nil 时该行已被改动，悬停显示「恢复默认」。
+    /// 调用方只在值偏离默认值时才传入，所以未改动的行永远不出现这个按钮。
+    let onReset: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
+    @State private var isHovered = false
 
     init(
         label: String,
         localizesLabel: Bool = true,
+        onReset: (() -> Void)? = nil,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.label = label
         self.localizesLabel = localizesLabel
+        self.onReset = onReset
         self.trailing = trailing
     }
 
@@ -2202,13 +2326,22 @@ struct SettingsRow<Trailing: View>: View {
                     Text(verbatim: label)
                 }
             }
-                .font(Theme.mono(12.5))
+                .font(Theme.fontLabel())
                 .foregroundStyle(Theme.chromeForeground)
             Spacer(minLength: 14)
+            if let onReset, isHovered {
+                BracketButton("Reset to defaults", action: onReset)
+                    .help(String(
+                        localized: "Put this setting back to its default value.",
+                        bundle: .ygbxResources
+                    ))
+            }
             trailing()
         }
         .padding(.horizontal, 28)
-        .padding(.vertical, 11)
+        .padding(.vertical, 8)
+        .frame(minHeight: 46)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -3661,5 +3794,141 @@ private struct OpenInRow: View {
         .padding(.vertical, 10)
         .background(ReorderDropZone(row: app.id, isDragging: isDragging, decode: { $0 }, onDrop: onDrop))
         .opacity(isDragging ? 0.35 : 1.0)
+    }
+}
+
+
+// MARK: - Eye-care theme cards
+
+/// 原型 06：护眼主题用 5 列缩略卡直接预览底色 / 线框 / 强调色，选中项以
+/// 2px 强调色描边 + ✓ 标识；点击即写入对应明暗档的选择。
+private struct EyeCareThemeGrid: View {
+    @Bindable var model: YgbxSettingsModel
+
+    private var themes: [YgbxTerminalTheme] {
+        model.bundledTerminalThemes.filter { $0.eyeCareTokens != nil }
+    }
+
+    private let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 10), count: 5)
+
+    var body: some View {
+        let themes = self.themes
+        VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 10) {
+                ForEach(themes) { theme in
+                    EyeCareThemeCard(
+                        theme: theme,
+                        isSelected: isSelected(theme),
+                        action: { select(theme) }
+                    )
+                }
+            }
+            if !themes.isEmpty {
+                Text(String(localized: "10 eye-care themes — picking one swaps background, lines, selection and terminal ANSI together.", bundle: .ygbxResources))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.chromeMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 4)
+        .padding(.bottom, 14)
+    }
+
+    private func isSelected(_ theme: YgbxTerminalTheme) -> Bool {
+        theme.isDark
+            ? model.darkTerminalThemeSelection == theme.id
+            : model.lightTerminalThemeSelection == theme.id
+    }
+
+    private func select(_ theme: YgbxTerminalTheme) {
+        if theme.isDark {
+            guard model.darkTerminalThemeSelection != theme.id else { return }
+            model.darkTerminalThemeSelection = theme.id
+        } else {
+            guard model.lightTerminalThemeSelection != theme.id else { return }
+            model.lightTerminalThemeSelection = theme.id
+        }
+    }
+}
+
+private struct EyeCareThemeCard: View {
+    let theme: YgbxTerminalTheme
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        let tokens = theme.eyeCareTokens
+        let bg = Color(nsColor: NSColor(hex: tokens?.bg ?? "") ?? .windowBackgroundColor)
+        let panel = Color(nsColor: NSColor(hex: tokens?.panel ?? "") ?? .windowBackgroundColor)
+        let line = Color(nsColor: NSColor(hex: tokens?.line ?? "") ?? .separatorColor)
+        let ink = Color(nsColor: NSColor(hex: tokens?.ink ?? "") ?? .labelColor)
+        let accent = Color(nsColor: NSColor(hex: tokens?.accent ?? "") ?? .controlAccentColor)
+
+        return Button(action: action) {
+            VStack(alignment: .leading, spacing: 5) {
+                RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                    .fill(bg)
+                    .frame(height: 42)
+                    .overlay(
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Circle().fill(accent).frame(width: 5, height: 5)
+                                RoundedRectangle(cornerRadius: 1.5).fill(ink.opacity(0.55)).frame(width: 22, height: 3)
+                            }
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(panel)
+                                .frame(height: 12)
+                                .overlay(alignment: .leading) {
+                                    RoundedRectangle(cornerRadius: 1.5)
+                                        .fill(line)
+                                        .frame(width: 14, height: 3)
+                                        .padding(.leading, 4)
+                                }
+                        }
+                        .padding(.horizontal, 7),
+                        alignment: .leading
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.md, style: .continuous)
+                            .strokeBorder(line.opacity(0.9), lineWidth: 1)
+                    )
+                    .overlay(alignment: .topTrailing) {
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(bg)
+                                .frame(width: 14, height: 14)
+                                .background(Circle().fill(accent))
+                                .padding(3)
+                        }
+                    }
+                Text(verbatim: theme.title)
+                    .font(Theme.mono(10, weight: isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Theme.chromeForeground : Theme.chromeMuted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                    .fill(isHovered ? Theme.chromeHover : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? Theme.semanticAccent : Color.clear,
+                        lineWidth: 2
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.lg, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .hoverCursor(.pointingHand)
+        .onHover { isHovered = $0 }
+        .help(theme.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

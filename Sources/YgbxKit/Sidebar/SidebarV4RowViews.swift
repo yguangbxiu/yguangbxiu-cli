@@ -613,17 +613,17 @@ struct SidebarWorktreeMark: View {
             .foregroundStyle(foreground)
             .frame(width: size, height: size)
             .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                     .fill(fill)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous)
                     .strokeBorder(
                         stroke,
                         style: StrokeStyle(lineWidth: 1, dash: detail == nil ? [3, 2.5] : [])
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
     }
 
     private var foreground: Color {

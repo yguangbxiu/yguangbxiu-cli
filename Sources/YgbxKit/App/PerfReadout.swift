@@ -41,13 +41,11 @@ struct PerfTitlebarReadout: View {
                 Button {
                     NSApp.sendAction(#selector(AppDelegate.handleShowPerfPanel), to: nil, from: nil)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         ForEach(kinds) { kind in
                             PerfReadoutChip(kind: kind, value: kind.value(in: sample))
                         }
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -84,13 +82,21 @@ private struct PerfReadoutChip: View {
                 .fill(hot ? Theme.activityFailure : kind.tint)
                 .frame(width: 5, height: 5)
             Text(LocalizedStringKey(kind.titleKey), bundle: .ygbxResources)
-                .font(Theme.mono(9, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .foregroundStyle(Theme.chromeMuted)
             Text(verbatim: value.map(kind.formatted) ?? "—")
-                .font(Theme.mono(10.5, weight: .medium))
+                .font(Theme.mono(10, weight: .medium))
                 .monospacedDigit()
                 .foregroundStyle(hot ? Theme.activityFailure : Theme.chromeForeground)
         }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(
+            Capsule().fill(Theme.chromeHover.opacity(0.6))
+        )
+        .overlay(
+            Capsule().strokeBorder(Theme.chromeHairline, lineWidth: 1)
+        )
         .fixedSize()
     }
 }
