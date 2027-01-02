@@ -273,6 +273,72 @@ final class SavedCommandPlacementDeliveryTests: XCTestCase {
         XCTAssertEqual(session.pendingSavedRunId, id)
     }
 
+    func testRunRefusesWhenAnAgentTUIHoldsTheForeground() {
+        let (session, engine) = freshSession()
+        engine.foregroundPid = 123
+        _ = session.consumeShellControlTitle("ygbx-shell-control:available:123")
+        // An agent TUI now owns the terminal: typing is allowed (fill-only
+        // sends text to its composer), but ▶ Run must not submit it as an
+        // agent prompt.
+        engine.foregroundPid = 456
+        session.foregroundAgentDetector = { _ in true }
+        XCTAssertTrue(session.canTypeIntoTerminal)
+        XCTAssertFalse(session.canRunShellCommand)
+        XCTAssertFalse(CommandInsert.run("git push", on: session, runId: UUID()))
+        XCTAssertTrue(engine.sentInputs.isEmpty)
+        XCTAssertTrue(engine.sentVirtualKeys.isEmpty)
+        XCTAssertNil(session.pendingSavedRunId)
+    }
+
+    func testPendingRunOnlyRecordsTheMatchingCommand() {
+        let (session, _) = freshSession()
+        let id = UUID()
+        session.armPendingSavedRun(id: id, expectedText: "make build")
+        // An unrelated command finishing consumes the arm and is ignored.
+        XCTAssertNil(session.consumePendingSavedRun(matching: "git status"))
+        XCTAssertNil(session.pendingSavedRunId)
+        XCTAssertNil(session.consumePendingSavedRun(matching: "make build"))
+
+        // Same command text → recorded.
+        session.armPendingSavedRun(id: id, expectedText: "make build")
+        XCTAssertEqual(session.consumePendingSavedRun(matching: "make build"), id)
+        XCTAssertNil(session.pendingSavedRunId)
+    }
+
+    func testPendingRunExpires() {
+        let (session, _) = freshSession()
+        let id = UUID()
+        let now = ContinuousClock.now
+        session.armPendingSavedRun(id: id, expectedText: "swift test", now: now)
+        XCTAssertNil(session.consumePendingSavedRun(
+            matching: "swift test",
+            now: now + .seconds(3601)
+        ))
+        XCTAssertNil(session.pendingSavedRunId)
+    }
+
+    func testBlankSpecificFolderFallsBackToProjectRoot() {
+        let (session, _) = freshSession() // /tmp
+        let workspace = Workspace(
+            workingDirectory: URL(fileURLWithPath: "/tmp"),
+            root: PaneNode(pane: Pane()),
+            rootDirectory: URL(fileURLWithPath: "/proj")
+        )
+        let command = SavedCommand(
+            title: "Blank", command: "ls", scope: .global, directory: .directory("  ")
+        )
+        XCTAssertEqual(
+            CommandInsert.resolvedDirectory(for: command, session: session, workspace: workspace),
+            URL(fileURLWithPath: "/proj")
+        )
+        // Blank behaves like .project: the tab sits in /tmp while the project
+        // root is /proj, so the current-split prefix is the same cd.
+        XCTAssertEqual(
+            CommandInsert.directoryPrefix(for: command, on: session, workspace: workspace),
+            "cd '/proj' && "
+        )
+    }
+
     func testRunFillsVariablesBeforeTyping() {
         let (session, engine) = freshSession()
         engine.foregroundPid = 123

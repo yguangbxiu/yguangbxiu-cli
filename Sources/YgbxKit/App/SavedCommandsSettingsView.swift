@@ -575,9 +575,13 @@ private struct SavedCommandListRow: View {
         case .project:
             return String(localized: "Current project", bundle: .ygbxResources)
         case .directory(let path):
-            let expanded = (path as NSString).expandingTildeInPath
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                return String(localized: "Current project", bundle: .ygbxResources)
+            }
+            let expanded = (trimmed as NSString).expandingTildeInPath
             let name = URL(fileURLWithPath: expanded).lastPathComponent
-            return name.isEmpty ? path : name
+            return name.isEmpty ? trimmed : name
         case .any:
             return String(localized: "Any directory", bundle: .ygbxResources)
         }
@@ -913,6 +917,14 @@ private struct SavedCommandDetail: View {
                 .padding(.vertical, 6)
                 .background(Theme.chromeFaint.opacity(0.16))
                 .bracketBorder()
+                if path.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(String(
+                        localized: "Left empty, this falls back to the current project.",
+                        bundle: .ygbxResources
+                    ))
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.activityAttentionInk)
+                }
             }
 
             Text(String(

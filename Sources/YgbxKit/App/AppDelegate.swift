@@ -2443,6 +2443,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate,
             return terminalWindowIsKey && (activeStore?.canReopenClosedTab ?? false)
         }
 
+        if menuItemMatches(menuItem, #selector(handleRunSavedCommand(_:))) {
+            // Same terminal-scoped rule as the other task actions: a saved
+            // command's shortcut must not fill a terminal hidden behind
+            // Settings or another auxiliary window.
+            return terminalWindowIsKey && activeStore?.active != nil
+        }
+
         #if DEBUG
         if menuItemMatches(menuItem, #selector(handleCycleActivity)) {
             return terminalWindowIsKey && activeStore?.active?.activeSession != nil

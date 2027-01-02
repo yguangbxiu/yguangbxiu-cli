@@ -1111,8 +1111,11 @@ final class Session: Identifiable {
     }
     /// 原型 07「▶ 运行」: the saved command currently awaiting its shell
     /// finish, so exit code + duration can be written back to the shelf.
-    /// Runtime-only.
+    /// Runtime-only. Paired with the expected command line + a deadline so a
+    /// later unrelated command's finish can never write into this command.
     @ObservationIgnored var pendingSavedRunId: UUID?
+    @ObservationIgnored private var pendingSavedRunExpectedText: String?
+    @ObservationIgnored private var pendingSavedRunDeadline: ContinuousClock.Instant?
     /// How long a queued saved command waits for the prompt before giving up.
     @ObservationIgnored var pendingSavedCommandLifetime: Duration = .seconds(10)
     /// Grace window after a non-ZLE `available` before treating the shell as
@@ -1310,6 +1313,41 @@ final class Session: Identifiable {
 
     /// True while a saved command is waiting for a fresh tab's prompt.
     var hasPendingSavedCommand: Bool { pendingSavedCommand != nil }
+
+    /// Arms the result write-back for a saved command launched by ▶ 运行.
+    /// `expectedText` is the line handed to the shell; the finish is recorded
+    /// only if the shell reports that same line.
+    func armPendingSavedRun(id: UUID, expectedText: String, now: ContinuousClock.Instant = .now) {
+        pendingSavedRunId = id
+        pendingSavedRunExpectedText = expectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A generous ceiling: a long build still reports; an abandoned arm
+        // cannot outlive the session's usefulness.
+        pendingSavedRunDeadline = now + .seconds(3600)
+    }
+
+    func clearPendingSavedRun() {
+        pendingSavedRunId = nil
+        pendingSavedRunExpectedText = nil
+        pendingSavedRunDeadline = nil
+    }
+
+    /// Consumes the pending run at command finish. Returns the id only when
+    /// the finished command matches the armed line and the arm has not
+    /// expired; any finish (matched or not) clears the arm, so an un-reported
+    /// run cannot swallow the next command's result.
+    @discardableResult
+    func consumePendingSavedRun(matching text: String?, now: ContinuousClock.Instant = .now) -> UUID? {
+        guard let id = pendingSavedRunId else { return nil }
+        let expected = pendingSavedRunExpectedText
+        let deadline = pendingSavedRunDeadline
+        clearPendingSavedRun()
+        if let deadline, now >= deadline { return nil }
+        if let expected,
+           expected != (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines) {
+            return nil
+        }
+        return id
+    }
 
     /// Hold a saved command until `session` can take input (a tab opened for
     /// `.newTab` placement has not handshaked yet). Delivered immediately when

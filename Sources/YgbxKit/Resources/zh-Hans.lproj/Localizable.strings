@@ -1925,3 +1925,4 @@
 "Open a terminal window first." = "请先打开一个终端窗口。";
 "Type the command into the terminal input line — you press Return." = "把命令填入终端输入行——回车由你按。";
 "Fill the command and press Return for you. Risky commands ask first." = "填入命令并替你按回车；危险命令会先确认。";
+"Left empty, this falls back to the current project." = "留空时按当前项目处理。";

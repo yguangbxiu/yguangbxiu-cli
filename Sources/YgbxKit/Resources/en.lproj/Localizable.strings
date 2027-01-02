@@ -104,3 +104,4 @@
 "Open a terminal window first." = "Open a terminal window first.";
 "Type the command into the terminal input line — you press Return." = "Type the command into the terminal input line — you press Return.";
 "Fill the command and press Return for you. Risky commands ask first." = "Fill the command and press Return for you. Risky commands ask first.";
+"Left empty, this falls back to the current project." = "Left empty, this falls back to the current project.";

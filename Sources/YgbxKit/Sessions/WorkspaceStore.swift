@@ -5493,8 +5493,9 @@ final class WorkspaceStore {
                 // 原型 07「▶ 运行」: write the exit code + duration back to the
                 // saved command that was launched, so its editor shows the
                 // last run in place.
-                if let runId = session.pendingSavedRunId {
-                    session.pendingSavedRunId = nil
+                if let runId = session.consumePendingSavedRun(
+                    matching: session.lastCompletedCommand?.text ?? session.lastCommandText
+                ) {
                     let completed = session.lastCompletedCommand
                     SavedCommandStore.shared.noteRun(
                         id: runId,

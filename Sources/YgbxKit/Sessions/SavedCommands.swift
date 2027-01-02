@@ -579,7 +579,8 @@ final class SavedCommandStore {
         guard let index = commands.firstIndex(where: { $0.id == id }) else { return }
         commands[index].useCount += 1
         commands[index].lastUsedAt = Date()
-        save()
+        // Usage stats are not in the File menu — no rebuild on every fill.
+        save(notifyMenu: false)
     }
 
     /// Record the outcome of an explicit 「▶ 运行」 for the editor's in-place
@@ -594,7 +595,7 @@ final class SavedCommandStore {
         )
         commands[index].useCount += 1
         commands[index].lastUsedAt = at
-        save()
+        save(notifyMenu: false)
     }
 
     /// Opt-in "remember what I filled last time". Only the values for the
@@ -607,7 +608,7 @@ final class SavedCommandStore {
         commands[index].lastVariableValues = enabled
             ? Dictionary(uniqueKeysWithValues: values.filter { names.contains($0.key) })
             : [:]
-        save()
+        save(notifyMenu: false)
     }
 
     func togglePin(id: UUID) {
@@ -732,7 +733,10 @@ final class SavedCommandStore {
         return result
     }
 
-    private func save() {
+    /// `notifyMenu` is false for bookkeeping-only writes (use counts, last
+    /// run, remembered values): the File menu shows only titles + shortcuts,
+    /// so rebuilding it on every fill would be pure churn.
+    private func save(notifyMenu: Bool = true) {
         let payload = Payload(schemaVersion: 1, commands: commands)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -749,6 +753,8 @@ final class SavedCommandStore {
             [.posixPermissions: 0o600],
             ofItemAtPath: fileURL.path
         )
-        NotificationCenter.default.post(name: .ygbxSavedCommandsChanged, object: nil)
+        if notifyMenu {
+            NotificationCenter.default.post(name: .ygbxSavedCommandsChanged, object: nil)
+        }
     }
 }

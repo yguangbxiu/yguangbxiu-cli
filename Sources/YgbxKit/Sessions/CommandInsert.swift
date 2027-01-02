@@ -221,8 +221,12 @@ enum CommandInsert {
         case .project:
             return workspace.rootDirectory
         case .directory(let path):
-            let expanded = (path as NSString).expandingTildeInPath
-            return expanded.isEmpty ? nil : URL(fileURLWithPath: expanded)
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            // A blank path falls back to the project root, matching the
+            // list label and the editor's hint.
+            guard !trimmed.isEmpty else { return workspace.rootDirectory }
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: expanded)
         case .any:
             return nil
         }
@@ -263,6 +267,10 @@ enum CommandInsert {
     /// Key tokens are pressed as keys; a command without its own `{{enter}}`
     /// gets one Return at the end. A fresh tab queues the run until its
     /// prompt arrives (`queueIfNotReady`).
+    ///
+    /// Runs ONLY at a shell prompt: an agent TUI owning the foreground would
+    /// receive the text as a prompt on Return, which is not what 「运行」 means
+    /// (the fill-only path intentionally allows agent composers; this does not).
     @discardableResult
     static func run(
         _ command: String,
@@ -279,14 +287,19 @@ enum CommandInsert {
             NSSound.beep()
             return false
         }
-        guard session.canTypeIntoTerminal else {
+        guard session.canRunShellCommand else {
             NSSound.beep()
             return false
         }
-        if let runId { session.pendingSavedRunId = runId }
+        let normalized: String? = plan.hasKeys
+            ? filled
+            : YgbxHookKit.normalizedShellCommand(filled)
+        if let runId {
+            session.armPendingSavedRun(id: runId, expectedText: normalized ?? filled)
+        }
         if plan.hasKeys {
             guard deliver(filled, on: session) else {
-                if runId != nil { session.pendingSavedRunId = nil }
+                if runId != nil { session.clearPendingSavedRun() }
                 return false
             }
             if !plan.submits {
@@ -294,9 +307,8 @@ enum CommandInsert {
             }
             return true
         }
-        guard let normalized = YgbxHookKit.normalizedShellCommand(filled),
-              submit(normalized, on: session) else {
-            if runId != nil { session.pendingSavedRunId = nil }
+        guard let normalized, submit(normalized, on: session) else {
+            if runId != nil { session.clearPendingSavedRun() }
             return false
         }
         return true
