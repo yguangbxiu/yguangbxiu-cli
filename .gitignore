@@ -79,3 +79,13 @@ IDEAS.md
 # Antigravity CLI runtime state (project-scoped symlinks into ~/.gemini)
 .antigravitycli/
 bench-history.jsonl
+
+# 括号灯泡动图：仅第六版（09 碰撞换灯丝版）入库，其余版本仅本地保留
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-01-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-02-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-03-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-04-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-05-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-06-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-07-*
+docs/design/2027-01-02-括号灯泡动图/2027-01-02-08-*
