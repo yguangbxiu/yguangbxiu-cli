@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YguangbxiuCli · Genesis Mark</title>
+<style>
+/* Theme tokens: var(--lt-xxxxxx, <dark>) / var(--ltw-α, rgba(255,255,255,α)); black rgba shared */
+:root {
+  --sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", "PingFang SC", sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+  --page: var(--lt-07080c, #07080c);
+  --window: var(--lt-0e1118, #0e1118);
+  --titlebar: var(--lt-121620, #121620);
+  --sidebar: var(--lt-0c0f16, #0c0f16);
+  --panel: var(--lt-11151e, #11151e);
+  --line: var(--lt-222838, #222838);
+  --line-soft: var(--lt-1a1f2c, #1a1f2c);
+  --ink: var(--lt-e7ecf6, #e7ecf6);
+  --ink-dim: var(--lt-8b92a6, #8b92a6);
+  --ink-faint: var(--lt-5f6679, #5f6679);
+  --amber: #FFB547;
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--page); color: var(--ink); font-family: var(--sf);
+  -webkit-font-smoothing: antialiased; min-height: 100vh;
+  padding: 48px 28px 76px;
+  transition: background .4s var(--ease), color .4s var(--ease);
+}
+.wrap { max-width: 980px; margin: 0 auto; }
+
+.hero { text-align: center; max-width: 680px; margin: 0 auto 36px; }
+.kicker { font-family: var(--mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--amber); margin-bottom: 13px; }
+h1 { font-size: 34px; font-weight: 620; letter-spacing: -.035em; line-height: 1.2; margin: 0 0 12px; }
+.lead { font-size: 13.5px; color: var(--ink-dim); line-height: 1.85; margin: 0; }
+.theme-btn {
+  position: fixed; top: 22px; right: 24px; width: 34px; height: 34px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-dim);
+  font-size: 15px; cursor: pointer; display: grid; place-items: center;
+  transition: all .25s var(--ease);
+}
+.theme-btn:hover { color: var(--ink); border-color: var(--ltw-.18, rgba(255,255,255,.18)); }
+
+.artifact {
+  border: 1px solid var(--line); border-radius: 20px; overflow: hidden;
+  background: var(--window);
+  box-shadow: 0 30px 80px rgba(0,0,0,.28), 0 1px 0 var(--ltw-.05, rgba(255,255,255,.05)) inset;
+  display: grid; grid-template-columns: 1.05fr 1fr;
+}
+.canvas {
+  min-height: 400px; display: grid; place-items: center; position: relative;
+  background: radial-gradient(circle at 50% 48%, var(--ltw-.045, rgba(255,255,255,.045)), transparent 64%);
+  border-right: 1px solid var(--line-soft); cursor: pointer; overflow: hidden;
+}
+.canvas::before {
+  content: ""; position: absolute; width: 296px; height: 296px; border-radius: 50%;
+  border: 1px solid var(--ltw-.05, rgba(255,255,255,.05)); pointer-events: none;
+}
+.mark { display: inline-block; flex: none; line-height: 0; position: relative; z-index: 1; }
+.mark-inner { display: block; width: 100%; height: 100%; line-height: 0; }
+.mark svg, .mark-inner svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.canvas .mark { width: 220px; height: 220px; }
+.canvas-hint {
+  position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  font-family: var(--mono); font-size: 9.5px; letter-spacing: .07em; color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.story { padding: 32px 32px 26px; display: flex; flex-direction: column; }
+.story-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+.story-label { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--ink-faint); text-transform: uppercase; }
+.act-badge {
+  font-family: var(--mono); font-size: 10px; color: var(--amber);
+  padding: 4px 9px; border-radius: 6px; border: 1px solid rgba(255,181,71,.3);
+  background: rgba(255,181,71,.08);
+}
+.act-title { font-size: 23px; font-weight: 620; letter-spacing: -.025em; margin: 0 0 10px; }
+.act-desc { font-size: 12.5px; color: var(--ink-dim); line-height: 1.8; margin: 0 0 24px; min-height: 68px; }
+.timeline { position: relative; margin-bottom: 18px; }
+.timeline-track {
+  height: 3px; border-radius: 99px; background: var(--ltw-.08, rgba(255,255,255,.08));
+  position: relative; cursor: pointer;
+}
+.timeline-fill { height: 100%; border-radius: 99px; background: var(--amber); width: 0%; }
+.timeline-dot {
+  position: absolute; top: 50%; width: 11px; height: 11px; border-radius: 50%;
+  background: var(--amber); transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 4px rgba(255,181,71,.16); pointer-events: none;
+}
+.timeline-marks { display: flex; justify-content: space-between; margin-top: 10px; }
+.timeline-marks button {
+  border: 0; background: transparent; padding: 0; font-family: var(--mono);
+  font-size: 9.5px; color: var(--ink-faint); cursor: pointer; transition: color .25s var(--ease);
+}
+.timeline-marks button:hover, .timeline-marks button.active { color: var(--amber); }
+.controls { display: flex; gap: 8px; margin-top: auto; flex-wrap: wrap; }
+.ctl {
+  border: 1px solid var(--line); background: var(--ltw-.035, rgba(255,255,255,.035));
+  color: var(--ink-dim); font-family: var(--sf); font-size: 11.5px; font-weight: 520;
+  padding: 8px 13px; border-radius: 8px; cursor: pointer; transition: all .25s var(--ease);
+}
+.ctl:hover { color: var(--ink); background: var(--ltw-.075, rgba(255,255,255,.075)); }
+.ctl.primary { color: var(--amber); border-color: rgba(255,181,71,.35); background: rgba(255,181,71,.1); }
+.ctl.ghost { border-color: transparent; background: transparent; }
+
+.placement-title { font-size: 13px; font-weight: 600; margin: 32px 0 11px; letter-spacing: -.01em; }
+.placement-bar {
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--window);
+  box-shadow: 0 14px 36px rgba(0,0,0,.16);
+}
+.titlebar {
+  height: 42px; padding: 0 14px; display: flex; align-items: center; gap: 10px;
+  background: var(--titlebar); border-bottom: 1px solid var(--line-soft); user-select: none;
+}
+.traffic { display: flex; gap: 8px; }
+.light { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 .5px rgba(0,0,0,.2) inset; }
+.light.red { background: #ff5f57; } .light.yellow { background: #febc2e; } .light.green { background: #28c840; }
+.tb-icon { width: 24px; height: 24px; display: grid; place-items: center; color: var(--ink-dim); }
+.tb-icon svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.tb-mark { width: 20px; height: 20px; }
+.spacer { flex: 1; }
+.pill {
+  height: 24px; min-width: 140px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--ltw-.035, rgba(255,255,255,.035)); color: var(--ink-faint);
+  font-size: 10.5px; display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.pill kbd { font-family: var(--mono); font-size: 9px; padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-dim); }
+.appbody { display: flex; height: 106px; }
+.side { width: 226px; flex: none; background: var(--sidebar); border-right: 1px solid var(--line-soft); }
+.side-brand { height: 62px; padding: 0 14px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid var(--line-soft); }
+.side-mark { width: 32px; height: 32px; flex: none; }
+.brand-name { font-size: 12.5px; font-weight: 600; letter-spacing: -.015em; color: var(--ink); }
+.brand-sub { font-family: var(--mono); font-size: 9px; color: var(--ink-faint); margin-top: 2px; }
+.side-rows { padding: 8px 10px; }
+.srow { height: 22px; font-size: 11px; color: var(--ink-dim); display: flex; align-items: center; gap: 7px; }
+.srow.sel { color: var(--ink); }
+.srow .d { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
+.srow .d.dim { background: var(--ink-faint); }
+.term { flex: 1; padding: 14px 18px; font-family: var(--mono); font-size: 11px; line-height: 1.8; color: var(--ink-dim); }
+.term .p { color: var(--amber); } .term .c { color: var(--ink); }
+.place-note { font-size: 11px; color: var(--ink-faint); margin: 10px 0 0; line-height: 1.75; }
+
+.epilogue {
+  margin: 34px auto 0; max-width: 620px; text-align: center;
+  font-size: 13px; line-height: 1.9; color: var(--ink-dim);
+  border-top: 1px solid var(--line); padding-top: 22px;
+}
+.epilogue b { color: var(--ink); font-weight: 600; }
+.reduced .mark * { animation: none !important; }
+
+/* ============ LIGHT THEME OVERRIDE ============ */
+:root[data-theme="light"] {
+  --lt-07080c: #f2f4f8;
+  --lt-0e1118: #ffffff;
+  --lt-121620: #f7f8fb;
+  --lt-0c0f16: #f4f6fa;
+  --lt-11151e: #fafbfd;
+  --lt-222838: #dfe3ec;
+  --lt-1a1f2c: #e9ecf3;
+  --lt-e7ecf6: #1c2436;
+  --lt-8b92a6: #697386;
+  --lt-5f6679: #929bad;
+  --ltw-.035: rgba(15,25,48,.035);
+  --ltw-.045: rgba(15,25,48,.045);
+  --ltw-.05: rgba(15,25,48,.05);
+  --ltw-.075: rgba(15,25,48,.075);
+  --ltw-.08: rgba(15,25,48,.08);
+  --ltw-.18: rgba(15,25,48,.18);
+}
+@media (max-width: 760px) {
+  .artifact { grid-template-columns: 1fr; }
+  .canvas { border-right: 0; border-bottom: 1px solid var(--line-soft); }
+}
+</style>
+</head>
+<body>
+<button class="theme-btn" id="themeBtn" title="切换深浅主题" aria-label="切换深浅主题">☀</button>
+<div class="wrap">
+
+  <div class="hero">
+    <div class="kicker">YguangbxiuCli · Genesis Mark</div>
+    <h1>灵感遇见终端，终端写出灵感</h1>
+    <p class="lead">这不是一颗「会动的图标」。星收拢为一束光落进 <code>&gt;_</code>，光标成为笔尖，以一条连续的笔迹向上写出代码般的势，最终把那颗星本身一笔一笔写出来。起点是灵感，终点是被创造的灵感——这正是应用在做的事。</p>
+  </div>
+
+  <div class="artifact">
+    <div class="canvas" id="bigCanvas" title="点击点燃一次">
+      <div class="mark" id="bigMark"></div>
+      <div class="canvas-hint">悬停或点击 · 亲手点燃一次</div>
+    </div>
+    <div class="story">
+      <div class="story-top">
+        <span class="story-label">一笔创世 · 5.6s 循环</span>
+        <span class="act-badge" id="actBadge">01 静息</span>
+      </div>
+      <h2 class="act-title" id="actTitle">灵感悬而未落</h2>
+      <p class="act-desc" id="actDesc">原始应用图标本身：深蓝底板、白色 &gt;_、右上角琥珀星。星与光标各自呼吸，等待一次相遇。</p>
+      <div class="timeline">
+        <div class="timeline-track" id="track">
+          <div class="timeline-fill" id="trackFill"></div>
+          <div class="timeline-dot" id="trackDot"></div>
+        </div>
+        <div class="timeline-marks" id="marks">
+          <button data-p="0">01 静息</button>
+          <button data-p="0.24">02 注入</button>
+          <button data-p="0.42">03 创世</button>
+          <button data-p="0.81">04 点亮</button>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="ctl primary" id="igniteBtn">点燃一次</button>
+        <button class="ctl" id="playBtn">暂停循环</button>
+        <button class="ctl ghost" id="motionBtn">减少动态效果</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="placement-title">真实落位 · 同一时刻同步演绎</div>
+  <div class="placement-bar">
+    <div class="titlebar">
+      <span class="traffic"><i class="light red"></i><i class="light yellow"></i><i class="light green"></i></span>
+      <span class="tb-icon"><svg viewBox="0 0 16 16"><rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/><path d="M6 2.5v11"/></svg></span>
+      <span class="mark tb-mark" id="tbMark"></span>
+      <span class="spacer"></span>
+      <span class="pill">搜索命令、任务… <kbd>⌘P</kbd></span>
+      <span class="spacer"></span>
+      <span class="tb-icon"><svg viewBox="0 0 16 16"><rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/><path d="M10 2.5v11"/></svg></span>
+    </div>
+    <div class="appbody">
+      <div class="side">
+        <div class="side-brand">
+          <span class="mark side-mark" id="sideMark"></span>
+          <span>
+            <div class="brand-name">yguangbxiu</div>
+            <div class="brand-sub">YguangbxiuCli · v0.57</div>
+          </span>
+        </div>
+        <div class="side-rows">
+          <div class="srow sel"><span class="d"></span>标题栏标识重塑</div>
+          <div class="srow"><span class="d dim"></span>护眼主题对比度</div>
+        </div>
+      </div>
+      <div class="term">
+        <div><span class="p">❯</span> <span class="c">swift test --disable-sandbox</span></div>
+        <div><span class="p">✓</span> <span class="c">1978 tests, 0 failures</span></div>
+        <div><span class="p">❯</span> <span class="c">_</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="place-note">20px / 32px 落位自动收敛为同一条主线：星收拢 → 光标一笔写出星 → 点亮，隐去光晕与余波，保证小尺寸清晰、不堆叠。</p>
+
+  <div class="epilogue">
+    <b>一条线，一个笔尖，一次质变。</b> 没有飞走又飞回的星，没有同时播放的装饰零件——灵感被终端重新创造出来，然后安静地回到 <code>branding/AppIcon.svg</code> 的原貌。
+  </div>
+
+</div>
+
+<script>
+// 单一段脚本：主题初始化与动画共用作用域，杜绝跨块声明冲突
+try {
+  var savedTheme = localStorage.getItem('ygbx-proto-theme');
+  document.documentElement.dataset.theme = (savedTheme === 'light' || savedTheme === 'dark') ? savedTheme : 'dark';
+} catch (e) { document.documentElement.dataset.theme = 'dark'; }
+
+const STAR = 'M 83 38.00 Q 86.74 51.26 100 55 Q 86.74 58.74 83 72.00 Q 79.26 58.74 66 55 Q 79.26 51.26 83 38.00 Z';
+// 从光标 (66,97) 出发，一笔连续上扬，最终沿四角星轮廓闭合
+const GENESIS = 'M66 97 C52 97 44 88 50 76 C55 66 68 62 76 52 C79 47 81 42 83 38 Q86.74 51.26 100 55 Q86.74 58.74 83 72 Q79.26 58.74 66 55 Q79.26 51.26 83 38';
+const DURATION = 5600;
+const ACTS = [
+  { at:0,    badge:'01 静息', title:'灵感悬而未落',
+    desc:'原始应用图标本身：深蓝底板、白色 >_、右上角琥珀星。星与光标各自呼吸，等待一次相遇。' },
+  { at:.24,  badge:'02 注入', title:'灵感走进终端',
+    desc:'星收拢成一束光，沿一道极细的光线落入 _ 的右端。它没有消失，而是把自身交给了光标。' },
+  { at:.42,  badge:'03 创世', title:'一笔写出那颗星',
+    desc:'光标化作笔尖，一条连续的琥珀笔迹向上生长：先收笔、再扬势，绕过提示符的锋芒，最终描出四角星的轮廓。' },
+  { at:.81,  badge:'04 点亮', title:'灵感被创造出来',
+    desc:'轮廓闭合的瞬间填满琥珀，一次极轻的余波散开。星回到原位，与原始图标严丝合缝——代码创造了灵感本身。' },
+];
+
+const clamp = (x, a=0, b=1) => Math.min(b, Math.max(a, x));
+const seg = (p, a, b) => clamp((p - a) / (b - a));
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeInOut = x => x < .5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2;
+const bez = (u, a, b, c) => (1-u)*(1-u)*a + 2*(1-u)*u*b + u*u*c;
+
+let uid = 0;
+function makeMark(compact) {
+  const id = 'g' + (++uid);
+  const el = document.createElement('span');
+  el.className = 'mark-inner';
+  el.dataset.compact = compact ? '1' : '0';
+  el.innerHTML = `<svg viewBox="0 0 120 120" aria-hidden="true">
+    <defs>
+      <clipPath id="clip-${id}"><rect x="4" y="4" width="112" height="112" rx="22"/></clipPath>
+      <radialGradient id="tip-${id}"><stop offset="0%" stop-color="#FFB547" stop-opacity=".8"/><stop offset="100%" stop-color="#FFB547" stop-opacity="0"/></radialGradient>
+    </defs>
+    <rect x="4" y="4" width="112" height="112" rx="22" fill="#0E1525"/>
+    <g clip-path="url(#clip-${id})">
+      <circle class="wave" cx="83" cy="55" r="2" fill="none" stroke="#FFB547" stroke-width="1" opacity="0"/>
+      <path class="feed" d="M83 55 Q93 74 66 97" fill="none" stroke="#FFB547" stroke-width="1.2" stroke-linecap="round" opacity="0"/>
+      <g class="chev"><path d="M28 38 L50 60 L28 82" fill="none" stroke="#F2F7F5" stroke-width="7" stroke-linecap="butt" stroke-linejoin="miter"/></g>
+      <path class="under" d="M53 97 H79" fill="none" stroke="#F2F7F5" stroke-width="6" stroke-linecap="butt"/>
+      <g class="rest-star">
+        <path d="${STAR}" fill="#FFB547" stroke="#FFB547" stroke-width="1.39" stroke-linejoin="round"/>
+        <circle cx="81.81" cy="53.81" r="2.13" fill="#F2F7F5"/>
+      </g>
+      <path class="genesis" d="${GENESIS}" fill="none" stroke="#FFB547" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" opacity="0"/>
+      <g class="born-star" opacity="0">
+        <path d="${STAR}" fill="#FFB547" stroke="#FFB547" stroke-width="1.39" stroke-linejoin="round"/>
+        <circle cx="81.81" cy="53.81" r="2.13" fill="#F2F7F5"/>
+      </g>
+      <circle class="tip-glow" cx="66" cy="97" r="9" fill="url(#tip-${id})" opacity="0"/>
+      <circle class="tip" cx="66" cy="97" r="3.1" fill="#F2F7F5" opacity="0"/>
+    </g>
+  </svg>`;
+  const q = s => el.querySelector(s);
+  const m = {
+    el, compact,
+    wave:q('.wave'), feed:q('.feed'), chev:q('.chev'), under:q('.under'),
+    rest:q('.rest-star'), genesis:q('.genesis'), born:q('.born-star'),
+    tipGlow:q('.tip-glow'), tip:q('.tip'),
+    length: 0,
+  };
+  m.length = m.genesis.getTotalLength();
+  m.genesis.setAttribute('stroke-dasharray', m.length.toFixed(2));
+  return m;
+}
+
+function render(m, p) {
+  const small = m.compact;
+  // 0-.24 静息 | .24-.42 注入 | .42-.81 一笔创世 | .81-.92 点亮 | .92-1 归位
+  const inj = easeInOut(seg(p, .24, .42));
+  const draw = easeInOut(seg(p, .42, .81));
+  const lit = easeOut(seg(p, .79, .87));
+  const calm = easeInOut(seg(p, .92, 1));
+
+  // 静息星：呼吸 → 收拢沿细线落入光标 → 交出自身；末尾与被写出的星交叉归位
+  const done = p >= .92;
+  const breathe = 1 + .02 * Math.sin(p * Math.PI * 8);
+  const sx = done ? 83 : bez(inj, 83, 93, 66);
+  const sy = done ? 55 : bez(inj, 55, 74, 97);
+  const sScale = done ? 1 : (p < .24 ? breathe : (1 - .68 * inj));
+  const sOp = done ? calm : (p < .24 ? (.96 + .04 * Math.sin(p * Math.PI * 8)) : (1 - seg(p, .36, .44)));
+  m.rest.setAttribute('transform',
+    `translate(${sx.toFixed(2)} ${sy.toFixed(2)}) rotate(${(-22*inj).toFixed(2)}) scale(${sScale.toFixed(3)}) translate(-83 -55)`);
+  m.rest.setAttribute('opacity', sOp.toFixed(3));
+
+  // 注入的细光线：随星滑落画出，随后淡出
+  const feedOp = (p >= .24 && p < .50) ? .5 * Math.sin(Math.PI * seg(p, .24, .50)) : 0;
+  m.feed.setAttribute('stroke-dasharray', '60');
+  m.feed.setAttribute('stroke-dashoffset', (60 * (1 - easeOut(seg(p, .24, .42)))).toFixed(2));
+  m.feed.setAttribute('opacity', (small ? feedOp * .6 : feedOp).toFixed(3));
+
+  // 光标：等待 → 注入点亮并收成笔尖 → 创世后归位
+  let ux1 = 53, ux2 = 79, uop = .9;
+  if (p < .24) uop = .78 + .22 * (0.5 + 0.5 * Math.sin(p * Math.PI * 8));
+  else if (p < .42) { ux1 = 53 + 13*inj; ux2 = 79; uop = 1; }
+  else if (p < .78) { ux1 = 66; ux2 = 66; uop = 1; }
+  else { ux1 = 66 - 13*calm; uop = 1 - .1*calm; }
+  m.under.setAttribute('d', `M${ux1.toFixed(2)} 97 H${ux2.toFixed(2)}`);
+  m.under.setAttribute('stroke', p >= .36 && p < .84 ? '#FFB547' : '#F2F7F5');
+  m.under.setAttribute('opacity', uop.toFixed(3));
+
+  // 创世一笔：单一路径 + 精确位于末端的笔尖；点亮后笔迹从起点被星吸收
+  const absorb = easeInOut(seg(p, .81, .92));
+  const penVisible = p >= .42 && p < .93;
+  const dash = p < .81 ? m.length * (1 - draw) : m.length * absorb;
+  m.genesis.setAttribute('stroke-dashoffset', dash.toFixed(2));
+  const genOp = penVisible ? Math.min(1, seg(p, .42, .45)) * (1 - seg(p, .89, .93)) : 0;
+  m.genesis.setAttribute('opacity', genOp.toFixed(3));
+  if (penVisible && draw > 0 && draw < 1) {
+    const pt = m.genesis.getPointAtLength(m.length * draw);
+    m.tip.setAttribute('cx', pt.x.toFixed(2)); m.tip.setAttribute('cy', pt.y.toFixed(2));
+    m.tipGlow.setAttribute('cx', pt.x.toFixed(2)); m.tipGlow.setAttribute('cy', pt.y.toFixed(2));
+    m.tip.setAttribute('opacity', (.95 * (1 - seg(p, .83, .89))).toFixed(3));
+    m.tipGlow.setAttribute('opacity', (small ? .35 : .8) * (1 - seg(p, .83, .89)));
+  } else {
+    m.tip.setAttribute('opacity', '0'); m.tipGlow.setAttribute('opacity', '0');
+  }
+
+  // 被写出来的星：描边闭合后填满琥珀，与静息星原位重合
+  m.born.setAttribute('opacity', (lit * (1 - calm)).toFixed(3));
+
+  // 点亮瞬间的唯一余波 + 极轻的 > 确认
+  const wave = seg(p, .81, .93);
+  m.wave.setAttribute('r', (2 + 32 * easeOut(wave)).toFixed(2));
+  m.wave.setAttribute('opacity', (small || p < .81 || p >= .93) ? 0 : .4 * (1 - wave));
+  const nod = (p >= .81 && p < .92) ? 2 * Math.sin(Math.PI * seg(p, .81, .92)) : 0;
+  m.chev.setAttribute('transform', `translate(${nod.toFixed(2)} 0)`);
+}
+
+let elapsed = 0, playing = true, last = performance.now(), scrubbing = false, reduced = false;
+const track = document.getElementById('track');
+const fill = document.getElementById('trackFill');
+const dot = document.getElementById('trackDot');
+const markBtns = [...document.querySelectorAll('#marks button')];
+
+const big = makeMark(false);
+document.getElementById('bigMark').appendChild(big.el);
+const tb = makeMark(true);   document.getElementById('tbMark').appendChild(tb.el);
+const side = makeMark(true); document.getElementById('sideMark').appendChild(side.el);
+const MARKS = [big, tb, side];
+
+function paint() {
+  const p = elapsed / DURATION;
+  MARKS.forEach(m => render(m, p));
+  fill.style.width = (p * 100).toFixed(2) + '%';
+  dot.style.left = (p * 100).toFixed(2) + '%';
+  let ai = 0;
+  for (let i = 0; i < ACTS.length; i++) if (p >= ACTS[i].at) ai = i;
+  const a = ACTS[ai];
+  document.getElementById('actBadge').textContent = a.badge;
+  document.getElementById('actTitle').textContent = a.title;
+  document.getElementById('actDesc').textContent = a.desc;
+  markBtns.forEach((b, i) => b.classList.toggle('active', i === ai));
+}
+function loop(now) {
+  const dt = Math.min(now - last, 64); last = now;
+  if (playing && !scrubbing && !reduced) { elapsed = (elapsed + dt) % DURATION; paint(); }
+  requestAnimationFrame(loop);
+}
+function ignite() {
+  elapsed = DURATION * .20; playing = true;
+  document.getElementById('playBtn').textContent = '暂停循环';
+  paint();
+}
+document.getElementById('igniteBtn').onclick = ignite;
+document.getElementById('bigCanvas').onclick = ignite;
+const playBtn = document.getElementById('playBtn');
+playBtn.onclick = () => { playing = !playing; playBtn.textContent = playing ? '暂停循环' : '继续循环'; };
+const motionBtn = document.getElementById('motionBtn');
+motionBtn.onclick = () => {
+  reduced = !reduced;
+  document.body.classList.toggle('reduced', reduced);
+  motionBtn.classList.toggle('primary', reduced);
+  motionBtn.textContent = reduced ? '已减少动态效果' : '减少动态效果';
+  if (reduced) { elapsed = 0; paint(); }
+};
+markBtns.forEach(b => b.onclick = () => {
+  playing = false; playBtn.textContent = '继续循环';
+  elapsed = DURATION * parseFloat(b.dataset.p); paint();
+});
+function scrub(e) {
+  const r = track.getBoundingClientRect();
+  if (r.width <= 0) return;
+  elapsed = clamp((e.clientX - r.left) / r.width) * DURATION;
+  paint();
+}
+track.addEventListener('pointerdown', e => { scrubbing = true; track.setPointerCapture(e.pointerId); scrub(e); });
+track.addEventListener('pointermove', e => { if (scrubbing) scrub(e); });
+track.addEventListener('pointerup', () => { scrubbing = false; });
+track.addEventListener('pointercancel', () => { scrubbing = false; });
+const themeBtn = document.getElementById('themeBtn');
+function syncTheme() { themeBtn.textContent = document.documentElement.dataset.theme === 'light' ? '🌙' : '☀'; }
+themeBtn.onclick = () => {
+  const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('ygbx-proto-theme', next); } catch (e) {}
+  syncTheme();
+};
+syncTheme(); paint(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
