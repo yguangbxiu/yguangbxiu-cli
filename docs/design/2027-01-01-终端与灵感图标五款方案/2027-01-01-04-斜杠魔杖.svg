@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i4-bg" x1="150" y1="100" x2="880" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2A2380"/>
+      <stop offset="0.5" stop-color="#231866"/>
+      <stop offset="1" stop-color="#110C38"/>
+    </linearGradient>
+    <radialGradient id="i4-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(690 300) rotate(90) scale(360)">
+      <stop offset="0" stop-color="#FF9BD2" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#FF9BD2" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FF9BD2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i4-slash" x1="372" y1="746" x2="646" y2="318" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4FE3FF"/>
+      <stop offset="0.4" stop-color="#7C8BFF"/>
+      <stop offset="0.75" stop-color="#C879FF"/>
+      <stop offset="1" stop-color="#FF8AD8"/>
+    </linearGradient>
+    <linearGradient id="i4-star" x1="698" y1="138" x2="698" y2="422" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFBDB"/>
+      <stop offset="0.5" stop-color="#FFE066"/>
+      <stop offset="1" stop-color="#FFA63B"/>
+    </linearGradient>
+    <linearGradient id="i4-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i4-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i4-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i4-glow)"/>
+  <path d="M401 690L623 334" stroke="url(#i4-slash)" stroke-width="124" stroke-linecap="round"/>
+  <path d="M698 138Q698 280 840 280Q698 280 698 422Q698 280 556 280Q698 280 698 138Z" fill="#FFD86B" opacity="0.55" filter="url(#i4-blur)"/>
+  <path d="M698 138Q698 280 840 280Q698 280 698 422Q698 280 556 280Q698 280 698 138Z" fill="url(#i4-star)"/>
+  <path d="M806 424Q806 462 844 462Q806 462 806 500Q806 462 768 462Q806 462 806 424Z" fill="url(#i4-star)" opacity="0.95"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i4-rim)" stroke-width="3"/>
+</svg>

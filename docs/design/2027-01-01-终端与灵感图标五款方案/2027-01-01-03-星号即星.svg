@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i3-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211A55"/>
+      <stop offset="0.55" stop-color="#130E36"/>
+      <stop offset="1" stop-color="#0A071E"/>
+    </linearGradient>
+    <radialGradient id="i3-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 462) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFC24D" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#FFC24D" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFC24D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i3-star" x1="512" y1="185" x2="512" y2="739" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF6CC"/>
+      <stop offset="0.5" stop-color="#FFC94F"/>
+      <stop offset="1" stop-color="#FF9B38"/>
+    </linearGradient>
+    <linearGradient id="i3-cur" x1="384" y1="819" x2="640" y2="819" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FF8DE"/>
+      <stop offset="1" stop-color="#39DDB3"/>
+    </linearGradient>
+    <linearGradient id="i3-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i3-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i3-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i3-glow)"/>
+  <g stroke="#FFB347" opacity="0.5" filter="url(#i3-blur)" stroke-width="62" stroke-linecap="round">
+    <path d="M512 216V708"/>
+    <path d="M299 339L725 585"/>
+    <path d="M299 585L725 339"/>
+  </g>
+  <g stroke="url(#i3-star)" stroke-width="62" stroke-linecap="round">
+    <path d="M512 216V708"/>
+    <path d="M299 339L725 585"/>
+    <path d="M299 585L725 339"/>
+  </g>
+  <circle cx="512" cy="462" r="24" fill="#FFF8DC"/>
+  <path d="M384 819H640" stroke="url(#i3-cur)" stroke-width="46" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i3-rim)" stroke-width="3"/>
+</svg>

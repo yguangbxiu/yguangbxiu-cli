@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i2-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i2-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 450) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.26"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i2-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(214)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.24"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i2-glass" x1="512" y1="238" x2="512" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF7E2"/>
+      <stop offset="0.55" stop-color="#FFDD9E"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i2-base" x1="512" y1="706" x2="512" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i2-fil" x1="512" y1="342" x2="512" y2="578" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i2-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i2-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i2-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i2-glow)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" fill="url(#i2-inner)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" stroke="url(#i2-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 730H594" stroke="url(#i2-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M462 804H562" stroke="url(#i2-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M452 372L568 460L452 548" stroke="#FFB24A" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" filter="url(#i2-blur)"/>
+  <path d="M452 372L568 460L452 548" stroke="url(#i2-fil)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i2-rim)" stroke-width="3"/>
+</svg>

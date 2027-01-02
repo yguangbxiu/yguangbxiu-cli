@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i1-bg" x1="156" y1="100" x2="868" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#153D31"/>
+      <stop offset="0.5" stop-color="#0C241D"/>
+      <stop offset="1" stop-color="#06110E"/>
+    </linearGradient>
+    <radialGradient id="i1-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(652 512) rotate(90) scale(310)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#FFB24A" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFB24A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i1-chev" x1="212" y1="362" x2="360" y2="662" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B9FFE3"/>
+      <stop offset="0.5" stop-color="#5DF2B8"/>
+      <stop offset="1" stop-color="#22CD8D"/>
+    </linearGradient>
+    <linearGradient id="i1-star" x1="652" y1="308" x2="652" y2="716" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF4C4"/>
+      <stop offset="0.45" stop-color="#FFC94F"/>
+      <stop offset="1" stop-color="#FF9630"/>
+    </linearGradient>
+    <linearGradient id="i1-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i1-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i1-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i1-glow)"/>
+  <path d="M212 362L360 512L212 662" stroke="url(#i1-chev)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M652 308Q652 512 856 512Q652 512 652 716Q652 512 448 512Q652 512 652 308Z" fill="#FFB347" opacity="0.5" filter="url(#i1-blur)"/>
+  <path d="M652 308Q652 512 856 512Q652 512 652 716Q652 512 448 512Q652 512 652 308Z" fill="url(#i1-star)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i1-rim)" stroke-width="3"/>
+</svg>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i5-bg" x1="150" y1="110" x2="880" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD653"/>
+      <stop offset="0.5" stop-color="#FFB43C"/>
+      <stop offset="1" stop-color="#FF8F2B"/>
+    </linearGradient>
+    <radialGradient id="i5-hi" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(300 180) rotate(45) scale(520)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i5-core" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 512) rotate(90) scale(250)">
+      <stop offset="0" stop-color="#FFFBE6" stop-opacity="1"/>
+      <stop offset="0.5" stop-color="#FFF0A8" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#FFD653" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i5-ink" x1="512" y1="196" x2="512" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#231C12"/>
+      <stop offset="1" stop-color="#0D0A06"/>
+    </linearGradient>
+    <linearGradient id="i5-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i5-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i5-hi)"/>
+  <circle cx="512" cy="512" r="250" fill="url(#i5-core)"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" fill="url(#i5-ink)" d="M450 196H574A84 84 0 0 1 658 280V744A84 84 0 0 1 574 828H450A84 84 0 0 1 366 744V280A84 84 0 0 1 450 196ZM512 330Q512 512 630 512Q512 512 512 694Q512 512 394 512Q512 512 512 330Z"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i5-rim)" stroke-width="3"/>
+</svg>

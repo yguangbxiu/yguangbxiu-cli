@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>终端 × 灵感 · 应用图标五款方案</title>
+<style>
+:root{
+  --bg:#0a0b0e; --card:#12141a; --card2:#0e1015; --line:#232733; --text:#eef0f4; --dim:#9aa3b2; --faint:#687184;
+  --accent:#ffcf5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:radial-gradient(1100px 520px at 50% -180px, rgba(255,207,92,.07), transparent 62%), var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+code{font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:1px 6px;color:#ffe3a1;white-space:nowrap}
+.wrap{max-width:1160px;margin:0 auto;padding:76px 40px 110px}
+.eyebrow{font:600 12px/1 "SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.2em;color:var(--accent);margin-bottom:20px}
+h1{font-size:66px;line-height:1.04;letter-spacing:-.025em;margin:0 0 20px;font-weight:760}
+h1 .x{color:var(--accent);font-weight:400;margin:0 10px;font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.82em;vertical-align:6px}
+.lead{max-width:660px;color:var(--dim);font-size:17px;line-height:1.75;margin:0}
+.lineup{display:grid;grid-template-columns:repeat(5,1fr);gap:22px;margin-top:52px}
+.lineup .item{display:flex;flex-direction:column;gap:14px}
+.lineup .item svg{width:100%;height:auto;display:block;filter:drop-shadow(0 16px 26px rgba(0,0,0,.55))}
+.lineup .name{font-size:13px;color:var(--dim);letter-spacing:.02em}
+.lineup .name b{color:var(--text);font-weight:600;margin-right:8px;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.cards{display:flex;flex-direction:column;gap:28px;margin-top:72px}
+.card{
+  display:grid;grid-template-columns:430px minmax(0,1fr);gap:44px;align-items:center;
+  background:linear-gradient(180deg, #14161d 0%, #101217 100%);
+  border:1px solid var(--line);border-radius:28px;padding:40px 44px 40px 36px;
+}
+.visual{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;border-radius:22px;overflow:hidden}
+.visual::before{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:radial-gradient(rgba(255,255,255,.09) 1px, transparent 1px);background-size:26px 26px;
+  mask-image:radial-gradient(closest-side, #000, transparent)}
+.visual svg{position:relative;width:372px;height:auto;display:block;filter:drop-shadow(0 26px 42px rgba(0,0,0,.55))}
+.num{font:600 12px/1 "SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.16em;color:var(--accent);margin-bottom:14px}
+h2{font-size:34px;letter-spacing:-.01em;margin:0 0 8px;font-weight:700;line-height:1.15}
+h2 span{font-size:15px;color:var(--faint);font-weight:500;margin-left:12px;letter-spacing:.04em;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.tagline{font-size:18px;color:#ffe3a1;margin:0 0 14px;font-weight:500}
+.desc{font-size:15px;line-height:1.85;color:var(--dim);margin:0 0 18px;max-width:60ch}
+.fusion{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:22px}
+.fusion .pill{font:500 13px/1 "SF Mono",ui-monospace,Menlo,monospace;padding:9px 13px;border-radius:999px;border:1px solid var(--line);background:#0c0e13;color:#dfe3ea}
+.fusion .x{color:var(--faint);font-size:13px}
+.meta{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-end}
+.palette{display:flex;gap:7px;align-items:center}
+.palette i{width:20px;height:20px;border-radius:7px;display:block;border:1px solid rgba(255,255,255,.14)}
+.sizes{display:flex;gap:12px}
+.chip{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;border:1px solid var(--line)}
+.chip.dark{background:#0b0c10}
+.chip.light{background:#f4f2ec;border-color:#e4e0d5}
+.chip svg{display:block}
+footer{margin-top:58px;color:var(--faint);font-size:13px;line-height:1.9;border-top:1px solid var(--line);padding-top:26px}
+@media (max-width:980px){.card{grid-template-columns:1fr}.visual{max-width:430px}.lineup{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+
+    <linearGradient id="i1-bg" x1="156" y1="100" x2="868" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#153D31"/>
+      <stop offset="0.5" stop-color="#0C241D"/>
+      <stop offset="1" stop-color="#06110E"/>
+    </linearGradient>
+    <radialGradient id="i1-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(652 512) rotate(90) scale(310)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.32"/>
+      <stop offset="0.55" stop-color="#FFB24A" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FFB24A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i1-chev" x1="212" y1="362" x2="360" y2="662" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B9FFE3"/>
+      <stop offset="0.5" stop-color="#5DF2B8"/>
+      <stop offset="1" stop-color="#22CD8D"/>
+    </linearGradient>
+    <linearGradient id="i1-star" x1="652" y1="308" x2="652" y2="716" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF4C4"/>
+      <stop offset="0.45" stop-color="#FFC94F"/>
+      <stop offset="1" stop-color="#FF9630"/>
+    </linearGradient>
+    <linearGradient id="i1-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i1-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  
+
+    <linearGradient id="i2-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i2-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 450) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.26"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i2-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(214)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.24"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i2-glass" x1="512" y1="238" x2="512" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF7E2"/>
+      <stop offset="0.55" stop-color="#FFDD9E"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i2-base" x1="512" y1="706" x2="512" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i2-fil" x1="512" y1="342" x2="512" y2="578" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i2-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i2-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  
+
+    <linearGradient id="i3-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#211A55"/>
+      <stop offset="0.55" stop-color="#130E36"/>
+      <stop offset="1" stop-color="#0A071E"/>
+    </linearGradient>
+    <radialGradient id="i3-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 462) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFC24D" stop-opacity="0.22"/>
+      <stop offset="0.6" stop-color="#FFC24D" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFC24D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i3-star" x1="512" y1="185" x2="512" y2="739" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF6CC"/>
+      <stop offset="0.5" stop-color="#FFC94F"/>
+      <stop offset="1" stop-color="#FF9B38"/>
+    </linearGradient>
+    <linearGradient id="i3-cur" x1="384" y1="819" x2="640" y2="819" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8FF8DE"/>
+      <stop offset="1" stop-color="#39DDB3"/>
+    </linearGradient>
+    <linearGradient id="i3-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i3-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  
+
+    <linearGradient id="i4-bg" x1="150" y1="100" x2="880" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2A2380"/>
+      <stop offset="0.5" stop-color="#231866"/>
+      <stop offset="1" stop-color="#110C38"/>
+    </linearGradient>
+    <radialGradient id="i4-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(690 300) rotate(90) scale(360)">
+      <stop offset="0" stop-color="#FF9BD2" stop-opacity="0.30"/>
+      <stop offset="0.5" stop-color="#FF9BD2" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FF9BD2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i4-slash" x1="372" y1="746" x2="646" y2="318" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4FE3FF"/>
+      <stop offset="0.4" stop-color="#7C8BFF"/>
+      <stop offset="0.75" stop-color="#C879FF"/>
+      <stop offset="1" stop-color="#FF8AD8"/>
+    </linearGradient>
+    <linearGradient id="i4-star" x1="698" y1="138" x2="698" y2="422" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFBDB"/>
+      <stop offset="0.5" stop-color="#FFE066"/>
+      <stop offset="1" stop-color="#FFA63B"/>
+    </linearGradient>
+    <linearGradient id="i4-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#FFFFFF" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i4-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="24"/>
+    </filter>
+  
+
+    <linearGradient id="i5-bg" x1="150" y1="110" x2="880" y2="920" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD653"/>
+      <stop offset="0.5" stop-color="#FFB43C"/>
+      <stop offset="1" stop-color="#FF8F2B"/>
+    </linearGradient>
+    <radialGradient id="i5-hi" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(300 180) rotate(45) scale(520)">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.35"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i5-core" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 512) rotate(90) scale(250)">
+      <stop offset="0" stop-color="#FFFBE6" stop-opacity="1"/>
+      <stop offset="0.5" stop-color="#FFF0A8" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#FFD653" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i5-ink" x1="512" y1="196" x2="512" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#231C12"/>
+      <stop offset="1" stop-color="#0D0A06"/>
+    </linearGradient>
+    <linearGradient id="i5-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+  
+<symbol id="i01" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i1-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i1-glow)"/>
+  <path d="M212 362L360 512L212 662" stroke="url(#i1-chev)" stroke-width="88" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M652 308Q652 512 856 512Q652 512 652 716Q652 512 448 512Q652 512 652 308Z" fill="#FFB347" opacity="0.5" filter="url(#i1-blur)"/>
+  <path d="M652 308Q652 512 856 512Q652 512 652 716Q652 512 448 512Q652 512 652 308Z" fill="url(#i1-star)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i1-rim)" stroke-width="3"/></symbol>
+<symbol id="i02" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i2-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i2-glow)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" fill="url(#i2-inner)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" stroke="url(#i2-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 730H594" stroke="url(#i2-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M462 804H562" stroke="url(#i2-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M452 372L568 460L452 548" stroke="#FFB24A" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" filter="url(#i2-blur)"/>
+  <path d="M452 372L568 460L452 548" stroke="url(#i2-fil)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i2-rim)" stroke-width="3"/></symbol>
+<symbol id="i03" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i3-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i3-glow)"/>
+  <g stroke="#FFB347" opacity="0.5" filter="url(#i3-blur)" stroke-width="62" stroke-linecap="round">
+    <path d="M512 216V708"/>
+    <path d="M299 339L725 585"/>
+    <path d="M299 585L725 339"/>
+  </g>
+  <g stroke="url(#i3-star)" stroke-width="62" stroke-linecap="round">
+    <path d="M512 216V708"/>
+    <path d="M299 339L725 585"/>
+    <path d="M299 585L725 339"/>
+  </g>
+  <circle cx="512" cy="462" r="24" fill="#FFF8DC"/>
+  <path d="M384 819H640" stroke="url(#i3-cur)" stroke-width="46" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i3-rim)" stroke-width="3"/></symbol>
+<symbol id="i04" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i4-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i4-glow)"/>
+  <path d="M401 690L623 334" stroke="url(#i4-slash)" stroke-width="124" stroke-linecap="round"/>
+  <path d="M698 138Q698 280 840 280Q698 280 698 422Q698 280 556 280Q698 280 698 138Z" fill="#FFD86B" opacity="0.55" filter="url(#i4-blur)"/>
+  <path d="M698 138Q698 280 840 280Q698 280 698 422Q698 280 556 280Q698 280 698 138Z" fill="url(#i4-star)"/>
+  <path d="M806 424Q806 462 844 462Q806 462 806 500Q806 462 768 462Q806 462 806 424Z" fill="url(#i4-star)" opacity="0.95"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i4-rim)" stroke-width="3"/></symbol>
+<symbol id="i05" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i5-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i5-hi)"/>
+  <circle cx="512" cy="512" r="250" fill="url(#i5-core)"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" fill="url(#i5-ink)" d="M450 196H574A84 84 0 0 1 658 280V744A84 84 0 0 1 574 828H450A84 84 0 0 1 366 744V280A84 84 0 0 1 450 196ZM512 330Q512 512 630 512Q512 512 512 694Q512 512 394 512Q512 512 512 330Z"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i5-rim)" stroke-width="3"/></symbol>
+</defs></svg>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">APP ICON CONCEPTS · 2027-01-01</div>
+    <h1>终端<span class="x">×</span>灵感</h1>
+    <p class="lead">五款应用图标概念：把「命令行 / 代码」的符号与「灵感 / 想法 / 创意」的意象熔成同一个极简图形。每一款只保留一个巧思——远看是图标，近看是一个双关。</p>
+    <div class="lineup">
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i01"/></svg><div class="name"><b>01</b>提示符星火</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i02"/></svg><div class="name"><b>02</b>灯丝提示符</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i03"/></svg><div class="name"><b>03</b>星号即星</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i04"/></svg><div class="name"><b>04</b>斜杠魔杖</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i05"/></svg><div class="name"><b>05</b>星光标</div></div>
+    </div>
+  </header>
+  <main class="cards">
+    
+    <article class="card" id="icon-01">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i01"/></svg></div>
+      <div class="info">
+        <div class="num">方案 01 / 05</div>
+        <h2>提示符星火<span>Prompt Spark</span></h2>
+        <p class="tagline">光标不再是方块，而是一颗星。</p>
+        <p class="desc">终端提示符 <code>&gt;</code> 之后本该是一个闪烁的方块光标——这里换成了四角星火。<code>&gt;</code> 朝向它、点亮它，构成「输入即灵感」的句式：代码还在等待键入，想法已先亮起。左侧冷色（终端薄荷绿）与右侧暖色（星火金）一眼完成从「代码」到「灵感」的过渡。</p>
+        <div class="fusion">
+          <span class="pill">&gt; 终端提示符</span><span class="x">×</span><span class="pill">✦ 四角星火</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#0C241D"></i><i style="background:#5DF2B8"></i><i style="background:#FFC94F"></i><i style="background:#FF9630"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i01"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i01"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i01"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-02">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i02"/></svg></div>
+      <div class="info">
+        <div class="num">方案 02 / 05</div>
+        <h2>灯丝提示符<span>Filament Prompt</span></h2>
+        <p class="tagline">代码，是点亮想法的那根灯丝。</p>
+        <p class="desc">极简灯泡只保留一条圆润的玻璃轮廓，内部唯一的细节就是灯丝——它恰好是终端的 <code>&gt;</code> 提示符。灯泡因 <code>&gt;</code> 而亮起：灵感由一行行代码加热、发光。暖光从灯泡内部透出，深褐底色让它像深夜里亮着的一盏台灯。</p>
+        <div class="fusion">
+          <span class="pill">◯ 极简灯泡</span><span class="x">×</span><span class="pill">&gt; 提示符灯丝</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#1D120A"></i><i style="background:#FFDD9E"></i><i style="background:#FFB24A"></i><i style="background:#E8933B"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i02"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i02"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i02"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-03">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i03"/></svg></div>
+      <div class="info">
+        <div class="num">方案 03 / 05</div>
+        <h2>星号即星<span>Asterisk Star</span></h2>
+        <p class="tagline">代码里最普通的 *，本来就长成一颗星。</p>
+        <p class="desc">星号 <code>*</code> 在代码里是通配符、指针、乘号，在屏幕上它就是一颗星。六道圆头光芒从中心放射，保持等宽字体里 <code>*</code> 的骨架，却以暖金渐变发光；下方一道薄荷色下划线是终端光标 <code>_</code>——这颗星正被「敲」出来。全组最极简：只有两个字符。</p>
+        <div class="fusion">
+          <span class="pill">* 星号 / 通配符</span><span class="x">×</span><span class="pill">_ 光标下划线</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#130E36"></i><i style="background:#FFC94F"></i><i style="background:#FF9B38"></i><i style="background:#39DDB3"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i03"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i03"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i03"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-04">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i04"/></svg></div>
+      <div class="info">
+        <div class="num">方案 04 / 05</div>
+        <h2>斜杠魔杖<span>Slash Wand</span></h2>
+        <p class="tagline">敲下 /，像挥动一根魔杖。</p>
+        <p class="desc">斜杠 <code>/</code> 是终端与命令行里的「命令」入口（slash command）；而一根斜棍顶端迸出星火，就是魔杖。斜杠采用语法高亮般的流光渐变（青 → 紫 → 粉），顶端暖金星火被点亮——一条命令，把想法变成现实。</p>
+        <div class="fusion">
+          <span class="pill">/ 斜杠命令</span><span class="x">×</span><span class="pill">✦ 杖尖星火</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#231866"></i><i style="background:#4FE3FF"></i><i style="background:#C879FF"></i><i style="background:#FFE066"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i04"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i04"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i04"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-05">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i05"/></svg></div>
+      <div class="info">
+        <div class="num">方案 05 / 05</div>
+        <h2>星光标<span>Cursor Star</span></h2>
+        <p class="tagline">光标里，藏着一颗正在发光的想法。</p>
+        <p class="desc">终端里最熟悉的实心块光标，被挖出一颗四角星：负空间透出底色的琥珀暖光，像灵感在光标内部发亮、等待被键入。明亮高对比的暖黄底让它在 Dock 上最跳眼，也是五款里最「点子」的一款。</p>
+        <div class="fusion">
+          <span class="pill">▌实心块光标</span><span class="x">×</span><span class="pill">✦ 负空间星形</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#FFB43C"></i><i style="background:#FFD653"></i><i style="background:#231C12"></i><i style="background:#FFFBE6"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i05"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i05"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i05"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+  </main>
+  <footer>
+    五款均为 1024 × 1024 矢量图标（macOS 圆角矩形规格：内容区 824 × 824，圆角 186），可任意缩放或导出 PNG。<br>
+    推荐优先看 <b>01 提示符星火</b>（终端感与灵感融合最直接）、<b>03 星号即星</b>（最极简、双关最巧妙）、<b>05 星光标</b>（最跳眼、最有「点子」气质）。
+  </footer>
+</div>
+</body>
+</html>
