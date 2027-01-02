@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灯丝提示符 · 再打磨五款</title>
+<style>
+:root{
+  --bg:#0a0b0e; --card:#12141a; --card2:#0e1015; --line:#232733; --text:#eef0f4; --dim:#9aa3b2; --faint:#687184;
+  --accent:#ffcf5c;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:radial-gradient(1100px 520px at 50% -180px, rgba(255,207,92,.07), transparent 62%), var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+code{font-family:"SF Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);border-radius:6px;padding:1px 6px;color:#ffe3a1;white-space:nowrap}
+.wrap{max-width:1160px;margin:0 auto;padding:76px 40px 110px}
+.eyebrow{font:600 12px/1 "SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.2em;color:var(--accent);margin-bottom:20px}
+h1{font-size:66px;line-height:1.04;letter-spacing:-.025em;margin:0 0 20px;font-weight:760}
+h1 .x{color:var(--accent);font-weight:400;margin:0 10px;font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.82em;vertical-align:6px}
+.lead{max-width:680px;color:var(--dim);font-size:17px;line-height:1.75;margin:0}
+.origin{display:flex;align-items:center;gap:16px;margin-top:30px;padding:14px 20px 14px 16px;border:1px solid var(--line);border-radius:18px;background:#0e1015;width:fit-content}
+.origin svg{width:44px;height:44px;display:block}
+.origin .txt{font-size:13px;color:var(--dim);line-height:1.5}
+.origin .txt b{color:var(--text);font-weight:600;display:block;font-size:14px}
+.lineup{display:grid;grid-template-columns:repeat(5,1fr);gap:22px;margin-top:46px}
+.lineup .item{display:flex;flex-direction:column;gap:14px}
+.lineup .item svg{width:100%;height:auto;display:block;filter:drop-shadow(0 16px 26px rgba(0,0,0,.55))}
+.lineup .name{font-size:13px;color:var(--dim);letter-spacing:.02em}
+.lineup .name b{color:var(--text);font-weight:600;margin-right:8px;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.cards{display:flex;flex-direction:column;gap:28px;margin-top:72px}
+.card{
+  display:grid;grid-template-columns:430px minmax(0,1fr);gap:44px;align-items:center;
+  background:linear-gradient(180deg, #14161d 0%, #101217 100%);
+  border:1px solid var(--line);border-radius:28px;padding:40px 44px 40px 36px;
+}
+.visual{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1/1;border-radius:22px;overflow:hidden}
+.visual::before{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:radial-gradient(rgba(255,255,255,.09) 1px, transparent 1px);background-size:26px 26px;
+  mask-image:radial-gradient(closest-side, #000, transparent)}
+.visual svg{position:relative;width:372px;height:auto;display:block;filter:drop-shadow(0 26px 42px rgba(0,0,0,.55))}
+.num{font:600 12px/1 "SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.16em;color:var(--accent);margin-bottom:14px}
+h2{font-size:34px;letter-spacing:-.01em;margin:0 0 8px;font-weight:700;line-height:1.15}
+h2 span{font-size:15px;color:var(--faint);font-weight:500;margin-left:12px;letter-spacing:.04em;font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.tagline{font-size:18px;color:#ffe3a1;margin:0 0 14px;font-weight:500}
+.desc{font-size:15px;line-height:1.85;color:var(--dim);margin:0 0 18px;max-width:60ch}
+.fusion{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:22px}
+.fusion .pill{font:500 13px/1 "SF Mono",ui-monospace,Menlo,monospace;padding:9px 13px;border-radius:999px;border:1px solid var(--line);background:#0c0e13;color:#dfe3ea}
+.fusion .x{color:var(--faint);font-size:13px}
+.meta{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-end}
+.palette{display:flex;gap:7px;align-items:center}
+.palette i{width:20px;height:20px;border-radius:7px;display:block;border:1px solid rgba(255,255,255,.14)}
+.sizes{display:flex;gap:12px}
+.chip{display:flex;align-items:center;gap:14px;padding:12px 16px;border-radius:16px;border:1px solid var(--line)}
+.chip.dark{background:#0b0c10}
+.chip.light{background:#f4f2ec;border-color:#e4e0d5}
+.chip svg{display:block}
+footer{margin-top:58px;color:var(--faint);font-size:13px;line-height:1.9;border-top:1px solid var(--line);padding-top:26px}
+@media (max-width:980px){.card{grid-template-columns:1fr}.visual{max-width:430px}.lineup{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+
+    <linearGradient id="i02o-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i02o-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 450) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.26"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i02o-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(214)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.24"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i02o-glass" x1="512" y1="238" x2="512" y2="690" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF7E2"/>
+      <stop offset="0.55" stop-color="#FFDD9E"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i02o-base" x1="512" y1="706" x2="512" y2="828" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i02o-fil" x1="512" y1="342" x2="512" y2="578" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i02o-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i02o-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  
+
+    <linearGradient id="i21-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i21-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.28"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i21-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 448) rotate(90) scale(216)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.26"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i21-glass" x1="512" y1="234" x2="512" y2="664" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF8E6"/>
+      <stop offset="0.55" stop-color="#FFDE9F"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i21-base" x1="512" y1="711" x2="512" y2="829" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i21-fil" x1="512" y1="366" x2="512" y2="538" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i21-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i21-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  
+
+    <linearGradient id="i22-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i22-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.28"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i22-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 448) rotate(90) scale(216)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.26"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i22-glass" x1="512" y1="234" x2="512" y2="664" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF8E6"/>
+      <stop offset="0.55" stop-color="#FFDE9F"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i22-base" x1="512" y1="711" x2="512" y2="829" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i22-fil" x1="512" y1="366" x2="512" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i22-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i22-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="21"/>
+    </filter>
+  
+
+    <linearGradient id="i23-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i23-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(360)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.34"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.11"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i23-bulb" x1="512" y1="204" x2="512" y2="694" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF6DA"/>
+      <stop offset="0.5" stop-color="#FFDF9B"/>
+      <stop offset="1" stop-color="#FFB656"/>
+    </linearGradient>
+    <linearGradient id="i23-base" x1="512" y1="711" x2="512" y2="829" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i23-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i23-halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <mask id="i23-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M448 360L578 458L448 556" stroke="#000" stroke-width="68" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  
+
+    <linearGradient id="i24-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFAF0"/>
+      <stop offset="0.5" stop-color="#F8E9CC"/>
+      <stop offset="1" stop-color="#EFD8AE"/>
+    </linearGradient>
+    <radialGradient id="i24-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 446) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB347" stop-opacity="0.30"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i24-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 446) rotate(90) scale(196)">
+      <stop offset="0" stop-color="#FFC15E" stop-opacity="0.42"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i24-glass" x1="512" y1="218" x2="512" y2="674" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A2C15"/>
+      <stop offset="1" stop-color="#24130A"/>
+    </linearGradient>
+    <linearGradient id="i24-base" x1="512" y1="698" x2="512" y2="816" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A2C15"/>
+      <stop offset="1" stop-color="#24130A"/>
+    </linearGradient>
+    <linearGradient id="i24-fil" x1="512" y1="366" x2="512" y2="538" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF9E33"/>
+      <stop offset="1" stop-color="#EE6A0C"/>
+    </linearGradient>
+    <linearGradient id="i24-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#7A4A12" stop-opacity="0.10"/>
+    </linearGradient>
+    <filter id="i24-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  
+
+    <linearGradient id="i25-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i25-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 462) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.28"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.09"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i25-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 460) rotate(90) scale(216)">
+      <stop offset="0" stop-color="#FFC76B" stop-opacity="0.26"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i25-glass" x1="512" y1="246" x2="512" y2="676" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF8E6"/>
+      <stop offset="0.55" stop-color="#FFDE9F"/>
+      <stop offset="1" stop-color="#FFB457"/>
+    </linearGradient>
+    <linearGradient id="i25-base" x1="512" y1="744" x2="512" y2="796" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i25-fil" x1="512" y1="374" x2="512" y2="546" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.5" stop-color="#FFE9AE"/>
+      <stop offset="1" stop-color="#FFB24A"/>
+    </linearGradient>
+    <linearGradient id="i25-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i25-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  
+<symbol id="i21" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i21-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i21-glow)"/>
+  <path d="M414 664C414 620 352 587 330.13 549A210 210 0 1 1 693.87 549C672 587 610 620 610 664Z" fill="url(#i21-inner)"/>
+  <path d="M414 664C414 620 352 587 330.13 549A210 210 0 1 1 693.87 549C672 587 610 620 610 664Z" stroke="url(#i21-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 734H594" stroke="url(#i21-base)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M462 806H562" stroke="url(#i21-base)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M456 366L568 452L456 538" stroke="#FFB24A" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" filter="url(#i21-blur)"/>
+  <path d="M456 366L568 452L456 538" stroke="url(#i21-fil)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M344.9 327A204 204 0 0 1 425.8 259.1" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i21-rim)" stroke-width="3"/></symbol>
+<symbol id="i22" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i22-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i22-glow)"/>
+  <path d="M414 664C414 620 352 587 330.13 549A210 210 0 1 1 693.87 549C672 587 610 620 610 664Z" fill="url(#i22-inner)"/>
+  <path d="M414 664C414 620 352 587 330.13 549A210 210 0 1 1 693.87 549C672 587 610 620 610 664Z" stroke="url(#i22-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 734H594" stroke="url(#i22-base)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M462 806H562" stroke="url(#i22-base)" stroke-width="46" stroke-linecap="round"/>
+  <g opacity="0.75" filter="url(#i22-blur)" stroke="#FFB24A" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M426 368L528 450L426 532" stroke-width="58"/>
+    <path d="M552 538H606" stroke-width="46"/>
+  </g>
+  <path d="M426 368L528 450L426 532" stroke="url(#i22-fil)" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M552 538H606" stroke="url(#i22-fil)" stroke-width="44" stroke-linecap="round"/>
+  <path d="M344.9 327A204 204 0 0 1 425.8 259.1" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i22-rim)" stroke-width="3"/></symbol>
+<symbol id="i23" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i23-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i23-glow)"/>
+  <path d="M414 694Q384 694 384 664C384 650 335.2 617.7 304.15 564A240 240 0 1 1 719.85 564C688.8 617.7 640 650 640 664Q640 694 610 694Z" fill="#FFB24A" opacity="0.45" filter="url(#i23-halo)"/>
+  <path d="M414 694Q384 694 384 664C384 650 335.2 617.7 304.15 564A240 240 0 1 1 719.85 564C688.8 617.7 640 650 640 664Q640 694 610 694Z" fill="url(#i23-bulb)" mask="url(#i23-cut)"/>
+  <rect x="407" y="711" width="210" height="46" rx="23" fill="url(#i23-base)"/>
+  <rect x="439" y="783" width="146" height="46" rx="23" fill="url(#i23-base)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i23-rim)" stroke-width="3"/></symbol>
+<symbol id="i24" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i24-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i24-glow)"/>
+  <circle cx="512" cy="446" r="196" fill="url(#i24-inner)"/>
+  <g stroke="url(#i24-glass)" stroke-width="56" stroke-linecap="round" fill="none">
+    <path d="M431.9 256.2A202 202 0 0 0 431.9 635.8"/>
+    <path d="M592.1 256.2A202 202 0 0 1 592.1 635.8"/>
+  </g>
+  <path d="M430 721H594" stroke="url(#i24-base)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M462 793H562" stroke="url(#i24-base)" stroke-width="46" stroke-linecap="round"/>
+  
+  <path d="M456 366L568 452L456 538" stroke="#FF9A2E" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" filter="url(#i24-blur)"/>
+  <path d="M456 366L568 452L456 538" stroke="url(#i24-fil)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i24-rim)" stroke-width="3"/></symbol>
+<symbol id="i25" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i25-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i25-glow)"/>
+  <path d="M414 676C414 632 352 599 330.13 561A210 210 0 1 1 693.87 561C672 599 610 632 610 676Z" fill="url(#i25-inner)"/>
+  <path d="M414 676C414 632 352 599 330.13 561A210 210 0 1 1 693.87 561C672 599 610 632 610 676Z" stroke="url(#i25-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M392 770H632" stroke="url(#i25-base)" stroke-width="52" stroke-linecap="round"/>
+  <path d="M456 374L568 460L456 546" stroke="#FFB24A" stroke-width="60" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" filter="url(#i25-blur)"/>
+  <path d="M456 374L568 460L456 546" stroke="url(#i25-fil)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M344.9 339A204 204 0 0 1 425.8 271.1" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i25-rim)" stroke-width="3"/></symbol>
+<symbol id="i02-ref" viewBox="0 0 1024 1024" fill="none"><rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i02o-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i02o-glow)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" fill="url(#i02o-inner)"/>
+  <path d="M414 662C414 622 354 588 331.9 550A208 208 0 1 1 692.1 550C670 588 610 622 610 662Z" stroke="url(#i02o-glass)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M430 730H594" stroke="url(#i02o-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M462 804H562" stroke="url(#i02o-base)" stroke-width="48" stroke-linecap="round"/>
+  <path d="M452 372L568 460L452 548" stroke="#FFB24A" stroke-width="62" stroke-linecap="round" stroke-linejoin="round" opacity="0.75" filter="url(#i02o-blur)"/>
+  <path d="M452 372L568 460L452 548" stroke="url(#i02o-fil)" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i02o-rim)" stroke-width="3"/></symbol>
+</defs></svg>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">APP ICON · ITERATION 2 · 2027-01-02</div>
+    <h1>灯丝提示符<span class="x">→</span>再打磨</h1>
+    <p class="lead">从上一轮的「02 灯丝提示符」出发，保留「灯泡 + 提示符灯丝 + 暖光」的本质，在造型、笔画与配色上继续推敲，得到五个更进一步的方向——每一款只改一个变量，克制、干净、一眼可读。</p>
+    <div class="origin">
+      <svg viewBox="0 0 1024 1024"><use href="#i02-ref"/></svg>
+      <div class="txt"><b>起点 · 02 灯丝提示符</b>极简灯泡轮廓 + &gt; 形灯丝 + 深褐暖光</div>
+    </div>
+    <div class="lineup">
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i21"/></svg><div class="name"><b>01</b>灯丝提示符 · 精修</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i22"/></svg><div class="name"><b>02</b>光标灯丝</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i23"/></svg><div class="name"><b>03</b>剪影灯丝</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i24"/></svg><div class="name"><b>04</b>括号灯泡</div></div>
+      <div class="item"><svg viewBox="0 0 1024 1024"><use href="#i25"/></svg><div class="name"><b>05</b>光标灯座</div></div>
+    </div>
+  </header>
+  <main class="cards">
+    
+    <article class="card" id="icon-01">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i21"/></svg></div>
+      <div class="info">
+        <div class="num">方案 01 / 05</div>
+        <h2>灯丝提示符 · 精修<span>Filament Prompt · Refined</span></h2>
+        <p class="tagline">同一只灯泡，把每一处曲线重新校准。</p>
+        <p class="desc">在 02 原款上做减法式精修：玻璃轮廓校准为正圆弧（R 210），颈部与球体严格相切，线条更饱满流畅；灯丝略微放大、灯座减薄，把视觉重心还给发光的 <code>&gt;</code>；玻璃左上缘补一道极轻的高光，像玻璃上掠过的一线灯光。熟悉的那只台灯，更稳、更亮、更干净。</p>
+        <div class="fusion">
+          <span class="pill">◯ 极简灯泡</span><span class="x">×</span><span class="pill">&gt; 提示符灯丝</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#1D120A"></i><i style="background:#FFDE9F"></i><i style="background:#FFB24A"></i><i style="background:#E8933B"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i21"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i21"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i21"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-02">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i22"/></svg></div>
+      <div class="info">
+        <div class="num">方案 02 / 05</div>
+        <h2>光标灯丝<span>Cursor Filament</span></h2>
+        <p class="tagline">灯丝不只是一枚 &gt;，而是完整的提示符 &gt;_。</p>
+        <p class="desc">把灯丝从单一的 <code>&gt;</code> 补全成终端里最常见的一整组提示符：<code>&gt;</code> 与紧随其后的下划线光标 <code>_</code>。撇与横一高一低，像刚敲完一行、光标还在等待下一次输入；灯泡的暖光，正是这枚 <code>_</code> 在闪。</p>
+        <div class="fusion">
+          <span class="pill">&gt;_ 提示符 + 光标</span><span class="x">×</span><span class="pill">💡 灯丝</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#1D120A"></i><i style="background:#FFDE9F"></i><i style="background:#FFE9AE"></i><i style="background:#FF9A2E"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i22"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i22"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i22"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-03">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i23"/></svg></div>
+      <div class="info">
+        <div class="num">方案 03 / 05</div>
+        <h2>剪影灯丝<span>Silhouette Filament</span></h2>
+        <p class="tagline">整只灯泡都亮了，提示符是光里留下的形状。</p>
+        <p class="desc">同样的灯泡 + <code>&gt;</code>，这次不再勾线，而是把整只灯泡画成一团发光的金色剪影：圆润的玻璃、圆角的灯座，全部用光填满；<code>&gt;</code> 从光里镂空出来，透出底下的深褐夜色。当想法足够亮，代码就成了光里的一道负形。</p>
+        <div class="fusion">
+          <span class="pill">● 实心剪影</span><span class="x">×</span><span class="pill">&gt; 负空间镂空</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#1D120A"></i><i style="background:#FFF6DA"></i><i style="background:#FFB656"></i><i style="background:#FFB24A"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i23"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i23"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i23"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-04">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i24"/></svg></div>
+      <div class="info">
+        <div class="num">方案 04 / 05</div>
+        <h2>括号灯泡<span>Parenthesis Bulb</span></h2>
+        <p class="tagline">一对括号，正好合拢成灯泡的玻璃罩。</p>
+        <p class="desc"><code>(</code> 与 <code>)</code> 是代码里最常见的成对符号，在这里成了灯泡的玻璃罩：左右两道括号弧相向合拢，上端开口像灯口，下端开口接灯座；括号里唯一亮着的是那枚橙色 <code>&gt;</code> 灯丝。暖纸底色让图标像一页正被点亮的稿纸，是全组唯一的浅色款。</p>
+        <div class="fusion">
+          <span class="pill">( ) 圆括号</span><span class="x">×</span><span class="pill">&gt; 橙色灯丝</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#F8E9CC"></i><i style="background:#4A2C15"></i><i style="background:#FF9E33"></i><i style="background:#EE6A0C"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i24"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i24"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i24"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+    
+    <article class="card" id="icon-05">
+      <div class="visual"><svg viewBox="0 0 1024 1024"><use href="#i25"/></svg></div>
+      <div class="info">
+        <div class="num">方案 05 / 05</div>
+        <h2>光标灯座<span>Cursor Base</span></h2>
+        <p class="tagline">灯座不是两条横线，而是一枚等待输入的光标 _。</p>
+        <p class="desc">灯泡轻轻上移，底座换成一整条宽宽的圆头横线——终端里最经典的下划线光标 <code>_</code>。整个图形读作一句还没写完的命令：灯泡里的 <code>&gt;</code> 亮着，下面的 <code>_</code> 在等你的下一行。两笔灯座并作一笔，更安静，也更有停顿感。</p>
+        <div class="fusion">
+          <span class="pill">▁ 下划线光标</span><span class="x">×</span><span class="pill">◯ 极简灯泡</span>
+        </div>
+        <div class="meta">
+          <div class="palette"><i style="background:#1D120A"></i><i style="background:#FFDE9F"></i><i style="background:#FFB24A"></i><i style="background:#E8933B"></i></div>
+          <div class="sizes">
+  <div class="chip dark">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i25"/></svg>
+  </div>
+  <div class="chip light">
+    <svg width="64" height="64" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="40" height="40" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="28" height="28" viewBox="0 0 1024 1024"><use href="#i25"/></svg><svg width="16" height="16" viewBox="0 0 1024 1024"><use href="#i25"/></svg>
+  </div></div>
+        </div>
+      </div>
+    </article>
+  </main>
+  <footer>
+    五款均为 1024 × 1024 矢量图标（macOS 圆角矩形规格：内容区 824 × 824，圆角 186），可任意缩放或导出 PNG。<br>
+    想要最稳的原味升级看 <b>01 灯丝提示符 · 精修</b>；想要更完整的终端语义看 <b>02 光标灯丝</b> 或 <b>05 光标灯座</b>；想要最跳眼的 Dock 表现看 <b>03 剪影灯丝</b>；需要浅色款看 <b>04 括号灯泡</b>。
+  </footer>
+</div>
+<script>document.documentElement.setAttribute("data-h", String(document.documentElement.scrollHeight))</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i24-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFAF0"/>
+      <stop offset="0.5" stop-color="#F8E9CC"/>
+      <stop offset="1" stop-color="#EFD8AE"/>
+    </linearGradient>
+    <radialGradient id="i24-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 446) rotate(90) scale(330)">
+      <stop offset="0" stop-color="#FFB347" stop-opacity="0.30"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="i24-inner" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 446) rotate(90) scale(196)">
+      <stop offset="0" stop-color="#FFC15E" stop-opacity="0.42"/>
+      <stop offset="0.7" stop-color="#FFB04A" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#FFB04A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i24-glass" x1="512" y1="218" x2="512" y2="674" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A2C15"/>
+      <stop offset="1" stop-color="#24130A"/>
+    </linearGradient>
+    <linearGradient id="i24-base" x1="512" y1="698" x2="512" y2="816" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4A2C15"/>
+      <stop offset="1" stop-color="#24130A"/>
+    </linearGradient>
+    <linearGradient id="i24-fil" x1="512" y1="366" x2="512" y2="538" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF9E33"/>
+      <stop offset="1" stop-color="#EE6A0C"/>
+    </linearGradient>
+    <linearGradient id="i24-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#7A4A12" stop-opacity="0.10"/>
+    </linearGradient>
+    <filter id="i24-blur" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i24-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i24-glow)"/>
+  <circle cx="512" cy="446" r="196" fill="url(#i24-inner)"/>
+  <g stroke="url(#i24-glass)" stroke-width="56" stroke-linecap="round" fill="none">
+    <path d="M431.9 256.2A202 202 0 0 0 431.9 635.8"/>
+    <path d="M592.1 256.2A202 202 0 0 1 592.1 635.8"/>
+  </g>
+  <path d="M430 721H594" stroke="url(#i24-base)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M462 793H562" stroke="url(#i24-base)" stroke-width="46" stroke-linecap="round"/>
+  
+  <path d="M456 366L568 452L456 538" stroke="#FF9A2E" stroke-width="64" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" filter="url(#i24-blur)"/>
+  <path d="M456 366L568 452L456 538" stroke="url(#i24-fil)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i24-rim)" stroke-width="3"/>
+</svg>

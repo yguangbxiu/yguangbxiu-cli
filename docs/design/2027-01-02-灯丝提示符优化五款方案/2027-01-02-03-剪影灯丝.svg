@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="i23-bg" x1="160" y1="100" x2="864" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#33200F"/>
+      <stop offset="0.5" stop-color="#1D120A"/>
+      <stop offset="1" stop-color="#0E0805"/>
+    </linearGradient>
+    <radialGradient id="i23-glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(512 452) rotate(90) scale(360)">
+      <stop offset="0" stop-color="#FFB24A" stop-opacity="0.34"/>
+      <stop offset="0.6" stop-color="#FF9A2E" stop-opacity="0.11"/>
+      <stop offset="1" stop-color="#FF9A2E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="i23-bulb" x1="512" y1="204" x2="512" y2="694" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF6DA"/>
+      <stop offset="0.5" stop-color="#FFDF9B"/>
+      <stop offset="1" stop-color="#FFB656"/>
+    </linearGradient>
+    <linearGradient id="i23-base" x1="512" y1="711" x2="512" y2="829" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC87A"/>
+      <stop offset="1" stop-color="#E8933B"/>
+    </linearGradient>
+    <linearGradient id="i23-rim" x1="512" y1="100" x2="512" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.02"/>
+    </linearGradient>
+    <filter id="i23-halo" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="34"/>
+    </filter>
+    <mask id="i23-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <path d="M448 360L578 458L448 556" stroke="#000" stroke-width="68" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </mask>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i23-bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#i23-glow)"/>
+  <path d="M414 694Q384 694 384 664C384 650 335.2 617.7 304.15 564A240 240 0 1 1 719.85 564C688.8 617.7 640 650 640 664Q640 694 610 694Z" fill="#FFB24A" opacity="0.45" filter="url(#i23-halo)"/>
+  <path d="M414 694Q384 694 384 664C384 650 335.2 617.7 304.15 564A240 240 0 1 1 719.85 564C688.8 617.7 640 650 640 664Q640 694 610 694Z" fill="url(#i23-bulb)" mask="url(#i23-cut)"/>
+  <rect x="407" y="711" width="210" height="46" rx="23" fill="url(#i23-base)"/>
+  <rect x="439" y="783" width="146" height="46" rx="23" fill="url(#i23-base)"/>
+  <rect x="100" y="100" width="824" height="824" rx="186" stroke="url(#i23-rim)" stroke-width="3"/>
+</svg>
