@@ -967,7 +967,7 @@ enum SidebarCircuitModel {
         var beatMs = max(minTrunkBeatMs * scale, (maxTfly + trunkTailMarginMs * scale) / Double(trunkSlotCeiling))
         beatMs = (beatMs * 100).rounded() / 100
         let N = max(trunkSlotFloor, 3 * M, Int(((maxTfly + trunkTailMarginMs * scale) / beatMs).rounded(.up)))
-        var P = (Double(N) * beatMs * 100).rounded() / 100
+        let P = (Double(N) * beatMs * 100).rounded() / 100
         beatMs = P / Double(N) // exact division of the cycle
 
         // Quotas: 2 per task minimum, remaining slots by largest-remainder on urgency weights.
